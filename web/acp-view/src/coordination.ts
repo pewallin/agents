@@ -38,6 +38,8 @@ export interface CoordinationThread {
   task: string;
   title: string;
   threadState?: string;
+  /** Its pane while it has one open. */
+  pane?: string;
 }
 
 export interface Coordination {
@@ -75,6 +77,11 @@ export function needsUser(worker: CoordinationPane): boolean {
 /** Where a worker stands, in one word: from its agent's state and its latest report. */
 export type WorkerState = "needs-you" | "blocked" | "done" | "working" | "idle";
 
+/** A thread's state mark from the state the app gives every view. */
+export function threadMark(state: string | undefined): WorkerState | "resolved" {
+  return state === "needs-you" ? "needs-you" : state === "done" ? "done" : state === "working" ? "working" : state === "resolved" ? "resolved" : "idle";
+}
+
 export function workerState(worker: CoordinationPane): WorkerState {
   // The app's word wins: the tabs column, its thread list and these chips then never disagree.
   switch (worker.threadState) {
@@ -93,6 +100,12 @@ export function workerState(worker: CoordinationPane): WorkerState {
 /** The worker whose pane is `pane` (%N). */
 export function workerInPane(coordination: Coordination, pane: string): CoordinationPane | undefined {
   return coordination.workers.find((worker) => worker.pane === pane);
+}
+
+/** The thread whose pane `pane` is, when it is one of the program's: a pane chip for it shows the
+ *  thread, never the pane's id (C4). */
+export function threadInPane(coordination: Coordination, pane: string): CoordinationThread | undefined {
+  return coordination.threads?.find((thread) => thread.pane === pane);
 }
 
 export function workerNamed(coordination: Coordination, name: string): CoordinationPane | undefined {
@@ -149,7 +162,13 @@ export function messageFileText(text: string): string {
 
 /** The tasks a summary names ("Worker ios-tests is done; Worker ui is blocked"). */
 export function tasksIn(summary: string): string[] {
-  return [...summary.matchAll(/\bWorker ([\w.-]+?)(?='s\b|[\s;,:]|$)/g)].map((match) => match[1]);
+  return threadsIn(summary).map((found) => found.task);
+}
+
+/** Where a summary names its threads ("Worker ui is done", "Thread ui has been quiet"): each
+ *  name's words and task, for the event line to show the thread's chip in their place. */
+export function threadsIn(summary: string): Array<{ words: string; task: string }> {
+  return [...summary.matchAll(/\b(?:Worker|Thread) ([\w.-]+?)(?='s\b|[\s;,:]|$)/g)].map((match) => ({ words: match[0], task: match[1] }));
 }
 
 /** The first prompt a coordinator gives a worker: its task and brief. */

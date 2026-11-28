@@ -4,7 +4,7 @@
 // coordinator and thread. A coordinator's workers are its threads, listed in the app.
 import { lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { Chip, ChipHostContext, NamedChip, StateMark } from "./chips";
-import { briefBody, describeAgentEvent, messageFileText, tasksIn, threadNamed, useCoordination, workerNamed, workerTitle, type AgentEvent } from "./coordination";
+import { briefBody, describeAgentEvent, messageFileText, threadNamed, threadsIn, useCoordination, workerNamed, workerTitle, type AgentEvent } from "./coordination";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -41,15 +41,15 @@ export function WorkerChip({ task, pane }: { task: string; pane?: string }) {
 
 /** "Worker ios-tests is done; Worker ui is blocked" with the workers as chips. */
 function SummaryWithWorkers({ summary }: { summary: string }) {
-  const tasks = tasksIn(summary);
-  if (tasks.length === 0) return <>{summary}</>;
+  const named = threadsIn(summary);
+  if (named.length === 0) return <>{summary}</>;
   const parts: ReactNode[] = [];
   let rest = summary;
-  for (const task of tasks) {
-    const at = rest.indexOf(`Worker ${task}`);
+  for (const { words, task } of named) {
+    const at = rest.indexOf(words);
     if (at < 0) continue;
     parts.push(rest.slice(0, at), <WorkerChip key={`${task}-${parts.length}`} task={task} />);
-    rest = rest.slice(at + `Worker ${task}`.length);
+    rest = rest.slice(at + words.length);
   }
   parts.push(rest);
   return <>{parts}</>;
@@ -58,14 +58,14 @@ function SummaryWithWorkers({ summary }: { summary: string }) {
 /** A wake-up or message from the coordination (an `<agents-event>` line): one quiet row, not your words. A
  *  click on it shows the message in place (a coordinator's start: its role and first steps); the
  *  chip opens the file. Read only once opened: a coordinator's view holds many of these. */
-export function DeliveryRow({ summary, file, at }: { summary: string; file?: string; at?: number }) {
+export function DeliveryRow({ summary, file, at, line = false }: { summary: string; file?: string; at?: number; line?: boolean }) {
   const [open, setOpen] = useState(false);
   const raw = useProgramText(open && file ? file : null);
   const text = typeof raw === "string" ? messageFileText(raw) : raw;
   const title = at ? new Date(at).toLocaleString() : undefined;
   if (!file) {
     return (
-      <div className="event delivery" title={title}>
+      <div className={`event delivery${line ? " line" : ""}`} title={title}>
         <Spark />
         <span className="what"><SummaryWithWorkers summary={summary} /></span>
       </div>

@@ -719,6 +719,7 @@ function Receipt({ turn, cwd }: { turn: ShownTurn; cwd: string }) {
   const removed = changes.reduce((sum, change) => sum + change.removed, 0);
   const live = turn.endedAt !== undefined;
   if (!live && changes.length === 0 && !turn.edited) return null;
+  if (PAGE_OPTIONS.threadPresentation) return <ChangesAndFooter turn={turn} cwd={cwd} added={added} removed={removed} live={live} />;
   return (
     <div className={`receipt${live && Date.now() - turn.endedAt! < 4000 ? " draw" : ""}`}>
       <span className="done">
@@ -737,6 +738,35 @@ function Receipt({ turn, cwd }: { turn: ShownTurn; cwd: string }) {
         </>
       )}
     </div>
+  );
+}
+
+/** A project's page ends a turn with what changed, one row with each file a chip and its counts,
+ *  then the footer, a check mark and the time (C1). */
+function ChangesAndFooter({ turn, cwd, added, removed, live }: { turn: ShownTurn; cwd: string; added: number; removed: number; live: boolean }) {
+  const changes = turn.changes;
+  return (
+    <>
+      {changes.length > 0 && (
+        <div className="receipt changes-row">
+          <span className="delta">{changes.length === 1 ? "1 file" : `${changes.length} files`} <span className="add">+{added}</span> <span className="del">−{removed}</span></span>
+          {changes.map((change) => (
+            <span key={change.path} className="changed-file">
+              <Chip target={fileTarget(change.path, shortPath(change.path, cwd))} />
+              <span className="delta"><span className="add">+{change.added}</span> <span className="del">−{change.removed}</span></span>
+            </span>
+          ))}
+        </div>
+      )}
+      {/* A turn replayed from the session's history has no time: "Done". */}
+      <div className={`receipt${live && Date.now() - turn.endedAt! < 4000 ? " draw" : ""}`}>
+        <span className="done">
+          <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.4l2.6 2.6L11 4.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          {live ? clockTime(turn.endedAt!) : "Done"}
+        </span>
+        {turn.edited && <span className="edited" title={`Edited ${new Date(turn.edited).toLocaleString()}`}>edited</span>}
+      </div>
+    </>
   );
 }
 
@@ -817,6 +847,11 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   const delivery = parseDelivery(user.text);
   // Your own words the app sent for you (from a thread beside you): your message, as typed here.
   if (delivery?.from === "user" && delivery.words === "verbatim") return <UserWords file={delivery.file} summary={delivery.summary} at={user.at} />;
+  if (delivery && PAGE_OPTIONS.threadPresentation) {
+    // A project's page (C1, C4): what started the turn is one event line, a chip and a plain verb,
+    // never the message file behind it; a session starting ("Coordinator of …") never shows.
+    return delivery.kind === "start" ? null : <DeliveryRow summary={delivery.summary} at={user.at} line />;
+  }
   if (delivery) return <DeliveryRow summary={delivery.summary} file={delivery.file} at={user.at} />;
   const brief = parseWorkerPrompt(user.text);
   if (brief) return briefOnTop && !brief.respawn ? null : <BriefRow task={brief.task} brief={brief.brief} prompt={user.text} respawn={brief.respawn} />;

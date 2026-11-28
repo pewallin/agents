@@ -670,6 +670,9 @@ th, td { overflow-wrap: break-word; }
 .receipt .delta { font-variant-numeric: tabular-nums; }
 .receipt .files { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .receipt .more { color: var(--dim); }
+/* A project's page: what changed is its own row above the footer, each file with its counts (C1). */
+.receipt.changes-row { margin-bottom: 4px; }
+.receipt .changed-file { display: inline-flex; align-items: center; gap: 5px; }
 /* A quiet button in a row of the conversation (a proposed close, Go to pane). */
 .pbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--radius-sm); background: var(--tint); color: var(--fg); font-size: calc(var(--fs) - 1.5px); }
 .pbtn:hover { background: var(--tint2); }
@@ -719,6 +722,8 @@ th, td { overflow-wrap: break-word; }
 .event .what { color: var(--fg2); }
 .event .dim, .worker-line .dim { color: var(--dim); }
 .event.delivery { padding: 6px 10px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--hue) 8%, transparent); }
+/* A project's page: what started a turn is a line, never a card (C1). */
+.event.delivery.line { padding: 0; background: none; }
 .trail .event.agent-event { font-size: var(--prose-small); }
 .event.failed .what { color: var(--red); }
 /* A brief: one row like a delivery, that opens to the brief on a click. */
@@ -873,8 +878,9 @@ button:disabled, select:disabled { cursor: default; }
 .thread-mark.done { color: var(--ok); }
 .thread-row.resolved .thread-title { color: var(--fg2); }
 
-/* The coordinator's proposal to close a thread beside you: its last row (T8). */
-.close-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--tint); }
+/* The coordinator's proposal to close a thread, or a question its terminal asks: what needs you,
+   the same card as a permission (C1: the only orange on the page). */
+.close-card { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--orange) 8%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--orange) 55%, transparent); }
 .close-actions { display: flex; gap: 8px; }
 
 /* The line above a thread beside you, and above the list in its place. */

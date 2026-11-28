@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideContext, briefBody, describeAgentEvent, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, withoutContext, workerInPane, workerState, workerTitle } from "./coordination";
+import { besideContext, briefBody, describeAgentEvent, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, withoutContext, workerInPane, workerState, workerTitle } from "./coordination";
 
 describe("coordination lines", () => {
   it("reads a wake-up line", () => {
@@ -8,6 +8,7 @@ describe("coordination lines", () => {
     expect(parseDelivery('<agents-event kind="answer" from="user" words="verbatim" thread="ui">Answer from the user</agents-event>')).toEqual({ kind: "answer", from: "user", words: "verbatim", thread: "ui", summary: "Answer from the user" });
     expect(messageFileText('<agents-event kind="wake" from="agents" words="data">\nWorker ui is done.\n</agents-event>\n\n<agents-event kind="note" from="agents">\n(Reminder)\n</agents-event>\n')).toBe("Worker ui is done.\n\n(Reminder)");
     expect(tasksIn("Worker ios-tests is done; Worker ui's pane closed")).toEqual(["ios-tests", "ui"]);
+    expect(threadsIn("Thread ui has been quiet for 3 days")).toEqual([{ words: "Thread ui", task: "ui" }]);
     expect(parseDelivery("hello")).toBeNull();
     // A line from before the envelope, kept in an older conversation, is a quiet row too.
     expect(parseDelivery("⟢ agents · Worker ui is done · read /p/messages/20261125T101010-ab12.md")).toEqual({ kind: "wake", from: "agents", words: "data", summary: "Worker ui is done", file: "/p/messages/20261125T101010-ab12.md" });

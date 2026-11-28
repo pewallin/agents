@@ -5,7 +5,7 @@
 // directory (src/acp-peek.ts); what is not found stays plain code.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { diffLines } from "diff";
-import { threadNamed, useCoordination, workerInPane, workerNamed, workerState, type CoordinationPane, type WorkerState } from "./coordination";
+import { threadInPane, threadMark, threadNamed, useCoordination, workerInPane, workerNamed, workerState, type CoordinationPane, type WorkerState } from "./coordination";
 import { WorkerChip } from "./coordination-view";
 import type { FileChange } from "./turns";
 import type { SentAttachment } from "./session-state";
@@ -254,7 +254,15 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
   const peek = useContext(PeekContext);
   const element = useRef<HTMLSpanElement>(null);
   const change = target.kind === "file" || target.kind === "image" ? changeFor(changes, target.path) : undefined;
-  const text = label ?? (target.kind === "file" || target.kind === "image" || target.kind === "dir"
+  // A worker's pane shows where the worker stands (done, working, waits for you, blocked, idle);
+  // another pane shows its agent's state.
+  const worker = useCoordination((coordination) => target.kind === "pane" ? workerInPane(coordination, target.id) : undefined);
+  // A pane that is a thread of the program, not a worker of this page's (its own, a sibling's):
+  // the thread's mark and title (C4).
+  const thread = useCoordination((coordination) => target.kind === "pane" && !worker ? threadInPane(coordination, target.id) : undefined);
+  // A pane is named by its thread when it is one, never by its id (C4).
+  const paneName = worker ? worker.threadTitle ?? worker.title ?? worker.task : thread?.title;
+  const text = label ?? paneName ?? (target.kind === "file" || target.kind === "image" || target.kind === "dir"
     ? shortName(target.rel)
     : target.kind === "pane" ? target.id
       : target.kind === "url" ? siteOf(target.url)
@@ -271,11 +279,10 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
     host?.open(target, { alternate: event.altKey, command: event.metaKey, change: toChanges ? change : undefined });
   };
   const state = target.kind === "pane" ? target.state : undefined;
-  // A worker's pane shows where the worker stands (done, working, waits for you, blocked, idle);
-  // another pane shows its agent's state.
-  const worker = useCoordination((coordination) => target.kind === "pane" ? workerInPane(coordination, target.id) : undefined);
   const mark = worker
     ? <StateMark state={workerState(worker)} />
+    : thread
+    ? <StateMark state={threadMark(thread.threadState)} />
     : target.kind === "pane"
     ? <span className={`live${state && BUSY_STATES.has(state) ? " work" : state && ASKING_STATES.has(state) ? " need" : state === "idle" || !state ? " idle" : ""}`} />
     : <Icon kind={target.kind} />;
