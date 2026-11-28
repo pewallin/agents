@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,12 +21,26 @@ describe("Claude ACP adapter install", () => {
     expect(JSON.parse(claudeAcpManifest("0.100.0"))).toEqual({ private: true, dependencies: { [CLAUDE_ACP_PACKAGE]: "0.100.0" } });
   });
 
-  it("uses an existing install without downloading", () => {
+  it("uses an existing install without downloading", async () => {
     const root = mkdtempSync(join(tmpdir(), "claude-acp-"));
     roots.push(root);
     const entry = claudeAcpEntry(claudeAcpInstallDir("0.100.0", root));
     mkdirSync(join(entry, ".."), { recursive: true });
     writeFileSync(entry, "");
-    expect(ensureClaudeAcpInstalled("0.100.0", root)).toBe(entry);
+    await expect(ensureClaudeAcpInstalled("0.100.0", root)).resolves.toBe(entry);
+  });
+
+  it("removes temporary folders that an ended install left behind, and keeps a live one's", async () => {
+    const root = mkdtempSync(join(tmpdir(), "claude-acp-"));
+    roots.push(root);
+    const parent = join(root, "claude-agent-acp");
+    const entry = claudeAcpEntry(claudeAcpInstallDir("0.100.0", root));
+    mkdirSync(join(entry, ".."), { recursive: true });
+    writeFileSync(entry, "");
+    for (const name of [".install-0.100.0-999999999", ".cache-0.100.0-999999999", `.install-0.100.0-${process.pid}`]) {
+      mkdirSync(join(parent, name));
+    }
+    await ensureClaudeAcpInstalled("0.100.0", root);
+    expect(readdirSync(parent).sort()).toEqual([`.install-0.100.0-${process.pid}`, "0.100.0"]);
   });
 });

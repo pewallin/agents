@@ -4,8 +4,8 @@
 // with the binary's own Bun (BUN_BE_BUN=1 makes a compiled binary act as the bun command), and
 // later views run it from there with the same Bun. From dist/ or src/ (node), the adapter comes from
 // node_modules, which npm installed on this machine.
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { join } from "node:path";
 import { getManagedCliRoot, isCompiledBinary } from "./paths.js";
@@ -14,6 +14,7 @@ declare const AGENTS_CLAUDE_ACP_VERSION: string | undefined;
 
 export const CLAUDE_ACP_PACKAGE = "@agentclientprotocol/claude-agent-acp";
 const ENTRY = "dist/index.js";
+const INSTALL_TIMEOUT_MS = 300_000;
 
 /** The adapter version a compiled binary installs; build-binary.ts takes it from package.json. */
 export function pinnedClaudeAcpVersion(): string | undefined {
@@ -33,32 +34,98 @@ export function claudeAcpManifest(version: string): string {
   return JSON.stringify({ private: true, dependencies: { [CLAUDE_ACP_PACKAGE]: version } }, null, 2) + "\n";
 }
 
+const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+
+/** The child the process is waiting on, and what to remove if a signal ends the process first. */
+let running: { child: ChildProcess; leftovers: string[] } | undefined;
+let signalsHandled = false;
+
+function handleSignals(): void {
+  if (signalsHandled) return;
+  signalsHandled = true;
+  for (const signal of SIGNALS) {
+    process.on(signal, () => {
+      const current = running;
+      if (!current) process.exit(128 + osConstants.signals[signal]);
+      current.child.kill(signal);
+      // An unfinished install is dropped; a running adapter ends on its own and the exit follows it.
+      if (current.leftovers.length) {
+        for (const path of current.leftovers) rmSync(path, { recursive: true, force: true });
+        process.exit(128 + osConstants.signals[signal]);
+      }
+    });
+  }
+}
+
+function exitCode(code: number | null, signal: NodeJS.Signals | null): number {
+  return code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1);
+}
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Removes temporary folders that an install ended by a crash or SIGKILL left behind. */
+function removeAbandonedInstalls(parent: string): void {
+  for (const name of readdirSync(parent)) {
+    const match = /^\.(?:install|cache)-.+-(\d+)$/.exec(name);
+    if (match && !processIsAlive(Number(match[1]))) rmSync(join(parent, name), { recursive: true, force: true });
+  }
+}
+
+function runInstall(staging: string, cache: string): Promise<{ code: number; stderr: string }> {
+  // A --cpu/--os pair the SDK ships no Claude Code for keeps Bun from fetching the SDK's
+  // per-platform Claude Code (about 300 MB) even into its cache; --omit optional alone does not.
+  // A cache of its own, removed afterwards, keeps the download out of ~/.bun.
+  const child = spawn(
+    process.execPath,
+    ["install", "--production", "--omit", "optional", "--cpu", "ppc64", "--os", "freebsd", "--ignore-scripts",
+      "--no-progress", "--no-summary", "--cache-dir", cache],
+    { cwd: staging, env: { ...process.env, BUN_BE_BUN: "1" }, stdio: ["ignore", "ignore", "pipe"] },
+  );
+  running = { child, leftovers: [staging, cache] };
+  let stderr = "";
+  child.stderr!.setEncoding("utf-8");
+  child.stderr!.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-8_192); });
+  const timer = setTimeout(() => child.kill("SIGTERM"), INSTALL_TIMEOUT_MS);
+  return new Promise((resolve) => {
+    child.on("error", (error) => resolve({ code: 1, stderr: error.message }));
+    child.on("exit", (code, signal) => resolve({ code: exitCode(code, signal), stderr: signal === "SIGTERM" && !code ? `${stderr}\ntimed out` : stderr }));
+  }).finally(() => {
+    clearTimeout(timer);
+    running = undefined;
+  }) as Promise<{ code: number; stderr: string }>;
+}
+
 /**
  * Installs the adapter once per version. It goes to a temporary folder first and is renamed into
  * place, so two views starting together never load a half-written install; the second rename
  * loses and its copy is dropped. The adapter needs no native packages: it drives the user's own
  * Claude Code (CLAUDE_CODE_EXECUTABLE), so the SDK's optional per-platform binaries are left out.
  */
-export function ensureClaudeAcpInstalled(version: string, root: string = getManagedCliRoot()): string {
+export async function ensureClaudeAcpInstalled(version: string, root: string = getManagedCliRoot()): Promise<string> {
   const dir = claudeAcpInstallDir(version, root);
   const entry = claudeAcpEntry(dir);
+  const parent = join(root, "claude-agent-acp");
+  if (existsSync(parent)) removeAbandonedInstalls(parent);
   if (existsSync(entry)) return entry;
 
-  const parent = join(root, "claude-agent-acp");
   mkdirSync(parent, { recursive: true });
   const staging = join(parent, `.install-${version}-${process.pid}`);
-  rmSync(staging, { recursive: true, force: true });
+  const cache = join(parent, `.cache-${version}-${process.pid}`);
+  handleSignals();
   mkdirSync(staging, { recursive: true });
   try {
     writeFileSync(join(staging, "package.json"), claudeAcpManifest(version));
     process.stderr.write(`agents: downloading Claude's ACP adapter ${CLAUDE_ACP_PACKAGE}@${version} from npm (first use)\n`);
-    const result = spawnSync(
-      process.execPath,
-      ["install", "--production", "--omit", "optional", "--ignore-scripts", "--no-progress", "--no-summary"],
-      { cwd: staging, env: { ...process.env, BUN_BE_BUN: "1" }, stdio: ["ignore", "ignore", "pipe"], encoding: "utf-8", timeout: 300_000 },
-    );
-    if (result.status !== 0 || !existsSync(claudeAcpEntry(staging))) {
-      const detail = (result.stderr || result.error?.message || "").trim().split("\n").slice(-5).join("\n");
+    const result = await runInstall(staging, cache);
+    if (result.code !== 0 || !existsSync(claudeAcpEntry(staging))) {
+      const detail = result.stderr.trim().split("\n").slice(-5).join("\n");
       throw new Error(`could not download Claude's ACP adapter ${CLAUDE_ACP_PACKAGE}@${version} from npm; it needs a network connection the first time${detail ? `:\n${detail}` : ""}`);
     }
     try {
@@ -68,6 +135,7 @@ export function ensureClaudeAcpInstalled(version: string, root: string = getMana
     }
   } finally {
     rmSync(staging, { recursive: true, force: true });
+    rmSync(cache, { recursive: true, force: true });
   }
   return entry;
 }
@@ -78,17 +146,12 @@ export function ensureClaudeAcpInstalled(version: string, root: string = getMana
  * when it runs the file as a script.
  */
 function runInstalledAdapter(entry: string): Promise<never> {
+  handleSignals();
   const child = spawn(process.execPath, [entry], { env: { ...process.env, BUN_BE_BUN: "1" }, stdio: "inherit" });
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-    process.on(signal, () => {
-      child.kill(signal);
-    });
-  }
+  running = { child, leftovers: [] };
   return new Promise<never>((_, reject) => {
     child.on("error", reject);
-    child.on("exit", (code, signal) => {
-      process.exit(code ?? (signal ? 128 + (osConstants.signals[signal] ?? 0) : 1));
-    });
+    child.on("exit", (code, signal) => process.exit(exitCode(code, signal)));
   });
 }
 
@@ -96,7 +159,7 @@ function runInstalledAdapter(entry: string): Promise<never> {
 export async function loadClaudeAcpAdapter(): Promise<void> {
   const version = pinnedClaudeAcpVersion();
   if (isCompiledBinary() && version) {
-    await runInstalledAdapter(ensureClaudeAcpInstalled(version));
+    await runInstalledAdapter(await ensureClaudeAcpInstalled(version));
     return;
   }
   // A specifier built at run time: Bun leaves it out of a compiled binary instead of bundling it.
