@@ -8,8 +8,8 @@ import { requestID } from "./app-socket.js";
 import { threadTitle, writeStatusFile, writeTaskReport } from "./briefs.js";
 import { agentNameFromLaunchCommand, normalizeAgentName, shellQuote } from "./launch.js";
 import { fail } from "./output.js";
-import { localPaneRef, resolveLocalSourcePane, runTMuxRequired, setPaneOption } from "./panes.js";
-import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programName, readJSON, setProgramName, taskPaths } from "./program.js";
+import { localPaneRef, resolveLocalSourcePane, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
+import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths } from "./program.js";
 import { runAgentPromote, runAgentRespawn } from "./promote.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
@@ -288,6 +288,16 @@ export async function runAgentReopen(command, currentSocketPath) {
 // thread must be persistent and closable and reopenable like a worker's"): its latest session
 // whose transcript is on disk, resumed in a new pane beside --pane, and given its role back
 // without a start message. A live coordinator is shown instead.
+/** The project folder a pane's `@agents_view` shows the Threads of (the app's agents-next-threads: source). */
+export function threadsFolder(view) {
+  try {
+    const source = JSON.parse(Buffer.from(String(view || ""), "base64").toString("utf8"))?.surface?.web?._0?.url?._0;
+    return typeof source === "string" && source.startsWith("agents-next-threads:") ? source.slice("agents-next-threads:".length) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runAgentReopenCoordinator(command, currentSocketPath) {
   const params = command.params;
   if (!params.program || params.program === true) fail(64, "usage", "agent reopen --coordinator needs --program <dir>.");
@@ -302,13 +312,22 @@ export async function runAgentReopenCoordinator(command, currentSocketPath) {
   if (!session) fail(2, "noCoordinatorSession", `${program} has no coordinator session to resume; start a new coordinator instead.`, { sessions: sessions.length });
   if (params["dry-run"]) return { id: requestID("cli"), ok: true, result: { program, step: "resume", agent: session.agent, session: session.session, dryRun: true } };
   const invocation = agentResumeInvocation(session.agent, resumeTarget(session), {});
+  // A coordinator's session line names no folder: its project's is where it works, never the
+  // folder of whichever pane it opens beside.
+  const folder = programMeta(program)?.folder;
+  const cwd = session.cwd || (typeof folder === "string" && folder ? folder : undefined);
   const spawned = await runAgentSpawn({
     prompt: "",
-    params: { ...params, "no-parent": true, "launch-command": invocation.argv.map(shellQuote).join(" "), cwd: session.cwd },
-    respawn: { cwd: session.cwd, resume: { argv: invocation.argv, agent: normalizeAgentName(session.agent) } },
+    params: { ...params, "no-parent": true, "launch-command": invocation.argv.map(shellQuote).join(" "), cwd },
+    respawn: { cwd, resume: { argv: invocation.argv, agent: normalizeAgentName(session.agent) } },
   }, currentSocketPath);
   const newPane = spawned.result?.newPane;
   if (!newPane) return spawned;
+  // Beside its project's Threads tab it stands on the left, as New Project made it.
+  const beside = typeof params.pane === "string" ? params.pane.replace(/^local:/, "") : undefined;
+  if (beside && threadsFolder(tmuxPaneOption(beside, "@agents_view")) === folder && folder) {
+    runTMuxRequired(["swap-pane", "-d", "-s", newPane.replace(/^local:/, ""), "-t", beside]);
+  }
   const promoted = await runAgentPromote({ params: { pane: newPane, program, restore: true } });
   return { id: requestID("cli"), ok: true, result: { program, step: "resume", pane: newPane, agent: session.agent, session: session.session, promoted: promoted.result } };
 }
