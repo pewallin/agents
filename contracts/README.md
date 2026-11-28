@@ -9,6 +9,7 @@ Schema and an example here:
 | `agents ls --json --no-interactive` | `ls.schema.json` | `AgentsListInventoryParser` |
 | `agents done list\|record\|update --json` | `done.schema.json` | `AgentRecentDoneProjection` |
 | `agents history --json` | `history.schema.json` | `AgentSessionHistoryParser` |
+| `agents history --folders --json` | `history-folders.schema.json` | `AgentHistoryFolders` |
 
 The same folder is in the app repository (pewallin/agents-next, `contracts/`) and must stay
 identical: a release of the app refuses to bundle a CLI whose `contracts/` differs.

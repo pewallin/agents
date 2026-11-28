@@ -12,6 +12,7 @@ import { appendRuntimeFocusRequest, appendRuntimeStateEvent } from "./runtime-ev
 import { listDoneProjection, recordDoneEvent, updateDoneProjection } from "./done.js";
 import { reportState } from "./state.js";
 import { getSessionHistory, scan } from "./scanner.js";
+import { getHistoryFolders } from "./history-folders.js";
 
 // tmux, ps and git answer from the test.
 vi.mock(import("./shell.js"), async (importOriginal) => ({
@@ -122,8 +123,8 @@ const contracts = readdirSync(contractsDir)
   .map((entry) => entry.replace(/\.schema\.json$/, ""));
 
 describe("contracts", () => {
-  it("has the four the app reads", () => {
-    expect(contracts.sort()).toEqual(["done", "history", "ls", "runtime-state-event"]);
+  it("has the five the app reads", () => {
+    expect(contracts.sort()).toEqual(["done", "history", "history-folders", "ls", "runtime-state-event"]);
   });
 
   for (const name of contracts) {
@@ -272,5 +273,6 @@ describe("what the CLI writes fits the contracts", () => {
     expect(groups).toHaveLength(1);
     expect(groups[0].sessions.map((session) => session.sessionId)).toEqual(["conversation-1"]);
     expectValid(groups, readSchema("history"));
+    expectValid(getHistoryFolders(5), readSchema("history-folders"));
   });
 });

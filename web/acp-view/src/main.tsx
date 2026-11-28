@@ -1290,6 +1290,23 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
     window.addEventListener(PAGE_EVENTS.quote, onQuote);
     return () => window.removeEventListener(PAGE_EVENTS.quote, onQuote);
   }, []);
+  // Welcome's start prompt, from the app: in the field, not sent, with the caret at its end.
+  useEffect(() => {
+    definePageEntry(PAGE_ENTRIES.setDraft, (text: unknown) => {
+      const element = input.current;
+      if (typeof text !== "string" || !element) return false;
+      if (element.value) return true;
+      setDraft(text);
+      setCaret(text.length);
+      session.wake();
+      requestAnimationFrame(() => {
+        element.focus();
+        element.setSelectionRange(element.value.length, element.value.length);
+      });
+      return true;
+    });
+    return () => definePageEntry(PAGE_ENTRIES.setDraft, undefined);
+  }, [session]);
   const dictation = useAppDictation((text) => {
     setDraft((current) => withDictation(current, text));
     requestAnimationFrame(() => {

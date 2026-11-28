@@ -836,8 +836,15 @@ program
   .option("--pane <id>", "tmux pane ID to query")
   .option("--cwd <path>", "Workspace path to query (defaults to live agents, then current directory)")
   .option("--limit <n>", "Maximum sessions per agent/cwd", (value) => parseInt(value, 10), 5)
+  .option("--folders", "List the folders of the latest conversations instead, newest first")
   .option("--json", "Output as JSON")
-  .action((opts) => {
+  .action(async (opts) => {
+    if (opts.folders) {
+      const { getHistoryFolders } = await import("./history-folders.js");
+      const folders = getHistoryFolders(opts.limit);
+      console.log(opts.json ? JSON.stringify(folders, null, 2) : folders.map((entry) => `${entry.agent}  ${entry.folder}`).join("\n"));
+      return;
+    }
     const groups = getSessionHistory({ agent: opts.agent, pane: opts.pane, cwd: opts.cwd, limit: opts.limit });
     // With a pane: each session another pane has open says where (openIn), to go there instead.
     if (opts.pane) markOpenElsewhere(groups, scan());

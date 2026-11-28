@@ -120,7 +120,8 @@ function getClaudeRenamedTitle(cwdRaw?: string, externalSessionId?: string): str
   }
 }
 
-function codexStateDbPath(): string | undefined {
+/** Codex's own database of its threads. */
+export function codexStateDbPath(): string | undefined {
   if (codexStateDbPathCache !== undefined) return codexStateDbPathCache || undefined;
 
   const codexDir = join(homedir(), ".codex");

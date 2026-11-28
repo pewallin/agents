@@ -537,6 +537,11 @@ hour, with tokens from Claude Code's transcripts, credits from Kiro's per-turn f
 where the agent reports it. A coordinator in its terminal (no ACP view) has no session log and is
 not counted.
 
+A prompt put in the field by the app (bridge version 9): `__agentsNextSetDraft(text)` puts text in
+the prompt field without sending it, with the caret at its end, and returns true once the field is
+there. The app calls it until it does (Welcome's "Ask Claude to set up the app"). Text the user
+typed first stays, and then nothing is added.
+
 A coordinator reopened (2026-11-27, Peter: "the coordinator thread must be persistent, closable
 and reopenable like a worker's"): `agent reopen --coordinator --program <dir> [--pane <ref>]`
 resumes the program's latest coordinator session whose transcript is on disk in a new pane and

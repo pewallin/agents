@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "agents history --folders --json",
+  "description": "The folders of the agents' latest conversations, newest first, one row per folder (getHistoryFolders() in src/history-folders.ts). Agents Next's Welcome page lists them.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["folder", "agent", "updatedAt"],
+    "properties": {
+      "folder": { "type": "string" },
+      "agent": { "type": "string" },
+      "updatedAt": { "type": "integer" }
+    }
+  }
+}
