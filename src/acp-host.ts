@@ -1936,7 +1936,8 @@ function handleHttp(
     "Referrer-Policy": "no-referrer",
     ...(isAsset ? {} : {
       // Thumbnails come from Agents Next (QLThumbnailGenerator) through its own scheme.
-      "Content-Security-Policy": "default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data: agents-next-thumbnail:; frame-ancestors 'none'",
+      // The specimen page shows its frames in frames of its own (C6); nothing else is framed.
+      "Content-Security-Policy": `default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data: agents-next-thumbnail:; frame-ancestors ${url.pathname === "/specimen" ? "'self'" : "'none'"}`,
     }),
   });
   if (request.method === "HEAD") { response.end(); return; }

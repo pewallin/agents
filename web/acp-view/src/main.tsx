@@ -2767,8 +2767,12 @@ function ProposedCloseCard() {
   const thread = useOwnThread((state) => state.thread);
   const settled = useOwnThread((state) => state.settled);
   const [pending, setPending] = useState(false);
+  // At most one card asks something of you (C1): a question waiting, its own or its terminal's,
+  // goes before a proposed close, which shows once it is answered.
+  const asked = useSession((state) => state.permissions.length > 0);
+  const terminalAsks = useTerminalAsk((state) => state.question !== null && state.shown > 0);
   const proposed = PAGE_OPTIONS.threadPresentation ? shownProposal(thread, settled) : null;
-  if (!proposed) return null;
+  if (!proposed || asked || terminalAsks) return null;
   const act = (action: "close" | "keep-open") => {
     const app = appHandler(APP_HANDLERS.threadAction);
     if (!app) return;
@@ -3151,6 +3155,156 @@ function BeadPage({ id }: { id: string }) {
   );
 }
 
+/** The specimen page (C6): every block of a project's pages in its states, drawn by the same
+ *  components the pages use, as the test picture. /specimen shows each page as a frame, light and
+ *  dark, wide and narrow, open and folded; /specimen?frame=<coordinator|thread|threads> draws one. */
+const specimenFrame = location.pathname === "/specimen" ? new URLSearchParams(location.search).get("frame") ?? "" : null;
+
+const SPECIMEN_CWD = "/code/product";
+/** Ten minutes ago: the working turn's clock counts from now. */
+const SPECIMEN_AT = Date.now() - 600_000;
+
+function specimenTurn(id: string, user: string | null, answer: string | null, times: { from: number; to?: number }, changes: FileChange[] = []): Turn {
+  return {
+    id,
+    user: user === null ? undefined : { type: "user", id: `${id}-u`, text: user, attachments: [], at: times.from },
+    steps: [],
+    answer: answer === null ? [] : [{ type: "agent", id: `${id}-a`, text: answer }],
+    changes,
+    startedAt: times.from,
+    endedAt: times.to,
+  };
+}
+
+function specimenAgo(minutes: number): string {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+function specimenChange(path: string, added: number, removed: number): FileChange {
+  return { path: `${SPECIMEN_CWD}/${path}`, added, removed, edits: [] };
+}
+
+const SPECIMEN_THREADS = [
+  { pane: "%5", task: "wi-01", threadTitle: "Build WI-01 Durable Task Scheduler", threadState: "done", status: "idle" },
+  { pane: "%6", task: "wi-03", threadTitle: "Build WI-03 service skeleton", threadState: "needs-you", status: "question" },
+  { pane: "%7", task: "wi-04", threadTitle: "Wire the PROD deploy job", threadState: "working", status: "working" },
+];
+
+const SPECIMEN_SESSION = { answerPermission: () => {} } as unknown as AcpSession;
+
+function SpecimenConversation({ turns, working, children }: { turns: Turn[]; working: boolean; children?: ReactNode }) {
+  const detail = useMemo(() => ({ level: "results" as DetailLevel, openOutput: () => {} }), []);
+  return (
+    <DetailContext.Provider value={detail}>
+      <div className="view" data-acp-ready="true">
+        <div className="main">
+          <PageLine />
+          <div className="scroll-wrap"><div className="scroll"><div className="col">
+            <ThreadBrief />
+            {turns.map((turn, index) => (
+              <TurnView key={turn.id} turn={turn} last={index === turns.length - 1} working={working && index === turns.length - 1} cwd={SPECIMEN_CWD} />
+            ))}
+            {children}
+          </div></div></div>
+        </div>
+      </div>
+    </DetailContext.Provider>
+  );
+}
+
+function SpecimenFrame({ frame }: { frame: string }) {
+  const params = new URLSearchParams(location.search);
+  useState(() => {
+    usePageFold.setState({ folded: params.get("folded") === "1" });
+    const threads = SPECIMEN_THREADS.map(({ task, threadTitle, threadState, pane }) => ({ task, title: threadTitle, threadState, pane }));
+    if (frame === "thread") {
+      useCoordination.setState({ role: "worker", task: "wi-03", threadTitle: "Build WI-03 service skeleton", programName: "Product domain", coordinator: { pane: "%2", task: undefined, title: "Product domain", status: "idle" }, workers: [], threads }, true);
+      useOwnThread.setState({
+        thread: {
+          task: "wi-03", program: "/p/product", title: "Build WI-03 service skeleton",
+          brief: "Build the item-creation service skeleton for WI-03.\n\nIt deploys to TEST and PROD with the pipeline in `deploy.yml`, and its README says how to run it.\n\nReport when the PROD job is approved.",
+          proposedClose: { why: "The skeleton is merged and the PROD job ran.", at: "2026-11-28T15:40:00Z" },
+        },
+        settled: null,
+      });
+    } else if (frame === "threads") {
+      useThreadsList.setState({ fromApp: true, list: { program: "/p/product", name: "Product domain", threads: [
+        { task: "wi-03", title: "Build WI-03 service skeleton", mark: "waits", line: "Merge item-creation-service #3 and approve the PROD job.", at: specimenAgo(25), pane: "%6", place: "here" },
+        { task: "wi-04", title: "Wire the PROD deploy job", mark: "working", line: "Editing deploy.yml.", at: specimenAgo(3), pane: "%7", place: "Review" },
+        { task: "wi-05", title: "Write the runbook", mark: "idle", line: "Write the runbook for the scheduler's on-call.", at: specimenAgo(90) },
+        { task: "wi-01", title: "Build WI-01 Durable Task Scheduler", mark: "resolved", line: "DTS is private with two task hubs.", at: specimenAgo(8) },
+      ] } });
+    } else {
+      useCoordination.setState({ role: "coordinator", programName: "Product domain", workers: SPECIMEN_THREADS, threads }, true);
+    }
+    return true;
+  });
+  if (frame === "threads") return <ThreadsPage program="/p/product" folder="" />;
+  if (frame === "thread") {
+    const turns = [
+      specimenTurn("t1", null, "The skeleton builds and its tests pass. I opened [item-creation-service #3](https://example.com/mr/3) and started the TEST deploy.", { from: SPECIMEN_AT - 300_000, to: SPECIMEN_AT - 120_000 }, [specimenChange("deploy.yml", 12, 2), specimenChange("src/main.ts", 48, 0)]),
+      specimenTurn("t2", "Also add a health check.", "Writing the health check now, then the README", { from: Date.now() - 20_000 }),
+    ];
+    // One card at a time (C1): the narrow frame shows its terminal's question, the wide one a
+    // proposed close.
+    return (
+      <SpecimenConversation turns={turns} working>
+        {params.get("card") === "terminal"
+          ? <TerminalQuestion agentName="Claude" lines={["Do you trust the files in this folder?", "❯ 1. Yes, proceed", "  2. No, exit"]} />
+          : <ProposedCloseCard />}
+      </SpecimenConversation>
+    );
+  }
+  const permission: PermissionRequest = {
+    id: "p1",
+    toolCall: { toolCallId: "c1", title: "git push origin main", kind: "execute", rawInput: { command: "git push origin main" } },
+    options: [
+      { optionId: "once", name: "Yes", kind: "allow_once" },
+      { optionId: "always", name: "Yes, and don't ask again", kind: "allow_always" },
+      { optionId: "no", name: "No, and tell Claude what to do instead", kind: "reject_once" },
+    ],
+  };
+  const turns = [
+    specimenTurn("c1", '<agents-event kind="wake" thread="wi-01" from="agents" words="data">Worker wi-01 is done · read /p/product/messages/1.md</agents-event>',
+      "I checked it against its brief: DTS is private with two task hubs, and the app runs as a function app. It is ready for you to close.",
+      { from: SPECIMEN_AT - 28_000, to: SPECIMEN_AT }, [specimenChange("deploy.yml", 12, 2), specimenChange("product/MEMORY.md", 2, 1)]),
+    specimenTurn("c2", "Can WI-03 deploy now?", "Not yet. Worker wi-03 waits for two things from you: merge item-creation-service #3 and approve the PROD job in run 45993920777.", { from: SPECIMEN_AT + 114_000, to: SPECIMEN_AT + 120_000 }),
+    specimenTurn("c3", "Push the fix.", null, { from: Date.now() - 12_000 }),
+  ];
+  return (
+    <SpecimenConversation turns={turns} working>
+      <Ask request={permission} agentName="Claude" session={SPECIMEN_SESSION} focused cwd={SPECIMEN_CWD} />
+    </SpecimenConversation>
+  );
+}
+
+function SpecimenPage() {
+  useEffect(() => { document.title = "Specimen"; }, []);
+  if (specimenFrame) return <SpecimenFrame frame={specimenFrame} />;
+  const frames: Array<{ frame: string; width: number; folded?: boolean; extra?: string; label: string }> = [
+    { frame: "coordinator", width: 620, label: "Coordinator, working, asking a permission" },
+    { frame: "coordinator", width: 360, folded: true, label: "Coordinator, narrow and folded" },
+    { frame: "thread", width: 620, label: "Thread, working, with a proposed close" },
+    { frame: "thread", width: 360, folded: true, extra: "&card=terminal", label: "Thread, narrow and folded, its terminal asking" },
+    { frame: "threads", width: 620, label: "Threads" },
+  ];
+  return (
+    <div className="specimen">
+      {(["light", "dark"] as const).map((theme) => (
+        <section key={theme} className={`specimen-row ${theme}`}>
+          {frames.map(({ frame, width, folded, extra, label }) => (
+            <figure key={`${frame}-${width}`} style={{ width }}>
+              <figcaption>{label} · {theme}</figcaption>
+              <iframe title={`${label}, ${theme}`} width={width} height={720}
+                src={`/specimen?frame=${frame}&theme=${theme}&presentation=thread${folded ? "&folded=1" : ""}${extra ?? ""}`} />
+            </figure>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function App() {
   const [info, setInfo] = useState<HostInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -3171,6 +3325,8 @@ function App() {
       .then((value: HostInfo) => { mark("info"); setInfo(value); })
       .catch((reason: Error) => setError(reason.message));
   }, []);
+  // The specimen draws from data of its own: it needs no host.
+  if (specimenFrame !== null) return <SpecimenPage />;
   if (!token) return <Notice>The page needs the pane's token. Open it from Agents Next.</Notice>;
   if (reviewId) return <ReviewPage id={reviewId} />;
   if (beadId) return <BeadPage id={beadId} />;
