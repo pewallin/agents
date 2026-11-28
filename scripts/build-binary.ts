@@ -51,7 +51,12 @@ const outdir = resolve(option("--outdir") ?? join(ROOT, "dist-bin"));
 execFileSync("npm", ["run", "-s", "build:web"], { cwd: ROOT, stdio: "inherit" });
 const ACP_VIEW = join(ROOT, "dist-web", "acp-view");
 
-const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8")).version as string;
+const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"));
+const version = manifest.version as string;
+// Claude's ACP adapter is installed from npm on first use, not bundled (src/claude-acp-adapter.ts):
+// the binary only learns which exact version to install.
+const claudeAcpVersion = manifest.dependencies["@agentclientprotocol/claude-agent-acp"] as string;
+if (!/^\d+\.\d+\.\d+$/.test(claudeAcpVersion)) throw new Error(`pin @agentclientprotocol/claude-agent-acp to an exact version, not ${claudeAcpVersion}`);
 const dirty = git("status", "--porcelain", "--", "src", "extensions", "web", "package.json", "package-lock.json") !== "";
 const gitCommit = git("rev-parse", "HEAD");
 
@@ -67,6 +72,7 @@ for (const target of targets) {
     minify: true,
     define: {
       AGENTS_BUILD_INFO: JSON.stringify(JSON.stringify(info)),
+      AGENTS_CLAUDE_ACP_VERSION: JSON.stringify(claudeAcpVersion),
       // React's production build: faster, and no development warnings in `agents ls`.
       "process.env.NODE_ENV": JSON.stringify("production"),
     },

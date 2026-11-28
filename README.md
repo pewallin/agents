@@ -35,7 +35,7 @@ For remote hosts, see [Remote hosts](#remote-hosts).
 
 | Agent | `agents setup` installs | ACP view |
 | --- | --- | --- |
-| Claude Code | hooks in `~/.claude/settings.json` | hand-off, bundled `claude-agent-acp` |
+| Claude Code | hooks in `~/.claude/settings.json` | hand-off, `claude-agent-acp` (downloaded from npm the first time the Claude ACP view opens) |
 | Codex | `~/.codex/hooks.json`, `[features] hooks = true` in `config.toml` | live, bundled `codex-acp` on the pane's app-server |
 | Copilot CLI | extension in `~/.copilot/extensions/agents-reporting/` | hand-off, Copilot's ACP mode (needs a version with `session/load`) |
 | Pi | extension in `~/.pi/agent/extensions/agents-reporting/` | hand-off, `pi-acp` from PATH or npx |

@@ -512,10 +512,17 @@ export async function runCodexAcpAgent(): Promise<never> {
   return await new Promise<never>(() => {});
 }
 
-/** claude-agent-acp, bundled likewise; CLAUDE_CODE_EXECUTABLE names the Claude Code it drives. */
+/** claude-agent-acp, installed on first use (claude-acp-adapter.ts); CLAUDE_CODE_EXECUTABLE names
+ *  the Claude Code it drives. */
 export async function runClaudeAcpAgent(): Promise<never> {
   process.argv = [process.argv[0], process.argv[1]];
-  await import("@agentclientprotocol/claude-agent-acp/dist/index.js");
+  const { loadClaudeAcpAdapter } = await import("./claude-acp-adapter.js");
+  try {
+    await loadClaudeAcpAdapter();
+  } catch (error) {
+    process.stderr.write(`agents claude-acp: ${(error as Error).message}\n`);
+    process.exit(1);
+  }
   return await new Promise<never>(() => {});
 }
 
