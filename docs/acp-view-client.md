@@ -485,6 +485,20 @@ tab "<project> › Threads", a coordinator's "<project> · 8 threads · Notes". 
 `agents-thread:` (the app selects the project's one Threads tab, and opens it beside only when
 there is none), and Notes `agents-notes:` (the project's MEMORY.md, beside).
 
+## The specimen page (C6, 2026-11-28)
+
+`http://127.0.0.1:<any view host's port>/specimen` draws a project's pages from data of its own,
+with the components the pages use: the coordinator's page (an event line, a turn with its changes
+row and footer, your message, a working turn, a permission card), a thread's page (top line, brief,
+a proposed close or its terminal's question) and the Threads list, each light and dark, wide and
+narrow, open and folded. It needs no token. `/specimen?frame=coordinator|thread|threads&theme=…`
+draws one frame; the page itself frames them (the host lets only `/specimen` be framed, by itself).
+Change a block and look here before a release.
+
+A turn's work line, changes and time come back when a page opens again: `GET /api/turn-times?session=`
+reads them from the session log (when each prompt's turn began and ended, and its edits' diffs), and
+the page lines them up with the replayed turns from the end.
+
 ## Thread links (2026-11-27)
 
 Where a click on a worker or a thread goes (the design thread's "Thread links" page, L1 to L11,
