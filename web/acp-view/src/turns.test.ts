@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, changesOf, keepUnchanged, withoutSteeringNotes, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, changesOf, keepUnchanged, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -318,3 +318,16 @@ describe("keepUnchanged", () => {
   });
 });
 
+
+describe("withTurnTimes", () => {
+  it("gives replayed turns the times the log has, lined up from the end", () => {
+    const turns = [{ id: "a", changes: [] }, { id: "b", changes: [] }, { id: "c", startedAt: 50, endedAt: 60, changes: [] }] as Array<{ id: string; startedAt?: number; endedAt?: number; changes: FileChange[] }>;
+    const shown = withTurnTimes(turns, [{ startedAt: 30 }, { startedAt: 40, endedAt: 45 }]);
+    // The first is older than the log; the second the log never saw end; the last keeps its own.
+    expect(shown).toEqual(turns);
+    const timed = withTurnTimes([{ id: "a", changes: [] }, { id: "b", changes: [] }] as Array<{ id: string; startedAt?: number; endedAt?: number; changes: FileChange[] }>,
+      [{ startedAt: 1, endedAt: 2 }, { startedAt: 3, endedAt: 9, diffs: [{ path: "/a.md", oldText: "x\n", newText: "y\nz\n" }] }]);
+    expect(timed[0]).toEqual({ id: "a", startedAt: 1, endedAt: 2, changes: [] });
+    expect(timed[1].changes).toEqual([{ path: "/a.md", added: 2, removed: 1, edits: [{ oldText: "x\n", newText: "y\nz\n" }] }]);
+  });
+});

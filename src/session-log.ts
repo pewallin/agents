@@ -220,6 +220,37 @@ export function readSessionLog(sessionId: string, options: { after?: number; roo
   return { session: sessionId, ...found, lines: parseSessionLog(text, options.after) };
 }
 
+/** When each prompt's turn began and ended, oldest first, from a session's log: a view's history
+ *  replayed through its harness has no times, so a page opened again takes them from here (C5).
+ *  A steered prompt belongs to the turn it went into; a turn still under way has no end. */
+export interface LoggedTurn {
+  startedAt: number;
+  endedAt?: number;
+  /** The file edits its tool calls made, as their diffs: what the turn changed. */
+  diffs?: Array<{ path: string; oldText: string | null; newText: string }>;
+}
+
+export function turnTimes(lines: SessionLogLine[]): LoggedTurn[] {
+  const turns: LoggedTurn[] = [];
+  for (const line of lines) {
+    const at = Date.parse(line.at);
+    if (!Number.isFinite(at)) continue;
+    if (line.kind === "user" && line.steered !== true) turns.push({ startedAt: at });
+    else if (line.kind === "turnEnd") {
+      const open = turns.at(-1);
+      if (open && open.endedAt === undefined) open.endedAt = at;
+    } else if (line.kind === "tool" && Array.isArray(line.content)) {
+      const open = turns.at(-1);
+      if (!open || open.endedAt !== undefined) continue;
+      for (const entry of line.content as Array<Record<string, unknown>>) {
+        if (entry?.type !== "diff" || typeof entry.path !== "string" || typeof entry.newText !== "string") continue;
+        (open.diffs ??= []).push({ path: entry.path, oldText: typeof entry.oldText === "string" ? entry.oldText : null, newText: entry.newText });
+      }
+    }
+  }
+  return turns;
+}
+
 /** The sessions a session goes on from, oldest first, ending with it: each log's start line
  *  names the one before it (`previous`). A session with no log ends the chain. */
 export function sessionLogChain(sessionId: string, root = sessionLogsRoot()): string[] {

@@ -28,7 +28,7 @@ import { TerminalReader } from "./terminal-question.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
-import { markSessionLogInTui, sessionLogChain, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
+import { markSessionLogInTui, sessionLogChain, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
 import { changesSince, commitChanges, commitInfo, gitCommandSummary, IMAGE_EXTENSIONS, insideAllowed, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
 
@@ -688,6 +688,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       terminal: options.handoff?.inView() ? undefined : terminal,
       ownThread: options.ownThread,
       coordinatorProgram: options.coordinatorProgram,
+      sessionLogRoot: options.sessionLog?.root,
+      sessionLogs: Boolean(options.sessionLog),
       log,
     })) return;
     handleHttp(request, response, {
@@ -1438,6 +1440,9 @@ function handleBridge(
     ownThread?: () => { program: string; task: string } | undefined;
     /** The program the pane coordinates, for its edited answers (GET /api/edits). */
     coordinatorProgram?: () => string | undefined;
+    /** Where the session logs are, for a page's turn times (GET /api/turn-times). */
+    sessionLogRoot?: string;
+    sessionLogs: boolean;
     log: (message: string) => void;
   },
 ): boolean {
@@ -1446,7 +1451,7 @@ function handleBridge(
   const ours = path === "/api/events" || path === "/api/panes" || path.startsWith("/api/panes/")
     || path === "/api/review" || path.startsWith("/api/review/") || path === "/api/open-review"
     || path === "/api/session/first-turn" || path === "/api/steer" || path === "/api/queue" || path.startsWith("/api/queue/")
-    || path === "/api/history" || path === "/api/terminal-question" || path === "/api/thread" || path === "/api/edits" || path === "/api/threads"
+    || path === "/api/history" || path === "/api/terminal-question" || path === "/api/thread" || path === "/api/edits" || path === "/api/threads" || path === "/api/turn-times"
     || PEEK_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
   if (!ours) return false;
   if (!authorized(request, context.token, url)) {
@@ -1545,6 +1550,14 @@ function handleBridge(
     const own = coordinated ? undefined : context.ownThread?.();
     const edits = coordinated ? readAnswerEdits(coordinated) : own ? readAnswerEdits(own.program, own.task) : [];
     sendJson(response, 200, { follows: Boolean(coordinated || own), role: coordinated ? "coordinator" : own ? "worker" : null, edits: shownEdits(edits) });
+    return true;
+  }
+  // When each turn of a session began and ended, from its log: a page opened again shows its
+  // turns' work line and time as they were (C5), which the harness's replay does not carry.
+  if (path === "/api/turn-times" && request.method === "GET") {
+    const session = url.searchParams.get("session") ?? "";
+    const found = context.sessionLogs && session ? readSessionLog(session, { root: context.sessionLogRoot }) : undefined;
+    sendJson(response, 200, { turns: found ? turnTimes(found.lines) : [] });
     return true;
   }
   if (path === "/api/thread" && request.method === "GET") {

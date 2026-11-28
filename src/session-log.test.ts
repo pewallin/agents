@@ -10,6 +10,7 @@ import {
   sessionLogFilesDir,
   sessionLogPath,
   sessionLogText,
+  turnTimes,
   SessionLogTap,
   TOOL_OUTPUT_LINES,
 } from "./session-log.js";
@@ -185,5 +186,22 @@ describe("session log", () => {
     const tap = new SessionLogTap({ harness: "claude", root });
     tap.clientLine("v", request(1, "session/load", { sessionId: "../../etc", cwd: "/w" }));
     expect(existsSync(join(root, "claude")) ? readdirSync(join(root, "claude")) : []).toEqual([]);
+  });
+});
+
+describe("turnTimes", () => {
+  it("gives each prompt's turn its start and end, a steered prompt joining the turn it went into", () => {
+    const line = (n: number, at: string, kind: string, extra: Record<string, unknown> = {}) => ({ v: 1, n, at, kind, ...extra }) as never;
+    expect(turnTimes([
+      line(0, "2026-11-28T10:00:00.000Z", "start"),
+      line(1, "2026-11-28T10:00:01.000Z", "user"),
+      line(2, "2026-11-28T10:00:05.000Z", "user", { steered: true }),
+      line(2, "2026-11-28T10:00:06.000Z", "tool", { content: [{ type: "diff", path: "/a.md", oldText: "x\n", newText: "y\n" }, { type: "content", content: { type: "text", text: "ok" } }] }),
+      line(3, "2026-11-28T10:00:31.000Z", "turnEnd"),
+      line(4, "2026-11-28T10:05:00.000Z", "user"),
+    ])).toEqual([
+      { startedAt: Date.parse("2026-11-28T10:00:01.000Z"), endedAt: Date.parse("2026-11-28T10:00:31.000Z"), diffs: [{ path: "/a.md", oldText: "x\n", newText: "y\n" }] },
+      { startedAt: Date.parse("2026-11-28T10:05:00.000Z") },
+    ]);
   });
 });

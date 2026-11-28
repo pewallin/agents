@@ -17,7 +17,7 @@ import { errorDetail } from "./errors";
 import { attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
-import { buildTurns, changesOf, keepUnchanged, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, changesOf, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
@@ -750,12 +750,8 @@ function ChangesAndFooter({ turn, cwd, added, removed, live }: { turn: ShownTurn
       {changes.length > 0 && (
         <div className="receipt changes-row">
           <span className="delta">{changes.length === 1 ? "1 file" : `${changes.length} files`} <span className="add">+{added}</span> <span className="del">−{removed}</span></span>
-          {changes.map((change) => (
-            <span key={change.path} className="changed-file">
-              <Chip target={fileTarget(change.path, shortPath(change.path, cwd))} />
-              <span className="delta"><span className="add">+{change.added}</span> <span className="del">−{change.removed}</span></span>
-            </span>
-          ))}
+          {/* Each file's chip carries its own counts, which open its changes. */}
+          {changes.map((change) => <Chip key={change.path} target={fileTarget(change.path, shortPath(change.path, cwd))} />)}
         </div>
       )}
       {/* A turn replayed from the session's history has no time: "Done". */}
@@ -2082,9 +2078,11 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     lastBuilt.current = built;
     return built;
   }, [items, toolCalls]);
+  const turnTimes = useTurnTimes(working);
   const gitTurns = useGitTurns(working, builtTurns.length);
   const merged = useRef(new WeakMap<Turn, { git: unknown; turn: Turn }>());
-  const gitMerged = useMemo(() => builtTurns.map((turn, index) => {
+  const timedTurns = useMemo(() => withTurnTimes(builtTurns, turnTimes), [builtTurns, turnTimes]);
+  const gitMerged = useMemo(() => timedTurns.map((turn, index) => {
     const git = gitTurns[index];
     if (!git) return turn;
     const known = merged.current.get(turn);
@@ -2092,7 +2090,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     const withGit = { ...turn, changes: mergeChanges(turn.changes, git.files, { from: git.from, to: git.to }) };
     merged.current.set(turn, { git, turn: withGit });
     return withGit;
-  }), [builtTurns, gitTurns]);
+  }), [timedTurns, gitTurns]);
   // An answer its agent edited shows its new text in place, on a thread page or a coordinator's
   // conversation (a turn that did not change stays the object it was).
   const edits = useAnswerEdits((state) => (showsEdits(PAGE_OPTIONS.threadPresentation, state.role) ? state.edits : NO_EDITS));
@@ -2319,6 +2317,27 @@ function nearFolders(): string[] {
 /** Each turn's changes as git sees them: a snapshot of the working tree when the agent starts
  *  working, compared with the tree when it stops (the host writes both with a temporary index).
  *  Keyed by the turn's place in the conversation. Outside a git repository there are none. */
+/** When the session's turns began and ended, from its log (C5): asked when the page opens and
+ *  each time a turn ends, so turns replayed from its history keep their work line and time. */
+function useTurnTimes(working: boolean): TurnTimes {
+  const [times, setTimes] = useState<TurnTimes>(NO_TURN_TIMES);
+  useEffect(() => {
+    if (!token || working) return;
+    let current = true;
+    // The session the page opened (a page of the pane's "current" one learns which when it loads).
+    const id = loadedSessionId ?? (sessionId !== "current" ? sessionId : null);
+    if (!id) return;
+    hostJson<{ turns?: TurnTimes }>(`/api/turn-times?session=${encodeURIComponent(id)}`)
+      .then((value) => { if (current && Array.isArray(value.turns) && value.turns.length > 0) setTimes(value.turns); }, () => undefined);
+    return () => { current = false; };
+  }, [working]);
+  return times;
+}
+
+const NO_TURN_TIMES: TurnTimes = [];
+/** The session the page opened, once it has. */
+let loadedSessionId: string | null = null;
+
 function useGitTurns(working: boolean, turnCount: number): Record<number, { from: string; to: string; files: GitChange[] }> {
   const [byTurn, setByTurn] = useState<Record<number, { from: string; to: string; files: GitChange[] }>>({});
   const start = useRef<Promise<string | null> | null>(null);
@@ -2860,6 +2879,7 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
       .then(([loadedSession]) => preparedResults().then(() => [loadedSession] as const))
       .then(([loadedSession]) => {
         if (cancelled) return;
+        loadedSessionId = loadedSession.sessionId;
         // A reload opens the session the view started.
         if (!sessionId) history.replaceState(null, "", `/thread/${encodeURIComponent(loadedSession.sessionId)}${location.search}${location.hash}`);
         mark("loaded");

@@ -672,7 +672,6 @@ th, td { overflow-wrap: break-word; }
 .receipt .more { color: var(--dim); }
 /* A project's page: what changed is its own row above the footer, each file with its counts (C1). */
 .receipt.changes-row { margin-bottom: 4px; }
-.receipt .changed-file { display: inline-flex; align-items: center; gap: 5px; }
 /* A quiet button in a row of the conversation (a proposed close, Go to pane). */
 .pbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--radius-sm); background: var(--tint); color: var(--fg); font-size: calc(var(--fs) - 1.5px); }
 .pbtn:hover { background: var(--tint2); }

@@ -453,3 +453,25 @@ export function duration(ms: number): string {
   const rest = seconds % 60;
   return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
+
+/** When the session's log says each turn began and ended (the host's /api/turn-times), oldest
+ *  first. */
+export type TurnTimes = Array<{ startedAt: number; endedAt?: number; diffs?: Array<{ path: string; oldText: string | null; newText: string }> }>;
+
+/** Turns replayed from a session's history have no times; the log has them (C5): a page opened
+ *  again shows each turn's work line and time as it did live. The log and the replay are lined
+ *  up from their ends (the log can begin later than the session), and only a turn the log saw
+ *  end gets its times; a turn that has its own keeps them. */
+export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "changes">>(turns: T[], times: TurnTimes): T[] {
+  if (times.length === 0) return turns;
+  const offset = turns.length - times.length;
+  return turns.map((turn, index) => {
+    const time = times[index - offset];
+    if (!time || time.endedAt === undefined || turn.startedAt !== undefined || turn.endedAt !== undefined) return turn;
+    // What it changed too, when the replay left its edits out (the log keeps each diff whole).
+    const changes = turn.changes.length === 0 && time.diffs?.length
+      ? changesOf([{ content: time.diffs.map((diff) => ({ type: "diff" as const, ...diff })) } as unknown as ToolCall])
+      : turn.changes;
+    return { ...turn, startedAt: time.startedAt, endedAt: time.endedAt, changes };
+  });
+}
