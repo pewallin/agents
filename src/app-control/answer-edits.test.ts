@@ -112,6 +112,8 @@ describe("agents learn that they may edit (prompts only name the tool)", () => {
     expect(text).toContain("## Editing an answer");
     expect(text).toContain("agents-app-control agent edit");
     expect(text).toMatch(/A new result or question\s+still goes in a new answer/);
+    expect(text).toMatch(/When an earlier answer of yours\s+turns out wrong, correct that answer too/);
+    expect(text).toMatch(/only when it matters for the result/);
     expect(MCP_TOOLS.map((tool) => tool.name)).toContain("edit");
     expect(mcpArguments("edit", { text: "Ny text", match: "login" })).toEqual({ argv: ["agent", "edit", "Ny text", "--match", "login"] });
     expect(mcpArguments("edit", { text: "Ny text", turn: -2 })).toEqual({ argv: ["agent", "edit", "Ny text", "--turn", "-2"] });
