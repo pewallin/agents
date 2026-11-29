@@ -309,9 +309,9 @@ function moveToWindowOfItsOwn(pane, name) {
   const id = pane.replace(/^local:/, "");
   const panes = (runTMux(["list-panes", "-t", id, "-F", "#{pane_id}"]) || "").split(/\r?\n/).filter(Boolean);
   if (panes.length < 2) return;
-  // Into its own session: without one tmux picks the app's control session, which the app clears.
+  // After the last window of its own session: without one tmux picks the app's control session, which the app clears.
   const session = ordinarySession(runTMux(["list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{@agents_parked}"]), id);
-  if (session) runTMux(["break-pane", "-d", "-s", id, "-t", `=${session}:`, "-n", name]);
+  if (session) runTMux(["break-pane", "-a", "-d", "-s", id, "-t", `=${session}:{end}`, "-n", name]);
 }
 
 export async function runAgentReopenCoordinator(command, currentSocketPath) {
