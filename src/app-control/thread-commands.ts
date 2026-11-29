@@ -298,10 +298,20 @@ export function threadsFolder(view) {
   }
 }
 
+/** The session a pane's window belongs to for the user: the app's control clients are sessions of
+ *  their own that share its windows, and a project's parked session is out of sight. */
+export function ordinarySession(listing, pane) {
+  return (listing || "").split(/\r?\n/).map(line => line.split("\t"))
+    .find(([id, session, parked]) => id === pane && session && !session.startsWith("_agents_next_control") && parked !== "1")?.[1];
+}
+
 function moveToWindowOfItsOwn(pane, name) {
   const id = pane.replace(/^local:/, "");
   const panes = (runTMux(["list-panes", "-t", id, "-F", "#{pane_id}"]) || "").split(/\r?\n/).filter(Boolean);
-  if (panes.length > 1) runTMux(["break-pane", "-d", "-s", id, "-n", name]);
+  if (panes.length < 2) return;
+  // Into its own session: without one tmux picks the app's control session, which the app clears.
+  const session = ordinarySession(runTMux(["list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{@agents_parked}"]), id);
+  if (session) runTMux(["break-pane", "-d", "-s", id, "-t", `=${session}:`, "-n", name]);
 }
 
 export async function runAgentReopenCoordinator(command, currentSocketPath) {

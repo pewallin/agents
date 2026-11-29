@@ -2843,10 +2843,10 @@ function PageLine() {
     const title = coordination.threadTitle ?? own?.title ?? coordination.task ?? own?.task;
     line = (
       <nav className="crumb" aria-label="Thread">
-        <a className="crumb-link" href={COORDINATOR_HREF} title="Go to the coordinator">{project}</a>
+        <a className="crumb-link" href={COORDINATOR_HREF} title="Click: show the coordinator · ⌥-click: as a tab">{project}</a>
         <span className="crumb-sep" aria-hidden="true">›</span>
         {!folded && <>
-          <a className="crumb-link" href={threadHref()} title="Go to the project's threads">Threads</a>
+          <a className="crumb-link" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">Threads</a>
           <span className="crumb-sep" aria-hidden="true">›</span>
           <span className="crumb-here" title={coordination.task ?? own?.task}>{title}</span>
         </>}
@@ -2859,10 +2859,10 @@ function PageLine() {
     line = (
       <nav className="crumb" aria-label="Coordinator">
         {!folded && <><span className="crumb-here">{project}</span><span className="crumb-sep" aria-hidden="true">·</span></>}
-        <a className="crumb-link count" href={threadHref()} title="Go to the project's threads (⌥-click: in their own pane)">
+        <a className="crumb-link count" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">
           {needsYou && <StateMark state="needs-you" />}{count} {count === 1 ? "thread" : "threads"}
         </a>
-        {!folded && <><span className="crumb-sep" aria-hidden="true">·</span><a className="crumb-link" href={NOTES_HREF} title="Open the project's notes (MEMORY.md) beside">Notes</a></>}
+        {!folded && <><span className="crumb-sep" aria-hidden="true">·</span><a className="crumb-link" href={NOTES_HREF} title="Click: open the project's notes (MEMORY.md) beside · ⌥-click: as a tab · ⌘-click: open in its app">Notes</a></>}
       </nav>
     );
   }
@@ -3215,7 +3215,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
       {/* The same line, in the same place, as on the coordinator's and a thread's page. */}
       <div className="crumb-bar">
         <nav className="crumb" aria-label="Threads">
-          <a className="crumb-link" href={COORDINATOR_HREF} title="Go to the coordinator">{list.name}</a>
+          <a className="crumb-link" href={COORDINATOR_HREF} title="Click: show the coordinator · ⌥-click: as a tab">{list.name}</a>
           <span className="crumb-sep" aria-hidden="true">›</span>
           <span className="crumb-here">Threads</span>
         </nav>
