@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CLAUDE_ACP_PACKAGE, claudeAcpEntry, claudeAcpInstallDir, claudeAcpManifest, ensureClaudeAcpInstalled } from "./claude-acp-adapter.js";
+import { CLAUDE_ACP_PACKAGE, claudeAcpEntry, claudeAcpInstallDir, claudeAcpManifest, ensureClaudeAcpInstalled, writeAdapterPreload } from "./claude-acp-adapter.js";
 
 describe("Claude ACP adapter install", () => {
   const roots: string[] = [];
@@ -42,5 +43,25 @@ describe("Claude ACP adapter install", () => {
     }
     await ensureClaudeAcpInstalled("0.100.0", root);
     expect(readdirSync(parent).sort()).toEqual([`.install-0.100.0-${process.pid}`, "0.100.0"]);
+  });
+
+  it("keeps BUN_BE_BUN from what the adapter starts, in a script it writes anew each time", () => {
+    const root = mkdtempSync(join(tmpdir(), "claude-acp-"));
+    roots.push(root);
+    const dir = claudeAcpInstallDir("0.100.0", root);
+    const entry = claudeAcpEntry(dir);
+    mkdirSync(join(entry, ".."), { recursive: true });
+    writeFileSync(join(dir, "agents-preload.mjs"), "an older one");
+
+    const preload = writeAdapterPreload(entry);
+
+    expect(preload).toBe(join(dir, "agents-preload.mjs"));
+    expect(readFileSync(preload, "utf-8")).not.toContain("an older one");
+    expect(readdirSync(dir).sort()).toEqual(["agents-preload.mjs", "node_modules"]);
+    // Claude Code and its hooks get the adapter's environment: a child of it has no BUN_BE_BUN.
+    const child = execFileSync(process.execPath, [
+      "--import", preload, "-e", "process.stdout.write(require('child_process').execFileSync('/bin/sh', ['-c', 'echo ${BUN_BE_BUN:-unset}']))",
+    ], { env: { ...process.env, BUN_BE_BUN: "1" }, encoding: "utf-8" });
+    expect(child.trim()).toBe("unset");
   });
 });

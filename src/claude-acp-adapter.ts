@@ -7,7 +7,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { getManagedCliRoot, isCompiledBinary } from "./paths.js";
 
 declare const AGENTS_CLAUDE_ACP_VERSION: string | undefined;
@@ -141,13 +141,28 @@ export async function ensureClaudeAcpInstalled(version: string, root: string = g
 }
 
 /**
+ * A script the adapter's Bun loads before the adapter. BUN_BE_BUN is only for that one process:
+ * Claude Code, its hooks and the commands it runs inherit the adapter's environment, and an
+ * `agents` started with it would be the bun command instead of the agents CLI (a hook's `agents
+ * report` failed, and so did `agents app` in Claude's shell). It lies beside the adapter's
+ * package.json, written again at every start so that it is never an older one's.
+ */
+export function writeAdapterPreload(entry: string): string {
+  const path = join(dirname(entry), "..", "..", "..", "..", "agents-preload.mjs");
+  const temporary = `${path}.${process.pid}`;
+  writeFileSync(temporary, "delete process.env.BUN_BE_BUN;\n");
+  renameSync(temporary, path);
+  return path;
+}
+
+/**
  * Runs the installed adapter as a child of the binary's own Bun on the same stdio, and exits with
  * it. A compiled binary cannot import it in process: Bun resolves the adapter's own packages only
  * when it runs the file as a script.
  */
 function runInstalledAdapter(entry: string): Promise<never> {
   handleSignals();
-  const child = spawn(process.execPath, [entry], { env: { ...process.env, BUN_BE_BUN: "1" }, stdio: "inherit" });
+  const child = spawn(process.execPath, ["--preload", writeAdapterPreload(entry), entry], { env: { ...process.env, BUN_BE_BUN: "1" }, stdio: "inherit" });
   running = { child, leftovers: [] };
   return new Promise<never>((_, reject) => {
     child.on("error", reject);
