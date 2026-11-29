@@ -26,7 +26,7 @@ import { quoted } from "./compose";
 import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
 import { AgentEventLine, BriefRow, DeliveryRow, threadHref, useUserWords } from "./coordination-view";
 import { besideContext, parseAgentCommand, parseDelivery, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
-import { makeFold } from "./fold";
+import { makePageSize } from "./fold";
 import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, optionTarget, slashDraft, viewCommandPicks, viewCommands, type Choice, type SlashCommand, type ViewCommandId } from "./slash";
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
@@ -1716,12 +1716,18 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
   const allowAll = useAllowAll(session);
   const showModes = modes && modes.availableModes.length > 1 && !configOptions.some((option) => option.category === "mode");
   const busy = prompting || working;
-  // Folded with its page's line (L11): a one-line field and its send button.
-  const foldedLine = usePageFold((state) => state.folded);
-  const folded = useHasPageLine() && foldedLine;
+  // In a low pane a project's page has one row here: the way to its threads, the field, which grows
+  // with what is written, its settings under ⋯ and the send button (fold.ts).
+  const lowPane = usePageSize((state) => state.compact);
+  const compact = useHasPageLine() && lowPane;
+  useEffect(() => {
+    promptBusy.current = () => draft !== "" || attachments.length > 0 || editing !== null || mention !== null
+      || dictation.state !== "idle" || document.activeElement instanceof HTMLSelectElement
+      || document.querySelector(".dock .pop") !== null;
+  });
 
   return (
-    <div className={`dock${folded ? " folded" : ""}`} ref={dock}>
+    <div className={`dock${compact ? " compact" : ""}`} ref={dock}>
       <div className="inner">
         <OutdatedHost agentName={info.agent.name} typed={draft.trim() !== "" || attachments.length > 0} />
         <PlanLine />
@@ -1835,6 +1841,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
               ))}
             </div>
           )}
+          {compact && <CompactPageLink />}
           <textarea
             ref={input}
             className="input"
@@ -1939,7 +1946,16 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
                   <span className="v">{DETAIL_TITLES[level]}</span>
                 </button>
               )}
-              <MoreOptions options={moreOptions} session={session} agentId={info.agent.id}>
+              <MoreOptions options={compact ? [...options, ...moreOptions] : moreOptions} session={session} agentId={info.agent.id}>
+                {compact && showModes && (
+                  <label className="it" title={modesLabel(info.agent.id)}>
+                    <span>{modesLabel(info.agent.id)}</span>
+                    <span className="mv">{modes!.availableModes.find((mode) => mode.id === modes!.currentModeId)?.name ?? modes!.currentModeId} <Down /></span>
+                    <select value={modes!.currentModeId} onChange={(event) => void session.setMode(event.target.value)} aria-label={modesLabel(info.agent.id)}>
+                      {modes!.availableModes.map((mode) => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 {/* What the row folds in when the field is too narrow for it (view.css). */}
                 {allowAll.offered && (
                   <button className="it folded" type="button" aria-pressed={allowAll.on} title={allowAllTitle(allowAll.on)} onClick={() => void allowAll.set(!allowAll.on)}>
@@ -2330,6 +2346,19 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }), [info.cwd]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  // The line goes or comes with the pane's height: what is read higher up stays where it is.
+  const lowPane = usePageSize((state) => state.compact);
+  const scrollerTop = useRef<number | null>(null);
+  // Noted when the size changes, before the page draws it.
+  useEffect(() => usePageSize.subscribe(() => { scrollerTop.current = scroller.current?.getBoundingClientRect().top ?? null; }), []);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    const before = scrollerTop.current;
+    scrollerTop.current = null;
+    if (!element || before === null) return;
+    if (pinned.current) element.scrollTop = element.scrollHeight;
+    else element.scrollTop -= before - element.getBoundingClientRect().top;
+  }, [lowPane]);
   // An answered card's space is held under the pointer: the conversation does not scroll to its end.
   const asksHold = useRef(false);
   const main = useRef<HTMLDivElement>(null);
@@ -2804,10 +2833,19 @@ function useHistoryCameIn(session: AcpSession | null, watching: boolean): boolea
   return session !== null && cameIn === session;
 }
 
-/** Where the page's fold is kept: per pane (its host's storage). */
-const usePageFold = makeFold("agents.fold:pane");
+/** Whether something is being written or chosen in the prompt (the Dock keeps it), which its size
+ *  waits for: what you type is never moved or hidden. */
+const promptBusy: { current: () => boolean } = { current: () => false };
+/** What the page shows follows its pane's height (fold.ts). */
+const usePageSize = makePageSize({
+  height: () => window.innerHeight,
+  onResize: (listener) => window.addEventListener("resize", listener),
+  busy: () => promptBusy.current(),
+  after: (ms, run) => setTimeout(run, ms),
+  cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+});
 
-/** Whether the page has a top line, and with it the fold: a thread's page, a worker's or a
+/** Whether the page has a top line: a thread's page, a worker's or a
  *  coordinator's pane. */
 function useHasPageLine(): boolean {
   const role = useCoordination((state) => state.role === "coordinator" || (state.role === "worker" && Boolean(state.coordinator)));
@@ -2815,24 +2853,35 @@ function useHasPageLine(): boolean {
   return role || own;
 }
 
-function FoldControl({ folded, toggle }: { folded: boolean; toggle: () => void }) {
+/** In a low pane the top line is gone: its way to the threads stands first in the prompt. */
+function CompactPageLink() {
+  const coordination = useCoordination();
+  const isCoordinator = coordination.role === "coordinator";
+  const { count, needsYou } = threadCount(coordination);
   return (
-    <button type="button" className="fold-control" aria-expanded={!folded}
-      aria-label={folded ? "Unfold the line and the prompt" : "Fold the line and the prompt"}
-      title={folded ? "Show the line and the prompt's controls" : "Fold the line and the prompt, for a small pane"} onClick={toggle}>
-      <svg viewBox="0 0 10 10" aria-hidden="true"><path d={folded ? "M2.5 4l2.5 2.5L7.5 4" : "M2.5 6l2.5-2.5L7.5 6"} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-    </button>
+    <a className="crumb-link count compact-link" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">
+      {isCoordinator && needsYou && <StateMark state="needs-you" />}
+      {isCoordinator ? `${count} ${count === 1 ? "thread" : "threads"}` : "Threads"}
+    </a>
   );
+}
+
+/** A coordinator's open threads, and whether one of them waits on you. */
+function threadCount(coordination: ReturnType<typeof useCoordination.getState>): { count: number; needsYou: boolean } {
+  const threads = coordination.threads?.filter((thread) => thread.threadState !== "resolved");
+  return {
+    count: threads?.length ?? coordination.workers.length,
+    needsYou: (threads ?? []).some((thread) => thread.threadState === "needs-you") || coordination.workers.some((worker) => workerState(worker) === "needs-you"),
+  };
 }
 
 /** The page's top line, which holds the pane's role (Thread links, L10; Peter, 2026-11-26: in the
  *  page, as Claude does): a thread beside you and a worker's pane say "Threads › <title>", Threads
  *  a link to the coordinator's threads (in the same tab beside you, beside the pane in a worker's);
- *  a coordinator's says "<program> · 7 threads", the count a link to its threads beside it. At its
- *  end the fold (L11): folded, the line keeps its link alone. */
+ *  a coordinator's says "<program> · 7 threads", the count a link to its threads. In a low
+ *  pane it is not there at all (fold.ts). */
 function PageLine() {
-  const folded = usePageFold((state) => state.folded);
-  const toggle = usePageFold((state) => state.toggle);
+  const compact = usePageSize((state) => state.compact);
   const coordination = useCoordination();
   const own = useOwnThread((state) => (PAGE_OPTIONS.threadPresentation ? state.thread : null));
   let line: ReactNode = null;
@@ -2845,35 +2894,27 @@ function PageLine() {
       <nav className="crumb" aria-label="Thread">
         <a className="crumb-link" href={COORDINATOR_HREF} title="Click: show the coordinator · ⌥-click: as a tab">{project}</a>
         <span className="crumb-sep" aria-hidden="true">›</span>
-        {!folded && <>
+        <>
           <a className="crumb-link" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">Threads</a>
           <span className="crumb-sep" aria-hidden="true">›</span>
           <span className="crumb-here" title={coordination.task ?? own?.task}>{title}</span>
-        </>}
+        </>
       </nav>
     );
   } else if (coordination.role === "coordinator") {
-    const threads = coordination.threads?.filter((thread) => thread.threadState !== "resolved");
-    const count = threads?.length ?? coordination.workers.length;
-    const needsYou = (threads ?? []).some((thread) => thread.threadState === "needs-you") || coordination.workers.some((worker) => workerState(worker) === "needs-you");
+    const { count, needsYou } = threadCount(coordination);
     line = (
       <nav className="crumb" aria-label="Coordinator">
-        {!folded && <><span className="crumb-here">{project}</span><span className="crumb-sep" aria-hidden="true">·</span></>}
+        <span className="crumb-here">{project}</span><span className="crumb-sep" aria-hidden="true">·</span>
         <a className="crumb-link count" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">
           {needsYou && <StateMark state="needs-you" />}{count} {count === 1 ? "thread" : "threads"}
         </a>
-        {!folded && <><span className="crumb-sep" aria-hidden="true">·</span><a className="crumb-link" href={NOTES_HREF} title="Click: open the project's notes (MEMORY.md) beside · ⌥-click: as a tab · ⌘-click: open in its app">Notes</a></>}
+        <span className="crumb-sep notes" aria-hidden="true">·</span><a className="crumb-link notes" href={NOTES_HREF} title="Click: open the project's notes (MEMORY.md) beside · ⌥-click: as a tab · ⌘-click: open in its app">Notes</a>
       </nav>
     );
   }
-  if (!line) return null;
-  return (
-    <div className={`crumb-bar${folded ? " folded" : ""}`}>
-      {line}
-      <span className="sp" />
-      <FoldControl folded={folded} toggle={toggle} />
-    </div>
-  );
+  if (!line || compact) return null;
+  return <div className="crumb-bar">{line}</div>;
 }
 
 /** The coordinator proposed to close the thread (P4, P8): the last row of the thread's own page,
@@ -3275,7 +3316,7 @@ function BeadPage({ id }: { id: string }) {
 
 /** The specimen page (C6): every block of a project's pages in its states, drawn by the same
  *  components the pages use, as the test picture. /specimen shows each page as a frame, light and
- *  dark, wide and narrow, open and folded; /specimen?frame=<coordinator|thread|threads> draws one. */
+ *  dark, wide, narrow and low; /specimen?frame=<coordinator|thread|threads> draws one. */
 const specimenFrame = location.pathname === "/specimen" ? new URLSearchParams(location.search).get("frame") ?? "" : null;
 
 const SPECIMEN_CWD = "/code/product";
@@ -3333,7 +3374,7 @@ function SpecimenConversation({ turns, working, children }: { turns: Turn[]; wor
 function SpecimenFrame({ frame }: { frame: string }) {
   const params = new URLSearchParams(location.search);
   useState(() => {
-    usePageFold.setState({ folded: params.get("folded") === "1" });
+    usePageSize.setState({ compact: params.get("compact") === "1" });
     const threads = SPECIMEN_THREADS.map(({ task, threadTitle, threadState, pane }) => ({ task, title: threadTitle, threadState, pane }));
     if (frame === "thread") {
       useCoordination.setState({ role: "worker", task: "wi-03", threadTitle: "Build WI-03 service skeleton", programName: "Product domain", coordinator: { pane: "%2", task: undefined, title: "Product domain", status: "idle" }, workers: [], threads }, true);
@@ -3399,22 +3440,23 @@ function SpecimenFrame({ frame }: { frame: string }) {
 function SpecimenPage() {
   useEffect(() => { document.title = "Specimen"; }, []);
   if (specimenFrame) return <SpecimenFrame frame={specimenFrame} />;
-  const frames: Array<{ frame: string; width: number; folded?: boolean; extra?: string; label: string }> = [
+  const frames: Array<{ frame: string; width: number; height?: number; extra?: string; label: string }> = [
     { frame: "coordinator", width: 620, label: "Coordinator, working, asking a permission" },
-    { frame: "coordinator", width: 360, folded: true, label: "Coordinator, narrow and folded" },
+    { frame: "coordinator", width: 360, label: "Coordinator, narrow" },
+    { frame: "coordinator", width: 620, height: 300, label: "Coordinator, low" },
     { frame: "thread", width: 620, label: "Thread, working, with a proposed close" },
-    { frame: "thread", width: 360, folded: true, extra: "&card=terminal", label: "Thread, narrow and folded, its terminal asking" },
+    { frame: "thread", width: 360, height: 300, extra: "&card=terminal", label: "Thread, narrow and low, its terminal asking" },
     { frame: "threads", width: 620, label: "Threads" },
   ];
   return (
     <div className="specimen">
       {(["light", "dark"] as const).map((theme) => (
         <section key={theme} className={`specimen-row ${theme}`}>
-          {frames.map(({ frame, width, folded, extra, label }) => (
-            <figure key={`${frame}-${width}`} style={{ width }}>
+          {frames.map(({ frame, width, height, extra, label }) => (
+            <figure key={`${frame}-${width}-${height ?? 0}`} style={{ width }}>
               <figcaption>{label} · {theme}</figcaption>
-              <iframe title={`${label}, ${theme}`} width={width} height={720}
-                src={`/specimen?frame=${frame}&theme=${theme}&presentation=thread${folded ? "&folded=1" : ""}${extra ?? ""}`} />
+              <iframe title={`${label}, ${theme}`} width={width} height={height ?? 720}
+                src={`/specimen?frame=${frame}&theme=${theme}&presentation=thread${height ? "&compact=1" : ""}${extra ?? ""}`} />
             </figure>
           ))}
         </section>

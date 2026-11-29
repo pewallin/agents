@@ -491,7 +491,7 @@ Threads list "<project> › Threads", a coordinator's "<project> · 8 threads ·
 with the components the pages use: the coordinator's page (an event line, a turn with its changes
 row and footer, your message, a working turn, a permission card), a thread's page (top line, brief,
 a proposed close or its terminal's question) and the Threads list, each light and dark, wide and
-narrow, open and folded. It needs no token. `/specimen?frame=coordinator|thread|threads&theme=…`
+narrow, whole and low. It needs no token. `/specimen?frame=coordinator|thread|threads&theme=…`
 draws one frame; the page itself frames them (the host lets only `/specimen` be framed, by itself).
 Change a block and look here before a release.
 
@@ -515,10 +515,12 @@ the pane it is in, and ⌥-click and the middle button open it as a tab there (a
 The pane's role is on the page's top line instead of its header: a thread's page and a
 worker's pane say "Threads › <title>" (Threads is the coordinator's list: in the same tab beside
 you, beside the pane from a worker's own view, as `agents-thread:` with no task), a coordinator's
-"<program> · 7 threads", the count opening its threads beside it. At the line's end one control
-folds the line (to its link) and the prompt (to a one-line field with its send button, no
-controls row); it is kept per pane, in the host's storage, and a pane that starts smaller than
-460 × 380 starts folded (fold.ts). The tab header no longer has Steps or Results (bridge version 6: `__agentsNextSetDetailLevel` is gone).
+"<program> · 7 threads", the count showing its threads. What the page shows follows
+the pane's height (fold.ts, 2026-11-29), with no control: in a pane lower than 340 the line takes no
+row, its way to the threads stands first in the prompt, and the prompt is one row that grows with
+what is written, its settings under ⋯; from 400 the page is whole again, and between them it stays as
+it is. A resize counts once it has rested, and not while something is being written or chosen. Width
+takes words of the line, never a row. The tab header no longer has Steps or Results (bridge version 6: `__agentsNextSetDetailLevel` is gone).
 
 Pictures and files: a message that names an image or a saved attachment as `@<path>` shows it as
 the message's picture, never as the path (a queued message to any pane carries its attachments

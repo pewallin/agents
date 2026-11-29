@@ -1,35 +1,49 @@
-// The fold of a pane's top line and prompt (Thread links, L11): one control at the end of the
-// line folds both, the line to its link and the prompt to a one-line field with its send button.
-// Kept per pane (the page's host is the pane's: its storage is the pane's) or per thread beside
-// you; a pane that starts small, as in a grid, starts folded. Nothing folds on hover or focus.
+// What a project's page shows follows its pane's height; there is no control to find (Peter,
+// 2026-11-29). A tall pane has the top line and the whole prompt. A low one gives both rows back: the
+// line goes, its way to the threads stands first in the prompt, and the prompt is one line with its
+// settings under ⋯. Width never takes a row: the line and the prompt's own row drop words instead.
 import { create } from "zustand";
 
-/** A pane narrower or lower than this starts folded, until its fold is chosen. */
-export const SMALL_PANE = { width: 460, height: 380 };
+/** Below `low` the page is compact, above `tall` it is whole; between them it stays as it is, so a
+ *  pane resized around one height does not change back and forth. */
+export const PAGE_HEIGHT = { low: 340, tall: 400 };
 
-export function startsFolded(width: number, height: number): boolean {
-  return (width > 0 && width < SMALL_PANE.width) || (height > 0 && height < SMALL_PANE.height);
+/** How long a size has to stand still before the page follows it: nothing changes during a drag. */
+export const RESIZE_REST = 200;
+
+export function compactAt(height: number, compact: boolean): boolean {
+  if (height <= 0) return compact;
+  if (height < PAGE_HEIGHT.low) return true;
+  if (height >= PAGE_HEIGHT.tall) return false;
+  return compact;
 }
 
-function storedFold(key: string): boolean | null {
-  try {
-    const value = localStorage.getItem(key);
-    return value === "1" ? true : value === "0" ? false : null;
-  } catch {
-    return null;
-  }
+export interface PageSize { compact: boolean }
+
+export interface PageSizeDeps {
+  height: () => number;
+  onResize: (listener: () => void) => void;
+  /** Something is being written (text, a picture, a word an input method is composing, a dictation,
+   *  an open menu): the prompt stays as it is until that is over. */
+  busy: () => boolean;
+  after: (ms: number, run: () => void) => unknown;
+  cancel: (timer: unknown) => void;
 }
 
-export interface PageFold { folded: boolean; toggle: () => void }
-
-/** The fold of the page whose storage key is `key`. */
-export function makeFold(key: string) {
-  return create<PageFold>((set, get) => ({
-    folded: storedFold(key) ?? (typeof window !== "undefined" && startsFolded(window.innerWidth, window.innerHeight)),
-    toggle: () => {
-      const folded = !get().folded;
-      try { localStorage.setItem(key, folded ? "1" : "0"); } catch { /* no storage */ }
-      set({ folded });
-    },
-  }));
+/** The size of the page, followed once it rests and nothing is being written. */
+export function makePageSize(deps: PageSizeDeps) {
+  const store = create<PageSize>(() => ({ compact: compactAt(deps.height(), false) }));
+  let timer: unknown = null;
+  const follow = () => {
+    timer = null;
+    const compact = compactAt(deps.height(), store.getState().compact);
+    if (compact === store.getState().compact) return;
+    if (deps.busy()) { timer = deps.after(RESIZE_REST, follow); return; }
+    store.setState({ compact });
+  };
+  deps.onResize(() => {
+    if (timer !== null) deps.cancel(timer);
+    timer = deps.after(RESIZE_REST, follow);
+  });
+  return store;
 }
