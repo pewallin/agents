@@ -341,10 +341,12 @@ export function conversationFromLogs(logs: SeedLine[][]): ThreadEntry[] {
     turn = undefined;
   };
   for (const lines of logs) {
+    // A replayed log has no turnEnd: a turn ended with its last line, not when the next began.
+    let last: string | undefined;
     for (const line of lines) {
       const at = line.at ?? new Date(0).toISOString();
       if (line.kind === "user" && typeof line.text === "string") {
-        flush(at);
+        flush(last ?? at);
         const woke = wakeSummary(line.text);
         if (woke === undefined && line.text.trim()) entries.push({ kind: "message", id: id("m"), at, from: "user", via: "session", text: line.text.trim() });
         turn = { startedAt: at, ...(woke !== undefined ? { wokeBy: woke } : {}), steps: [] };
@@ -357,6 +359,7 @@ export function conversationFromLogs(logs: SeedLine[][]): ThreadEntry[] {
       } else if (line.kind === "turnEnd") {
         flush(at);
       }
+      last = at;
     }
     flush(lines.at(-1)?.at ?? new Date(0).toISOString());
   }

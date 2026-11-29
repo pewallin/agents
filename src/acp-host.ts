@@ -25,6 +25,7 @@ import { AcpCompaction, compactionWay } from "./acp-compaction.js";
 import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
+import { replayTimed } from "./replay-times.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
@@ -461,7 +462,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!program || existsSync(seedMarker(program))) return;
     try {
       const { sessions, logs } = chainLogs(sessionId);
-      if (seedThread(program, logs, sessions)) log(`seeded the coordinator's conversation from ${sessions.length} session log(s)`);
+      // A session from before its log has the times of its transcript, not of the replay.
+      const timed = logs.map((lines, index) => replayTimed(lines, sessions[index], { program, harness: options.sessionLog?.harness, cwd: options.cwd }));
+      if (seedThread(program, timed, sessions)) log(`seeded the coordinator's conversation from ${sessions.length} session log(s)`);
     } catch (error) {
       log(`the coordinator's conversation was not seeded: ${error instanceof Error ? error.message : String(error)}`);
     }
