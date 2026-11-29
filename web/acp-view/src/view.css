@@ -897,6 +897,8 @@ button:disabled, select:disabled { cursor: default; }
 .crumb-bar .crumb > * { flex: none; }
 .crumb-bar .crumb > .crumb-here, .crumb-bar .crumb > a.crumb-link:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @container pageline (max-width: 300px) { .crumb-bar .crumb > .notes { display: none; } }
+/* A right-click on a link selects none of its text, as on a chip. */
+.crumb-link { -webkit-user-select: none; user-select: none; }
 .crumb-link.count { display: inline-flex; align-items: center; gap: 5px; }
 a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A low pane (fold.ts): no top line, and one row for the prompt, which grows with what is written. */
