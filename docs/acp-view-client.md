@@ -474,10 +474,10 @@ place?}]})`, from its thread listing and its panes, so the page changes with Nee
 what the thread last said, else its brief's first line; `place` "here" when the thread has a pane
 of its own in the page's workspace, else that workspace's name. Open threads keep the order they started
 in, so a row never moves; resolved ones fold at the foot. A page the app does not feed reads
-`GET /api/threads` once. A row, or Return on the selected one, sends `agentsNextThreadAction`
-`{action: "open", task, program, ownPane?}`: the app shows the thread as a page of the same pane (or
-goes to the pane it has), and brings a thread without one back first; `ownPane` (⌥-click, the middle
-button) opens it in a pane of its own. With no threads it reads "Threads your coordinator starts show
+`GET /api/threads` once. A row is a link, `agents-thread:<task>`, like any in the view
+(`agentsNextACPLink` with the gesture): a click shows the thread as a page of the same pane (or goes
+to the tab it has, and brings a thread without a pane back first), ⌥-click and the middle button open
+it as a tab in the pane, and Return on the selected row is the click with the same modifiers. With no threads it reads "Threads your coordinator starts show
 here."
 
 Every top line starts with the project (C3): a thread's page "<project> › Threads › <title>", the
@@ -510,7 +510,7 @@ too. A click asks the app (`agentsNextACPLink`, with the gesture): a plain click
 beside the pane, ⌘-click and ⌘↩ go to its pane, and a pane in front of you is shown instead of a
 second view. A thread that waits on you opens with `reply=1` and the cursor in its reply field;
 any other opens for reading. Since 2026-11-29 a click on a thread switches the page in
-the pane it is in, and ⌥-click opens a pane of its own (above).
+the pane it is in, and ⌥-click and the middle button open it as a tab there (above).
 
 The pane's role is on the page's top line instead of its header: a thread's page and a
 worker's pane say "Threads › <title>" (Threads is the coordinator's list: in the same tab beside

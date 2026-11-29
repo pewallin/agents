@@ -3131,11 +3131,6 @@ const threadsOf = location.pathname === "/threads"
     })()
   : null;
 
-/** Asks the app to go to a thread's own tab, or to bring a thread with none back as a tab (R4). */
-function openThreadRow(task: string, program: string, ownPane = false): void {
-  void appHandler(APP_HANDLERS.threadAction)?.postMessage({ action: "open", task, program, ownPane });
-}
-
 /** A row's mark: Working spins, Waits for you is orange, Idle shows nothing (States and marks). */
 function RowMarkView({ mark }: { mark: RowMark }) {
   if (mark === "idle") return <span className="thread-mark idle" aria-label="Idle" />;
@@ -3153,9 +3148,10 @@ function PaneGlyph() {
   );
 }
 
-/** The project's Threads tab (P3, C3): its threads in the order they started, a row each with its
- *  mark, title, one line, age and where its tab is; resolved ones folded at the foot. A click
- *  goes to the thread's tab, or brings a closed one back as a tab. */
+/** The project's Threads list (P3, C3): its threads in the order they started, a row each with its
+ *  mark, title, one line, age and where its own tab is; resolved ones folded at the foot. A row is
+ *  a link to its thread like any other: the app's one link rule takes its clicks and their
+ *  modifiers, and Return on the selected row is a click with the same ones. */
 function ThreadsPage({ program: named, folder }: { program: string; folder: string }) {
   const { list, fromApp } = useThreadsList();
   const [failed, setFailed] = useState(false);
@@ -3186,7 +3182,9 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
         setSelected(ordered[next].task);
       } else if (event.key === "Enter" && at >= 0) {
         event.preventDefault();
-        openThreadRow(ordered[at].task, program, event.altKey);
+        document.querySelector<HTMLElement>(".thread-row.selected")?.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, altKey: event.altKey, metaKey: event.metaKey }),
+        );
       }
     };
     window.addEventListener("keydown", onKey);
@@ -3194,10 +3192,9 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   }, [ordered, selected, program]);
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
   const row = (thread: ThreadRow) => (
-    <button key={thread.task} type="button" className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
-      title="Open the thread (⌥-click: in its own pane)"
-      onClick={(event) => { setSelected(thread.task); openThreadRow(thread.task, program, event.altKey); }}
-      onAuxClick={(event) => { if (event.button === 1) { setSelected(thread.task); openThreadRow(thread.task, program, true); } }}>
+    <a key={thread.task} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
+      title="Click: show the thread · ⌥-click: as a tab"
+      onMouseDown={() => setSelected(thread.task)}>
       <RowMarkView mark={thread.mark} />
       <span className="thread-text">
         <span className="thread-line1">
@@ -3211,7 +3208,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
           </span>
         )}
       </span>
-    </button>
+    </a>
   );
   return (
     <div className="view threads-page"><div className="main">

@@ -395,7 +395,7 @@ export function clickHint(target: ChipTarget, changed = false): string {
     case "dir": return "Click: show in Files · ⌘-click: open in Finder";
     case "image": return `Click: Quick Look · ${asTab} · ⌘-click: open in its app`;
     case "url": case "ticket": return `Click: open beside · ${asTab} · ⌘-click: open in your browser`;
-    case "pane": return ownWorker ? "Click: show the thread · ⌥-click: in its own pane" : "Click: show the pane";
+    case "pane": return ownWorker ? `Click: show the thread · ${asTab}` : "Click: show the pane";
     case "bead": case "commit": return "Click: open beside";
   }
 }
