@@ -466,24 +466,24 @@ that holds the other) shows the new text in place with "edited" after its time; 
 sight keeps its place while it changes. The answer of a turn under way is never replaced. Show
 Session shows what the agent said.
 
-`/threads?program=<program>&from=<task>` is the project's Threads tab (Projects and Threads, P3
-and C3; threads-list.ts). The app hands it its rows whenever they change,
+`/threads?program=<program>&from=<task>` is the project's Threads list (Projects and Threads, P3
+and C3; threads-list.ts), a page of the project in the app. The app hands it its rows whenever they change,
 `__agentsNextApplyThreads({program, name, threads: [{task, title, mark, line?, at?, pane?,
-place?}]})`, from its thread listing and its panes, so the tab changes with Needs you and ⌘K:
+place?}]})`, from its thread listing and its panes, so the page changes with Needs you and ⌘K:
 `mark` is working, waits (orange), idle (no mark) or resolved; `line` the open question, else
-what the thread last said, else its brief's first line; `place` "here" when the thread's tab is in
-the Threads tab's workspace, else that workspace's name. Open threads keep the order they started
+what the thread last said, else its brief's first line; `place` "here" when the thread has a pane
+of its own in the page's workspace, else that workspace's name. Open threads keep the order they started
 in, so a row never moves; resolved ones fold at the foot. A page the app does not feed reads
 `GET /api/threads` once. A row, or Return on the selected one, sends `agentsNextThreadAction`
-`{action: "open", task, program}`: the app goes to the thread's tab, or brings a thread without
-one back as a tab. With no threads it reads "Threads your coordinator starts show here. Ask it on
-the left."
+`{action: "open", task, program, ownPane?}`: the app shows the thread as a page of the same pane (or
+goes to the pane it has), and brings a thread without one back first; `ownPane` (⌥-click, the middle
+button) opens it in a pane of its own. With no threads it reads "Threads your coordinator starts show
+here."
 
-Every top line starts with the project (C3): a thread's page "<project> › <title>", the Threads
-tab "<project> › Threads", a coordinator's "<project> · 8 threads · Notes". The project's name is
+Every top line starts with the project (C3): a thread's page "<project> › Threads › <title>", the
+Threads list "<project> › Threads", a coordinator's "<project> · 8 threads · Notes". The project's name is
 `agents-coordinator:` (the app goes to the coordinator, or brings it back), the count
-`agents-thread:` (the app selects the project's one Threads tab, and opens it beside only when
-there is none), and Notes `agents-notes:` (the project's MEMORY.md, beside).
+`agents-thread:` (the app shows the list as a page of the same pane), and Notes `agents-notes:` (the project's MEMORY.md, beside).
 
 ## The specimen page (C6, 2026-11-28)
 
@@ -509,8 +509,8 @@ the thread's state mark and title, the task in the peek; a worker's `%N` shows i
 too. A click asks the app (`agentsNextACPLink`, with the gesture): a plain click opens the thread
 beside the pane, ⌘-click and ⌘↩ go to its pane, and a pane in front of you is shown instead of a
 second view. A thread that waits on you opens with `reply=1` and the cursor in its reply field;
-any other opens for reading. Since Projects and Threads (step 1) the app takes a click on a thread
-to its own tab instead (above).
+any other opens for reading. Since 2026-11-29 a click on a thread switches the page in
+the pane it is in, and ⌥-click opens a pane of its own (above).
 
 The pane's role is on the page's top line instead of its header: a thread's page and a
 worker's pane say "Threads › <title>" (Threads is the coordinator's list: in the same tab beside

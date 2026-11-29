@@ -3,7 +3,7 @@
 // version it speaks (data-acp-bridge on <html>), so a view and an app of different releases are
 // noticed in the pane's log instead of failing quietly. Bump BRIDGE_VERSION when a channel or its
 // message changes.
-export const BRIDGE_VERSION = 10;
+export const BRIDGE_VERSION = 11;
 
 /** The app's message handlers (window.webkit.messageHandlers.<name>.postMessage). */
 export const APP_HANDLERS = {
@@ -16,7 +16,7 @@ export const APP_HANDLERS = {
   /** The title of a ticket the view links, read by the app with the user's logins (a reply). */
   ticketTitle: "agentsNextACPTicketTitle",
   /** A thread's own page closes its thread or keeps it open (its coordinator proposed closing it),
-   *  and the Threads list goes to a thread's tab (`go-to-pane`, with the row's task and program). */
+   *  and the Threads list goes to a thread (`open`, with the row's task and program, and `ownPane` for a pane of its own). */
   threadAction: "agentsNextThreadAction",
   /** The thread a coordinator's pane has open beside it (a reply: { task, title } or {}), named
    *  with what the user writes to the coordinator. */

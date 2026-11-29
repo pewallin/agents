@@ -4,11 +4,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { requestID } from "./app-socket.js";
+import { readToken, requestAppControl, requestID } from "./app-socket.js";
 import { threadTitle, writeStatusFile, writeTaskReport } from "./briefs.js";
 import { agentNameFromLaunchCommand, normalizeAgentName, shellQuote } from "./launch.js";
 import { fail } from "./output.js";
-import { localPaneRef, resolveLocalSourcePane, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
+import { localPaneRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
 import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths } from "./program.js";
 import { runAgentPromote, runAgentRespawn } from "./promote.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
@@ -298,6 +298,12 @@ export function threadsFolder(view) {
   }
 }
 
+function moveToWindowOfItsOwn(pane, name) {
+  const id = pane.replace(/^local:/, "");
+  const panes = (runTMux(["list-panes", "-t", id, "-F", "#{pane_id}"]) || "").split(/\r?\n/).filter(Boolean);
+  if (panes.length > 1) runTMux(["break-pane", "-d", "-s", id, "-n", name]);
+}
+
 export async function runAgentReopenCoordinator(command, currentSocketPath) {
   const params = command.params;
   if (!params.program || params.program === true) fail(64, "usage", "agent reopen --coordinator needs --program <dir>.");
@@ -327,6 +333,11 @@ export async function runAgentReopenCoordinator(command, currentSocketPath) {
   const beside = typeof params.pane === "string" ? params.pane.replace(/^local:/, "") : undefined;
   if (beside && threadsFolder(tmuxPaneOption(beside, "@agents_view")) === folder && folder) {
     runTMuxRequired(["swap-pane", "-d", "-s", newPane.replace(/^local:/, ""), "-t", beside]);
+  } else if (!beside) {
+    // A project is one pane in a workspace of its own, not a split of whatever was in focus.
+    moveToWindowOfItsOwn(newPane, programName(program));
+    const token = readToken(currentSocketPath);
+    await requestAppControl(currentSocketPath, token, "control.invoke", { id: "pane.focus", pane: newPane }, "cli").catch(() => undefined);
   }
   const promoted = await runAgentPromote({ params: { pane: newPane, program, restore: true } });
   return { id: requestID("cli"), ok: true, result: { program, step: "resume", pane: newPane, agent: session.agent, session: session.session, promoted: promoted.result } };

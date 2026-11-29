@@ -2845,7 +2845,11 @@ function PageLine() {
       <nav className="crumb" aria-label="Thread">
         <a className="crumb-link" href={COORDINATOR_HREF} title="Go to the coordinator">{project}</a>
         <span className="crumb-sep" aria-hidden="true">›</span>
-        {!folded && <span className="crumb-here" title={coordination.task ?? own?.task}>{title}</span>}
+        {!folded && <>
+          <a className="crumb-link" href={threadHref()} title="Go to the project's threads">Threads</a>
+          <span className="crumb-sep" aria-hidden="true">›</span>
+          <span className="crumb-here" title={coordination.task ?? own?.task}>{title}</span>
+        </>}
       </nav>
     );
   } else if (coordination.role === "coordinator") {
@@ -2855,7 +2859,7 @@ function PageLine() {
     line = (
       <nav className="crumb" aria-label="Coordinator">
         {!folded && <><span className="crumb-here">{project}</span><span className="crumb-sep" aria-hidden="true">·</span></>}
-        <a className="crumb-link count" href={threadHref()} title="Go to its Threads tab">
+        <a className="crumb-link count" href={threadHref()} title="Go to the project's threads (⌥-click: in their own pane)">
           {needsYou && <StateMark state="needs-you" />}{count} {count === 1 ? "thread" : "threads"}
         </a>
         {!folded && <><span className="crumb-sep" aria-hidden="true">·</span><a className="crumb-link" href={NOTES_HREF} title="Open the project's notes (MEMORY.md) beside">Notes</a></>}
@@ -3128,8 +3132,8 @@ const threadsOf = location.pathname === "/threads"
   : null;
 
 /** Asks the app to go to a thread's own tab, or to bring a thread with none back as a tab (R4). */
-function openThreadRow(task: string, program: string, action: "open" | "show-session" = "open"): void {
-  void appHandler(APP_HANDLERS.threadAction)?.postMessage({ action, task, program });
+function openThreadRow(task: string, program: string, ownPane = false): void {
+  void appHandler(APP_HANDLERS.threadAction)?.postMessage({ action: "open", task, program, ownPane });
 }
 
 /** A row's mark: Working spins, Waits for you is orange, Idle shows nothing (States and marks). */
@@ -3182,7 +3186,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
         setSelected(ordered[next].task);
       } else if (event.key === "Enter" && at >= 0) {
         event.preventDefault();
-        openThreadRow(ordered[at].task, program);
+        openThreadRow(ordered[at].task, program, event.altKey);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -3191,8 +3195,9 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
   const row = (thread: ThreadRow) => (
     <button key={thread.task} type="button" className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
-      title={thread.pane ? "Go to its tab" : "Open it again as a tab"}
-      onClick={() => { setSelected(thread.task); openThreadRow(thread.task, program); }}>
+      title="Open the thread (⌥-click: in its own pane)"
+      onClick={(event) => { setSelected(thread.task); openThreadRow(thread.task, program, event.altKey); }}
+      onAuxClick={(event) => { if (event.button === 1) { setSelected(thread.task); openThreadRow(thread.task, program, true); } }}>
       <RowMarkView mark={thread.mark} />
       <span className="thread-text">
         <span className="thread-line1">
@@ -3209,13 +3214,17 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
     </button>
   );
   return (
-    <div className="view threads-page"><div className="main"><div className="scroll"><div className="col">
-      <nav className="crumb" aria-label="Threads">
-        <a className="crumb-link" href={COORDINATOR_HREF} title="Go to the coordinator">{list.name}</a>
-        <span className="crumb-sep" aria-hidden="true">›</span>
-        <span className="crumb-here">Threads</span>
-      </nav>
-      {open.length === 0 && resolved.length === 0 && <p className="threads-empty">Threads your coordinator starts show here. Ask it on the left.</p>}
+    <div className="view threads-page"><div className="main">
+      {/* The same line, in the same place, as on the coordinator's and a thread's page. */}
+      <div className="crumb-bar">
+        <nav className="crumb" aria-label="Threads">
+          <a className="crumb-link" href={COORDINATOR_HREF} title="Go to the coordinator">{list.name}</a>
+          <span className="crumb-sep" aria-hidden="true">›</span>
+          <span className="crumb-here">Threads</span>
+        </nav>
+      </div>
+      <div className="scroll"><div className="col">
+      {open.length === 0 && resolved.length === 0 && <p className="threads-empty">Threads your coordinator starts show here.</p>}
       {open.length > 0 && <section className="thread-group">{open.map(row)}</section>}
       {resolved.length > 0 && (
         <section className="thread-group">

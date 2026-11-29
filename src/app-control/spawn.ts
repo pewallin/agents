@@ -213,14 +213,20 @@ export async function runAgentSpawn(command, currentSocketPath) {
     const besideTab = Boolean(task) && requestedPlacement === "auto" && Boolean(parentRecord)
       && controlHasArgument(descriptors, "workspace.create-local-tab", "beside")
       && controlHasArgument(descriptors, "workspace.create-local-tab", "background");
-    const controlID = besideTab || placement === "tab" ? "workspace.create-local-tab" : "workspace.split-active-pane";
-    const invokeParams = besideTab
+    // A thread is a page of its project (Projects and Threads, one web app): its pane starts in the
+    // project's parked session, and nothing on screen changes. An older app gives it a tab.
+    const parked = Boolean(task) && requestedPlacement === "auto" && Boolean(parentRecord)
+      && controlHasArgument(descriptors, "workspace.create-local-tab", "parked");
+    const controlID = parked || besideTab || placement === "tab" ? "workspace.create-local-tab" : "workspace.split-active-pane";
+    const invokeParams = parked
+      ? { id: controlID, pane: localPaneRef(parentRecord.paneID), parked: true }
+      : besideTab
       ? { id: controlID, pane: localPaneRef(parentRecord.paneID), beside: true, background: true }
       : placement === "tab"
         ? { id: controlID, pane: placementPane }
         : { id: controlID, pane: sourcePane, axis };
-    if (besideTab) {
-      planned.placement = "beside";
+    if (parked || besideTab) {
+      planned.placement = parked ? "parked" : "beside";
       delete planned.placementPane;
       delete planned.axis;
     }

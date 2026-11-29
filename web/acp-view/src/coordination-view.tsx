@@ -30,7 +30,7 @@ export function WorkerChip({ task, pane }: { task: string; pane?: string }) {
     // Its thread's mark, from the one state the app gives every view (Thread links, L6).
     const state = threadNamed(coordination, task)?.threadState;
     return (
-      <a className="chip thread" href={threadHref(task)} title={label === task ? "Show the thread beside" : `${label}\n${task} · Show the thread beside`}>
+      <a className="chip thread" href={threadHref(task)} title={label === task ? "Open the thread" : `${label}\n${task} · Open the thread`}>
         {state && <StateMark state={state === "needs-you" ? "needs-you" : state === "done" ? "done" : state === "working" ? "working" : state === "resolved" ? "resolved" : "idle"} />}
         <span className="nm">{label}</span>
       </a>
