@@ -295,7 +295,9 @@ th, td { overflow-wrap: break-word; }
 .ask .sub { font-size: calc(var(--fs) - 1.5px); color: var(--dim); margin-top: -5px; }
 .choices { display: flex; flex-direction: column; gap: 1px; margin: 0 -8px; }
 .choice { all: unset; cursor: pointer; display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; border-radius: var(--radius-md); color: var(--fg2); }
-.choice:hover, .choice.sel { background: color-mix(in srgb, var(--hue) 14%, var(--tint2)); color: var(--fg); }
+.asks { display: flex; flex-direction: column; gap: inherit; }
+.asks:empty { display: none; }
+.choice.sel { background: color-mix(in srgb, var(--hue) 14%, var(--tint2)); color: var(--fg); }
 .choice .k2 { font: calc(var(--fs-mono) - .5px) var(--mono); color: var(--faint); width: 10px; flex: none; }
 /* a view host that runs an earlier agents CLI than the view, docked above the field */
 .outdated-host { display: flex; align-items: baseline; gap: 8px; padding: 2px 12px; font-size: var(--prose-small); color: var(--dim); }

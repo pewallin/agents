@@ -3,7 +3,7 @@
 // version it speaks (data-acp-bridge on <html>), so a view and an app of different releases are
 // noticed in the pane's log instead of failing quietly. Bump BRIDGE_VERSION when a channel or its
 // message changes.
-export const BRIDGE_VERSION = 9;
+export const BRIDGE_VERSION = 10;
 
 /** The app's message handlers (window.webkit.messageHandlers.<name>.postMessage). */
 export const APP_HANDLERS = {
@@ -36,6 +36,9 @@ export const PAGE_ENTRIES = {
    *  until it says true: the field is there. What the user typed meanwhile stays, and the text is
    *  not added. */
   setDraft: "__agentsNextSetDraft",
+  /** Puts the caret in the prompt field, when the app gives the pane the keys itself and nothing
+   *  else in the page has them. */
+  focusField: "__agentsNextFocusField",
 } as const;
 
 /** Events the app dispatches on the page's window. */

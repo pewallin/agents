@@ -6,8 +6,9 @@
 //
 // The look: a reading column, the agent's text straight on the page, its work as quiet gray lines
 // that open on demand, one floating field to write in.
-import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { withDictation } from "./dictation";
+import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
@@ -975,8 +976,73 @@ function commandOf(call: { rawInput?: unknown }): string | undefined {
   return undefined;
 }
 
-function Ask({ request, agentName, session, focused, cwd }: { request: PermissionRequest; agentName: string; session: AcpSession; focused: boolean; cwd: string }) {
+/** The pointer's real moves in this page (ask-hold.ts), noted before any card hears of them. */
+const POINTER = new PointerMoves();
+if (typeof window !== "undefined") {
+  for (const type of ["pointermove", "pointerdown"] as const) {
+    window.addEventListener(type, (event) => { POINTER.note({ x: event.clientX, y: event.clientY }); }, true);
+  }
+}
+
+/** The open permission cards. One answered with the pointer over them leaves its space, so the next
+ *  stays where it is; the space goes when the pointer leaves them, or the turn is over. */
+function Asks({ requests, agentName, session, cwd, working, scroller, holding }: {
+  requests: PermissionRequest[]; agentName: string; session: AcpSession; cwd: string;
+  working: boolean; scroller: RefObject<HTMLDivElement | null>; holding: RefObject<boolean>;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const pointerIn = useRef(false);
+  const heights = useRef(new Map<string, number>());
+  // The request answered by a click: the pointer rests in its space.
+  const resting = useRef<string | null>(null);
+  const heldTop = useRef<number | null>(null);
+  const places = useRef<AskPlace[]>([]);
+  const [, redraw] = useState(0);
+  places.current = askPlaces(places.current, requests.map((request) => request.id), pointerIn.current && working, heights.current, resting.current);
+  const holds = places.current.some((place) => place.held !== undefined);
+  holding.current = holds;
+  useLayoutEffect(() => {
+    const element = list.current;
+    // Without a card nothing is measured: the conversation draws often while it streams.
+    if (!element || places.current.length === 0) { heldTop.current = null; return; }
+    for (const child of Array.from(element.children)) {
+      const id = (child as HTMLElement).dataset.ask;
+      if (id) heights.current.set(id, (child as HTMLElement).offsetHeight);
+    }
+    // What comes above the held space while it is held scrolls up instead of pushing it down.
+    const top = element.getBoundingClientRect().top;
+    if (holds && heldTop.current !== null && scroller.current) scroller.current.scrollTop += top - heldTop.current;
+    heldTop.current = element.getBoundingClientRect().top;
+  });
+  return (
+    <div className="asks" ref={list}
+      onPointerEnter={() => { pointerIn.current = true; }}
+      onPointerLeave={() => { pointerIn.current = false; redraw((count) => count + 1); }}>
+      {places.current.map((place) => {
+        const request = requests.find((candidate) => candidate.id === place.id);
+        if (!request) return <div key={place.id} className="ask-space" style={{ height: place.held }} aria-hidden="true" />;
+        return (
+          <div key={place.id} data-ask={place.id} style={place.room === undefined ? undefined : { minHeight: place.room }}>
+            <Ask request={request} agentName={agentName} session={session} focused={request === requests[0]} cwd={cwd} onClicked={() => { resting.current = request.id; }} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Ask({ request, agentName, session, focused, cwd, onClicked }: { request: PermissionRequest; agentName: string; session: AcpSession; focused: boolean; cwd: string; onClicked?: () => void }) {
   const [selected, setSelected] = useState(0);
+  // What the keyboard chose: the pointer's choice goes back to it as it leaves.
+  const keyboardChoice = useRef(0);
+  const card = useRef<HTMLDivElement>(null);
+  const placed = useRef({ top: NaN, moves: POINTER.count });
+  useLayoutEffect(() => {
+    const top = Math.round(card.current?.getBoundingClientRect().top ?? 0);
+    if (top !== placed.current.top) placed.current = { top, moves: POINTER.count };
+  });
+  // A choice answers to the pointer only once it moved since the card took this place.
+  const pointerChose = () => POINTER.count > placed.current.moves;
   const isPlan = request.toolCall.kind === "switch_mode";
   const command = commandOf(request.toolCall);
   const files = (request.toolCall.locations ?? []).map((location) => shortPath(location.path, cwd));
@@ -1009,7 +1075,8 @@ function Ask({ request, agentName, session, focused, cwd }: { request: Permissio
         session.answerPermission(request.id, request.options[digit - 1].optionId);
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setSelected((index) => (index + (event.key === "ArrowDown" ? 1 : request.options.length - 1)) % request.options.length);
+        keyboardChoice.current = (selected + (event.key === "ArrowDown" ? 1 : request.options.length - 1)) % request.options.length;
+        setSelected(keyboardChoice.current);
       } else if (event.key === "Enter" && event.metaKey && always) {
         event.preventDefault();
         session.answerPermission(request.id, always.optionId);
@@ -1027,16 +1094,20 @@ function Ask({ request, agentName, session, focused, cwd }: { request: Permissio
   }, [focused, request, selected, session, reject, always]);
 
   return (
-    <div className={`ask${isPlan ? " plan" : ""}`} role="alertdialog" aria-label={question}>
+    <div className={`ask${isPlan ? " plan" : ""}`} role="alertdialog" aria-label={question} ref={card}>
       <span className="q">{question}</span>
       {detail && <span className="cmd">{detail}</span>}
       {command && request.toolCall.title && request.toolCall.title !== command && <span className="sub">{request.toolCall.title}</span>}
       {gitLine && <span className="why">{gitLine}</span>}
-      <div className="choices">
+      <div className="choices" onPointerLeave={() => { if (pointerChose()) setSelected(keyboardChoice.current); }}>
         {request.options.map((option, index) => (
           <button key={option.optionId} type="button" className={`choice${index === selected ? " sel" : ""}`}
-            onMouseEnter={() => setSelected(index)}
-            onClick={() => session.answerPermission(request.id, option.optionId)}>
+            onPointerMove={() => { if (pointerChose()) setSelected(index); }}
+            onClick={(event) => {
+              if (event.detail > 0 && !pointerChose()) return;
+              onClicked?.();
+              session.answerPermission(request.id, option.optionId);
+            }}>
             <span className="k2">{index + 1}</span><span className="lbl">{optionLabel(option, agentName, request.toolCall)}</span>
             <kbd>{index === selected ? "⏎" : option === always ? "⌘⏎" : option === reject ? "esc" : ""}</kbd>
           </button>
@@ -1307,6 +1378,19 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
     });
     return () => definePageEntry(PAGE_ENTRIES.setDraft, undefined);
   }, [session]);
+  // The app gave the pane the keys itself (New Project, Open <project>): what is typed next is the
+  // prompt. Something in the page that has the keys keeps them.
+  useEffect(() => {
+    const focusField = () => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return active === input.current;
+      input.current?.focus();
+      return document.activeElement === input.current;
+    };
+    definePageEntry(PAGE_ENTRIES.focusField, focusField);
+    if (document.hasFocus()) focusField();
+    return () => definePageEntry(PAGE_ENTRIES.focusField, undefined);
+  }, []);
   const dictation = useAppDictation((text) => {
     setDraft((current) => withDictation(current, text));
     requestAnimationFrame(() => {
@@ -2243,6 +2327,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }), [info.cwd]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  // An answered card's space is held under the pointer: the conversation does not scroll to its end.
+  const asksHold = useRef(false);
   const main = useRef<HTMLDivElement>(null);
   const onDockHeight = useCallback((height: number) => {
     main.current?.style.setProperty("--dock-space", `${Math.round(height + 18)}px`);
@@ -2282,7 +2368,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   // Follow the conversation while it is read at the bottom; stay put while reading higher up.
   useEffect(() => {
     const element = scroller.current;
-    if (element && pinned.current) element.scrollTop = element.scrollHeight;
+    if (element && pinned.current && !asksHold.current) element.scrollTop = element.scrollHeight;
   });
 
   const lastTurn = turns.at(-1);
@@ -2309,9 +2395,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
             ))}
             {/* A thread page's work line is in its turn (WorkLine). */}
             {working && permissions.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
-            {permissions.map((request, index) => (
-              <Ask key={request.id} request={request} agentName={info.agent.name} session={session} focused={index === 0} cwd={info.cwd} />
-            ))}
+            <Asks requests={permissions} agentName={info.agent.name} session={session} cwd={info.cwd} working={working} scroller={scroller} holding={asksHold} />
             {PAGE_OPTIONS.inlineQuestions && <TerminalQuestionCard agentName={info.agent.name} />}
             <ProposedCloseCard />
           </div>

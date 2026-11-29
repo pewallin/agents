@@ -542,6 +542,14 @@ the prompt field without sending it, with the caret at its end, and returns true
 there. The app calls it until it does (Welcome's "Ask Claude to set up the app"). Text the user
 typed first stays, and then nothing is added.
 
+The caret in the prompt field when the app gives the pane the keys itself (bridge version 10):
+`__agentsNextFocusField()` focuses the field unless something else in the page has the keys, and
+says whether the field has them.
+
+Permission cards and a resting pointer: a card answered with the pointer over the cards leaves its
+space until the pointer leaves them or the turn is over, and a choice answers to the pointer only
+once it has moved since its card took its place (ask-hold.ts).
+
 A coordinator reopened (2026-11-27, Peter: "the coordinator thread must be persistent, closable
 and reopenable like a worker's"): `agent reopen --coordinator --program <dir> [--pane <ref>]`
 resumes the program's latest coordinator session whose transcript is on disk in a new pane and
