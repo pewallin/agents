@@ -1009,10 +1009,13 @@ function Asks({ requests, agentName, session, cwd, working, scroller, holding }:
       const id = (child as HTMLElement).dataset.ask;
       if (id) heights.current.set(id, (child as HTMLElement).offsetHeight);
     }
-    // What comes above the held space while it is held scrolls up instead of pushing it down.
-    const top = element.getBoundingClientRect().top;
-    if (holds && heldTop.current !== null && scroller.current) scroller.current.scrollTop += top - heldTop.current;
-    heldTop.current = element.getBoundingClientRect().top;
+    // What comes above the held space while it is held scrolls up instead of pushing it down. Its
+    // place in the conversation is what is compared, so the user's own scrolling stays theirs.
+    const box = scroller.current;
+    if (!box) return;
+    const place = element.getBoundingClientRect().top + box.scrollTop;
+    if (holds && heldTop.current !== null && place !== heldTop.current) box.scrollTop += place - heldTop.current;
+    heldTop.current = place;
   });
   return (
     <div className="asks" ref={list}
