@@ -160,6 +160,19 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "steps",
+    description: "Your thread's list of steps, which the user sees change in place. Use it for work of several steps when you have no todo list tool of your own: give the whole list each time, with how many are done, when you start and as each step ends. Nobody is notified.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        steps: { type: "array", items: { type: "string" }, description: "Every step, in order, a few words each in the user's language. Empty removes the list." },
+        done: { type: "number", description: "How many of them are done, from the first; the next one is the step under way." },
+        as: MCP_AS,
+      },
+      required: ["steps"],
+    },
+  },
+  {
     name: "edit",
     description: "Edit one of your own earlier answers to the user in place, when it turned out wrong or needs a correction: the user sees the new text where that answer was, marked edited, and nobody is notified. By default your latest answer; match picks the latest that holds those words, turn one by number. A new result or question still goes in a new answer, so the user sees it at the bottom.",
     inputSchema: {
@@ -238,6 +251,12 @@ export function mcpArguments(name, input) {
     }
     if (args.no_wake) argv.push("--no-wake");
     return { argv };
+  }
+  case "steps": {
+    if (!Array.isArray(args.steps)) return { error: "steps is a list of texts." };
+    // A step is never read as an option.
+    const list = args.steps.map(item => (text(item) || "").replace(/^[\s-]+/, "")).filter(Boolean);
+    return { argv: list.length === 0 ? ["agent", "steps", "--clear"] : ["agent", "steps", ...(args.done !== undefined ? ["--done", String(args.done)] : []), ...list] };
   }
   case "edit": {
     if (args.match !== undefined && args.turn !== undefined) return { error: "Give match or turn, not both." };

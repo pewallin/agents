@@ -33,7 +33,8 @@ import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry,
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
 import { contextPercent, usageText, usageTitle, type SessionUsage } from "./usage";
-import { planShown, planSummary, storedPlanOpen, storePlanOpen } from "./plan";
+import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
+import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
 import { type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, useThreadsList } from "./threads-list";
 import { editFor, followAnswerEdits, followOwnThread, PAGE_OPTIONS, proposalKey, showsEdits, shownProposal, useAnswerEdits, useOwnThread, workLine, type AnswerEdit, type OwnThread } from "./thread-page";
@@ -2019,8 +2020,15 @@ function writeTried(build: string): void {
   try { sessionStorage.setItem(triedKey(build), "1"); } catch { /* no storage */ }
 }
 
+/** The steps the page shows (shownPlan). */
+function useShownPlan(): PlanEntry[] {
+  const session = useSession((s) => s.plan);
+  const thread = useOwnThread((state) => (PAGE_OPTIONS.threadPresentation ? state.thread?.steps : undefined));
+  return useMemo(() => shownPlan(session, thread), [session, thread]);
+}
+
 function PlanLine() {
-  const plan = useSession((s) => s.plan);
+  const plan = useShownPlan();
   const working = useSession((s) => attention(s) !== "idle");
   const [open, setOpen] = useState(storedPlanOpen);
   const summary = planSummary(plan);
@@ -2814,7 +2822,7 @@ function ThreadBrief() {
  *  "Worked 2m" after. Its steps are in the session (Show Session). */
 function WorkLine({ turn, working, cwd }: { turn: Turn; working: boolean; cwd: string }) {
   const now = useNow(working);
-  const plan = useSession((s) => s.plan);
+  const plan = useShownPlan();
   let gist: string | undefined;
   if (working) {
     gist = planSummary(plan).current?.content;

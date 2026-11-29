@@ -15,7 +15,7 @@ import { taskRows } from "./briefs.js";
 import { deliveryState, paneContent, permissionSummary } from "./delivery.js";
 import { readQueued } from "./messages.js";
 import { acpHostMetadataPath, acpHostPlanPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
-import { readPlanFile } from "../acp-plan.js";
+import { readPlanFile, threadStepsPath } from "../acp-plan.js";
 import { programDirectories } from "./coordinator.js";
 import { agentNameFromLaunchCommand } from "./launch.js";
 import { fail } from "./output.js";
@@ -435,7 +435,7 @@ export function threadEntry(program, row, record, status, transcriptOf, question
     reopened: reopenView(reopenedAfterDone(report)),
     // Messages for its worker that wait to reach its prompt.
     held: record ? threadHeld(program, record.uuid) : undefined,
-    plan: record ? threadPlan(record.paneID) : undefined,
+    plan: record ? threadPlan(record.paneID) ?? threadPlan(record.paneID, () => readPlanFile(threadStepsPath(program, row.task))) : undefined,
     reportState: report?.state || "started",
     outputs: report?.outputs?.length ? report.outputs : undefined,
     under: meta.parentTask || undefined,

@@ -1,6 +1,7 @@
 // @ts-nocheck
 // agents app-control: run one command.
 
+import { runAgentSteps } from "./steps.js";
 import { controlHelp, createWorkspace, helpTopics, invokeControl, listState, openReview, ownPane, topicHelp } from "./app-commands.js";
 import { readToken, requestAppControl, requestID, socketPath } from "./app-socket.js";
 import { runAgentAsk } from "./ask.js";
@@ -79,6 +80,9 @@ export async function runAppControl(argv) {
   }
   if (command.kind === "agent-notify") {
     outputResponse(await runAgentNotify(command));
+  }
+  if (command.kind === "agent-steps") {
+    outputResponse(runAgentSteps(command));
   }
   if (command.kind === "agent-edit") {
     outputResponse(await runAgentEdit(command));

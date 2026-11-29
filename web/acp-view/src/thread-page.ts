@@ -59,6 +59,8 @@ export interface OwnThread {
   title?: string;
   brief?: string;
   proposedClose?: { why: string; at?: string; as?: string };
+  /** Its list of steps as the thread keeps it, for a page whose session has sent none. */
+  steps?: Array<{ text: string; status: "completed" | "in_progress" | "pending" }>;
 }
 
 export const useOwnThread = create<{ thread: OwnThread | null; settled: string | null }>(() => ({ thread: null, settled: null }));

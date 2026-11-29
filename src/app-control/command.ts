@@ -325,6 +325,12 @@ export function parseCommand(argv) {
     return { kind: "agent-notify", text: positional.join(" "), params };
   }
 
+  if (command === "agent" && subcommand === "steps") {
+    const { positional, params } = parseOptions(rest, new Set(["clear"]));
+    if (!params.clear && positional.length === 0) fail(64, "usage", "agent steps needs the whole list, one argument per step: agent steps \"<step>\" \"<step>\" ... --done <how many are done>; or --clear.");
+    return { kind: "agent-steps", steps: positional, params };
+  }
+
   if (command === "agent" && subcommand === "edit") {
     const { positional, params } = parseOptions(rest);
     if (positional.length === 0 && params.file === undefined) fail(64, "usage", "agent edit needs the answer's new text: agent edit \"<new text>\" [--match \"<words from the answer>\" | --turn <n>], or --file <file>.");

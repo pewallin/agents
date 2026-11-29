@@ -18,7 +18,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { HostedSession, type HostedView } from "./acp-hosted-session.js";
 import { AcpLaunchSettingsApplier, type AcpLaunchSettings } from "./acp-launch-settings.js";
 import { AcpUsageFill } from "./acp-usage-fill.js";
-import { AcpPlanRecorder } from "./acp-plan.js";
+import { AcpPlanRecorder, readPlanFile, threadStepsPath, type PlanStep } from "./acp-plan.js";
 import { acpHostMetadataPath, acpHostPlanPath, acpHostPromptPath } from "./acp-host-paths.js";
 import { KiroSteering } from "./kiro-steering.js";
 import { AcpCompaction, compactionWay } from "./acp-compaction.js";
@@ -407,7 +407,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   const metadataPath = acpHostMetadataPath(options.runtimeTempDir, options.paneId);
   const children = new Set<ChildProcess>();
   const activity = new AcpActivity();
-  const plan = new AcpPlanRecorder(acpHostPlanPath(metadataPath));
+  const plan = new AcpPlanRecorder(acpHostPlanPath(metadataPath), () => options.ownThread?.());
   const promptPath = acpHostPromptPath(metadataPath);
   const reviews = new ReviewStore();
   // A coordinator's pane: its conversation with the user is kept apart from its sessions.
@@ -1349,9 +1349,11 @@ function projectFiles(cwd: string): Promise<string[]> {
 /** Files whose name starts with the query first, then those whose path holds it. */
 /** What a thread's own page shows of it (GET /api/thread): its title, its brief (what its brief
  *  file says under "## Brief") and a close its coordinator proposed and nobody settled. */
-export function ownThreadPage(program: string, task: string): { task: string; program: string; title?: string; brief?: string; proposedClose?: { why: string; at?: string; as?: string } } {
+export function ownThreadPage(program: string, task: string): { task: string; program: string; title?: string; brief?: string; proposedClose?: { why: string; at?: string; as?: string }; steps?: PlanStep[] } {
   const page: ReturnType<typeof ownThreadPage> = { task, program };
   if (!/^[\w.-]{1,120}$/.test(task)) return page;
+  const steps = readPlanFile(threadStepsPath(program, task))?.steps;
+  if (steps?.length) page.steps = steps;
   const dir = join(program, "tasks", task);
   try {
     const meta = JSON.parse(readFileSync(join(dir, "task.json"), "utf8")) as { title?: unknown; proposedClose?: { why?: unknown; at?: unknown; as?: unknown }; resolved?: unknown };

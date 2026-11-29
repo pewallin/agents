@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
-import { isPlanTool, planFromToolInput, planShown, planSummary } from "./plan";
+import { isPlanTool, planFromToolInput, planShown, shownPlan, planSummary } from "./plan";
 
 const entry = (content: string, status: PlanEntry["status"]): PlanEntry => ({ content, status, priority: "medium" });
 
@@ -63,5 +63,15 @@ describe("isPlanTool", () => {
     expect(isPlanTool({ title: "Update todo", rawInput: { todos: "- [ ] Fix" } })).toBe(true);
     expect(isPlanTool({ title: "Run tests", rawInput: { command: "npm test" } })).toBe(false);
     expect(isPlanTool({ title: "Fix the todo list view" })).toBe(false);
+  });
+});
+
+describe("shownPlan", () => {
+  it("is the session's list, else the one the thread keeps", () => {
+    const own = [{ content: "Own", status: "pending" as const, priority: "medium" as const }];
+    const kept = [{ text: "Kept", status: "in_progress" as const }];
+    expect(shownPlan(own, kept)).toBe(own);
+    expect(shownPlan([], kept)).toEqual([{ content: "Kept", status: "in_progress", priority: "medium" }]);
+    expect(shownPlan([], undefined)).toEqual([]);
   });
 });

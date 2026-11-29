@@ -41,6 +41,13 @@ export function planFromToolInput(rawInput: unknown): PlanEntry[] | undefined {
   return entries.length > 0 ? entries : undefined;
 }
 
+/** The list a page shows: the session's own, else the one its thread keeps (a page opened again, or
+ *  an agent without a todo list of its own). */
+export function shownPlan(session: PlanEntry[], thread: Array<{ text: string; status: PlanEntry["status"] }> | undefined): PlanEntry[] {
+  if (session.length > 0 || !thread?.length) return session;
+  return thread.map(({ text, status }) => ({ content: text, status, priority: "medium" }));
+}
+
 export interface PlanSummary {
   done: number;
   total: number;

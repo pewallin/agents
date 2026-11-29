@@ -4,7 +4,7 @@
 // to show a worker's step ("Step 3 of 5 · Write the tests") and its checklist; the ACP view parses the same
 // traffic itself (web/acp-view/src/plan.ts).
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 export type PlanStepStatus = "completed" | "in_progress" | "pending";
 
@@ -81,11 +81,40 @@ export function readPlanFile(path: string): PlanFile | undefined {
   }
 }
 
-/** Keeps the latest plan the agent sent in its file; an empty plan removes it. */
+/** A thread's steps, beside its brief: its agent's own todo list, or what it sets with `agent
+ *  steps`. They outlive the agent's process, so the list is there when the thread opens again. */
+export function threadStepsPath(program: string, task: string): string {
+  return join(program, "tasks", task, "steps.json");
+}
+
+/** Writes a plan to its file; an empty one removes it. */
+export function writePlanFile(path: string, steps: PlanStep[]): void {
+  if (steps.length === 0) {
+    rmSync(path, { force: true });
+    return;
+  }
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify({ at: new Date().toISOString(), steps } satisfies PlanFile), { mode: 0o600 });
+  renameSync(temporary, path);
+}
+
+/** The steps `agent steps` sets: the whole list, the first `done` of them done and the next one
+ *  under way. */
+export function stepsFromList(texts: string[], done: number): PlanStep[] {
+  return texts
+    .map((text) => step(text, "pending"))
+    .filter((entry): entry is PlanStep => Boolean(entry))
+    .slice(0, MAX_STEPS)
+    .map((entry, index) => ({ ...entry, status: index < done ? "completed" : index === done ? "in_progress" : "pending" }));
+}
+
+/** Keeps the latest plan the agent sent in its file, and beside its thread's brief while the pane
+ *  is a thread; an empty plan removes it. */
 export class AcpPlanRecorder {
   private last = "";
 
-  constructor(private readonly path: string) {}
+  constructor(private readonly path: string, private readonly thread: () => { program: string; task: string } | undefined = () => undefined) {}
 
   agentLine(line: string): void {
     // Most lines are message chunks: only a plan or a tool call is parsed.
@@ -96,14 +125,9 @@ export class AcpPlanRecorder {
     if (key === this.last) return;
     this.last = key;
     try {
-      if (steps.length === 0) {
-        rmSync(this.path, { force: true });
-        return;
-      }
-      mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
-      const temporary = `${this.path}.${process.pid}.tmp`;
-      writeFileSync(temporary, JSON.stringify({ at: new Date().toISOString(), steps } satisfies PlanFile), { mode: 0o600 });
-      renameSync(temporary, this.path);
+      writePlanFile(this.path, steps);
+      const own = this.thread();
+      if (own) writePlanFile(threadStepsPath(own.program, own.task), steps);
     } catch {
       // The view shows the plan without it.
     }

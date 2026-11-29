@@ -1,0 +1,27 @@
+// @ts-nocheck
+// A thread's live list of steps (Projects and Threads; Peter, 2026-11-29): an agent whose harness
+// keeps no todo list of its own sets it here, whole each time, and the thread's page shows it above
+// its field and changes it in place. An agent with a list of its own keeps that one.
+import { requestID } from "./app-socket.js";
+import { fail } from "./output.js";
+import { ownCoordinationRecord } from "./program.js";
+import { threadPlan } from "./threads.js";
+import { stepsFromList, threadStepsPath, writePlanFile } from "../acp-plan.js";
+
+/** How many of the steps are done: a whole number, at most all of them. */
+export function stepsDone(value, total) {
+  if (value === undefined) return 0;
+  const done = Number(value);
+  if (value === true || !Number.isInteger(done) || done < 0 || done > total) fail(64, "usage", `--done is how many of the ${total} steps are done: 0 to ${total}.`);
+  return done;
+}
+
+export function runAgentSteps(command) {
+  const record = ownCoordinationRecord(command.params, "agent steps");
+  if (record.role !== "worker" || !record.task || !record.program) fail(2, "notThread", "Only a thread of a project has steps.");
+  if (threadPlan(record.paneID)) fail(2, "ownList", "Your own todo list already shows in the thread; keep that one up to date instead.");
+  const texts = command.params.clear ? [] : command.steps;
+  const steps = stepsFromList(texts, stepsDone(command.params.clear ? undefined : command.params.done, texts.length));
+  writePlanFile(threadStepsPath(record.program, record.task), steps);
+  return { id: requestID("cli"), ok: true, result: { task: record.task, steps: steps.map(({ text, status }) => ({ text, status })) } };
+}
