@@ -319,7 +319,50 @@ describe("keepUnchanged", () => {
 });
 
 
+describe("an answer its agent reports after writing it", () => {
+  const turnOf = (...updates: Array<Record<string, unknown>>) => buildTurns(updates
+    .map((update): SessionAction => ({ type: "update", update: update as never }))
+    .reduce(reduce, emptySession()))[0];
+  const run = (id: string, command: string, title = "Run") => ({ sessionUpdate: "tool_call", toolCallId: id, title, kind: "execute", status: "completed", rawInput: { command } });
+  const says = (words: string) => ({ sessionUpdate: "agent_message_chunk", content: text(words) });
+  const cli = "/u/.agents/agents-app/bin/agents-app-control";
+
+  it("stays the answer when only notes to the project follow it", () => {
+    const turn = turnOf(says("Looking."), run("a", "git diff"), says("The report is built, tests pass."),
+      run("b", `${cli} agent resolve build-it --propose "It is built; all pass." 2>/dev/null`));
+    expect(turn.answer.map((item) => item.text)).toEqual(["The report is built, tests pass."]);
+    expect(turn.steps.map((step) => step.type)).toEqual(["remark", "tool", "tool"]);
+  });
+
+  it("goes on with what the agent says after the note", () => {
+    const turn = turnOf(says("Done. Here is what changed."), run("a", `C=${cli}; $C agent report "built & committed" --done`), says("Reported it."));
+    expect(turn.answer.map((item) => item.text).join("\n")).toContain("Here is what changed.");
+    expect(turn.answer.map((item) => item.text).join("\n")).toContain("Reported it.");
+  });
+
+  it("is a remark when work follows, also in the note's own command", () => {
+    expect(turnOf(says("Next the export."), run("a", `${cli} agent steps "Export" --done 1`), run("b", "python3 -m x")).answer).toEqual([]);
+    expect(turnOf(says("Committing."), run("a", `git commit -m x && ${cli} agent report "done" --done`)).answer).toEqual([]);
+    expect(turnOf(says("Starting one."), run("a", `${cli} agent spawn "Do it" --title "Do it"`)).answer).toEqual([]);
+    expect(turnOf(says("Reading."), run("a", "cat report")).answer).toEqual([]);
+  });
+
+  it("knows the MCP server's tools as notes", () => {
+    expect(turnOf(says("All done."), { sessionUpdate: "tool_call", toolCallId: "m", title: "mcp__agents__report", kind: "other", status: "completed", rawInput: { line: "built", state: "done" } }).answer)
+      .toHaveLength(1);
+  });
+});
+
 describe("withTurnTimes", () => {
+  it("says since when the turn under way runs, for a page opened meanwhile", () => {
+    const user = { type: "user", id: "u", text: "Go" } as never;
+    const turns = [{ id: "a", user, changes: [] as FileChange[] }, { id: "b", user, changes: [] as FileChange[], startedAt: 500, endedAt: 510 }];
+    expect(withTurnTimes(turns, [{ startedAt: 1, endedAt: 2 }, { startedAt: 30 }])[1].startedAt).toBe(30);
+    // One sent from this page has its own.
+    const sent = [{ id: "b", user: { ...(user as object), at: 500 } as never, changes: [] as FileChange[], startedAt: 500 }];
+    expect(withTurnTimes(sent, [{ startedAt: 30 }])[0].startedAt).toBe(500);
+  });
+
   it("gives replayed turns the times the log has, lined up from the end", () => {
     const turns = [{ id: "a", changes: [] }, { id: "b", changes: [] }, { id: "c", startedAt: 50, endedAt: 60, changes: [] }] as Array<{ id: string; startedAt?: number; endedAt?: number; changes: FileChange[] }>;
     const shown = withTurnTimes(turns, [{ startedAt: 30 }, { startedAt: 40, endedAt: 45 }]);

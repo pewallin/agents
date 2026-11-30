@@ -163,8 +163,18 @@ export function buildTurns(state: Pick<SessionState, "items" | "toolCalls">): Tu
       touch(item.at);
       continue;
     }
-    // Text before more work was said along the way: it joins the steps.
+    // Text before more work was said along the way: it joins the steps. A note to the project (a
+    // report, a proposed close, a reminder) is no more work: agents write their answer and report
+    // it after, and it stays the answer.
     // Blank text (a thinking chunk of whitespace, a stray empty paragraph) makes no step.
+    const noted = item.type === "tool" ? state.toolCalls[item.id] : undefined;
+    if (noted && isProjectNote(noted)) {
+      thinking = undefined;
+      current.turn.steps.push({ type: "tool", id: item.id, call: noted });
+      touch(noted.startedAt);
+      touch(noted.endedAt);
+      continue;
+    }
     for (const remark of current.tail) if (remark.text.trim()) current.turn.steps.push({ type: "remark", id: remark.id, text: remark.text.trim() });
     current.tail = [];
     if (item.type === "thought") {
@@ -184,6 +194,40 @@ export function buildTurns(state: Pick<SessionState, "items" | "toolCalls">): Tu
   }
   close();
   return turns;
+}
+
+/** The commands of `agents app agent` that tell the project something and are no work of their own. */
+const NOTE_VERBS = "report|resolve|notify|steps|edit|title|remind|watch";
+const NOTE_COMMAND = new RegExp(`^(?:[A-Za-z_]\\w*=\\S*\\s+)*["']?(?:\\$\\{?\\w+\\}?|\\S*agents-app-control|(?:\\S*/)?agents["']?\\s+app(?:-control)?)["']?\\s+agent\\s+(?:${NOTE_VERBS})\\b`);
+const ASSIGNMENT = /^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s*)+$/;
+const NOTE_TOOL = /(?:^|[^A-Za-z0-9])agents(?:__|[.:/ ]|\W+)(?:report|edit|steps|notify)\b/i;
+
+/** Whether a call only tells the project something: a command of the agents CLI (nothing else in
+ *  it), or a tool of its MCP server. */
+export function isProjectNote(call: ToolCall): boolean {
+  const input = call.rawInput as { command?: unknown } | null | undefined;
+  const command = Array.isArray(input?.command) ? input.command.join(" ") : typeof input?.command === "string" ? input.command : undefined;
+  if (command === undefined) return call.kind !== "execute" && NOTE_TOOL.test(call.title ?? "");
+  const parts = commandParts(command);
+  return parts.some((part) => NOTE_COMMAND.test(part)) && parts.every((part) => NOTE_COMMAND.test(part) || ASSIGNMENT.test(part));
+}
+
+/** A shell command's parts, split where one command ends and the next begins, outside quotes. */
+function commandParts(command: string): string[] {
+  const parts: string[] = [];
+  let part = "";
+  let quote: string | null = null;
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index];
+    if (char === "\\" && quote !== "'") { part += char + (command[++index] ?? ""); continue; }
+    if (quote) { if (char === quote) quote = null; part += char; continue; }
+    if (char === '"' || char === "'") { quote = char; part += char; continue; }
+    // `2>&1` is no end of a command.
+    if (char === ";" || char === "|" || char === "\n" || (char === "&" && command[index - 1] !== ">")) { parts.push(part.trim()); part = ""; continue; }
+    part += char;
+  }
+  parts.push(part.trim());
+  return parts.filter(Boolean);
 }
 
 /** The turns, each one whose content is as before replaced by the object it was before: the
@@ -461,12 +505,15 @@ export type TurnTimes = Array<{ startedAt: number; endedAt?: number; diffs?: Arr
 /** Turns replayed from a session's history have no times; the log has them (C5): a page opened
  *  again shows each turn's work line and time as it did live. The log and the replay are lined
  *  up from their ends (the log can begin later than the session), and only a turn the log saw
- *  end gets its times; a turn that has its own keeps them. */
-export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "changes">>(turns: T[], times: TurnTimes): T[] {
+ *  end gets its times; a turn that has its own keeps them. The turn under way when the page opened
+ *  began when the log says, not with the first thing the page saw of it. */
+export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "changes" | "user">>(turns: T[], times: TurnTimes): T[] {
   if (times.length === 0) return turns;
   const offset = turns.length - times.length;
   return turns.map((turn, index) => {
     const time = times[index - offset];
+    if (time && time.endedAt === undefined && index === turns.length - 1 && turn.user && turn.user.at === undefined
+      && (turn.startedAt === undefined || turn.startedAt > time.startedAt)) return { ...turn, startedAt: time.startedAt };
     if (!time || time.endedAt === undefined || turn.startedAt !== undefined || turn.endedAt !== undefined) return turn;
     // What it changed too, when the replay left its edits out (the log keeps each diff whole).
     const changes = turn.changes.length === 0 && time.diffs?.length

@@ -852,7 +852,8 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   }
   if (delivery) return <DeliveryRow summary={delivery.summary} file={delivery.file} at={user.at} />;
   const brief = parseWorkerPrompt(user.text);
-  if (brief) return briefOnTop && !brief.respawn ? null : <BriefRow task={brief.task} brief={brief.brief} prompt={user.text} respawn={brief.respawn} />;
+  // Its page has the brief on top, also while it is still read.
+  if (brief) return (briefOnTop || PAGE_OPTIONS.threadPresentation) && !brief.respawn ? null : <BriefRow task={brief.task} brief={brief.brief} prompt={user.text} respawn={brief.respawn} />;
   if (user.external) {
     return user.text
       ? <div className="you external with-text"><span className="from">From the terminal</span><TicketText text={user.text} /></div>
@@ -2412,6 +2413,20 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     if (element && pinned.current && !asksHold.current) element.scrollTop = element.scrollHeight;
   });
 
+  // What is shown also grows after it was drawn (Markdown's first draw, a chip found to be a file, the
+  // changed files read from git): the end is followed then too.
+  const column = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const content = column.current;
+    if (!content) return;
+    const observer = new ResizeObserver(() => {
+      const element = scroller.current;
+      if (element && pinned.current && !asksHold.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+
   const lastTurn = turns.at(-1);
   return (
     <ChipHostContext.Provider value={chipHost}>
@@ -2428,7 +2443,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           const element = event.currentTarget;
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
         }}>
-          <div className={arrives ? "col arrive" : "col"}>
+          <div className={arrives ? "col arrive" : "col"} ref={column}>
             <ThreadBrief />
             {beforeFirstMessage && firstMessage ? <YouMessage text={firstMessage} pending />
               : beforeFirstMessage ? <CoordinatorIntro cwd={info.cwd} />
@@ -2474,8 +2489,11 @@ function nearFolders(): string[] {
  *  each time a turn ends, so turns replayed from its history keep their work line and time. */
 function useTurnTimes(working: boolean): TurnTimes {
   const [times, setTimes] = useState<TurnTimes>(NO_TURN_TIMES);
+  const asked = useRef(false);
   useEffect(() => {
-    if (!token || working) return;
+    // A page opened while its agent works asks too: how long the turn has run is in the log.
+    if (!token || (working && asked.current)) return;
+    asked.current = true;
     let current = true;
     // The session the page opened (a page of the pane's "current" one learns which when it loads).
     const id = loadedSessionId ?? (sessionId !== "current" ? sessionId : null);
