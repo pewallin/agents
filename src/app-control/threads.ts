@@ -475,7 +475,11 @@ export function threadFolder(cwd) {
 // had folders) is in no folder's list until a coordinator of it gives it its own
 // (recordCoordinatorFolders); one whose workers ran in a folder is not that folder's.
 export function folderPrograms(folder) {
-  return programDirectories().sort().filter(program => programMeta(program)?.folder === folder);
+  return programDirectories().sort().filter(program => {
+    const meta = programMeta(program);
+    // One the user put away is in no list but Archived.
+    return meta?.folder === folder && !meta.archived;
+  });
 }
 
 // A program's coordinator: the live one that leads it, and every session that led it.

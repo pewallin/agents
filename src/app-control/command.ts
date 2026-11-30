@@ -343,6 +343,10 @@ export function parseCommand(argv) {
     return { kind: "agent-remove", tasks: positional, params };
   }
 
+  if (command === "agent" && subcommand === "archive") {
+    return { kind: "agent-archive", params: parseOptions(rest, new Set(["undo"])).params };
+  }
+
   if (command === "agent" && subcommand === "name") {
     const { positional, params } = parseOptions(rest);
     if (positional.length === 0) fail(64, "usage", "agent name requires the program's name, e.g. agent name \"Security triage\".");
@@ -356,7 +360,7 @@ export function parseCommand(argv) {
   }
 
   if (command === "agent" && subcommand === "reopen") {
-    const { positional, params } = parseOptions(rest, new Set(["dry-run", "coordinator"]));
+    const { positional, params } = parseOptions(rest, new Set(["dry-run", "coordinator"]), new Set(["launch-command"]));
     if (positional.length === 0 && !params.coordinator) fail(64, "usage", "agent reopen requires a task name, then why if you like: agent reopen <task> \"<why>\"; or --coordinator --program <dir>.");
     return { kind: "agent-reopen", task: positional[0], why: positional.slice(1).join(" "), params };
   }

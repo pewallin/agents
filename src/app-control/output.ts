@@ -56,6 +56,7 @@ export function usage() {
     "  agents app agent remove <task>... [--program <dir>] | --program <dir> --json   (deletes threads without a pane, or without tasks a whole program nobody leads; agents' own sessions stay)",
     "  agents app agent reopen <task> [<why>] [--title <title>] [--program <dir>] [--pane <pane-ref>] [--dry-run] --json   (a done thread says it was reopened and why; without a pane: resume its latest session, else respawn it, else read it)",
     "  agents app agent reopen --coordinator --program <dir> [--pane <pane-ref>] --json   (the program's coordinator as the same conversation: its latest session resumed out of sight, for the app to bring to its project's place, its role given back without a start message)",
+    "  agents app agent archive --program <dir> [--undo] --json   (the user's, from the app: stops a project's agents and puts it away; nothing of it is removed)",
     "  agents app agent name <name> [--program <dir>] --json   (renames the project, when the user asks for it: its name is theirs)",
     "  agents app agent title <task> <title> [--program <dir>] --json   (names a thread in the user's words: verb first, 3-6 words)",
     "  agents app feedback <what happened> --command <command or tool> [--suggestion <text>] --json   (also agents feedback; only while Agents Next's development setting collects feedback on its tools)",

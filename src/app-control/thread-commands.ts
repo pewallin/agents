@@ -6,10 +6,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { readToken, requestAppControl, requestID } from "./app-socket.js";
 import { threadTitle, writeStatusFile, writeTaskReport } from "./briefs.js";
-import { agentNameFromLaunchCommand, normalizeAgentName, shellQuote } from "./launch.js";
+import { agentNameFromLaunchCommand, normalizeAgentName, shellQuote, splitShellWords } from "./launch.js";
 import { fail } from "./output.js";
 import { localPaneRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
-import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths } from "./program.js";
+import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths, writeFileAtomic } from "./program.js";
+import { requireUserAct } from "./send.js";
 import { runAgentPromote, runAgentRespawn } from "./promote.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
@@ -129,6 +130,34 @@ export async function runAgentResolve(command) {
   };
 }
 
+// Ends a program's agents: its coordinator and its threads, parked ones too. Only its agents: other
+// panes of the coordinator's session inherit its program too.
+function stopAgents(program) {
+  const agents = coordinationPaneRecords().filter(record => record.program === program && !record.dead
+    && (isWorkerRecord(record) || (record.role === "coordinator" && !record.task)));
+  for (const record of agents) runTMuxRequired(["kill-pane", "-t", record.paneID], "tmux kill-pane");
+  return agents;
+}
+
+// Archives a project (Projects in the column, D4): its agents stop and it is out of every list but
+// Archived; its memory, threads and conversations stay. `--undo` lists it again. The user's alone,
+// from the app.
+export async function runAgentArchive(command) {
+  const params = command.params;
+  await requireUserAct();
+  if (!params.program || params.program === true) fail(64, "usage", "agent archive needs --program <dir>.");
+  const program = path.resolve(String(params.program));
+  const meta = programMeta(program);
+  if (!meta) fail(2, "programUnavailable", `No program ${program}.`);
+  const { archived: was, ...rest } = meta;
+  const archived = !params.undo;
+  // Marked first: what watches the project is told of one that is put away, not of one that lost its agents.
+  if (Boolean(was) !== archived) writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify(archived ? { ...rest, archived: true } : rest, null, 2)}\n`);
+  const stopped = archived ? stopAgents(program) : [];
+  if (archived) writeStatusFile(program);
+  return { id: requestID("cli"), ok: true, result: { program, name: programName(program), archived, stopped: stopped.length || undefined } };
+}
+
 // Deletes threads, or with no task a whole program (removeProgram, removeThread). Nothing live is
 // removed: a thread with a pane is resolved first, a program is removed once no coordinator leads
 // it and none of its threads has a pane. A whole program is named only by --program, never by the
@@ -143,9 +172,7 @@ export async function runAgentRemove(command) {
   // Delete Project (the user's, from the app): its agents stop first, the coordinator and its
   // threads, parked ones too; a parked session goes with its last window.
   if (params.stop && command.tasks.length === 0) {
-    // Only its agents: other panes of the coordinator's session inherit its program too.
-    const agents = records.filter(record => !record.dead && (isWorkerRecord(record) || (record.role === "coordinator" && !record.task)));
-    for (const record of agents) runTMuxRequired(["kill-pane", "-t", record.paneID], "tmux kill-pane");
+    stopAgents(program);
     records = [];
   }
   const workers = records.filter(isWorkerRecord);
@@ -204,6 +231,18 @@ export async function runAgentName(command) {
   const words = name.split(" ").length;
   return { id: requestID("cli"), ok: true, result: { program, name, ...(words > 4 ? { nameLong: true, nameHint: `The name has ${words} words; a program's name is 2-4 words from the user's goal.` } : {}) } };
 }
+
+/** The agent a launch command starts, if it names one. */
+function agentOfLaunch(line) {
+  try {
+    return normalizeAgentName(agentNameFromLaunchCommand(line));
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a coordinator's page says of a conversation that could not be gone on with. */
+const NEW_CONVERSATION_NOTICE = "The earlier conversation could not be resumed; this is a new one";
 
 // The pane a reopened thread's new tab opens beside: the coordinator that leads the program, else
 // the agent (or the app's active pane, --pane) that runs the command.
@@ -301,13 +340,32 @@ export async function runAgentReopenCoordinator(command, currentSocketPath) {
   const sessions = readSessionLines(coordinatorsFile(program)).reverse()
     .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }));
   const session = sessions.find(candidate => candidate.transcript);
-  if (!session) fail(2, "noCoordinatorSession", `${program} has no coordinator session to resume; start a new coordinator instead.`, { sessions: sessions.length });
+  const folderOfProject = programMeta(program)?.folder;
+  const place = typeof folderOfProject === "string" && folderOfProject ? folderOfProject : undefined;
+  if (!session) {
+    // Open always opens (Projects in the column, B2): a new conversation, on the agent the app says,
+    // which goes on from the project's notes and threads and says so in one line on its page.
+    const launches = [params["launch-command"] || []].flat().map(String);
+    const led = normalizeAgentName(sessions[0]?.agent);
+    const launch = launches.find(line => led && agentOfLaunch(line) === led) || launches[0];
+    if (!launch) fail(2, "noCoordinatorSession", `${program} has no coordinator session to resume; start a new coordinator instead.`, { sessions: sessions.length });
+    if (params["dry-run"]) return { id: requestID("cli"), ok: true, result: { program, step: "new", dryRun: true } };
+    const cwd = place && fs.existsSync(place) ? place : undefined;
+    const started = await runAgentSpawn({
+      prompt: "",
+      params: { ...params, "no-parent": true, "launch-command": launch, cwd },
+      respawn: { cwd, parkedIn: program, resume: { argv: splitShellWords(launch), agent: agentOfLaunch(launch) } },
+    }, currentSocketPath);
+    const pane = started.result?.newPane;
+    if (!pane) return started;
+    const promoted = await runAgentPromote({ params: { pane, program, tell: true, fresh: true, notice: NEW_CONVERSATION_NOTICE } });
+    return { id: requestID("cli"), ok: true, result: { program, step: "new", pane, promoted: promoted.result } };
+  }
   if (params["dry-run"]) return { id: requestID("cli"), ok: true, result: { program, step: "resume", agent: session.agent, session: session.session, dryRun: true } };
   const invocation = agentResumeInvocation(session.agent, resumeTarget(session), {});
   // A coordinator's session line names no folder: its project's is where it works, never the
   // folder of whichever pane it opens beside.
-  const folder = programMeta(program)?.folder;
-  const cwd = session.cwd || (typeof folder === "string" && folder ? folder : undefined);
+  const cwd = session.cwd || place;
   const spawned = await runAgentSpawn({
     prompt: "",
     params: { ...params, "no-parent": true, "launch-command": invocation.argv.map(shellQuote).join(" "), cwd },

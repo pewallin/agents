@@ -848,7 +848,7 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   if (delivery && PAGE_OPTIONS.threadPresentation) {
     // A project's page (C1, C4): what started the turn is one event line, a chip and a plain verb,
     // never the message file behind it; a session starting ("Coordinator of …") never shows.
-    return delivery.kind === "start" ? null : <DeliveryRow summary={delivery.summary} at={user.at} line />;
+    return delivery.kind === "start" && delivery.summary.startsWith("Coordinator of ") ? null : <DeliveryRow summary={delivery.summary} at={user.at} line />;
   }
   if (delivery) return <DeliveryRow summary={delivery.summary} file={delivery.file} at={user.at} />;
   const brief = parseWorkerPrompt(user.text);

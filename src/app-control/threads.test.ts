@@ -337,6 +337,10 @@ test("a folder lists only the programs made for it, never one whose workers ran 
     assert.equal(programMeta(agents).folder, "/code/agents");
     assert.deepEqual(folderPrograms("/code/product"), [product, old]);
     assert.deepEqual(folderPrograms("/code/agents"), [agents]);
+
+    // One the user archived is in no list but Archived.
+    fs.writeFileSync(path.join(old, "program.json"), JSON.stringify({ folder: "/code/product", archived: true }));
+    assert.deepEqual(folderPrograms("/code/product"), [product]);
   } finally {
     if (previous === undefined) delete process.env.AGENTS_SHARED_HOME;
     else process.env.AGENTS_SHARED_HOME = previous;

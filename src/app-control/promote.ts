@@ -84,7 +84,7 @@ export async function runAgentPromote(command) {
   setPaneOption(pane, COORDINATOR_SKILLS_OPTION, path.dirname(path.dirname(protocol)));
   // A coordinator before this one, on whatever agent, left its notes in the program: the new one
   // reads them before it acts, and its workers are the program's.
-  const fresh = Boolean(params["spawn-id"]) || wasCoordinator;
+  const fresh = Boolean(params["spawn-id"]) || wasCoordinator || Boolean(params.fresh);
   const carryOn = notes.coordinatedBefore && !tookOver?.memoryRequested
     ? ` This work was coordinated before you, by an agent that may have run on another harness; it is yours now. Read ${notes.files.join(", ")} and carry on from there, as that coordinator would: the user's goals, decisions and preferences there hold for you too.${adopted.length ? ` Its workers report to you now: ${adopted.join(", ")}.` : ""} \`${shellQuote(cli)} agent status --all --json\` lists the tasks. Do not rebuild that record: no searching earlier sessions, transcripts or git history, no reading every report or re-checking every link.`
     : "";
@@ -105,7 +105,7 @@ export async function runAgentPromote(command) {
       start: fresh ? "fresh" : notes.coordinatedBefore ? "carry-on" : "promoted",
       steps: [carryOn, memory, nameThreads, elsewhere, transcript],
     });
-    enqueueMessage(program, uuid, text, `Coordinator of “${programName(program)}”`, undefined, { lines: true, event: { kind: "start" } });
+    enqueueMessage(program, uuid, text, params.notice || `Coordinator of “${programName(program)}”`, undefined, { lines: true, event: { kind: "start" } });
   }
   // After the start, whichever millisecond it is: the two go in together, as the user's message.
   if (goal) {
