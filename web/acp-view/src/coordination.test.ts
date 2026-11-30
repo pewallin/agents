@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideContext, briefBody, describeAgentEvent, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, withoutContext, workerInPane, workerState, workerTitle } from "./coordination";
+import { besideContext, briefBody, describeAgentEvent, isBeforeFirstMessage, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, withoutContext, workerInPane, workerState, workerTitle } from "./coordination";
 
 describe("coordination lines", () => {
   it("reads a wake-up line", () => {
@@ -91,5 +91,14 @@ describe("a worker's brief", () => {
   it("is all of the brief, its own headings too, without the CLI's part", () => {
     const file = "# Task: t\n\nStarted …\n\n## Brief\n\n## Goal\nAdd a README.\n\n## Done when\nIt exists.\n\n## How to work here\n\nRead WORKER.md.\n";
     expect(briefBody(file)).toBe("## Goal\nAdd a README.\n\n## Done when\nIt exists.");
+  });
+});
+
+describe("a coordinator's first page", () => {
+  it("explains itself until someone writes to it", () => {
+    const start = { user: { text: '<agents-event kind="start" from="agents" words="data">Coordinator of “Shop” · read /m/1.md</agents-event>' } };
+    expect(isBeforeFirstMessage([])).toBe(true);
+    expect(isBeforeFirstMessage([start, { user: null }])).toBe(true);
+    expect(isBeforeFirstMessage([start, { user: { text: "Fix the cart" } }])).toBe(false);
   });
 });

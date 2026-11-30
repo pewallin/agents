@@ -286,34 +286,10 @@ export async function runAgentReopen(command, currentSocketPath) {
 
 // Reopens a program's coordinator as the same conversation (Peter, 2026-11-27: "the coordinator
 // thread must be persistent and closable and reopenable like a worker's"): its latest session
-// whose transcript is on disk, resumed in a new pane beside --pane, and given its role back
-// without a start message. A live coordinator is shown instead.
-/** The project folder a pane's `@agents_view` shows the Threads of (the app's agents-next-threads: source). */
-export function threadsFolder(view) {
-  try {
-    const source = JSON.parse(Buffer.from(String(view || ""), "base64").toString("utf8"))?.surface?.web?._0?.url?._0;
-    return typeof source === "string" && source.startsWith("agents-next-threads:") ? source.slice("agents-next-threads:".length) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The session a pane's window belongs to for the user: the app's control clients are sessions of
- *  their own that share its windows, and a project's parked session is out of sight. */
-export function ordinarySession(listing, pane) {
-  return (listing || "").split(/\r?\n/).map(line => line.split("\t"))
-    .find(([id, session, parked]) => id === pane && session && !session.startsWith("_agents_next_control") && parked !== "1")?.[1];
-}
-
-function moveToWindowOfItsOwn(pane, name) {
-  const id = pane.replace(/^local:/, "");
-  const panes = (runTMux(["list-panes", "-t", id, "-F", "#{pane_id}"]) || "").split(/\r?\n/).filter(Boolean);
-  if (panes.length < 2) return;
-  // After the last window of its own session: without one tmux picks the app's control session, which the app clears.
-  const session = ordinarySession(runTMux(["list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{@agents_parked}"]), id);
-  if (session) runTMux(["break-pane", "-a", "-d", "-s", id, "-t", `=${session}:{end}`, "-n", name]);
-}
-
+// whose transcript is on disk, resumed in a new pane and given its role back without a start
+// message. The pane starts in the project's parked session, so nothing on screen changes while the
+// agent starts; the app then brings it to its place, on the left of its project's tab. A live
+// coordinator is shown instead.
 export async function runAgentReopenCoordinator(command, currentSocketPath) {
   const params = command.params;
   if (!params.program || params.program === true) fail(64, "usage", "agent reopen --coordinator needs --program <dir>.");
@@ -335,20 +311,10 @@ export async function runAgentReopenCoordinator(command, currentSocketPath) {
   const spawned = await runAgentSpawn({
     prompt: "",
     params: { ...params, "no-parent": true, "launch-command": invocation.argv.map(shellQuote).join(" "), cwd },
-    respawn: { cwd, resume: { argv: invocation.argv, agent: normalizeAgentName(session.agent) } },
+    respawn: { cwd, parkedIn: program, resume: { argv: invocation.argv, agent: normalizeAgentName(session.agent) } },
   }, currentSocketPath);
   const newPane = spawned.result?.newPane;
   if (!newPane) return spawned;
-  // Beside its project's Threads tab it stands on the left, as New Project made it.
-  const beside = typeof params.pane === "string" ? params.pane.replace(/^local:/, "") : undefined;
-  if (beside && threadsFolder(tmuxPaneOption(beside, "@agents_view")) === folder && folder) {
-    runTMuxRequired(["swap-pane", "-d", "-s", newPane.replace(/^local:/, ""), "-t", beside]);
-  } else if (!beside) {
-    // A project is one pane in a workspace of its own, not a split of whatever was in focus.
-    moveToWindowOfItsOwn(newPane, programName(program));
-    const token = readToken(currentSocketPath);
-    await requestAppControl(currentSocketPath, token, "control.invoke", { id: "pane.focus", pane: newPane }, "cli").catch(() => undefined);
-  }
   const promoted = await runAgentPromote({ params: { pane: newPane, program, restore: true } });
   return { id: requestID("cli"), ok: true, result: { program, step: "resume", pane: newPane, agent: session.agent, session: session.session, promoted: promoted.result } };
 }

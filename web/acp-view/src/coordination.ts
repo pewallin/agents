@@ -155,6 +155,12 @@ export function parseDelivery(text: string): { summary: string; file?: string; k
   return { summary: body.slice(0, at).trim(), file: body.slice(at + READ.length).split(/\s/)[0], ...said };
 }
 
+/** Whether nobody has written to the coordinator yet: what the agents CLI delivers (its start, a
+ *  wake) is no message of yours. */
+export function isBeforeFirstMessage(turns: ReadonlyArray<{ user?: { text: string } | null }>): boolean {
+  return !turns.some((turn) => turn.user && (parseDelivery(turn.user.text)?.from ?? "user") === "user");
+}
+
 /** A message file as the view shows it: each message's text, its envelope's lines left out. */
 export function messageFileText(text: string): string {
   return text.split("\n").filter((line) => !/^<\/?agents-event\b[^>]*>$/.test(line.trim())).join("\n").replace(/\n{3,}/g, "\n\n").trim();

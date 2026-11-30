@@ -25,7 +25,7 @@ import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
 import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
 import { AgentEventLine, BriefRow, DeliveryRow, threadHref, useUserWords } from "./coordination-view";
-import { besideContext, parseAgentCommand, parseDelivery, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
+import { besideContext, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
 import { makePageSize } from "./fold";
 import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, optionTarget, slashDraft, viewCommandPicks, viewCommands, type Choice, type SlashCommand, type ViewCommandId } from "./slash";
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
@@ -1329,10 +1329,12 @@ function Usage({ usage }: { usage: SessionUsage }) {
 }
 
 
-function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, opening }: {
+function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, opening, placeholder }: {
   session: AcpSession; info: HostInfo; now: number; onHeight: (height: number) => void; onSend: () => void; level: DetailLevel; onCycleLevel: () => void;
   /** The agent still opens the session: what the row says meanwhile. */
   opening?: string;
+  /** What the empty field asks while the agent rests, in place of its own words. */
+  placeholder?: string;
 }) {
   const [draft, setDraft] = useState("");
   const [flying, setFlying] = useState(false);
@@ -1847,7 +1849,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
             className="input"
             value={draft}
             rows={1}
-            placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : `Ask ${agentName}, @ for files and panes, / for commands`}
+            placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}, @ for files and panes, / for commands`}
             onChange={(event) => {
               setDraft(event.target.value);
               // A resting agent starts as the user begins to write.
@@ -2234,6 +2236,11 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     return shown;
   }), [gitMerged, edits, working]);
   const now = useNow(working);
+  // A coordinator's page explains itself until the first message to it (Projects in the column).
+  const role = useCoordination((state) => state.role);
+  const beforeFirstMessage = role === "coordinator" && isBeforeFirstMessage(turns);
+  // The app has not said yet whose page it is: nothing is written that would change under you.
+  const awaitsRole = PAGE_OPTIONS.threadPresentation && !role;
   const [review, setReview] = useState<FileChange[] | null>(null);
   const myReviews = useRef(new Set<string>());
   // The conversation comes in with a motion only where it can be seen: a page that opens hidden (a
@@ -2421,7 +2428,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
         }}>
           <div className={arrives ? "col arrive" : "col"}>
             <ThreadBrief />
-            {turns.length === 0 && <div className="empty">Nothing in the session yet. Write to {info.agent.name} below.</div>}
+            {beforeFirstMessage ? <CoordinatorIntro cwd={info.cwd} />
+              : turns.length === 0 && !awaitsRole && <div className="empty">Nothing in the session yet. Write to {info.agent.name} below.</div>}
             {turns.map((turn, index) => (
               <TurnView key={turn.id} turn={turn} last={index === turns.length - 1} working={working && index === turns.length - 1} cwd={info.cwd} />
             ))}
@@ -2433,7 +2441,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           </div>
         </div>
         </div>
-        <Dock session={session} info={info} now={now} onHeight={onDockHeight} onSend={toEnd} level={level} onCycleLevel={cycleLevel} opening={opening} />
+        <Dock session={session} info={info} now={now} onHeight={onDockHeight} onSend={toEnd} level={level} onCycleLevel={cycleLevel} opening={opening}
+          placeholder={beforeFirstMessage ? "What do you want done?" : undefined} />
       </div>
       {review && (
         <ReviewPane changes={review} cwd={info.cwd} agentName={info.agent.name}
@@ -2859,7 +2868,7 @@ function CompactPageLink() {
   const isCoordinator = coordination.role === "coordinator";
   const { count, needsYou } = threadCount(coordination);
   return (
-    <a className="crumb-link count compact-link" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">
+    <a className="crumb-link count compact-link" href={threadHref()} title="Click: open beside · ⌥-click: as a tab">
       {isCoordinator && needsYou && <StateMark state="needs-you" />}
       {isCoordinator ? `${count} ${count === 1 ? "thread" : "threads"}` : "Threads"}
     </a>
@@ -2892,10 +2901,10 @@ function PageLine() {
     const title = coordination.threadTitle ?? own?.title ?? coordination.task ?? own?.task;
     line = (
       <nav className="crumb" aria-label="Thread">
-        <a className="crumb-link" href={COORDINATOR_HREF} title="Click: show the coordinator · ⌥-click: as a tab">{project}</a>
+        <a className="crumb-link" href={COORDINATOR_HREF} title="Click: go to the coordinator · ⌥-click: as a tab">{project}</a>
         <span className="crumb-sep" aria-hidden="true">›</span>
         <>
-          <a className="crumb-link" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">Threads</a>
+          <a className="crumb-link" href={threadHref()} title="Click: open beside · ⌥-click: as a tab">Threads</a>
           <span className="crumb-sep" aria-hidden="true">›</span>
           <span className="crumb-here" title={coordination.task ?? own?.task}>{title}</span>
         </>
@@ -2906,7 +2915,7 @@ function PageLine() {
     line = (
       <nav className="crumb" aria-label="Coordinator">
         <span className="crumb-here">{project}</span><span className="crumb-sep" aria-hidden="true">·</span>
-        <a className="crumb-link count" href={threadHref()} title="Click: show the threads · ⌥-click: as a tab">
+        <a className="crumb-link count" href={threadHref()} title="Click: open beside · ⌥-click: as a tab">
           {needsYou && <StateMark state="needs-you" />}{count} {count === 1 ? "thread" : "threads"}
         </a>
         <span className="crumb-sep notes" aria-hidden="true">·</span><a className="crumb-link notes" href={NOTES_HREF} title="Click: open the project's notes (MEMORY.md) beside · ⌥-click: as a tab · ⌘-click: open in its app">Notes</a>
@@ -2915,6 +2924,17 @@ function PageLine() {
   }
   if (!line || compact) return null;
   return <div className="crumb-bar">{line}</div>;
+}
+
+/** A coordinator's page before anything is said to it: what it is and what it does. */
+function CoordinatorIntro({ cwd }: { cwd: string }) {
+  const name = useCoordination((state) => state.programName);
+  return (
+    <div className="coordinator-intro">
+      <h1>{name ?? "Project"}</h1>
+      <p>This is the project's coordinator, in {cwd}. Tell it what you want done. It splits larger work into threads, runs them out of sight, and tells you when something needs you.</p>
+    </div>
+  );
 }
 
 /** The coordinator proposed to close the thread (P4, P8): the last row of the thread's own page,
@@ -3234,7 +3254,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
   const row = (thread: ThreadRow) => (
     <a key={thread.task} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
-      title="Click: show the thread · ⌥-click: as a tab"
+      title="Click: open beside · ⌥-click: as a tab"
       onMouseDown={() => setSelected(thread.task)}>
       <RowMarkView mark={thread.mark} />
       <span className="thread-text">
@@ -3256,7 +3276,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
       {/* The same line, in the same place, as on the coordinator's and a thread's page. */}
       <div className="crumb-bar">
         <nav className="crumb" aria-label="Threads">
-          <a className="crumb-link" href={COORDINATOR_HREF} title="Click: show the coordinator · ⌥-click: as a tab">{list.name}</a>
+          <a className="crumb-link" href={COORDINATOR_HREF} title="Click: go to the coordinator · ⌥-click: as a tab">{list.name}</a>
           <span className="crumb-sep" aria-hidden="true">›</span>
           <span className="crumb-here">Threads</span>
         </nav>

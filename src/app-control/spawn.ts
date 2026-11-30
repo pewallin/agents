@@ -215,11 +215,12 @@ export async function runAgentSpawn(command, currentSocketPath) {
       && controlHasArgument(descriptors, "workspace.create-local-tab", "background");
     // A thread is a page of its project (Projects and Threads, one web app): its pane starts in the
     // project's parked session, and nothing on screen changes. An older app gives it a tab.
-    const parked = Boolean(task) && requestedPlacement === "auto" && Boolean(parentRecord)
-      && controlHasArgument(descriptors, "workspace.create-local-tab", "parked");
+    // A coordinator that opens again starts there too; the app then puts it on its project's left.
+    const parked = (Boolean(task) && requestedPlacement === "auto" && Boolean(parentRecord)
+      && controlHasArgument(descriptors, "workspace.create-local-tab", "parked")) || Boolean(respawn?.parkedIn);
     const controlID = parked || besideTab || placement === "tab" ? "workspace.create-local-tab" : "workspace.split-active-pane";
     const invokeParams = parked
-      ? { id: controlID, pane: localPaneRef(parentRecord.paneID), parked: true }
+      ? { id: controlID, pane: parentRecord ? localPaneRef(parentRecord.paneID) : sourcePane, parked: true, ...(respawn?.parkedIn ? { program: respawn.parkedIn } : {}) }
       : besideTab
       ? { id: controlID, pane: localPaneRef(parentRecord.paneID), beside: true, background: true }
       : placement === "tab"
