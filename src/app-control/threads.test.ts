@@ -10,7 +10,7 @@ import { permissionSummary } from "./delivery.js";
 import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
   appendSessionLine, derivedTitle, folderPrograms, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
-  resolvesOnClose, sessionsFile, threadState, transcriptRecords, userTexts,
+  resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
   isFinished, proposeClose, reopenedAfterDone, threadHeld, threadOutcome, threadRounds,
 } from "./threads.js";
 
@@ -118,6 +118,9 @@ test("reopen resumes the latest session with a transcript, else respawns from th
     { agent: "codex", session: "019a", transcript: "/x/rollout-019a.jsonl" },
   ];
   assert.equal(reopenStep({ launchCommand: "claude" }, sessions, files).step, "resume");
+  // Its conversation can be opened again only while its transcript is there.
+  assert.equal(resumeArgv(sessions[0]), undefined);
+  assert.deepEqual(resumeArgv({ agent: "claude", session: "abc", transcript: "/t/abc.jsonl" }), ["claude", "--resume", "abc"]);
   assert.equal(reopenStep({ launchCommand: "claude" }, sessions, files).session, "019a");
   assert.equal(reopenStep({ launchCommand: "claude" }, [sessions[0]], files).step, "respawn");
   assert.equal(reopenStep({}, [sessions[0]], files).step, "read");

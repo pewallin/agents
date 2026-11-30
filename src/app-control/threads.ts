@@ -240,11 +240,15 @@ export function resumeTarget(session) {
     : { targetKind: "session-id", target: session.session };
 }
 
+// The command that opens a session's conversation again, while its transcript is on disk.
+export function resumeArgv(session) {
+  return session.transcript ? agentResumeInvocation(session.agent, resumeTarget(session))?.argv : undefined;
+}
+
 // The step reopening a thread without a pane takes: resume its latest session whose transcript is
 // on disk, else start a worker again on its brief and report, else only read them.
 export function reopenStep(meta, sessions, files) {
-  const resumable = sessions.find(session => session.transcript
-    && agentResumeInvocation(session.agent, resumeTarget(session)));
+  const resumable = sessions.find(session => resumeArgv(session));
   if (resumable) {
     return { step: "resume", agent: resumable.agent, session: resumable.session, transcript: resumable.transcript, at: resumable.at };
   }
@@ -405,7 +409,8 @@ export function threadHeld(program, uuid) {
 export function threadEntry(program, row, record, status, transcriptOf, questions = questionsByTask(program).get(row.task)) {
   const { meta, report, files } = row;
   const sessions = readSessionLines(sessionsFile(program, row.task)).reverse()
-    .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }));
+    .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }))
+    .map(session => ({ ...session, resume: resumeArgv(session) }));
   // A done thread that was reopened is no longer done, though its worker has not reported since.
   const reported = record ? (record.reportState || report?.state) : report?.state;
   const reportState = reported === "done" && reopenedAfterDone(report) ? "progress" : reported;
