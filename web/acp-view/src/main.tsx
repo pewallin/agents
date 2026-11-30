@@ -1819,7 +1819,8 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
           ))}
         {busy && !asking && (
           <div className="status">
-            <span>{turnStart !== undefined ? `Working for ${duration(now - turnStart)}` : "Working"}</span>
+            {/* A thread page says it in its turn's work line (WorkLine). */}
+            {!PAGE_OPTIONS.threadPresentation && <span>{turnStart !== undefined ? `Working ${duration(now - turnStart)}` : "Working"}</span>}
             <span className="sp" />
             <span>{steerWay === "none"
               ? <><kbd>↵</kbd> queue · <kbd>esc</kbd> stop</>

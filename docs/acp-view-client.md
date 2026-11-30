@@ -441,7 +441,8 @@ The app loads a thread's own view with two more query items:
   coordinator's pane is gone), its brief folded to three lines ("Brief ›" opens it), then the
   conversation with one work line per turn in place of its steps (P9): "Working 2m · <gist>"
   while the agent works, the gist being its plan's current item or else what its current tool
-  call does, and "Worked 2m" after. There is no Steps or Results control and no ⌃O; the brief is
+  call does, and "Worked 2m" after. The row over the field, which says "Working 2m 5s" in a session,
+  has only its key hints there. There is no Steps or Results control and no ⌃O; the brief is
   not shown again as the first turn's row. A close the coordinator proposed is the last card,
   with why, Close as done (Close as dropped for `as: "dropped"`) and Keep open; it sends
   `agentsNextThreadAction` `{action: "close" | "keep-open"}` without a task, since the pane is
