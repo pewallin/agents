@@ -54,6 +54,14 @@
   --pane-aurora-yellow: #ebcb8b;
   --pane-aurora-red: #bf616a;
   --pane-aurora-purple: #b48ead;
+  --project-teal: #2c8375;
+  --project-blue: #3a6fbf;
+  --project-indigo: #565fc4;
+  --project-plum: #95488d;
+  --project-rose: #b84a64;
+  --project-green: #3c8747;
+  --project-sky: #2b84a6;
+  --project-slate: #666f7d;
   --shadow: 0 8px 24px -10px rgba(0, 0, 0, .25);
   /* The pane's own colour, when it has one, tints the bubbles; else the accent does. */
   --hue: var(--app-tint, var(--acc));
@@ -97,6 +105,14 @@
   --add-x: rgba(86, 211, 100, .30);
   --del: rgba(255, 123, 114, .12);
   --del-x: rgba(255, 123, 114, .30);
+  --project-teal: #3a9e8f;
+  --project-blue: #4c86d9;
+  --project-indigo: #6b74d6;
+  --project-plum: #b061a8;
+  --project-rose: #d0607a;
+  --project-green: #4fa35a;
+  --project-sky: #3f9fc2;
+  --project-slate: #7d8796;
   --shadow: 0 8px 24px -10px rgba(0, 0, 0, .5);
   --you: color-mix(in srgb, var(--hue) 16%, transparent);
   --link: color-mix(in srgb, var(--acc) 60%, var(--fg));
