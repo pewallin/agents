@@ -140,6 +140,18 @@ export function deliveryLine(program, entries, reminder) {
   ].join("\n\n");
   writeFileAtomic(file, `${body}\n`);
   pruneMessages(dir);
+  // A coordinator's start goes in with the user's first words (New Project's goal): the turn is
+  // theirs, and the start is what the agent reads on the way.
+  const theirs = entries.filter((_, index) => events[index].words === "verbatim");
+  if (theirs.length > 0 && events.every(event => event.words === "verbatim" || event.kind === "start")
+    && theirs.length < entries.length) {
+    const said = theirs.map(entry => entry.summary).join("; ");
+    return envelopeLine(
+      { kind: "message", from: "user", words: "verbatim", count: entries.length },
+      theirs.length === 1 || said.length <= SUMMARY_LIMIT ? said : `${theirs.length} messages`,
+      file,
+    );
+  }
   const joined = entries.map(entry => entry.summary).join("; ");
   const summary = entries.length === 1 || joined.length <= SUMMARY_LIMIT ? joined : `${entries.length} messages`;
   // One message says what it is; several say how many, and verbatim only when all are the user's.

@@ -51,6 +51,8 @@ export interface Coordination {
    *  is decoration only, never used to decide anything. */
   programName?: string;
   programColor?: string;
+  /** New Project's goal, until it is the conversation's first message: it shows at once. */
+  firstMessage?: string;
   /** The pane's own latest report, for a worker. */
   report?: string;
   reportLine?: string;
@@ -164,6 +166,16 @@ export function isBeforeFirstMessage(turns: ReadonlyArray<{ user?: { text: strin
 /** A message file as the view shows it: each message's text, its envelope's lines left out. */
 export function messageFileText(text: string): string {
   return text.split("\n").filter((line) => !/^<\/?agents-event\b[^>]*>$/.test(line.trim())).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** The user's own words of a message file: those of its verbatim envelopes, as they wrote them (a
+ *  coordinator's start beside them is not theirs), without the CLI's lead. */
+export function userWordsIn(text: string): string {
+  const blocks = [...text.matchAll(/^<agents-event ([^>]*)>\n([\s\S]*?)\n<\/agents-event>$/gm)];
+  const theirs = blocks.filter((block) => /words="verbatim"/.test(block[1])).map((block) => block[2].trim());
+  return (theirs.length > 0 ? theirs : [messageFileText(text)])
+    .map((words) => words.replace(/^From (the )?user(, [^:\n]*)?:\s*/i, "").trim())
+    .filter(Boolean).join("\n\n");
 }
 
 /** The tasks a summary names ("Worker ios-tests is done; Worker ui is blocked"). */

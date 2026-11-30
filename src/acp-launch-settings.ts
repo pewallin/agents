@@ -19,6 +19,8 @@ export type LaunchSetting = string;
 export interface AcpLaunchSettings {
   options?: Record<LaunchSetting, string>;
   allowAll?: boolean;
+  /** A tool call the host allows by itself, once: a coordinator's of its own project's record. */
+  allows?: (toolCall: unknown) => boolean;
 }
 
 type Message = {
@@ -155,6 +157,13 @@ export class AcpLaunchSettingsApplier {
         if (!message.error && typeof sessionId === "string") this.apply(sessionId, message.result);
       }
       return false;
+    }
+    if (message.method === "session/request_permission" && !this.settings.allowAll && this.settings.allows?.(message.params?.toolCall)) {
+      const once = (message.params?.options as PermissionOption[] | undefined)?.find?.((option) => option?.kind === "allow_once");
+      if (typeof once?.optionId !== "string") return false;
+      this.log("allowed a coordinator its own project's record");
+      this.toAgent(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { outcome: { outcome: "selected", optionId: once.optionId } } }));
+      return true;
     }
     if (message.method === "session/request_permission" && this.settings.allowAll) {
       const optionId = allowOption(message.params?.options);

@@ -2238,6 +2238,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   const now = useNow(working);
   // A coordinator's page explains itself until the first message to it (Projects in the column).
   const role = useCoordination((state) => state.role);
+  const firstMessage = useCoordination((state) => state.firstMessage);
   const beforeFirstMessage = role === "coordinator" && isBeforeFirstMessage(turns);
   // The app has not said yet whose page it is: nothing is written that would change under you.
   const awaitsRole = PAGE_OPTIONS.threadPresentation && !role;
@@ -2428,7 +2429,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
         }}>
           <div className={arrives ? "col arrive" : "col"}>
             <ThreadBrief />
-            {beforeFirstMessage ? <CoordinatorIntro cwd={info.cwd} />
+            {beforeFirstMessage && firstMessage ? <YouMessage text={firstMessage} pending />
+              : beforeFirstMessage ? <CoordinatorIntro cwd={info.cwd} />
               : turns.length === 0 && !awaitsRole && <div className="empty">Nothing in the session yet. Write to {info.agent.name} below.</div>}
             {turns.map((turn, index) => (
               <TurnView key={turn.id} turn={turn} last={index === turns.length - 1} working={working && index === turns.length - 1} cwd={info.cwd} />
@@ -2442,7 +2444,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
         </div>
         </div>
         <Dock session={session} info={info} now={now} onHeight={onDockHeight} onSend={toEnd} level={level} onCycleLevel={cycleLevel} opening={opening}
-          placeholder={beforeFirstMessage ? "What do you want done?" : undefined} />
+          placeholder={beforeFirstMessage && !firstMessage ? "What do you want done?" : undefined} />
       </div>
       {review && (
         <ReviewPane changes={review} cwd={info.cwd} agentName={info.agent.name}

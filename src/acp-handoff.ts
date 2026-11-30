@@ -20,7 +20,7 @@ import { acpHostMetadataPath, readAcpHostMetadata, startAcpHost, type AcpHost } 
 import { paneUsageReader, reportViewActivity, restIdleMs, type AcpAgentEntry } from "./acp-host-cli.js";
 import type { AcpLaunchSettings } from "./acp-launch-settings.js";
 import { getStateDir } from "./paths.js";
-import { paneCoordinatorProgram, paneNotify, paneSessionLog, paneThread } from "./session-log-pane.js";
+import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneSessionLog, paneThread } from "./session-log-pane.js";
 import { reportState, type ReportedState } from "./state.js";
 
 export interface HandoffSessionInput {
@@ -666,6 +666,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
         historyAgent: agent.stateAgent,
         sessionLog: { harness: agent.stateAgent, ...paneSessionLog(paneId) },
         coordinatorProgram: paneCoordinatorProgram(paneId),
+        coordinatorReads: paneCoordinatorReads(paneId),
         onNotify: paneNotify(paneId),
         ownThread: paneThread(paneId),
         // The agent's hooks may say it ended when it rests (Claude's SessionEnd): the pane keeps

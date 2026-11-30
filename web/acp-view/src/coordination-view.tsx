@@ -4,7 +4,7 @@
 // coordinator and thread. A coordinator's workers are its threads, listed in the app.
 import { lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { Chip, ChipHostContext, NamedChip, StateMark } from "./chips";
-import { briefBody, describeAgentEvent, messageFileText, threadNamed, threadsIn, useCoordination, workerNamed, workerTitle, type AgentEvent } from "./coordination";
+import { briefBody, describeAgentEvent, messageFileText, threadNamed, threadsIn, userWordsIn, useCoordination, workerNamed, workerTitle, type AgentEvent } from "./coordination";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -99,7 +99,7 @@ export function DeliveryRow({ summary, file, at, line = false }: { summary: stri
 export function useUserWords(file: string | undefined, summary: string): string {
   const raw = useProgramText(file ?? null);
   if (typeof raw !== "string") return summary;
-  return messageFileText(raw).split("\n\n")[0].replace(/^From (the )?user(, [^:]*)?:\s*/i, "").trim() || summary;
+  return userWordsIn(raw) || summary;
 }
 
 /** The text of a file the coordination wrote (a brief, a report), read through the view's host. */

@@ -8,7 +8,6 @@ import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { runtimeDirectory } from "./app-socket.js";
 import { sharedCLIPath } from "./briefs.js";
-import { programDirectories } from "./coordinator.js";
 import { fail, usage } from "./output.js";
 import { failIfTMuxUnreachable, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -212,16 +211,9 @@ export function recordCoordinatorFolders(records, folderOf = paneFolder) {
 }
 
 // A coordinator leads while its agent runs. One whose agent has exited leaves its pane with a
-// shell and the pane's options: it leads nothing any more, so the next coordinator of its folder
-// carries on its program instead of starting an empty one beside it.
+// shell and the pane's options: it leads nothing any more.
 export function coordinatorLeads(candidate) {
   return candidate.role === "coordinator" && !candidate.dead && paneRunsAgent(candidate).ok;
-}
-
-// Whether another live coordinator than `record` leads `program`.
-export function ledByAnother(program, record, records) {
-  return records.some(candidate => candidate.paneID !== record.paneID && candidate.program === program
-    && coordinatorLeads(candidate));
 }
 
 // A coordinator that still leads earlier work in the folder of `program`, a program of its own:
@@ -234,18 +226,10 @@ export function folderCoordinator(program, record, records) {
     && coordinatorLeads(candidate));
 }
 
-// The program of a folder: the one made for it, or one made for the same repository in a folder
-// that is gone (the repository was moved). A program another live coordinator leads is left to it;
-// a second coordinator in the folder gets one of its own. A new one is named after the folder.
-export function folderProgram(where, record, records) {
-  const programs = programDirectories().sort()
-    .map(program => ({ program, meta: programMeta(program) }))
-    .filter(entry => entry.meta && entry.meta.folder);
-  const exact = programs.filter(entry => entry.meta.folder === where.folder);
-  const moved = exact.length || !where.repo ? []
-    : programs.filter(entry => entry.meta.repo === where.repo && !fs.existsSync(entry.meta.folder));
-  const free = [...exact, ...moved].find(entry => !ledByAnother(entry.program, record, records));
-  if (free) return { program: free.program, meta: { ...free.meta, ...where } };
+// A new program for a folder, named after it. Never one the folder already has: a folder may have
+// several projects, and which of them a coordinator leads is only ever said (its pane's option,
+// --program), so a new coordinator does not take an old project over (Projects in the column, B1).
+export function newProgram(where) {
   const base = slug(path.basename(where.folder)) || "default";
   for (let suffix = 1; ; suffix += 1) {
     const program = path.join(programsRoot(), suffix === 1 ? base : `${base}-${suffix}`);
@@ -302,7 +286,22 @@ export function resolveCoordinatorProgram(record, explicit, records) {
   if (!where) {
     return { program: defaultProgramDirectory(workspace.sessionName, workspace.windowName), workspace };
   }
-  return { ...folderProgram(where, record, all), workspace };
+  return { ...newProgram(where), workspace };
+}
+
+// What a program's record should say and does not: its folder and repository, and when it was made
+// (the order projects are listed in). What it says is changed only when its repository was moved.
+export function completeProgramMeta(program, record, folderOf = paneFolder) {
+  const meta = programMeta(program) || {};
+  const gone = Boolean(meta.folder) && !fs.existsSync(meta.folder);
+  const where = meta.folder && meta.repo && !gone ? {} : folderOf(record) || {};
+  // Its repository was moved: the same one, in a folder that is there.
+  const movedHere = gone && Boolean(meta.repo) && where.repo === meta.repo;
+  // Another folder's repository is not this one's: a folder it has says where it works.
+  const place = !meta.folder || movedHere ? where : where.folder === meta.folder && where.repo ? { repo: where.repo } : {};
+  const complete = { ...meta, ...place, created: meta.created || new Date().toISOString() };
+  if (!complete.folder || JSON.stringify(complete) === JSON.stringify(meta)) return;
+  writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify(complete, null, 2)}\n`);
 }
 
 // The program a coordinator's workers get, kept on its pane and, for a new one, on its window.
@@ -318,6 +317,8 @@ export function coordinatorProgram(record, explicit, records) {
   if (!explicit && !record.program && resolved.workspace) {
     runTMuxRequired(["set-option", "-w", "-q", "-t", resolved.workspace.windowID, "@agents_program", program], "tmux set-option @agents_program");
   }
+  // A program named (New Project's, or --program) may not say yet where it works, or since when.
+  if (!resolved.meta) completeProgramMeta(program, record);
   if (tmuxPaneOption(record.paneID, "@agents_program") !== program) {
     setPaneOption(localPaneRef(record.paneID), "@agents_program", program);
   }

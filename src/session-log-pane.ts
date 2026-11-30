@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { NOTIFY_OPTION } from "./app-control/conversation.js";
-import { getAppRuntimeDir } from "./paths.js";
+import { getAppRuntimeDir, getSharedAgentsHome } from "./paths.js";
 import type { SessionLogOrigin } from "./session-log.js";
 
 export const SESSION_LOG_OPTION = "@agents_session_log";
@@ -69,6 +69,17 @@ export function paneCoordinatorProgram(paneId: string): () => string | undefined
     }
     return program;
   };
+}
+
+/** The pane option that names the folder of the skills a coordinator was told to read (agent
+ *  promote): those of the app that promoted it, which need not be the installed ones. */
+export const COORDINATOR_SKILLS_OPTION = "@agents_coordinator_skills";
+
+/** The folders a pane's coordinator reads its protocol and the app's commands from. */
+export function paneCoordinatorReads(paneId: string): () => string[] {
+  return () => [join(getSharedAgentsHome(), "skills"), paneOption(paneId, COORDINATOR_SKILLS_OPTION)]
+    .filter((folder): folder is string => Boolean(folder))
+    .flatMap((folder) => ["agents-coordinator", "agents-app-control"].map((skill) => join(folder, skill)));
 }
 
 /** The thread a pane is (@agents_role worker, @agents_task in @agents_program), read at most every

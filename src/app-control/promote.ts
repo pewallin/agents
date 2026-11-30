@@ -14,6 +14,9 @@ import { fail, usage } from "./output.js";
 import { localPaneRef, paneIDFromRef, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
 import { paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, folderCoordinator, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, recordedCoordinatorProgram, setProgramName, taskPaths, uniqueTaskName, writeFileAtomic } from "./program.js";
+import { appendThreadMessage } from "./conversation.js";
+import { requireUserAct } from "./send.js";
+import { COORDINATOR_SKILLS_OPTION } from "../session-log-pane.js";
 import { closeOpenQuestions } from "./questions.js";
 import { closedReportState } from "./report.js";
 import { runAgentSpawn } from "./spawn.js";
@@ -24,6 +27,11 @@ import { readSessionLines, recordCoordinatorSession, requireTitle, sessionsFile,
 
 export async function runAgentPromote(command) {
   const params = command.params;
+  // New Project's goal: the user's own words, which only the app can vouch for. In the environment,
+  // so that they arrive as written, whatever they begin with.
+  const goal = params.tell ? String(process.env.AGENTS_PROJECT_GOAL || "").trim() : "";
+  delete process.env.AGENTS_PROJECT_GOAL;
+  if (goal) await requireUserAct();
   const record = params["spawn-id"]
     ? await waitForSpawnedRecord(params["spawn-id"])
     : ownCoordinationRecord(params, "agent promote");
@@ -59,24 +67,21 @@ export async function runAgentPromote(command) {
     ? ` The coordinator in pane ${rival.paneID} still leads earlier work in this folder (${rival.program}), so this is a new program of your own. If the user wants you to carry on that work, run \`${shellQuote(cli)} agent promote --take-over ${localPaneRef(rival.paneID)}\` and carry on from its notes; ask them when you cannot tell.`
     : "";
   const tookOver = old ? takeOver(old, record, program) : undefined;
-  // The program's name in the user's words: given here, else the coordinator names it once.
+  // The project's name is the user's alone: given here by what the user did, never by its coordinator.
   if (params.name !== undefined && params.name !== true && String(params.name).trim()) setProgramName(program, String(params.name).replace(/\s+/g, " ").trim().slice(0, 60));
-  const unnamed = !programMeta(program)?.name;
-  const nameProgram = unnamed
-    ? ` Name this program once, from the user's goal in 2-4 words (it shows as "${programName(program)}" until then): \`${shellQuote(cli)} agent name "<name>"\`.`
-    : "";
   // Threads from before titles (or a coordinator that left them out): the new one names them once.
   const untitled = threadRows(program).filter(row => !row.meta.title && !row.meta.resolved).map(row => row.task);
   const nameThreads = untitled.length
     ? ` These open threads have no title yet: ${untitled.join(", ")}. Name each once with \`${shellQuote(cli)} agent title <task> "<title>"\` (verb first, 3-6 words, in the user's words).`
     : "";
-  const naming = nameProgram + nameThreads;
   // Workers whose coordinator's pane is gone report to this one from now on.
   const adopted = old ? [] : goneCoordinators(program, record, records)
     .flatMap(gone => takeOver({ uuid: gone, program, live: false }, record, program).workers);
   const background = await giveCoordinatorBackground(record.paneID, old?.live ? old.paneID : undefined);
   const protocol = protocolFile();
   if (!protocol) fail(1, "protocolUnavailable", `The agents-coordinator skill's coordinator.md is missing beside ${appControlSkillDirectory() || "the agents-app-control skill"}; reinstall the skills.`);
+  // What it reads without asking (acp-host.ts): the skills of the app that promotes it.
+  setPaneOption(pane, COORDINATOR_SKILLS_OPTION, path.dirname(path.dirname(protocol)));
   // A coordinator before this one, on whatever agent, left its notes in the program: the new one
   // reads them before it acts, and its workers are the program's.
   const fresh = Boolean(params["spawn-id"]) || wasCoordinator;
@@ -98,9 +103,14 @@ export async function runAgentPromote(command) {
       name: programName(program), program, protocol, context: contextFile, memoryFile: path.join(program, "MEMORY.md"),
       cli: shellQuote(cli), hint: asHint(coordinatorCLIName(uuid)), skill: skillFile(), instructions: userInstructions() ? userInstructionsPath() : undefined,
       start: fresh ? "fresh" : notes.coordinatedBefore ? "carry-on" : "promoted",
-      steps: [carryOn, memory, nameProgram, nameThreads, elsewhere, transcript],
+      steps: [carryOn, memory, nameThreads, elsewhere, transcript],
     });
     enqueueMessage(program, uuid, text, `Coordinator of “${programName(program)}”`, undefined, { lines: true, event: { kind: "start" } });
+  }
+  // After the start, whichever millisecond it is: the two go in together, as the user's message.
+  if (goal) {
+    appendThreadMessage(program, { text: goal, via: "app" });
+    enqueueMessage(program, uuid, `From the user: ${goal}`, goal, undefined, { lines: true, event: { kind: "message", from: "user" }, at: Date.now() + 1 });
   }
   // The user who made a running agent coordinator is about to talk to it: the line goes in now
   // if the agent waits at its prompt, not a supervisor tick or two later. An agent that has just
@@ -109,7 +119,7 @@ export async function runAgentPromote(command) {
   if (params.tell || tookOver || adopted.length) ensureSupervisor(program);
   const next = tookOver?.memoryRequested
     ? `The coordinator before you writes ${tookOver.memory} now and tells you with an <agents-event> line when it is there. Wait for that line and read the file before you act; do not write ${tookOver.memory} yourself until then.`
-    : (carryOn + naming + elsewhere).trim() || undefined;
+    : (carryOn + nameThreads + elsewhere).trim() || undefined;
   const handover = tookOver?.previousSession
     ? `The coordinator before you ran as ${tookOver.previousSession.agent}; its transcript is ${tookOver.previousSession.file}. Read it only where MEMORY.md leaves a gap, and check what either says was done against the repository.`
     : undefined;

@@ -25,7 +25,7 @@ import { appendThreadMessage } from "./conversation.js";
 
 // The app runs `agent send --from user` with a token of its own (AGENTS_USER_ACT) and confirms it
 // over its control socket; anything else that claims to be the user is refused.
-async function requireUserAct() {
+export async function requireUserAct() {
   const act = process.env.AGENTS_USER_ACT || "";
   const answer = act ? await appRequestIfRunning("user.act.verify", { act }) : undefined;
   if (answer?.verified !== true) fail(2, "userActRefused", "Only Agents Next sends a message as the user's; nothing was sent.");
@@ -294,7 +294,7 @@ export async function runAgentSend(command) {
     const answeredUser = fromUser ? answerUserQuestions(program, target, new Date().toISOString()) : [];
     if (fromUser && target.role === "coordinator") appendThreadMessage(program, { text: raw || "", via: "app" });
     const summary = question || answeredUser.length ? `Answer from ${senderName(own)}` : late ? `Late reply from ${senderName(own)}` : `Message from ${senderName(own)}`;
-    enqueueMessage(program, targetUUID, line, summary, id, { event: { kind: question ? "answer" : "message", from: senderFrom(own), thread: target.task || own.task, replyTo: question?.id || late?.id || repliesTo } });
+    enqueueMessage(program, targetUUID, line, summary, id, { lines: fromUser, event: { kind: question ? "answer" : "message", from: senderFrom(own), thread: target.task || own.task, replyTo: question?.id || late?.id || repliesTo } });
     const queuedRecord = writeMessageRecord(program, record, "queued", `for the prompt of pane ${target.paneID}`, { reason: undefined });
     answered("prompt");
     ensureSupervisor(program);
@@ -379,6 +379,8 @@ export function senderName(own) {
 export function messageLine(program, own, target, raw, leads = []) {
   const from = senderName(own);
   const head = [`From ${from}`, ...leads].join(", ");
+  // The user's own words go as they wrote them, line breaks and all: the delivery is a file anyway.
+  if (own.fromUser) return { line: `${head}: ${String(raw).trim()}` };
   const text = oneLine(raw, Number.MAX_SAFE_INTEGER);
   if (text.length <= INLINE_MESSAGE_LIMIT) return { line: `${head}: ${text}` };
   // Kept as written, line breaks too: the user's words reach the worker unchanged.

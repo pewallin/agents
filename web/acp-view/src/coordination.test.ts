@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideContext, briefBody, describeAgentEvent, isBeforeFirstMessage, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, withoutContext, workerInPane, workerState, workerTitle } from "./coordination";
+import { besideContext, briefBody, describeAgentEvent, isBeforeFirstMessage, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, userWordsIn, withoutContext, workerInPane, workerState, workerTitle } from "./coordination";
 
 describe("coordination lines", () => {
   it("reads a wake-up line", () => {
@@ -100,5 +100,17 @@ describe("a coordinator's first page", () => {
     expect(isBeforeFirstMessage([])).toBe(true);
     expect(isBeforeFirstMessage([start, { user: null }])).toBe(true);
     expect(isBeforeFirstMessage([start, { user: { text: "Fix the cart" } }])).toBe(false);
+  });
+});
+
+describe("the user's words in a message file", () => {
+  it("are those of the verbatim envelopes, with their line breaks and without the start beside them", () => {
+    const file = [
+      '<agents-event kind="start" from="agents">\n**You are the coordinator.**\n\n1. Read it.\n</agents-event>',
+      '<agents-event kind="message" from="user" words="verbatim" id="m1">\nFrom the user: Fix the cart\n\n- first the search\n</agents-event>',
+      '<agents-event kind="note" from="agents" words="data">\n(Reminder: you coordinate.)\n</agents-event>',
+    ].join("\n\n");
+    expect(userWordsIn(file)).toBe("Fix the cart\n\n- first the search");
+    expect(userWordsIn("From the user, answering your question “x”: yes")).toBe("yes");
   });
 });

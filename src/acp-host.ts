@@ -20,6 +20,7 @@ import { AcpLaunchSettingsApplier, type AcpLaunchSettings } from "./acp-launch-s
 import { AcpUsageFill } from "./acp-usage-fill.js";
 import { AcpPlanRecorder, readPlanFile, threadStepsPath, type PlanStep } from "./acp-plan.js";
 import { acpHostMetadataPath, acpHostPlanPath, acpHostPromptPath } from "./acp-host-paths.js";
+import { isOwnRecord } from "./coordinator-record.js";
 import { KiroSteering } from "./kiro-steering.js";
 import { AcpCompaction, compactionWay } from "./acp-compaction.js";
 import type { StateUsage } from "./scanner-state-runtime.js";
@@ -118,6 +119,9 @@ export interface AcpHostOptions {
   /** The program the pane coordinates now, if it does: the user's prompts from a view and each
    *  turn's answer go into its conversation (<program>/thread.jsonl, conversation.ts). */
   coordinatorProgram?: () => string | undefined;
+  /** The folders a coordinator may read without asking besides its project's record: the protocol
+   *  the app ships. */
+  coordinatorReads?: () => readonly string[];
   /** Tells the app of a coordinator's turn that notifies the user (session-log-pane paneNotify). */
   onNotify?: (value: string) => void;
   /** The thread the pane is, if it is a worker of a project (its task in its program): its own
@@ -718,8 +722,12 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
   // What the command sets on each session, with allowing every tool call as the views have it now.
   let allowAll = options.launchSettings?.allowAll === true;
-  const launchSettings: AcpLaunchSettings | undefined = options.launchSettings || options.offersAllowAll
-    ? { options: options.launchSettings?.options, get allowAll() { return allowAll; } }
+  const launchSettings: AcpLaunchSettings | undefined = options.launchSettings || options.offersAllowAll || options.coordinatorProgram
+    ? {
+        options: options.launchSettings?.options,
+        get allowAll() { return allowAll; },
+        allows: (toolCall) => isOwnRecord(toolCall, options.coordinatorProgram?.(), options.coordinatorReads?.()),
+      }
     : undefined;
   /** The host's own request from a view (`_agents/allow_all`): its answer, or undefined for a
    *  message that goes to the agent. Every view is told when one of them turns it on or off. */
