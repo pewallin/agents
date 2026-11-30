@@ -7,7 +7,7 @@ import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryFile, deliveryHold, effectiveStatus, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
-import { RIDER_SUFFIX, deliveryReminder, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, waitsLine, wakeLine, wakeSummary } from "./messages.js";
+import { RIDER_SUFFIX, deliveryReminder, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, waitsLine, wakeLine, wakeSummary } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -18,7 +18,7 @@ import { answerUserQuestions, closeOpenQuestions, isUserQuestion, questionsByTas
 import { readAgentStateForPane } from "./agent-state.js";
 import { acpHostMetadataPath, acpHostPromptPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import { closedReportState, lastWorkerReport, setWorkerReportState } from "./report.js";
-import { isWorkerRecord } from "./spawn-support.js";
+import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
 import { markResolved, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, resolvesOnClose, threadsEpoch } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
@@ -26,6 +26,7 @@ import { processWatches, readWatches } from "./watch.js";
 import { startFreshRunIfCold } from "./fresh-run.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
+import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { pendingTurnNotify } from "./conversation.js";
 
 // How often the supervisor looks for quiet threads (P8): they are quiet for days, so seldom.
@@ -220,7 +221,7 @@ export async function runSupervisor(command) {
       const previous = panes.get(paneID) || {};
       panes.set(paneID, { text, hash, stableTicks: hash && hash === previous.hash ? (previous.stableTicks || 0) + 1 : 0, deliveredAt: previous.deliveredAt || 0 });
     }
-    const statusOf = paneID => effectiveStatus(statuses.get(paneID)?.status, panes.get(paneID));
+    const statusOf = paneID => effectiveStatus(statuses.get(paneID)?.status, panes.get(paneID), { hosted: () => hostsSession(paneID) });
     const notified = readJSON(notifiedFile, {});
     let notifiedChanged = false;
 
@@ -291,6 +292,38 @@ export async function runSupervisor(command) {
           supervisorLog(`${record.task} works again`);
         }
       }
+      // A worker at work that shows no sign of life: its coordinator is told once for each silence.
+      if (status === "working") {
+        if (tracked.status !== "working") tracked.activityAt = now;
+        const activeAt = noteActivity(tracked, {
+          now, paneID: record.paneID, text: panes.get(record.paneID)?.text, agent: session?.agent, session: tracked.session,
+          deliveredAt: deliveredAt(program, record.uuid),
+        });
+        // It moves again before its coordinator could be told: it is not told of a silence that is over.
+        if (tracked.stalledMessage && now - activeAt < stalledMs()) {
+          if (record.parent) dropQueued(program, record.parent, tracked.stalledMessage);
+          delete tracked.stalledMessage;
+        }
+        if (record.parent && now - activeAt >= stalledMs()) {
+          const key = `${record.task}#stalled`;
+          // A supervisor that started anew has that time only to the half minute, so never later.
+          const silence = { worker: record.uuid || record.paneID, since: activeAt };
+          const told = notified[key]?.worker === silence.worker && activeAt <= notified[key].since;
+          if (!told && await turnDriver(program, record, report) !== "user") {
+            tracked.stalledMessage = enqueueMessage(program, record.parent, stalledLine(record.task, Math.max(1, Math.round((now - activeAt) / 60000)), lastStep(session?.agent, tracked.session)), wakeSummary(record.task, "stalled"), undefined, { event: { kind: "wake", thread: record.task } });
+            supervisorLog(`${record.task} shows no sign of life`);
+            notified[key] = silence;
+            notifiedChanged = true;
+          }
+        }
+      } else {
+        delete tracked.activityAt;
+        delete tracked.seen;
+        if (status !== undefined && tracked.stalledMessage) {
+          if (record.parent) dropQueued(program, record.parent, tracked.stalledMessage);
+          delete tracked.stalledMessage;
+        }
+      }
       tracked.promptTicks = AT_PROMPT_STATES.has(status) ? (tracked.promptTicks || 0) + 1 : 0;
       // A question for the coordinator that stays unanswered waits on the user in the end.
       if (record.reportState === "ask-coordinator" && AT_PROMPT_STATES.has(status)
@@ -309,8 +342,13 @@ export async function runSupervisor(command) {
         } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent) {
           const pane = panes.get(record.paneID);
           const choice = screenState(pane?.text) === "choice" ? screenChoiceText(pane.text) : undefined;
-          enqueueMessage(program, record.parent, waitsLine(record.task, record.paneID, choice), `Worker ${record.task} waits for a permission`, undefined, { event: { kind: "wake", thread: record.task } });
+          tracked.waitsMessage = enqueueMessage(program, record.parent, waitsLine(record.task, record.paneID, choice), `Worker ${record.task} waits for a permission`, undefined, { event: { kind: "wake", thread: record.task } });
           supervisorLog(`${record.task} waits on a choice`);
+        }
+        // Answered before its coordinator could be told: it is not told of a wait that is over.
+        if (!waitsOnChoice && tracked.waitsMessage) {
+          if (record.parent) dropQueued(program, record.parent, tracked.waitsMessage);
+          delete tracked.waitsMessage;
         }
         tracked.waitsOnChoice = waitsOnChoice;
       }
@@ -347,7 +385,10 @@ export async function runSupervisor(command) {
         const waitsOnWatch = readWatches(program).some(watch => watch.target === record.uuid)
           // So does one that leads sub-workers still at work: their reports wake it.
           || programWorkers.some(child => record.uuid && child.parent === record.uuid
-            && !SETTLED_REPORTS.has(child.reportState) && statusOf(child.paneID) !== "idle");
+            && !SETTLED_REPORTS.has(child.reportState) && statusOf(child.paneID) !== "idle")
+          // Or with lines on their way to its prompt, such as the watch it waited on: they go on
+          // with its turn, whose end is looked at then.
+          || queueNames(program, record.uuid, ".txt").length > 0;
         // After done, blocked or a question, a turn is new work only when new input started it.
         const newWork = !settled || (tracked.inputAt || 0) > reportedAt;
         // One line per stop: the same report and the same input make the same stop, however
@@ -382,6 +423,9 @@ export async function runSupervisor(command) {
       // A question for the user stays open: the thread waits on it until they answer it in the
       // reopened thread, or close the thread.
       closeOpenQuestions(program, tracked.uuid, "its pane closed", { keepUser: true });
+      // What waits to be told of it as it was (its silence, its permission) says nothing now: a
+      // respawned thread's coordinator would take it for the new worker's.
+      for (const id of [tracked.stalledMessage, tracked.waitsMessage]) if (id && tracked.parent) dropQueued(program, tracked.parent, id);
       // A respawned task already runs in a new pane, or is about to.
       if (programWorkers.some(record => record.task === tracked.task) || isRespawning(program, tracked.task)) continue;
       const files = taskPaths(program, tracked.task);
@@ -431,7 +475,7 @@ export async function runSupervisor(command) {
       }
     }
     if (notifiedChanged) writeFileAtomic(notifiedFile, `${JSON.stringify(notified, null, 2)}\n`);
-    const state = JSON.stringify({ server, workers: Object.fromEntries(workers) });
+    const state = JSON.stringify({ server, workers: Object.fromEntries(workers) }, savedWorkerField);
     if (state !== savedState) {
       writeFileAtomic(stateFile, `${state}\n`);
       savedState = state;

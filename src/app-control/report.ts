@@ -15,6 +15,7 @@ import { coordinationPaneRecords, notifyApp, ownCoordinationRecord, readJSON, ta
 import { closeOpenQuestions, questionView, questionsOf, recordQuestion, recordUserQuestion } from "./questions.js";
 import { isWorkerRecord } from "./spawn-support.js";
 import { deliveredAt, userInputAt } from "./supervisor.js";
+import { quietMinutes } from "./stalled.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
 import { markResolved, reopenedAfterDone, resolvesOnClose, updateTaskMeta } from "./threads.js";
 
@@ -173,6 +174,7 @@ export function statusRows(records, program, filter) {
       pane: localPaneRef(record.paneID),
       agent: statuses.get(record.paneID)?.status || "unknown",
       contextUsed: statuses.get(record.paneID)?.contextUsed,
+      quietMinutes: statuses.get(record.paneID)?.status === "working" ? quietMinutes(program, record.uuid) : undefined,
       reportState: record.reportState,
       question: questionView(questions[questions.length - 1]),
       openQuestions: questions.filter(question => question.state === "open").length || undefined,
@@ -206,6 +208,8 @@ export function statusRow(task, program, report, live) {
     agent: live.agent,
     // Percent of its context window in use, where its harness reports it.
     contextUsed: live.contextUsed,
+    // Minutes a working worker has shown no sign of life: no output, no step, no report.
+    quietMinutes: live.quietMinutes,
     state: report?.state || "started",
     line: report?.line || "",
     outputs: report?.outputs?.length ? report.outputs : undefined,

@@ -63,7 +63,8 @@ function subWorkerOutcome(outcome, task) {
 // --as dropped any open one (P8); the user closes it.
 export async function runAgentResolve(command) {
   const params = command.params;
-  const { program, own } = commandProgram(params, "agent resolve");
+  // Its --as is how a proposed thread closes (done, dropped), not who runs the command.
+  const { program, own } = commandProgram({ ...params, as: undefined }, "agent resolve");
   for (const task of command.tasks) knownTask(program, task);
   const who = closerOf(own);
   // The user keeps a thread its coordinator proposed to close (T8): the proposal goes.

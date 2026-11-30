@@ -84,4 +84,18 @@ describe("a coordinator's conversation", () => {
     // Once only.
     expect(seedThread(program, logs, ["s1"])).toBe(false);
   });
+
+  it("seeds nothing a new project's conversation already has: its goal is a message there and a wake in its session", () => {
+    appendThreadMessage(program, { text: "Add a monthly report, with tests", via: "app" });
+    const at = new Date(Date.now() + 1000).toISOString();
+    appendThreadTurn(program, { startedAt: at, how: { start: "continue" }, wokeBy: "Add a monthly report …", reply: "It is on it." });
+    const logs = [[
+      { kind: "user", at, text: '<agents-event kind="message" from="user" words="verbatim">Add a monthly report … · read /p/m.md</agents-event>' },
+      { kind: "agent", at, text: "It is on it." },
+      { kind: "turnEnd", at },
+    ]];
+    const before = readThread(program).map((entry) => entry.id);
+    expect(seedThread(program, logs, ["s1"])).toBe(true);
+    expect(readThread(program).map((entry) => entry.id)).toEqual(before);
+  });
 });

@@ -253,7 +253,8 @@ export class HostedSession {
     const prompt = [{ type: "text", text }];
     const result = await this.request("_session/steering", {
       sessionId: this.sessionId, prompt, _meta: { steering: { idleBehavior: "promptRequired" } },
-    }, 30_000);
+      // An agent that runs takes it at once; who steers (a coordinator in its turn) waits for a hung one.
+    }, 10_000);
     if (result.outcome === "promptRequired") return "idle";
     this.userMessage(prompt, true);
     return "steered";

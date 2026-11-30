@@ -35,6 +35,11 @@ export function enqueueMessage(program, targetUUID, text, summary, id = newMessa
   return id;
 }
 
+// Takes a line back that still waits in an agent's queue; a line that went in stays.
+export function dropQueued(program, uuid, id) {
+  for (const name of queueNames(program, uuid, `-${id}.txt`)) fs.rmSync(path.join(program, ".queue", uuid, name), { force: true });
+}
+
 // A line sent with --no-wake (from before every send woke) waits beside the queued lines as a
 // rider: it wakes nobody, and goes out with the next line typed into that agent's prompt
 // (typeQueuedLines).
@@ -268,6 +273,7 @@ export function wakeSummary(task, event) {
   case "stopped": return `Worker ${task} stopped without a report`;
   case "closed": return `Worker ${task}'s pane closed`;
   case "not-begun": return `Worker ${task} has not begun`;
+  case "stalled": return `Worker ${task} has gone quiet`;
   default: return `Worker ${task}`;
   }
 }

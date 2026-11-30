@@ -387,12 +387,16 @@ export function seedThread(program: string, logs: SeedLine[][], sessions: string
   if (seeded.length === 0) return false;
   return withThreadLock(program, () => {
     const existing = readThread(program);
-    let upTo = seeded.length;
+    // What happened since the conversation is written is in it already: a project's goal is its
+    // first message, and its session has that only as the line that woke it.
+    const begun = Date.parse(existing[0]?.at ?? "");
+    const since = Number.isFinite(begun) ? seeded.findIndex((entry) => Date.parse(entry.kind === "turn" ? entry.startedAt ?? entry.at : entry.at) >= begun) : -1;
+    let upTo = since < 0 ? seeded.length : since;
     const first = existing.find((entry) => entry.kind === "message" || entry.reply);
     if (first) {
       const key = said([first])[0];
       for (let index = seeded.length - 1; index >= 0; index--) {
-        if (said([seeded[index]])[0] === key) { upTo = index; break; }
+        if (said([seeded[index]])[0] === key) { upTo = Math.min(upTo, index); break; }
       }
     }
     const merged = [...seeded.slice(0, upTo), ...existing];

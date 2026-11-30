@@ -68,9 +68,12 @@ export function permissionSummary(text) {
 // The states a hook reports; anything else (nothing, or "unknown") leaves it to the screen.
 export const HOOK_STATES = new Set(["working", "idle", "question", "attention", "compacting"]);
 
-// The agent's state: its hooks first, else its screen. A prompt counts as idle once the screen
+// The agent's state: its hooks first, else its screen. A harness whose hooks say nothing of a
+// permission it asks (Codex) reads "working" while its screen stands still on the choice: there the
+// screen decides. Not in a pane whose host holds the session, whose terminal only retells it. A prompt counts as idle once the screen
 // has stood still for two polls, so a turn that only paused is not taken for its end.
-export function effectiveStatus(hookStatus, pane) {
+export function effectiveStatus(hookStatus, pane, { hosted = () => false } = {}) {
+  if (hookStatus === "working" && pane?.stableTicks >= 2 && screenState(pane.text) === "choice" && !hosted()) return "attention";
   if (HOOK_STATES.has(hookStatus)) return hookStatus;
   switch (screenState(pane?.text)) {
   case "choice": return "attention";

@@ -220,8 +220,10 @@ export async function runAgentSend(command) {
       if (hostsSession(target.paneID)) {
         const hostedSteer = promptHosted(target.paneID, line, true);
         if (!hostedSteer) {
-          const done = writeMessageRecord(program, steering, "notSent", "the pane's ACP host did not take it", { reason: "the pane's ACP host did not take it" });
-          fail(3, "steerUnavailable", "Not steered: the pane's ACP host did not take it.", { messageId: id, sent: false, task: target.task, delivery: deliveryView(done) });
+          const why = "its agent did not take it";
+          const done = writeMessageRecord(program, steering, "notSent", why, { reason: why });
+          const next = target.task ? ` An agent that works takes one at once, so it may be hung: ${appControlCommandText()} agent respawn ${target.task} --replace --why "<why>" starts it again on its brief and report.` : "";
+          fail(3, "steerUnavailable", `Not steered: ${why}.${next}`, { messageId: id, sent: false, task: target.task, delivery: deliveryView(done) });
         }
         // The host steers the agent's turn where it can; else the line is the agent's next prompt.
         const how = {
