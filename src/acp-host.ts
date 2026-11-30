@@ -575,18 +575,35 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   // One turn at a time: a line that comes while the agent works waits for its turn to end, as a
   // line typed into its TUI would.
   let hostedTurns: Promise<void> = Promise.resolve();
-  const hostedPrompt = (text: string): Promise<void> => {
+  const hostedPrompt = (text: string, taken?: () => void): Promise<void> => {
     if (!hosted?.alive && !resting) return Promise.reject(new Error("the host holds no session"));
     lastBusyAt = Date.now();
     const turn = hostedTurns.then(async () => {
       // A resting agent starts for it.
       const session = hosted?.alive ? hosted : await wake();
       if (!session.alive) throw new Error("the agent exited");
-      const stopReason = await session.prompt(text);
+      const stopReason = await session.prompt(text, taken);
       log(`hosted turn ended (${stopReason ?? "no reason"})`);
     });
     hostedTurns = turn.catch(() => undefined);
     return turn;
+  };
+
+  /** The prompts that came in through POST /api/prompt, the last few: whether the agent took them.
+   *  Who sent one asks (GET /api/prompt?id=), since the agent may be hung, or refuse it. */
+  const prompts = new Map<string, { state: "sent" | "taken" | "failed"; reason?: string }>();
+  const trackedPrompt = (text: string): string => {
+    const id = randomBytes(9).toString("base64url");
+    prompts.set(id, { state: "sent" });
+    for (const old of [...prompts.keys()].slice(0, -50)) prompts.delete(old);
+    const entry = () => prompts.get(id)?.state;
+    void hostedPrompt(text, () => { if (entry() === "sent") prompts.set(id, { state: "taken" }); }).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      log(`hosted prompt failed: ${reason}`);
+      // A turn that failed after the agent took the prompt is the agent's: it is not sent again.
+      if (entry() === "sent") prompts.set(id, { state: "failed", reason });
+    });
+    return id;
   };
 
   const startAgent = (): ChildProcess => {
@@ -659,8 +676,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         const session = !hosted?.alive && resting ? await wake().catch(() => undefined) : hosted;
         if (!session?.alive || !session.sessionId) { sendJson(response, 409, { message: "The host holds no session of the agent to prompt." }); return; }
         const prompt = (state: "prompted" | "queued") => {
-          void hostedPrompt(text).catch((error: unknown) => log(`hosted prompt failed: ${error instanceof Error ? error.message : String(error)}`));
-          sendJson(response, 202, { sessionId: session.sessionId, state });
+          sendJson(response, 202, { sessionId: session.sessionId, state, promptId: trackedPrompt(text) });
         };
         if (steer !== true) { prompt("prompted"); return; }
         // Into the running turn: over ACP (Claude), else through the pane's steer inbox (Pi); an
@@ -675,6 +691,16 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         if (offered.ok) { sendJson(response, 200, { sessionId: session.sessionId, state: offered.state }); return; }
         prompt("queued");
       }, () => sendJson(response, 400, { message: "The body is not JSON." }));
+      return;
+    }
+    if (request.method === "GET" && (request.url?.startsWith("/api/prompt?") || request.url === "/api/approvals")) {
+      if (!tokensMatch(token, request.headers.authorization?.replace(/^Bearer\s+/i, ""))) {
+        response.writeHead(401, { "Cache-Control": "no-store" }).end();
+        return;
+      }
+      if (request.url === "/api/approvals") { sendJson(response, 200, approvals()); return; }
+      const entry = prompts.get(new URL(request.url, "http://127.0.0.1").searchParams.get("id") ?? "");
+      sendJson(response, entry ? 200 : 404, entry ?? { message: "No such prompt." });
       return;
     }
     if (handleBridge(request, response, {
@@ -729,6 +755,22 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         allows: (toolCall) => isOwnRecord(toolCall, options.coordinatorProgram?.(), options.coordinatorReads?.()),
       }
     : undefined;
+  /** The approval level the user has chosen for this pane's agent, as it is now: the mode the session
+   *  was last given, and whether the host allows every tool call (GET /api/approvals). */
+  const approvals = () => {
+    const sessionId = hosted?.sessionId ?? resting?.sessionId;
+    let mode: string | undefined;
+    if (sessionId && options.sessionLog) {
+      try {
+        sessionLog?.flush();
+        const opened = readSessionLogMeta(sessionLogPath(options.sessionLog.harness, sessionId, options.sessionLog.root))?.opened;
+        const option = (Array.isArray(opened?.configOptions) ? opened.configOptions as Array<Record<string, unknown>> : []).find((entry) => entry.category === "mode");
+        const modes = opened?.modes as { currentModeId?: unknown } | undefined;
+        mode = typeof option?.currentValue === "string" ? option.currentValue : typeof modes?.currentModeId === "string" ? modes.currentModeId : undefined;
+      } catch { /* no mode known */ }
+    }
+    return { agent: options.agent.id, ...(options.offersAllowAll ? { allowAll } : {}), ...(mode ? { mode } : {}) };
+  };
   /** The host's own request from a view (`_agents/allow_all`): its answer, or undefined for a
    *  message that goes to the agent. Every view is told when one of them turns it on or off. */
   const hostRequest = (line: string): string | undefined => {
@@ -1108,6 +1150,18 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     child.once("exit", (code, signal) => {
       log(`agent ${child.pid} exited (${code ?? signal})`);
       sessionLog?.streamGone(hostedStream);
+      // It ended by itself, perhaps in its turn: it works on nothing and asks nothing any more. The
+      // host keeps its session, as at rest, and the next thing asked of it starts it again.
+      activity.clientGone(0);
+      if (hosted !== session || closed) return;
+      const sessionId = session.sessionId;
+      if (sessionId && opensFromLog(sessionId)) {
+        hosted = undefined;
+        resting = { sessionId };
+        if (hostedView) { hostedView.live?.detach(); hostedView.live = undefined; hostedView.synced = true; }
+        log(`session ${sessionId} is kept: its agent starts again when asked`);
+      }
+      activityChanged();
     });
     hosted = session;
     const id = await session.start(options.cwd, existing, resume);

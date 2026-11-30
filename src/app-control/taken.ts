@@ -1,0 +1,108 @@
+// @ts-nocheck
+// Whether an agent took a line it was given (Peter, 2026-12-01: "lita på att agenter mottagit
+// meddelanden (börjat jobba)"). Typing it, or a host having it, says nothing: the agent may be hung,
+// may refuse it, or may have left it in its prompt. A delivered line is kept, in
+// <program>/.run/sent/<uuid>/, until its agent works; one the host says it refused goes back into the
+// queue; one nobody can tell about is told of, never sent twice: it may have arrived.
+
+import fs from "node:fs";
+import path from "node:path";
+import { AT_PROMPT_STATES } from "./processes.js";
+import { agentSessionFile, readAgentStateForPane } from "./agent-state.js";
+import { hostGet } from "./approvals.js";
+import { shellQuote } from "./launch.js";
+import { sharedCLIPath } from "./briefs.js";
+import { readJSON, writeFileAtomic } from "./program.js";
+
+// How long an agent has to begin on a line (AGENTS_APP_TAKEN_MS in tests).
+export function takenMs() {
+  const ms = Number(process.env.AGENTS_APP_TAKEN_MS);
+  return Number.isFinite(ms) && ms > 0 ? ms : 2 * 60 * 1000;
+}
+
+// How many times a line the host says its agent refused is sent again.
+export const MAX_TRIES = 3;
+
+function sentDirectory(program, uuid) {
+  return path.join(program, ".run", "sent", uuid);
+}
+
+// Keeps what was just given to an agent. `queued` are the queue files' names and contents.
+export function keepSent(program, uuid, { paneID, promptId, queued }, now = Date.now()) {
+  const id = `${now}-${process.pid}`;
+  writeFileAtomic(path.join(sentDirectory(program, uuid), `${id}.json`), `${JSON.stringify({ at: now, paneID, promptId, queued })}\n`);
+}
+
+// What waits to be taken, by agent: [{ uuid, file, sent }].
+export function sentLines(program) {
+  const root = path.join(program, ".run", "sent");
+  let uuids = [];
+  try {
+    uuids = fs.readdirSync(root);
+  } catch {
+    return [];
+  }
+  return uuids.flatMap(uuid => {
+    let names = [];
+    try {
+      names = fs.readdirSync(path.join(root, uuid)).filter(name => name.endsWith(".json")).sort();
+    } catch {
+      return [];
+    }
+    return names.map(name => ({ uuid, file: path.join(root, uuid, name), sent: readJSON(path.join(root, uuid, name), undefined) }));
+  });
+}
+
+export function dropSent(file) {
+  fs.rmSync(file, { force: true });
+  try {
+    fs.rmdirSync(path.dirname(file));
+  } catch {
+    // More wait for that agent.
+  }
+}
+
+// Puts refused lines back as they were queued, each with how often it was tried. False when they
+// were tried enough.
+export function requeue(program, uuid, sent) {
+  const tries = Math.max(0, ...sent.queued.map(item => Number(item.tries) || 0)) + 1;
+  if (tries >= MAX_TRIES) return false;
+  for (const item of sent.queued) writeFileAtomic(path.join(program, ".queue", uuid, item.name), `${JSON.stringify({ ...item.entry, tries })}\n`);
+  return true;
+}
+
+// Where a line stands: "taken", "refused" (the host says the agent did not get it), "waiting", or
+// "unknown": nothing this agent has says when it works.
+export function takenState(sent, { status, sessionFile = agentSessionFile, prompt = hostGet } = {}) {
+  if (sent.promptId) {
+    const answer = prompt(sent.paneID, `/api/prompt?id=${encodeURIComponent(sent.promptId)}`);
+    if (answer?.state === "taken") return "taken";
+    if (answer?.state === "failed") return "refused";
+    if (answer?.state === "sent") return "waiting";
+    // A host that no longer knows it (another process): the agent's own signs say.
+  }
+  // At work, or waiting on the user in a turn: it began.
+  if (status !== undefined && !AT_PROMPT_STATES.has(status)) return "taken";
+  // A turn shorter than a tick: its hooks reported, or its session was written to, since.
+  const hookAt = (Number(readAgentStateForPane(sent.paneID)?.ts) || 0) * 1000;
+  let writtenAt = 0;
+  try {
+    const file = sessionFile(sent.paneID)?.file;
+    writtenAt = file ? fs.statSync(file).mtimeMs : 0;
+  } catch {
+    writtenAt = 0;
+  }
+  if (status === undefined && !hookAt && !writtenAt) return "unknown";
+  // Hooks count in whole seconds.
+  return Math.max(hookAt, writtenAt) >= sent.at + 1000 ? "taken" : "waiting";
+}
+
+// What its sender's coordinator is told of a worker that did not begin on a line.
+export function notTakenLine(task, refused, files) {
+  const cli = shellQuote(sharedCLIPath());
+  const why = refused ? "its agent refused it three times" : "nothing shows that its agent began on it; it may have arrived, so it was not sent again";
+  return `Worker ${task} has not taken a message: ${why}. Do not count on it having been read. Look at ${cli} agent status --json: if the worker works, leave it; if it does not, ${cli} agent respawn ${task} --replace --why "It took no messages" starts it again on its brief and report, and you send the message again${files ? ` (${files})` : ""}. Tell the user in one sentence.`;
+}
+
+// What the user is told when it is the coordinator that did not: nobody else can.
+export const COORDINATOR_NOT_TAKEN = "The coordinator has not started on a message from its threads. Open the project to see why.";

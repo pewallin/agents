@@ -8,6 +8,7 @@ import { readToken, requestAppControl, requestID } from "./app-socket.js";
 import { LANGUAGE_OPTION, coordinatorLanguage, ensureSharedCLI, threadTitle, workerPrompt, writeBrief, writeTaskMeta, briefWarning } from "./briefs.js";
 import { requireTitle, titleSeed } from "./threads.js";
 import { inheritCoordinatorBackground } from "./coordinator.js";
+import { paneApprovals, withApprovals } from "./approvals.js";
 import { agentLaunch, agentNameFromLaunchCommand, agentProfile, assertOK, buildNewAgentArgv, controlHasArgument, normalizeAgentName, renderLaunchCommand } from "./launch.js";
 import { fail, setFailureContext, usage } from "./output.js";
 import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, setPaneOption, tmuxPaneOption } from "./panes.js";
@@ -78,10 +79,14 @@ export async function runAgentSpawn(command, currentSocketPath) {
   const state = readAgentStateForPane(sourcePane);
   const profile = params.profile ? agentProfile(params.profile) : undefined;
   // A respawned worker keeps its own harness; a new one gets its source pane's.
-  const launchCommand = profile?.command
+  const commandGiven = profile?.command
     || params["launch-command"]
     || respawn?.launchCommand
     || tmuxPaneOption(sourcePane, "@agents_command_launch");
+  // A thread asks about what its coordinator asks about, as the user has it now: also one started
+  // again, and one whose command the coordinator wrote itself. A coordinator that opens again is none.
+  const approvals = parentRecord && task ? paneApprovals(parentRecord.paneID) : undefined;
+  const launchCommand = commandGiven && withApprovals(commandGiven, approvals);
   if (!launchCommand) {
     fail(2, "launchUnavailable", `Pane '${sourcePane}' does not expose @agents_command_launch. Start the agent through the AgentsNext/agents harness first, or pass --launch-command.`);
   }
@@ -97,7 +102,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
   }
   const stateAgent = state?.agent ? normalizeAgentName(state.agent) : undefined;
   // A respawned worker keeps the model it was started with, unless it is given another harness.
-  const keptModel = respawn && launchCommand === respawn.launchCommand ? respawn.model : undefined;
+  const keptModel = respawn && commandGiven === respawn.launchCommand ? respawn.model : undefined;
   const explicitModel = params.model || keptModel;
   // Another harness than the source pane's does not take its model.
   const model = explicitModel || (!profile && stateAgent === launchAgent ? state?.modelId || state?.model : undefined);

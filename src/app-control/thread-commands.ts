@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readToken, requestAppControl, requestID } from "./app-socket.js";
 import { threadTitle, writeStatusFile, writeTaskReport } from "./briefs.js";
+import { paneApprovals, withApprovals } from "./approvals.js";
 import { agentNameFromLaunchCommand, normalizeAgentName, shellQuote, splitShellWords } from "./launch.js";
 import { fail } from "./output.js";
 import { localPaneRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
@@ -299,15 +300,16 @@ export async function runAgentReopen(command, currentSocketPath) {
   // Resume: the session's own harness, with the flags the task's launch command gave it.
   const session = sessions.find(candidate => candidate.session === step.session);
   let profile;
+  const parent = reopenParent(program, params, records);
   try {
     if (meta.launchCommand && agentNameFromLaunchCommand(meta.launchCommand) === normalizeAgentName(session.agent)) {
-      profile = { command: meta.launchCommand };
+      // Asking about what its coordinator asks about now (approvals.ts).
+      profile = { command: withApprovals(meta.launchCommand, paneApprovals(parent.paneID)) };
     }
   } catch {
     profile = undefined;
   }
   const invocation = agentResumeInvocation(session.agent, resumeTarget(session), { profile });
-  const parent = reopenParent(program, params, records);
   const parentRef = localPaneRef(parent.paneID);
   const response = await runAgentSpawn({
     prompt: "",

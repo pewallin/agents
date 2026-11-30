@@ -68,7 +68,7 @@ export function readQueued(file) {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}) };
     }
   } catch {
     // The bare line.
@@ -273,6 +273,7 @@ export function wakeSummary(task, event) {
   case "stopped": return `Worker ${task} stopped without a report`;
   case "closed": return `Worker ${task}'s pane closed`;
   case "not-begun": return `Worker ${task} has not begun`;
+  case "not-taken": return `Worker ${task} has not taken a message`;
   case "stalled": return `Worker ${task} has gone quiet`;
   default: return `Worker ${task}`;
   }

@@ -71,6 +71,11 @@ export function paneCoordinatorProgram(paneId: string): () => string | undefined
   };
 }
 
+/** The program a pane belongs to, as its coordinator or a worker. */
+export function paneProgram(paneId: string): () => string | undefined {
+  return () => paneOption(paneId, "@agents_role") ? paneOption(paneId, "@agents_program") : undefined;
+}
+
 /** The pane option that names the folder of the skills a coordinator was told to read (agent
  *  promote): those of the app that promoted it, which need not be the installed ones. */
 export const COORDINATOR_SKILLS_OPTION = "@agents_coordinator_skills";

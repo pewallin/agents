@@ -69,6 +69,14 @@ interface AttachedView {
   synced: boolean;
 }
 
+/** What only an agent at work sends: its words, thoughts, steps, plan, or a question of its own. */
+const WORK_UPDATES = new Set(["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"]);
+function worksOnPrompt(message: Message, sessionId: string | undefined): boolean {
+  if (message.method === "session/request_permission") return message.params?.sessionId === undefined || message.params.sessionId === sessionId;
+  const update = message.params?.update as { sessionUpdate?: unknown } | undefined;
+  return message.method === "session/update" && message.params?.sessionId === sessionId && WORK_UPDATES.has(String(update?.sessionUpdate));
+}
+
 /** Settles with `work`, and never rejects unhandled while no one waits on it. */
 function settled(work: Promise<unknown>): Promise<void> {
   const done = work.then(() => undefined);
@@ -109,6 +117,12 @@ export class HostedSession {
       this.usage?.close();
       for (const waiting of this.pending.values()) waiting.reject(new Error("the agent exited"));
       this.pending.clear();
+      // What the view asked is answered, and what the agent asked is nobody's to answer.
+      for (const viewId of this.view?.ids.values() ?? []) {
+        this.view?.send(JSON.stringify({ jsonrpc: "2.0", id: viewId, error: { code: -32603, message: "the agent exited" } }));
+      }
+      this.view?.ids.clear();
+      this.asks.clear();
       resolve();
     }));
   }
@@ -229,13 +243,19 @@ export class HostedSession {
     return true;
   }
 
-  /** Prompts the agent with `text`, as typed into its TUI; resolves when its turn ends. */
-  async prompt(text: string): Promise<string | undefined> {
+  /** Called at the agent's first sign that it took the prompt last sent. */
+  private onTaken: (() => void) | undefined;
+
+  /** Prompts the agent with `text`, as typed into its TUI; resolves when its turn ends. `taken` is
+   *  called once the agent works on it: having it on its input says nothing. */
+  async prompt(text: string, taken?: () => void): Promise<string | undefined> {
     if (!this.sessionId) throw new Error("the session has not started");
     const prompt = [{ type: "text", text }];
     // The agent does not repeat a prompt back: the view sees it from here.
     this.userMessage(prompt, true);
-    const result = await this.request("session/prompt", { sessionId: this.sessionId, prompt });
+    this.onTaken = taken;
+    const result = await this.request("session/prompt", { sessionId: this.sessionId, prompt }).finally(() => { if (this.onTaken === taken) this.onTaken = undefined; });
+    taken?.();
     return typeof result.stopReason === "string" ? result.stopReason : undefined;
   }
 
@@ -341,6 +361,11 @@ export class HostedSession {
     const message = parse(line);
     if (!message) return;
     this.followSettings(message);
+    if (this.onTaken && worksOnPrompt(message, this.sessionId)) {
+      const taken = this.onTaken;
+      this.onTaken = undefined;
+      taken();
+    }
     const key = message.id === undefined || message.id === null ? undefined : String(message.id);
     if (key !== undefined && message.method === undefined) {
       const own = this.pending.get(key);

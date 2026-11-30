@@ -58,7 +58,7 @@ export function promptHosted(paneID, text, steer = false) {
   if (result.status !== 0) return false;
   let answer = {};
   try { answer = JSON.parse(String(result.stdout || "").trim().split("\n").pop() || "{}"); } catch { /* an older CLI */ }
-  return { state: answer.state || (steer ? "steered" : "prompted") };
+  return { state: answer.state || (steer ? "steered" : "prompted"), promptId: answer.promptId };
 }
 
 // The pane's ACP view host, from the metadata the agents CLI writes for it (the rule of the app's

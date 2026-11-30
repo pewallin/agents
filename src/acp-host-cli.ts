@@ -558,9 +558,9 @@ export async function runAcpPrompt(args: string[], runtimeTempDir: string): Prom
       body: JSON.stringify({ text, steer: args.includes("--steer") }),
       signal: AbortSignal.timeout(40_000),
     });
-    const body = await response.json().catch(() => ({})) as { message?: string; sessionId?: string; state?: string };
+    const body = await response.json().catch(() => ({})) as { message?: string; sessionId?: string; state?: string; promptId?: string };
     if (response.status === 202 || response.status === 200) {
-      say({ ok: true, hosted: true, sessionId: body.sessionId, state: body.state ?? "prompted" });
+      say({ ok: true, hosted: true, sessionId: body.sessionId, state: body.state ?? "prompted", ...(body.promptId ? { promptId: body.promptId } : {}) });
       return 0;
     }
     say({ ok: false, hosted: response.status !== 409 ? undefined : false, reason: body.message ?? `the host answered ${response.status}` });

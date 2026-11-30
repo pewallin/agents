@@ -152,6 +152,9 @@ export function deliveryState(program, uuid) {
 //   queued        waits in the queue for the agent's prompt
 //   typing        claimed and being typed into the prompt
 //   delivered     typed into the prompt and submitted with Enter (the harness took it as input)
+//   begun         its agent works since: it took the line (taken.ts)
+//   notTaken      nothing shows that its agent began on it, or its host says it refused it; whoever
+//                 counts on it was told, and it is not sent again
 //   uncertain     a typing that did not finish (the CLI died midway): it may have reached the
 //                 prompt, so it is not typed again
 //   steering      being handed to the harness's steering API

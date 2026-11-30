@@ -11,7 +11,7 @@ import { writeStatusFile, writeTaskReport } from "./briefs.js";
 import { fail, usage } from "./output.js";
 import { TMUX_TIMEOUT_MS, localPaneRef, setPaneOption } from "./panes.js";
 
-import { notifyApp, readJSON, taskPaths } from "./program.js";
+import { notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";
 import { closeUserQuestions } from "./questions.js";
 import { markUnresolved, recordTaskSession } from "./threads.js";
 import { processIdentity } from "./watch.js";
@@ -77,6 +77,32 @@ export function ensureSupervisor(program) {
     { detached: true, stdio: ["ignore", log, log], env: supervisorEnvironment() }
   );
   child.unref();
+}
+
+// A supervisor that died without ending by itself (it takes its pid file away when it does): the
+// queue, the silences and the watches of its program wait on nobody. Started again by whoever sees
+// it; one of another version that runs is left alone, so hosts of two versions do not take turns.
+// True when it was started.
+export function reviveSupervisor(program) {
+  const pidFile = path.join(program, ".run", "supervisor.pid");
+  if (!fs.existsSync(pidFile)) return false;
+  const beat = readJSON(supervisorBeatFile(program), {});
+  // A live one beats every two seconds; no process is looked up for it.
+  if (Date.now() - (beat.beatAt || 0) < SUPERVISOR_STUCK_MS) return false;
+  const running = runningSupervisor(program);
+  if (running && !(running.beatAt && Date.now() - running.beatAt > SUPERVISOR_STUCK_MS)) return false;
+  // One of several hosts does it: the beat says when somebody last did.
+  writeFileAtomic(supervisorBeatFile(program), `${JSON.stringify({ ...beat, beatAt: Date.now() })}\n`);
+  if (running) {
+    try {
+      process.kill(running.pid, "SIGTERM");
+    } catch {
+      // Already gone.
+    }
+  }
+  fs.rmSync(pidFile, { force: true });
+  ensureSupervisor(program);
+  return true;
 }
 
 export function supervisorEnvironment() {

@@ -27,7 +27,11 @@ import { startFreshRunIfCold } from "./fresh-run.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
-import { pendingTurnNotify } from "./conversation.js";
+import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
+import { COORDINATOR_NOT_TAKEN, dropSent, notTakenLine, requeue, sentLines, takenMs, takenState } from "./taken.js";
+
+// When a line still in a prompt gets its Enter once more.
+export const ENTER_AGAIN_MS = 8000;
 
 // How often the supervisor looks for quiet threads (P8): they are quiet for days, so seldom.
 export const QUIET_CHECK_MS = 10 * 60 * 1000;
@@ -198,6 +202,7 @@ export async function runSupervisor(command) {
     const watched = [...new Set([
       ...programWorkers.map(record => record.paneID),
       ...targets.filter(target => target.record).map(target => target.record.paneID),
+      ...sentLines(program).map(line => records.find(record => record.uuid === line.uuid)?.paneID).filter(Boolean),
     ])];
     // The program's coordinators are asked about too, for the sessions that lead it.
     const coordinators = records.filter(record => record.program === program && record.role === "coordinator" && !record.dead && !watched.includes(record.paneID));
@@ -481,6 +486,51 @@ export async function runSupervisor(command) {
       savedState = state;
     }
 
+    // What was given to agents: taken once they work on it, put back where refused, told of otherwise.
+    const sentAll = sentLines(program);
+    for (const { uuid, file, sent } of sentAll) {
+      const record = records.find(candidate => candidate.uuid === uuid);
+      if (!sent || !Array.isArray(sent.queued)) { dropSent(file); continue; }
+      const mark = (state, detail) => { for (const item of sent.queued) updateMessageRecord(program, item.entry?.id, state, detail); };
+      if (!record || record.dead) {
+        mark("undelivered", "its agent's pane went away before it was taken");
+        dropSent(file);
+        continue;
+      }
+      const taken = takenState(sent, { status: statusOf(record.paneID) });
+      if (taken === "taken" || taken === "unknown") {
+        if (taken === "taken") mark("begun", "its agent works on it");
+        dropSent(file);
+        continue;
+      }
+      // The line may still lie in the prompt: Enter once more, unless the user writes there.
+      if (taken === "waiting" && !sent.promptId && !sent.entered && now - sent.at >= ENTER_AGAIN_MS && now - sent.at < takenMs()
+        && String(panes.get(record.paneID)?.text || "").trim().split("\n").slice(-6).some(text => text.includes("<agents-event"))
+        && AT_PROMPT_STATES.has(statusOf(record.paneID)) && screenState(panes.get(record.paneID)?.text) !== "choice"
+        && !hostsSession(record.paneID) && !userIsWriting(await appInputState(record.paneID))) {
+        runTMux(["send-keys", "-t", record.paneID, "Enter"]);
+        writeFileAtomic(file, `${JSON.stringify({ ...sent, entered: true })}\n`);
+        supervisorLog(`pressed Enter again in ${record.paneID}: its agent has not begun on a line`);
+        continue;
+      }
+      if (taken === "refused" && requeue(program, uuid, sent)) {
+        mark("queued", "its agent refused it; it is sent again");
+        supervisorLog(`${record.paneID} refused a line; it is sent again`);
+        dropSent(file);
+        continue;
+      }
+      if (taken === "waiting" && now - sent.at < takenMs()) continue;
+      mark("notTaken", taken === "refused" ? "its agent refused it three times" : "nothing shows that its agent began on it");
+      supervisorLog(`${record.task || "the coordinator"} in ${record.paneID} has not taken a line`);
+      dropSent(file);
+      if (record.role === "coordinator" && !record.task) {
+        setPaneOption(localPaneRef(record.paneID), NOTIFY_OPTION, notifyOptionValue(undefined, new Date(now).toISOString(), { text: COORDINATOR_NOT_TAKEN, why: "waiting" }));
+        notifyApp(record.sessionName);
+      } else if (record.task && record.parent) {
+        enqueueMessage(program, record.parent, notTakenLine(record.task, taken === "refused"), wakeSummary(record.task, "not-taken"), undefined, { event: { kind: "wake", thread: record.task } });
+      }
+    }
+
     // Deliver queued lines into idle agents whose screen has been still for a few seconds.
     let pending = 0;
     for (const { uuid, record } of targets) {
@@ -549,7 +599,7 @@ export async function runSupervisor(command) {
     // A notify mark waits for its coordinator's turn to end.
     if (dropStaleNotify(program, now)) supervisorLog("a notify mark no turn took is dropped");
     const notifying = pendingTurnNotify(program) && records.some(record => record.program === program && record.role === "coordinator" && !record.dead) ? 1 : 0;
-    quietTicks = programWorkers.length === 0 && pending === 0 && watching === 0 && offered === 0 && notifying === 0 ? quietTicks + 1 : 0;
+    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 ? quietTicks + 1 : 0;
     if (quietTicks >= 10) {
       supervisorLog("no workers, watches or queued lines; exiting");
       fs.rmSync(pidFile, { force: true });

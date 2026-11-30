@@ -13,6 +13,7 @@ import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
 import { oneLine } from "./processes.js";
 import { coordinationPaneRecords, ownCoordinationRecord, writeFileAtomic } from "./program.js";
+import { keepSent } from "./taken.js";
 import { readQuestion, recordQuestion, recordUserQuestion, waitFile, writeQuestion } from "./questions.js";
 import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
 import { supervisorLog } from "./supervisor.js";
@@ -132,7 +133,7 @@ export function askUser(params, line) {
 // Cancels a message that has not reached its agent: a queued line or rider, an offer not taken
 // yet, a steer that was not possible. One that reached the agent (typed, steered, answered) cannot
 // be taken back: its record notes that cancellation was asked for, and nothing is removed.
-export const REACHED_STATES = new Set(["typing", "delivered", "uncertain", "steering", "steered", "acknowledged", "answered"]);
+export const REACHED_STATES = new Set(["typing", "delivered", "uncertain", "steering", "steered", "acknowledged", "answered", "begun", "notTaken"]);
 
 export function cancelMessage(program, record, why) {
   const view = state => ({ messageId: record.id, cancelled: state === "cancelled", state });
@@ -249,7 +250,8 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
   const notes = queuedNotes(program, uuid);
   const line = deliveryLine(program, [...claimed.map(item => item.entry), ...notes.map(note => note.entry)], reminder);
   const hosted = hostsSession(record.paneID);
-  const typed = hosted ? promptHosted(record.paneID, line) : runTMux(["send-keys", "-t", record.paneID, "-l", line]) !== undefined;
+  const prompted = hosted ? promptHosted(record.paneID, line) : undefined;
+  const typed = hosted ? Boolean(prompted) : runTMux(["send-keys", "-t", record.paneID, "-l", line]) !== undefined;
   if (typed && !hosted) {
     // The pane's ACP view (a Codex sharing its session live) shows the line with the turn it
     // starts: Codex does not pass on a prompt typed into its terminal.
@@ -257,6 +259,14 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
     // Some agent TUIs treat Enter that follows typed text too closely as part of a paste.
     spawnSync("sleep", ["0.6"]);
     runTMux(["send-keys", "-t", record.paneID, "Enter"]);
+  }
+  // Kept until the agent works on them (taken.ts).
+  if (typed) {
+    keepSent(program, uuid, {
+      paneID: record.paneID,
+      promptId: prompted?.promptId,
+      queued: claimed.filter(item => !item.name.endsWith(RIDER_SUFFIX)).map(({ name, entry }) => ({ name, entry, tries: entry.tries })),
+    });
   }
   for (const { name, entry } of claimed) {
     const sending = path.join(dir, `${name}.sending`);

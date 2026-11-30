@@ -20,7 +20,7 @@ import { acpHostMetadataPath, readAcpHostMetadata, startAcpHost, type AcpHost } 
 import { paneUsageReader, reportViewActivity, restIdleMs, type AcpAgentEntry } from "./acp-host-cli.js";
 import type { AcpLaunchSettings } from "./acp-launch-settings.js";
 import { getStateDir } from "./paths.js";
-import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneSessionLog, paneThread } from "./session-log-pane.js";
+import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneProgram, paneSessionLog, paneThread } from "./session-log-pane.js";
 import { reportState, type ReportedState } from "./state.js";
 
 export interface HandoffSessionInput {
@@ -703,6 +703,15 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
         log,
       });
       log(`host ${host.url} for ${agent.name} in ${paneId}`);
+      // Its project's supervisor may die without anyone running a command that would start it again.
+      const program = paneProgram(paneId);
+      setInterval(() => {
+        const of = program();
+        if (!of) return;
+        void import("./app-control/supervisor-control.js").then(({ reviveSupervisor }) => {
+          if (reviveSupervisor(of)) log(`started the supervisor of ${of} again: it had died`);
+        }).catch((error: unknown) => log(`supervisor check: ${error instanceof Error ? error.message : String(error)}`));
+      }, 30_000).unref();
     } catch (error) {
       log(`host did not start: ${error instanceof Error ? error.message : String(error)}`);
       status("no-view", "no view", `the ACP host did not start: ${error instanceof Error ? error.message : String(error)}`);

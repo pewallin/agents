@@ -71,6 +71,29 @@ describe("a session the host holds", () => {
     return { view, received, next };
   }
 
+  it("says a prompt is taken once the agent works on it, or asks", async () => {
+    const session = hosted();
+    await session.start("/tmp");
+    const taken: string[] = [];
+    await session.prompt("hello", () => taken.push("words"));
+    expect(taken[0]).toBe("words");
+    const asks = session.prompt("ask", () => taken.push("question"));
+    for (let attempt = 0; attempt < 100 && !taken.includes("question"); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(taken).toContain("question");
+    const [ask] = session.pendingAsks();
+    session.answerAsk(ask.id, "ok");
+    await asks;
+    // A hung agent has it on its input and says nothing.
+    const child = spawn(process.execPath, ["-e", FAKE_AGENT.replace('message.method === "session/prompt"', 'message.method === "session/prompt" && false')], { stdio: ["pipe", "pipe", "pipe"] });
+    const hung = new HostedSession(child);
+    sessions.push(hung);
+    await hung.start("/tmp");
+    let reached = false;
+    void hung.prompt("hello", () => { reached = true; }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(reached).toBe(false);
+  });
+
   it("runs a brief before any view, and a view that loads the session later sees it", async () => {
     const session = hosted();
     expect(await session.start("/tmp")).toBe("s1");
@@ -247,7 +270,7 @@ describe("the host's own session", () => {
       expect(await host.startHostedSession()).toBe("s1");
       const accepted = await post("hi");
       expect(accepted.status).toBe(202);
-      expect(await accepted.json()).toEqual({ sessionId: "s1", state: "prompted" });
+      expect(await accepted.json()).toMatchObject({ sessionId: "s1", state: "prompted" });
       await host.hostedPrompt("again");
       expect(await host.viewAttached(10)).toBe(false);
     } finally {
