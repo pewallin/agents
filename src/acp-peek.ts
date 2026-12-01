@@ -302,7 +302,20 @@ export async function changesSince(cwd: string, tree: string): Promise<{ tree: s
     const rel = rest.join("\t");
     files.push({ path: join(top, rel), rel, added: Number(added) || 0, removed: Number(removed) || 0, binary: added === "-" });
   }
-  return { tree: now, files };
+  return { tree: now, files: await withoutByproducts(top, files) };
+}
+
+/** What running and testing a program leaves behind: no change of anybody's. */
+const BYPRODUCT = /(^|\/)(__pycache__|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.gradle|\.venv)\/|(\.py[co]|(^|\/)\.DS_Store)$/;
+
+/** The changes without what no one wrote, where the repository does not ignore it. One that git
+ *  tracks is somebody's, whatever its name. */
+async function withoutByproducts(top: string, files: TreeChange[]): Promise<TreeChange[]> {
+  const suspects = files.filter((file) => BYPRODUCT.test(file.rel)).map((file) => file.rel);
+  if (suspects.length === 0) return files;
+  // Every tracked file with such a path, not the suspects by name: there may be thousands of them.
+  const tracked = new Set((await git(top, ["ls-files", "-z"]).catch(() => "")).split("\0"));
+  return files.filter((file) => !BYPRODUCT.test(file.rel) || tracked.has(file.rel));
 }
 
 /** One file's diff between two trees, unified. */

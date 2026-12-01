@@ -167,6 +167,20 @@ describe("a turn's changes", () => {
     expect(git("status", "--porcelain")).toContain("?? new.txt");
   });
 
+  it("leaves out what running it left behind, where the repository does not ignore it, and keeps what git tracks", async () => {
+    mkdirSync(join(root, "node_modules/kept"), { recursive: true });
+    writeFileSync(join(root, "node_modules/kept/patch.js"), "1\n");
+    git("add", "-f", "node_modules/kept/patch.js");
+    const tree = await snapshotTree(root);
+    mkdirSync(join(root, "pkg/__pycache__"), { recursive: true });
+    writeFileSync(join(root, "pkg/__pycache__/cart.cpython-313.pyc"), "x");
+    writeFileSync(join(root, "pkg/.DS_Store"), "x");
+    writeFileSync(join(root, "pkg/cart.py"), "a = 1\n");
+    writeFileSync(join(root, "node_modules/kept/patch.js"), "2\n");
+    const changes = await changesSince(root, tree!);
+    expect(changes?.files.map((file) => file.rel)).toEqual(["node_modules/kept/patch.js", "pkg/cart.py"]);
+  });
+
   it("has no snapshot outside a repository", async () => {
     const plain = mkdtempSync(join(tmpdir(), "acp-plain-"));
     try {
