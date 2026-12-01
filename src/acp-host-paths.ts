@@ -24,3 +24,10 @@ export function acpHostPlanPath(metadataPath: string): string {
 export function acpHostPromptPath(metadataPath: string): string {
   return metadataPath.replace(/\.json$/, ".prompt.json");
 }
+
+/** That the agent of the host's own session ended by itself, in its turn or with no way to go on:
+ *  `{ "at": <ISO time> }`, until the session runs again. Its thread then shows a dead session
+ *  (app-control alive.ts). An agent at rest has none. */
+export function acpHostEndedPath(metadataPath: string): string {
+  return metadataPath.replace(/\.json$/, ".ended.json");
+}

@@ -2944,7 +2944,20 @@ function PageLine() {
     );
   }
   if (!line || compact) return null;
-  return <div className="crumb-bar">{line}</div>;
+  const isThread = coordination.role !== "coordinator";
+  // Its session is dead: the page says so where it says what it is (its row and chip do too).
+  const dead = isThread && coordination.threadState === "dead" ? coordination.threadNote ?? "Not responding" : null;
+  const showsAgent = isThread && PAGE_OPTIONS.threadPresentation && appHandler(APP_HANDLERS.threadAction);
+  return (
+    <div className="crumb-bar">
+      {line}
+      {dead && <span className="crumb-dead" title={dead}><StateMark state="dead" />{dead}</span>}
+      {showsAgent && (
+        <button type="button" className="crumb-agent" title="Show the agent's own session"
+          onClick={() => { void appHandler(APP_HANDLERS.threadAction)?.postMessage({ action: "show-session" }); }}>Show Agent</button>
+      )}
+    </div>
+  );
 }
 
 /** A coordinator's page before anything is said to it: what it is and what it does. */

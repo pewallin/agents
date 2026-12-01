@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseEnvelopeLine } from "../agent-envelope.js";
-import { deliveryLine, readQueued, threadEvent } from "./messages.js";
+import { deliveryLine, readQueued, threadEvent, wakeLine, wakeSummary } from "./messages.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -47,6 +47,27 @@ describe("a coordinator's start with the user's first words", () => {
     const program = fs.mkdtempSync(path.join(os.tmpdir(), "goal-"));
     expect(parseEnvelopeLine(deliveryLine(program, [start, goal, wake]))).toMatchObject({ kind: "messages", words: "data" });
     expect(parseEnvelopeLine(deliveryLine(program, [start]))).toMatchObject({ kind: "start", from: "agents" });
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+});
+
+describe("a wake line", () => {
+  it("says that the agent died in its turn, not that it stopped", () => {
+    expect(wakeSummary("cart", "ended")).toBe("Worker cart's agent ended in its turn");
+    const line = wakeLine("/p", "cart", "stopped", "Half way", undefined, { ended: true });
+    expect(line).toMatch(/ended in the middle of it/);
+    expect(line).toMatch(/agent send --to cart/);
+    expect(line).not.toMatch(/stopped without a report/);
+  });
+
+  it("names the first of several messages too long to name together", () => {
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "wake-"));
+    fs.mkdirSync(path.join(program, "messages"));
+    const entry = (summary: string) => ({ summary, text: summary, event: { kind: "wake" } });
+    const line = deliveryLine(program, [entry(`Worker cart is done: ${"x".repeat(60)}`), entry("Worker search is blocked"), entry("Worker pay is done")], undefined);
+    expect(line).toContain("Worker cart is done");
+    expect(line).toContain("and 2 more");
+    expect(line).not.toContain("3 messages");
     fs.rmSync(program, { recursive: true, force: true });
   });
 });

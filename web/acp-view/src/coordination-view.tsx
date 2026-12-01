@@ -4,7 +4,7 @@
 // coordinator and thread. A coordinator's workers are its threads, listed in the app.
 import { lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { Chip, ChipHostContext, NamedChip, StateMark } from "./chips";
-import { briefBody, describeAgentEvent, messageFileText, threadNamed, threadsIn, userWordsIn, useCoordination, workerNamed, workerTitle, type AgentEvent } from "./coordination";
+import { type AgentEvent, briefBody, describeAgentEvent, messageFileText, threadMark, threadNamed, threadsIn, useCoordination, userWordsIn, workerNamed, workerTitle } from "./coordination";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -31,7 +31,7 @@ export function WorkerChip({ task, pane }: { task: string; pane?: string }) {
     const state = threadNamed(coordination, task)?.threadState;
     return (
       <a className="chip thread" href={threadHref(task)} title={label === task ? "Open the thread" : `${label}\n${task} · Open the thread`}>
-        {state && <StateMark state={state === "needs-you" ? "needs-you" : state === "done" ? "done" : state === "working" ? "working" : state === "resolved" ? "resolved" : "idle"} />}
+        {state && <StateMark state={threadMark(state)} />}
         <span className="nm">{label}</span>
       </a>
     );

@@ -16,6 +16,8 @@ import { closeOpenQuestions, questionView, questionsOf, recordQuestion, recordUs
 import { isWorkerRecord } from "./spawn-support.js";
 import { deliveredAt, userInputAt } from "./supervisor.js";
 import { quietMinutes } from "./stalled.js";
+import { deadState, trackedWorker } from "./alive.js";
+import { threadState } from "./threads.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
 import { markResolved, reopenedAfterDone, resolvesOnClose, updateTaskMeta } from "./threads.js";
 
@@ -174,6 +176,10 @@ export function statusRows(records, program, filter) {
       pane: localPaneRef(record.paneID),
       agent: statuses.get(record.paneID)?.status || "unknown",
       contextUsed: statuses.get(record.paneID)?.contextUsed,
+      dead: deadState({
+        state: threadState({ live: true, agent: statuses.get(record.paneID)?.status, reportState: record.reportState, resolved: meta.resolved }),
+        record, report, resolved: meta.resolved, tracked: trackedWorker(program, record.uuid),
+      })?.text,
       quietMinutes: statuses.get(record.paneID)?.status === "working" ? quietMinutes(program, record.uuid) : undefined,
       reportState: record.reportState,
       question: questionView(questions[questions.length - 1]),
@@ -210,6 +216,8 @@ export function statusRow(task, program, report, live) {
     contextUsed: live.contextUsed,
     // Minutes a working worker has shown no sign of life: no output, no step, no report.
     quietMinutes: live.quietMinutes,
+    // Why its session is dead: its agent ended, or gives no sign of life, or never began.
+    dead: live.dead,
     state: report?.state || "started",
     line: report?.line || "",
     outputs: report?.outputs?.length ? report.outputs : undefined,

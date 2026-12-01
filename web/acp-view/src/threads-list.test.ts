@@ -10,6 +10,11 @@ describe("the Threads tab's rows", () => {
     ] }, "/p");
     expect(list.threads.map((row) => row.mark)).toEqual(["waits", "idle", "resolved"]);
     expect(list.threads[1].title).toBe("b");
+    const marks = rowsFromListing({ name: "Shop", threads: [
+      { task: "d", title: "D", state: "working", dead: { text: "No sign of life for 25 minutes." }, line: "Half way" },
+      { task: "e", title: "E", state: "stopped", waits: { text: "CI of the release" } },
+    ] }, "/p").threads;
+    expect(marks.map((row) => [row.mark, row.line])).toEqual([["dead", "No sign of life for 25 minutes."], ["watches", "Waits for: CI of the release"]]);
     // A resolved thread has no tab to go to.
     expect(list.threads[2].pane).toBeUndefined();
     expect(splitRows(list.threads).resolved.map((row) => row.task)).toEqual(["c"]);

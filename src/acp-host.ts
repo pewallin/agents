@@ -19,7 +19,7 @@ import { HostedSession, type HostedView } from "./acp-hosted-session.js";
 import { AcpLaunchSettingsApplier, type AcpLaunchSettings } from "./acp-launch-settings.js";
 import { AcpUsageFill } from "./acp-usage-fill.js";
 import { AcpPlanRecorder, readPlanFile, threadStepsPath, type PlanStep } from "./acp-plan.js";
-import { acpHostMetadataPath, acpHostPlanPath, acpHostPromptPath } from "./acp-host-paths.js";
+import { acpHostEndedPath, acpHostMetadataPath, acpHostPlanPath, acpHostPromptPath } from "./acp-host-paths.js";
 import { isOwnRecord } from "./coordinator-record.js";
 import { KiroSteering } from "./kiro-steering.js";
 import { AcpCompaction, compactionWay } from "./acp-compaction.js";
@@ -626,6 +626,21 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     return child;
   };
 
+  /** Says that the agent of the host's session ended by itself, or that it runs (or is wanted) no more. */
+  const endedPath = acpHostEndedPath(metadataPath);
+  const setEnded = (ended: boolean): void => {
+    try {
+      if (!ended) { rmSync(endedPath, { force: true }); return; }
+      mkdirSync(join(options.runtimeTempDir, "acp-session"), { recursive: true, mode: 0o700 });
+      const temporary = `${endedPath}.${process.pid}.tmp`;
+      writeFileSync(temporary, `${JSON.stringify({ at: new Date().toISOString() })}\n`, { mode: 0o600 });
+      renameSync(temporary, endedPath);
+    } catch {
+      // Only what its thread's row says.
+    }
+  };
+  setEnded(false);
+
   const historySource = options.history ?? (options.historyAgent ? (limit: number) => paneHistory(options.paneId, options.historyAgent!, limit) : undefined);
   const server: Server = createServer((request, response) => {
     const port = (server.address() as { port: number }).port;
@@ -883,6 +898,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         hosted = undefined;
         const reason = error instanceof Error ? error.message : String(error);
         log(`the agent did not wake: ${reason}`);
+        if (!closed) setEnded(true);
         const connection = hostedView;
         for (const line of connection?.pending.splice(0) ?? []) {
           const id = parseJson(line)?.id;
@@ -1093,6 +1109,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
 
   const closeClients = () => {
     const hadHosted = hosted !== undefined || resting !== undefined;
+    setEnded(false);
     hosted = undefined;
     resting = undefined;
     hostedView = undefined;
@@ -1152,9 +1169,11 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       sessionLog?.streamGone(hostedStream);
       // It ended by itself, perhaps in its turn: it works on nothing and asks nothing any more. The
       // host keeps its session, as at rest, and the next thing asked of it starts it again.
+      const inTurn = activity.state !== "idle";
       activity.clientGone(0);
       if (hosted !== session || closed) return;
       const sessionId = session.sessionId;
+      if (inTurn || !sessionId || !opensFromLog(sessionId)) setEnded(true);
       if (sessionId && opensFromLog(sessionId)) {
         hosted = undefined;
         resting = { sessionId };
@@ -1165,6 +1184,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     });
     hosted = session;
     const id = await session.start(options.cwd, existing, resume);
+    setEnded(false);
     // A coordinator's pane shows its conversation once it has one, not the session's own replay.
     // A coordinator's pane: its conversation once seeded (and never less than its sessions);
     // until then a run that started fresh shows the runs before it above its own.
@@ -1214,6 +1234,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       if (closed) return;
       closed = true;
       if (restTimer) clearInterval(restTimer);
+      setEnded(false);
       sessionLog?.flush();
       if (options.agentStateFile) unwatchFile(options.agentStateFile, agentStateChanged);
       queue.close();

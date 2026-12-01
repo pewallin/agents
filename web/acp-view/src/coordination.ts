@@ -24,6 +24,8 @@ export interface CoordinationPane {
   /** Where its thread stands, as the app decides it for every view: needs-you, done, working,
    *  stopped or resolved. */
   threadState?: string;
+  /** Why its session is dead, or what it waits on by itself: the line of its row. */
+  threadNote?: string;
   /** What it waits on while it needs the user: its question for them, its blocker, or the
    *  permission in its pane ("Waiting for permission: git push origin main"). */
   threadWaiting?: string;
@@ -53,6 +55,9 @@ export interface Coordination {
   programColor?: string;
   /** New Project's goal, until it is the conversation's first message: it shows at once. */
   firstMessage?: string;
+  /** Where the pane's own thread stands, for a worker, and why its session is dead. */
+  threadState?: string;
+  threadNote?: string;
   /** The pane's own latest report, for a worker. */
   report?: string;
   reportLine?: string;
@@ -77,11 +82,11 @@ export function needsUser(worker: CoordinationPane): boolean {
 }
 
 /** Where a worker stands, in one word: from its agent's state and its latest report. */
-export type WorkerState = "needs-you" | "blocked" | "done" | "working" | "idle";
+export type WorkerState = "needs-you" | "blocked" | "done" | "working" | "idle" | "dead" | "watches";
 
 /** A thread's state mark from the state the app gives every view. */
 export function threadMark(state: string | undefined): WorkerState | "resolved" {
-  return state === "needs-you" ? "needs-you" : state === "done" ? "done" : state === "working" ? "working" : state === "resolved" ? "resolved" : "idle";
+  return state === "needs-you" ? "needs-you" : state === "done" ? "done" : state === "working" ? "working" : state === "resolved" ? "resolved" : state === "dead" ? "dead" : state === "watches" ? "watches" : "idle";
 }
 
 export function workerState(worker: CoordinationPane): WorkerState {
@@ -91,6 +96,8 @@ export function workerState(worker: CoordinationPane): WorkerState {
     case "done": case "resolved": return "done";
     case "working": return "working";
     case "stopped": return "idle";
+    case "dead": return "dead";
+    case "watches": return "watches";
   }
   if (needsUser(worker)) return "needs-you";
   if (worker.report === "blocked") return "blocked";

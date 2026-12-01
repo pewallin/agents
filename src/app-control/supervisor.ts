@@ -11,7 +11,7 @@ import { RIDER_SUFFIX, deliveryReminder, dropQueued, enqueueMessage, enqueueThre
 import { fail, usage } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
-import { AT_PROMPT_STATES, COORDINATOR_ANSWER_PATIENCE_MS, SETTLED_REPORTS, oneLine } from "./processes.js";
+import { AT_PROMPT_STATES, COORDINATOR_ANSWER_PATIENCE_MS, SETTLED_REPORTS, oneLine, paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";
 import { isRespawning } from "./promote.js";
 import { answerUserQuestions, closeOpenQuestions, isUserQuestion, questionsByTask } from "./questions.js";
@@ -20,6 +20,7 @@ import { acpHostMetadataPath, acpHostPromptPath, acpHostRuntimeTempDir } from ".
 import { closedReportState, lastWorkerReport, setWorkerReportState } from "./report.js";
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
+import { hostEnded } from "./alive.js";
 import { markResolved, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, resolvesOnClose, threadsEpoch } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
 import { processWatches, readWatches } from "./watch.js";
@@ -28,7 +29,7 @@ import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
-import { COORDINATOR_NOT_TAKEN, dropSent, notTakenLine, requeue, sentLines, takenMs, takenState } from "./taken.js";
+import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, takenMs, takenState } from "./taken.js";
 
 // When a line still in a prompt gets its Enter once more.
 export const ENTER_AGAIN_MS = 8000;
@@ -361,7 +362,12 @@ export async function runSupervisor(command) {
       // the screen rules do not know (a login, a trust or hooks question, a view whose agent never
       // took the brief) and would otherwise stay "started" with nobody told. Only a thread that
       // never reported: a reopened one may rightly wait at its prompt.
-      if (status === "working") tracked.began = true;
+      if (status === "working") {
+        tracked.began = true;
+        // Its thread says so no more (alive.ts).
+        delete tracked.notBegunAt;
+        delete tracked.notTakenAt;
+      }
       const startedAt = record.reportAt * 1000;
       const still = panes.get(record.paneID);
       if (!tracked.began && !tracked.waitsOnChoice && record.parent && record.reportState === "started"
@@ -375,6 +381,7 @@ export async function runSupervisor(command) {
           notified[`${record.task}#not-begun`] = episode;
           notifiedChanged = true;
         }
+        tracked.notBegunAt = now;
         tracked.began = true;
       }
       // A turn ends when the agent has waited at its prompt for TURN_END_TICKS ticks in a row: a
@@ -403,13 +410,15 @@ export async function runSupervisor(command) {
           if (notified[record.task] !== episode) {
             const done = own?.state === "done" ? own : undefined;
             const preview = statuses.get(record.paneID)?.responsePreview;
+            // Its agent died in that turn: its coordinator is told so, not that it chose to stop.
+            const ended = Boolean(hostEnded(record.paneID));
             // A turn the user drove in the pane: they saw it end, and the coordinator gets a note.
             if (await turnDriver(program, record, report) === "user") {
               // The worker's answer to the user, as one line of its thread (Peter, 2026-11-27).
               enqueueThreadEvent(program, record.parent, record.task, "worker", preview);
               supervisorLog(`${record.task} answered the user; its coordinator gets a line of it`);
             } else {
-              enqueueMessage(program, record.parent, wakeLine(program, record.task, "stopped", preview, undefined, { done }), wakeSummary(record.task, "stopped"), undefined, { event: { kind: "wake", thread: record.task } });
+              enqueueMessage(program, record.parent, wakeLine(program, record.task, "stopped", preview, undefined, { done, ended }), wakeSummary(record.task, ended ? "ended" : "stopped"), undefined, { event: { kind: "wake", thread: record.task } });
               supervisorLog(`${record.task} stopped without a report`);
             }
             notified[record.task] = episode;
@@ -500,6 +509,8 @@ export async function runSupervisor(command) {
       const taken = takenState(sent, { status: statusOf(record.paneID) });
       if (taken === "taken" || taken === "unknown") {
         if (taken === "taken") mark("begun", "its agent works on it");
+        // An agent nothing is known of has it, unless it stands at a question.
+        if (taken === "taken" || !["attention", "question"].includes(statusOf(record.paneID))) dropGoal(program, sent.queued.map(item => item.entry?.id));
         dropSent(file);
         continue;
       }
@@ -520,8 +531,11 @@ export async function runSupervisor(command) {
         continue;
       }
       if (taken === "waiting" && now - sent.at < takenMs()) continue;
+      if (taken === "refused") noteGoalRefused(program, sent.queued.map(item => item.entry?.id));
       mark("notTaken", taken === "refused" ? "its agent refused it three times" : "nothing shows that its agent began on it");
       supervisorLog(`${record.task || "the coordinator"} in ${record.paneID} has not taken a line`);
+      const untaken = workers.get(record.uuid);
+      if (untaken) untaken.notTakenAt = now;
       dropSent(file);
       if (record.role === "coordinator" && !record.task) {
         setPaneOption(localPaneRef(record.paneID), NOTIFY_OPTION, notifyOptionValue(undefined, new Date(now).toISOString(), { text: COORDINATOR_NOT_TAKEN, why: "waiting" }));
@@ -594,12 +608,18 @@ export async function runSupervisor(command) {
       noteDelivery(program, uuid, record.paneID, { queued: 0, delivered: messages.length, byUser }, now);
     }
 
+    // New Project's goal, while no agent has begun on it and the coordinator's pane is there.
+    const lead = records.find(record => record.program === program && record.role === "coordinator" && !record.task);
+    const goalWaits = lead && keptGoal(program) ? 1 : 0;
+    if (goalWaits && !lead.dead && paneRunsAgent(lead).ok && giveGoalAgain(program, lead, now)) {
+      supervisorLog(`gave the goal again to the coordinator in ${lead.paneID}: no agent had begun on it`);
+    }
     const offered = followOffers(program, records);
     const watching = processWatches(program);
     // A notify mark waits for its coordinator's turn to end.
     if (dropStaleNotify(program, now)) supervisorLog("a notify mark no turn took is dropped");
     const notifying = pendingTurnNotify(program) && records.some(record => record.program === program && record.role === "coordinator" && !record.dead) ? 1 : 0;
-    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 ? quietTicks + 1 : 0;
+    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 && goalWaits === 0 ? quietTicks + 1 : 0;
     if (quietTicks >= 10) {
       supervisorLog("no workers, watches or queued lines; exiting");
       fs.rmSync(pidFile, { force: true });

@@ -133,6 +133,11 @@ export function enqueueThreadEvent(program, coordinatorUUID, task, by, text) {
 }
 export const MESSAGE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
 
+// Several messages too long to name together: what the first says, and how many more there are.
+function firstOf(entries) {
+  return `${oneLine(entries[0].summary, SUMMARY_LIMIT - 12)} and ${entries.length - 1} more`;
+}
+
 export function deliveryLine(program, entries, reminder) {
   const dir = path.join(program, "messages");
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
@@ -153,12 +158,12 @@ export function deliveryLine(program, entries, reminder) {
     const said = theirs.map(entry => entry.summary).join("; ");
     return envelopeLine(
       { kind: "message", from: "user", words: "verbatim", count: entries.length },
-      theirs.length === 1 || said.length <= SUMMARY_LIMIT ? said : `${theirs.length} messages`,
+      theirs.length === 1 || said.length <= SUMMARY_LIMIT ? said : firstOf(theirs),
       file,
     );
   }
   const joined = entries.map(entry => entry.summary).join("; ");
-  const summary = entries.length === 1 || joined.length <= SUMMARY_LIMIT ? joined : `${entries.length} messages`;
+  const summary = entries.length === 1 || joined.length <= SUMMARY_LIMIT ? joined : firstOf(entries);
   // One message says what it is; several say how many, and verbatim only when all are the user's.
   const line = entries.length === 1
     ? events[0]
@@ -247,6 +252,9 @@ export function wakeLine(program, task, event, detail, parentUUID, context = {})
   case "ask-coordinator":
     return `Worker ${task} asks you: ${detail} Answer with: ${parentUUID ? shellQuote(sharedCLIPath()) : appControlCommandText()} agent send "<answer>" --to ${task}${context.questionId ? ` --reply-to ${context.questionId}` : ""}`;
   case "stopped":
+    if (context.ended) {
+      return `Worker ${task} did not finish its turn: its agent's process ended in the middle of it. What it was running may go on or have ended, but nobody hears of it any more. Its session is kept: a message to it (${shellQuote(sharedCLIPath())} agent send --to ${task}) starts it again where it was; ask what it has and has not done. Tell the user in one sentence. Brief and report: ${files.dir}/`;
+    }
     if (done) {
       return `Worker ${task} worked on new input after its done report and stopped without reporting on it. ${done}${detail ? `Its last reply began: "${oneLine(detail, 400)}" ` : "It left no reply text. "}Brief and report: ${files.dir}/`;
     }
@@ -271,6 +279,7 @@ export function wakeSummary(task, event) {
   case "blocked": return `Worker ${task} is blocked`;
   case "ask-coordinator": return `Worker ${task} asks you`;
   case "stopped": return `Worker ${task} stopped without a report`;
+  case "ended": return `Worker ${task}'s agent ended in its turn`;
   case "closed": return `Worker ${task}'s pane closed`;
   case "not-begun": return `Worker ${task} has not begun`;
   case "not-taken": return `Worker ${task} has not taken a message`;

@@ -14,6 +14,10 @@ import path from "node:path";
 import { taskRows } from "./briefs.js";
 import { deliveryState, paneContent, permissionSummary } from "./delivery.js";
 import { readQueued } from "./messages.js";
+import { deadState, trackedWorker } from "./alive.js";
+import { isRespawning } from "./promote.js";
+import { oneLine } from "./processes.js";
+import { readWatches } from "./watch.js";
 import { acpHostMetadataPath, acpHostPlanPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import { readPlanFile, threadStepsPath } from "../acp-plan.js";
 import { programDirectories } from "./coordinator.js";
@@ -406,7 +410,7 @@ export function threadHeld(program, uuid) {
   };
 }
 
-export function threadEntry(program, row, record, status, transcriptOf, questions = questionsByTask(program).get(row.task)) {
+export function threadEntry(program, row, record, status, transcriptOf, questions = questionsByTask(program).get(row.task), { known = true } = {}) {
   const { meta, report, files } = row;
   const sessions = readSessionLines(sessionsFile(program, row.task)).reverse()
     .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }))
@@ -418,6 +422,8 @@ export function threadEntry(program, row, record, status, transcriptOf, question
   const question = meta.resolved ? undefined : openUserQuestion(questions);
   const state = threadState({ live: Boolean(record), agent: status?.status, reportState, resolved: meta.resolved, askingUser: Boolean(question) });
   const title = threadTitleOf(program, row);
+  const tracked = record ? trackedWorker(program, record.uuid) : undefined;
+  const dead = known ? deadState({ state, record, report, resolved: meta.resolved, respawning: isRespawning(program, row.task), tracked }) : undefined;
   const waitingOn = state === "needs-you"
     ? threadWaitingOn(reportState, report, status, record ? paneContent(record.paneID).text : "", question, record ? readAgentStateForPane(record.paneID) : undefined)
     : undefined;
@@ -427,6 +433,10 @@ export function threadEntry(program, row, record, status, transcriptOf, question
     title,
     titled: Boolean(meta.title) || undefined,
     state,
+    // Why its session is dead while the thread is not finished; nothing while it lives.
+    dead,
+    // What it waits on by itself, at its prompt: its own watch or reminder (D).
+    waits: record && !dead && state === "stopped" ? threadWaits(program, record) : undefined,
     resolvedAt: meta.resolved || undefined,
     createdAt: meta.createdAt,
     updatedAt: report?.updatedAt || meta.createdAt || folderTime(files.dir),
@@ -458,6 +468,16 @@ export function threadEntry(program, row, record, status, transcriptOf, question
     report: fs.existsSync(files.report) ? files.report : undefined,
     summary: fs.existsSync(files.summary) ? files.summary : undefined,
   };
+}
+
+// What a worker that ended its turn waits on by itself: the watch or reminder of its own that ends
+// first, which wakes it. { text, until }: its label, and when a reminder is due.
+export function threadWaits(program, record) {
+  const own = readWatches(program).filter(watch => record.uuid && watch.target === record.uuid);
+  if (own.length === 0) return undefined;
+  const due = watch => Number(watch.dueAt) || Infinity;
+  const first = own.sort((a, b) => due(a) - due(b) || (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0))[0];
+  return { text: oneLine(first.label || first.text || first.cmd || "", 160) || undefined, until: Number.isFinite(due(first)) ? new Date(due(first)).toISOString() : undefined };
 }
 
 function reopenView(entry) {
@@ -504,12 +524,12 @@ export function coordinatorEntry(program, records, statuses, transcriptOf, openT
   };
 }
 
-export function programThreads(program, records, statuses, transcriptOf) {
+export function programThreads(program, records, statuses, transcriptOf, { known = true } = {}) {
   const live = records.filter(record => record.program === program && isWorkerRecord(record));
   const questions = questionsByTask(program);
   const threads = threadRows(program).map(row => {
     const record = live.find(candidate => candidate.task === row.task);
-    return threadEntry(program, row, record, record ? statuses.get(record.paneID) : undefined, transcriptOf, questions.get(row.task));
+    return threadEntry(program, row, record, record ? statuses.get(record.paneID) : undefined, transcriptOf, questions.get(row.task), { known });
   });
   // Open threads first, latest first; resolved ones by when they were resolved.
   threads.sort((a, b) => {
@@ -555,7 +575,7 @@ export function listThreads(cwd, options = {}) {
     folder,
     // Without tmux nothing is known live: every thread shows as it was left.
     tmux: Boolean(strict),
-    programs: programs.map(program => programThreads(program, records, statuses, transcriptOf)),
+    programs: programs.map(program => programThreads(program, records, statuses, transcriptOf, { known: Boolean(strict) })),
   };
 }
 

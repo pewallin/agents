@@ -32,6 +32,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   } else if (m.method === "session/set_config_option") send({ jsonrpc: "2.0", id: m.id, result: { configOptions: options(m.params.value) } });
   else if (m.method === "session/prompt") {
     const text = m.params.prompt[0].text;
+    if (text === "Die") process.exit(1);
     (sessions[m.params.sessionId] = sessions[m.params.sessionId] || []).push([text, "Hello"]);
     fs.writeFileSync(store, JSON.stringify(sessions));
     update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
@@ -157,6 +158,20 @@ describe("an ACP host whose agent rests", () => {
     expect(rest.rested).toBe(true);
     expect((await state(h)).resting).toBe(true);
     v.ws.close();
+  }, 20_000);
+
+  it("says that its agent ended in its turn, until it runs again; one that rests has not ended", async () => {
+    host = await start();
+    const h = host;
+    const ended = () => existsSync(h.metadataPath.replace(/\.json$/, ".ended.json"));
+    await h.startHostedSession();
+    await h.hostedPrompt("First");
+    await until(async () => (await state(h)).resting === true, 6_000);
+    expect(ended()).toBe(false);
+    await h.hostedPrompt("Die").catch(() => undefined);
+    await until(ended);
+    await h.hostedPrompt("Again");
+    expect(ended()).toBe(false);
   }, 20_000);
 
   it("a session the TUI had since opens through the agent again", async () => {

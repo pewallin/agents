@@ -5,8 +5,9 @@
 import { create } from "zustand";
 import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 
-/** working, waits (for you), idle, or resolved (folded at the foot). */
-export type RowMark = "working" | "waits" | "idle" | "resolved";
+/** working, waits (for you), idle, dead (its session is, and it is not finished), watches (it
+ *  waits on a watch or reminder of its own), or resolved (folded at the foot). */
+export type RowMark = "working" | "waits" | "idle" | "dead" | "watches" | "resolved";
 
 export interface ThreadRow {
   task: string;
@@ -36,20 +37,31 @@ if (typeof window !== "undefined") {
 }
 
 /** The host's listing (GET /api/threads) in the rows' words, for a page the app does not feed. */
-export function rowsFromListing(listing: { name: string; program?: string; threads: Array<{ task: string; title: string; state: string; updatedAt?: string | null; resolvedAt?: string | null; line?: string | null; pane?: string | null }> }, program: string): ThreadsList {
-  const mark = (state: string): RowMark => state === "working" ? "working" : state === "needs-you" ? "waits" : state === "resolved" ? "resolved" : "idle";
+export function rowsFromListing(listing: { name: string; program?: string; threads: Array<{ task: string; title: string; state: string; dead?: { text: string }; waits?: { text?: string; until?: string }; updatedAt?: string | null; resolvedAt?: string | null; line?: string | null; pane?: string | null }> }, program: string): ThreadsList {
+  const mark = ({ state, dead, waits }: { state: string; dead?: unknown; waits?: unknown }): RowMark => dead ? "dead" : waits ? "watches" : state === "working" ? "working" : state === "needs-you" ? "waits" : state === "resolved" ? "resolved" : "idle";
   return {
     program,
     name: listing.name,
     threads: listing.threads.map((thread) => ({
       task: thread.task,
       title: thread.title || thread.task,
-      mark: mark(thread.state),
-      ...(thread.line ? { line: thread.line } : {}),
+      mark: mark(thread),
+      ...(thread.dead ? { line: thread.dead.text } : thread.waits ? { line: waitsLine(thread.waits) } : thread.line ? { line: thread.line } : {}),
       ...((thread.state === "resolved" ? thread.resolvedAt : thread.updatedAt) ? { at: (thread.state === "resolved" ? thread.resolvedAt : thread.updatedAt) as string } : {}),
       ...(thread.pane && thread.state !== "resolved" ? { pane: thread.pane } : {}),
     })),
   };
+}
+
+/** What a thread waits on by itself, as its row says it: "Waits until 14:30: Look at the deploy",
+ *  "Waits for: CI of the release". The app's rows say the same (AgentThread.Waits.line). */
+export function waitsLine(waits: { text?: string; until?: string }): string {
+  const at = waits.until ? new Date(waits.until) : undefined;
+  if (at && Number.isFinite(at.getTime())) {
+    const time = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    return waits.text ? `Waits until ${time}: ${waits.text}` : `Waits until ${time}`;
+  }
+  return waits.text ? `Waits for: ${waits.text}` : "Waits for a check of its own";
 }
 
 /** The open rows in the order the app gives them (the order they started, so a row never

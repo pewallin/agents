@@ -6,12 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 import { writeTaskMeta } from "./briefs.js";
-import { permissionSummary } from "./delivery.js";
+import { effectiveStatus, permissionSummary, screenState } from "./delivery.js";
 import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
   appendSessionLine, derivedTitle, folderPrograms, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
-  isFinished, proposeClose, reopenedAfterDone, threadHeld, threadOutcome, threadRounds,
+  isFinished, proposeClose, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits,
 } from "./threads.js";
 
 function newProgram() {
@@ -427,4 +427,29 @@ test("a thread lists the messages that wait for its worker's prompt, the oldest 
   assert.equal(held.why, "the agent in pane %4 is working");
   assert.deepEqual(held.messageIds, ["m-a", "m-b"]);
   assert.equal(held.text, "From coordinator: Use the 8 KB cap, not 16 KB.");
+});
+
+test("a worker at its prompt with a watch or reminder of its own waits on it, the one due first", () => {
+  const program = newProgram();
+  fs.mkdirSync(path.join(program, ".watches"), { recursive: true });
+  const watch = (id: string, value: Record<string, unknown>) => fs.writeFileSync(path.join(program, ".watches", `${id}.json`), JSON.stringify({ id, ...value }));
+  watch("watch-a", { kind: "cmd", target: "w1", label: "CI of the release", cmd: "gh run watch", createdAt: 1 });
+  watch("remind-b", { kind: "remind", target: "w2", text: "Look at the deploy", createdAt: 2, dueAt: Date.parse("2026-12-01T14:30:00.000Z") });
+  watch("watch-c", { kind: "cmd", target: "w2", label: "Something slower", createdAt: 1 });
+  assert.deepEqual(threadWaits(program, { uuid: "w1" }), { text: "CI of the release", until: undefined });
+  assert.deepEqual(threadWaits(program, { uuid: "w2" }), { text: "Look at the deploy", until: "2026-12-01T14:30:00.000Z" });
+  assert.equal(threadWaits(program, { uuid: "w3" }), undefined);
+});
+
+test("a question a TUI asks before its session is a choice, never a prompt to type a line into", () => {
+  const trust = [
+    " Claude Code'll be able to read, edit, and execute files here.", " Security guide", "", " \u276f No, exit", "   Yes, I trust this folder", "",
+    " Enter to confirm \u00b7 Esc to cancel", "",
+  ].join("\n");
+  assert.equal(screenState(trust), "choice");
+  // However still it stands: nothing is delivered into it.
+  assert.equal(effectiveStatus(undefined, { text: trust, stableTicks: 9 }), "attention");
+  assert.equal(screenState("Overwrite the file? [y/N] "), "choice");
+  // Claude's own prompt is one, with its hints under it.
+  assert.equal(screenState("\u276f \n\u2500\u2500\u2500\u2500\n  ? for shortcuts"), "prompt");
 });

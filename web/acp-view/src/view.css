@@ -766,7 +766,8 @@ th, td { overflow-wrap: break-word; }
 .wk-mark { flex: none; width: 10px; height: 10px; }
 .wk-mark.needs-you, .wk-mark.blocked { color: var(--orange); }
 .wk-mark.done { color: var(--ok); }
-.wk-mark.idle { color: var(--dim); }
+.wk-mark.idle, .wk-mark.watches { color: var(--dim); }
+.wk-mark.dead { color: var(--red); }
 .wk-mark.spin { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--fg2); border-right-color: transparent; animation: spin var(--duration-spin) linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .wk-mark.spin { animation: none; } }
@@ -896,6 +897,7 @@ button:disabled, select:disabled { cursor: default; }
 .thread-mark .wk-mark { width: 10px; height: 10px; }
 .thread-mark.needs-you { color: var(--orange); }
 .thread-mark.done { color: var(--ok); }
+.thread-mark.dead { color: var(--red); }
 .thread-row.resolved .thread-title { color: var(--fg2); }
 
 /* The coordinator's proposal to close a thread, or a question its terminal asks: what needs you,
@@ -918,6 +920,10 @@ button:disabled, select:disabled { cursor: default; }
 @container pageline (max-width: 300px) { .crumb-bar .crumb > .notes { display: none; } }
 /* A right-click on a link selects none of its text, as on a chip. */
 .crumb-link { -webkit-user-select: none; user-select: none; }
+.crumb-dead { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--fs-mono); line-height: 20px; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb-dead svg, .crumb-agent { flex: none; }
+.crumb-agent { border: 0; background: transparent; color: var(--fg2); font: inherit; font-size: var(--fs-mono); line-height: 20px; padding: 0 5px; border-radius: 4px; cursor: pointer; }
+.crumb-agent:hover { color: var(--fg); background: var(--tint); }
 .crumb-link.count { display: inline-flex; align-items: center; gap: 5px; }
 a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A low pane (fold.ts): no top line, and one row for the prompt, which grows with what is written. */

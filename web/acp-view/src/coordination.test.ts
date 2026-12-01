@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideContext, briefBody, describeAgentEvent, isBeforeFirstMessage, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, userWordsIn, withoutContext, workerInPane, workerState, workerTitle } from "./coordination";
+import { besideContext, briefBody, describeAgentEvent, isBeforeFirstMessage, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, userWordsIn, withoutContext, workerInPane, workerState, workerTitle, threadMark } from "./coordination";
 
 describe("coordination lines", () => {
   it("reads a wake-up line", () => {
@@ -58,6 +58,11 @@ describe("a worker's state from the app", () => {
     expect(workerState({ pane: "%4", status: "idle", threadState: "needs-you" })).toBe("needs-you");
     expect(workerState({ pane: "%4", status: "idle", report: "ask-user", threadState: "stopped" })).toBe("idle");
     expect(workerState({ pane: "%4", status: "idle", report: "done", threadState: "done" })).toBe("done");
+    // Every state the app gives: a chip of a pane and one of a thread without a pane show the same.
+    for (const state of ["needs-you", "working", "dead", "watches"] as const) {
+      expect(workerState({ pane: "%4", status: "idle", threadState: state })).toBe(state);
+      expect(threadMark(state)).toBe(state);
+    }
     expect(workerState({ pane: "%4", status: "idle", report: "ask-user" })).toBe("needs-you");
   });
 });
