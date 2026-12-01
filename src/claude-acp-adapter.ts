@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { getManagedCliRoot, isCompiledBinary } from "./paths.js";
 
 declare const AGENTS_CLAUDE_ACP_VERSION: string | undefined;
+declare const AGENTS_CLAUDE_ACP_LOCK: string | undefined;
 
 export const CLAUDE_ACP_PACKAGE = "@agentclientprotocol/claude-agent-acp";
 const ENTRY = "dist/index.js";
@@ -20,6 +21,15 @@ const INSTALL_TIMEOUT_MS = 300_000;
 export function pinnedClaudeAcpVersion(): string | undefined {
   return typeof AGENTS_CLAUDE_ACP_VERSION === "undefined" ? undefined : AGENTS_CLAUDE_ACP_VERSION || undefined;
 }
+
+/** What a compiled binary installs it from (bun.lock): every package at the version this CLI was
+ *  tested with, and its checksum. build-binary.ts takes it from src/claude-acp.lock.json. */
+export function lockedClaudeAcp(): string | undefined {
+  return typeof AGENTS_CLAUDE_ACP_LOCK === "undefined" ? undefined : AGENTS_CLAUDE_ACP_LOCK || undefined;
+}
+
+/** The registry may refuse a package for a moment: how often the install is tried, and the pauses between. */
+const RETRY_MS = [2_000, 8_000];
 
 export function claudeAcpInstallDir(version: string, root: string = getManagedCliRoot()): string {
   return join(root, "claude-agent-acp", version);
@@ -32,6 +42,32 @@ export function claudeAcpEntry(installDir: string): string {
 /** package.json for the install folder: the adapter at its exact version and nothing else. */
 export function claudeAcpManifest(version: string): string {
   return JSON.stringify({ private: true, dependencies: { [CLAUDE_ACP_PACKAGE]: version } }, null, 2) + "\n";
+}
+
+interface LockedPackage { version?: string; dependencies?: Record<string, string>; peerDependencies?: Record<string, string>; peerDependenciesMeta?: Record<string, { optional?: boolean }> }
+
+/** The adapter's part of a package-lock.json: itself and everything it needs, by its place there. */
+export function packagesOf(packages: Record<string, LockedPackage>): Record<string, LockedPackage> {
+  const found: Record<string, LockedPackage> = {};
+  const resolvePlace = (from: string, name: string): string | undefined => {
+    for (let base = from; ; base = base.slice(0, Math.max(0, base.lastIndexOf("/node_modules/")))) {
+      const place = `${base ? `${base}/` : ""}node_modules/${name}`;
+      if (packages[place]) return place;
+      if (!base) return undefined;
+    }
+  };
+  const walk = (place: string): void => {
+    if (found[place]) return;
+    const entry = packages[place]!;
+    found[place] = entry;
+    const peers = Object.keys(entry.peerDependencies ?? {}).filter((name) => !entry.peerDependenciesMeta?.[name]?.optional);
+    for (const name of [...Object.keys(entry.dependencies ?? {}), ...peers]) {
+      const next = resolvePlace(place, name);
+      if (next) walk(next);
+    }
+  };
+  walk(`node_modules/${CLAUDE_ACP_PACKAGE}`);
+  return found;
 }
 
 const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
@@ -85,7 +121,7 @@ function runInstall(staging: string, cache: string): Promise<{ code: number; std
   const child = spawn(
     process.execPath,
     ["install", "--production", "--omit", "optional", "--cpu", "ppc64", "--os", "freebsd", "--ignore-scripts",
-      "--no-progress", "--no-summary", "--cache-dir", cache],
+      "--frozen-lockfile", "--no-progress", "--no-summary", "--cache-dir", cache],
     { cwd: staging, env: { ...process.env, BUN_BE_BUN: "1" }, stdio: ["ignore", "ignore", "pipe"] },
   );
   running = { child, leftovers: [staging, cache] };
@@ -108,7 +144,11 @@ function runInstall(staging: string, cache: string): Promise<{ code: number; std
  * loses and its copy is dropped. The adapter needs no native packages: it drives the user's own
  * Claude Code (CLAUDE_CODE_EXECUTABLE), so the SDK's optional per-platform binaries are left out.
  */
-export async function ensureClaudeAcpInstalled(version: string, root: string = getManagedCliRoot()): Promise<string> {
+export async function ensureClaudeAcpInstalled(
+  version: string,
+  root: string = getManagedCliRoot(),
+  { lock = lockedClaudeAcp(), install = runInstall, retryMs = RETRY_MS }: { lock?: string; install?: typeof runInstall; retryMs?: number[] } = {},
+): Promise<string> {
   const dir = claudeAcpInstallDir(version, root);
   const entry = claudeAcpEntry(dir);
   const parent = join(root, "claude-agent-acp");
@@ -122,8 +162,16 @@ export async function ensureClaudeAcpInstalled(version: string, root: string = g
   mkdirSync(staging, { recursive: true });
   try {
     writeFileSync(join(staging, "package.json"), claudeAcpManifest(version));
+    // Without its lock nothing says which versions were tested: it is not installed.
+    if (!lock) throw new Error(`this agents CLI was built without the lock of ${CLAUDE_ACP_PACKAGE}@${version}`);
+    writeFileSync(join(staging, "bun.lock"), lock);
     process.stderr.write(`agents: downloading Claude's ACP adapter ${CLAUDE_ACP_PACKAGE}@${version} from npm (first use)\n`);
-    const result = await runInstall(staging, cache);
+    let result = await install(staging, cache);
+    for (const pause of retryMs) {
+      if (result.code === 0) break;
+      await new Promise((done) => setTimeout(done, pause));
+      result = await install(staging, cache);
+    }
     if (result.code !== 0 || !existsSync(claudeAcpEntry(staging))) {
       const detail = result.stderr.trim().split("\n").slice(-5).join("\n");
       throw new Error(`could not download Claude's ACP adapter ${CLAUDE_ACP_PACKAGE}@${version} from npm; it needs a network connection the first time${detail ? `:\n${detail}` : ""}`);

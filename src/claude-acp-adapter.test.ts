@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CLAUDE_ACP_PACKAGE, claudeAcpEntry, claudeAcpInstallDir, claudeAcpManifest, ensureClaudeAcpInstalled, writeAdapterPreload } from "./claude-acp-adapter.js";
+import { CLAUDE_ACP_PACKAGE, claudeAcpEntry, claudeAcpInstallDir, claudeAcpManifest, ensureClaudeAcpInstalled, packagesOf, writeAdapterPreload } from "./claude-acp-adapter.js";
 
 describe("Claude ACP adapter install", () => {
   const roots: string[] = [];
@@ -20,6 +20,32 @@ describe("Claude ACP adapter install", () => {
 
   it("asks npm for the adapter at its exact version and nothing else", () => {
     expect(JSON.parse(claudeAcpManifest("0.100.0"))).toEqual({ private: true, dependencies: { [CLAUDE_ACP_PACKAGE]: "0.100.0" } });
+  });
+
+  it("locks every package it installs to the version package-lock.json has", () => {
+    const lock = JSON.parse(readFileSync("src/claude-acp.lock.json", "utf-8")) as { version: string; bunLock: string };
+    expect(lock.version).toBe(JSON.parse(readFileSync("package.json", "utf-8")).dependencies[CLAUDE_ACP_PACKAGE]);
+    const wanted = Object.entries(packagesOf(JSON.parse(readFileSync("package-lock.json", "utf-8")).packages))
+      .map(([place, entry]) => `${place.slice(place.lastIndexOf("node_modules/") + "node_modules/".length)}@${entry.version}`);
+    const locked = [...lock.bunLock.matchAll(/\["((?:@[^/"]+\/)?[^@"]+@[^"]+)", "", .*"(sha512-[^"]+)"\]/g)].map((match) => match[1]);
+    expect([...new Set(locked)].sort()).toEqual([...new Set(wanted)].sort());
+  });
+
+  it("installs from that lock, and tries again when the registry refuses for a moment", async () => {
+    const root = mkdtempSync(join(tmpdir(), "claude-acp-"));
+    roots.push(root);
+    let tries = 0;
+    const install = async (staging: string) => {
+      tries += 1;
+      expect(readFileSync(join(staging, "bun.lock"), "utf-8")).toBe("the lock");
+      if (tries < 3) return { code: 1, stderr: "GET https://registry.npmjs.org/hono 404" };
+      mkdirSync(join(claudeAcpEntry(staging), ".."), { recursive: true });
+      writeFileSync(claudeAcpEntry(staging), "");
+      return { code: 0, stderr: "" };
+    };
+    await ensureClaudeAcpInstalled("0.100.0", root, { lock: "the lock", install, retryMs: [1, 1] });
+    expect(tries).toBe(3);
+    await expect(ensureClaudeAcpInstalled("0.101.0", root, { lock: undefined, install })).rejects.toThrow(/without the lock/);
   });
 
   it("uses an existing install without downloading", async () => {

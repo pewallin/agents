@@ -57,6 +57,8 @@ const version = manifest.version as string;
 // the binary only learns which exact version to install.
 const claudeAcpVersion = manifest.dependencies["@agentclientprotocol/claude-agent-acp"] as string;
 if (!/^\d+\.\d+\.\d+$/.test(claudeAcpVersion)) throw new Error(`pin @agentclientprotocol/claude-agent-acp to an exact version, not ${claudeAcpVersion}`);
+const claudeAcpLock = JSON.parse(readFileSync(join(ROOT, "src", "claude-acp.lock.json"), "utf-8")) as { version: string; bunLock: string };
+if (claudeAcpLock.version !== claudeAcpVersion) throw new Error("src/claude-acp.lock.json is of another version; run scripts/claude-acp-lock.ts");
 const dirty = git("status", "--porcelain", "--", "src", "extensions", "web", "package.json", "package-lock.json") !== "";
 const gitCommit = git("rev-parse", "HEAD");
 
@@ -73,6 +75,7 @@ for (const target of targets) {
     define: {
       AGENTS_BUILD_INFO: JSON.stringify(JSON.stringify(info)),
       AGENTS_CLAUDE_ACP_VERSION: JSON.stringify(claudeAcpVersion),
+      AGENTS_CLAUDE_ACP_LOCK: JSON.stringify(claudeAcpLock.bunLock),
       // React's production build: faster, and no development warnings in `agents ls`.
       "process.env.NODE_ENV": JSON.stringify("production"),
     },
