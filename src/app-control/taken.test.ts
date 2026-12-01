@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { reviveSupervisor } from "./supervisor-control.js";
-import { GOAL_AGAIN_MS, dropGoal, dropSent, giveGoal, giveGoalAgain, keepGoal, keepSent, keptGoal, noteGoalRefused, requeue, sentLines, takenState } from "./taken.js";
+import { GOAL_AGAIN_MS, dropGoal, dropSent, giveGoal, giveGoalAgain, keepGoal, keepSent, keptGoal, lineMark, noteGoalRefused, requeue, sentLines, showsMark, takenState } from "./taken.js";
 
 const none = () => undefined;
 
@@ -31,6 +31,28 @@ describe("a line that was given to an agent", () => {
     const file = path.join(program, "transcript.jsonl");
     fs.writeFileSync(file, "{}");
     expect(takenState(sent, { status: "idle", sessionFile: () => ({ file }) })).toBe("taken");
+  });
+
+  it("typed into a TUI that was only starting is sent again, whatever its first hook and spinner say", () => {
+    const mark = "20261201T080434-ab12.md";
+    const line = `<agents-event kind="start">Coordinator of k - read /p/messages/${mark}</agents-event>`;
+    expect(lineMark(line)).toBe(mark);
+    // However the TUI wraps and frames it.
+    expect(showsMark("│ read /p/messages/20261201T08 │\n│   0434-ab12.md │", mark)).toBe(true);
+    const sent = { at: 100_000, paneID: "%999999", queued: [], mark, fresh: true };
+    const splash = { status: "working", hook: undefined, screen: "Welcome to Kiro\n›  ask a question", sessionFile: none };
+    expect(takenState(sent, { ...splash, now: 103_000 })).toBe("waiting");
+    expect(takenState(sent, { ...splash, now: 107_000 })).toBe("refused");
+    expect(takenState(sent, { ...splash, status: undefined, now: 107_000 })).toBe("refused");
+    // Its hooks say it works, it stands in the conversation, or its session has it.
+    expect(takenState(sent, { ...splash, hook: "working", now: 107_000 })).toBe("taken");
+    expect(takenState(sent, { ...splash, screen: line, now: 107_000 })).toBe("taken");
+    expect(takenState({ ...sent, seen: true }, { ...splash, now: 107_000 })).toBe("taken");
+    const file = path.join(program, "session.jsonl");
+    fs.writeFileSync(file, "{}");
+    expect(takenState(sent, { ...splash, status: "idle", sessionFile: () => ({ file }), now: 107_000 })).toBe("refused");
+    fs.writeFileSync(file, JSON.stringify({ text: line }));
+    expect(takenState(sent, { ...splash, status: "idle", sessionFile: () => ({ file }), now: 107_000 })).toBe("taken");
   });
 
   it("is not taken by a question that came before the session, and goes back when its host is gone", () => {

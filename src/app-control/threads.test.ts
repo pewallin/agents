@@ -450,6 +450,15 @@ test("a question a TUI asks before its session is a choice, never a prompt to ty
   // However still it stands: nothing is delivered into it.
   assert.equal(effectiveStatus(undefined, { text: trust, stableTicks: 9 }), "attention");
   assert.equal(screenState("Overwrite the file? [y/N] "), "choice");
+  // Kiro's permission, whose marked option looks like a prompt: Enter there allows it.
+  const permission = [
+    "Load skill: agents-coordinator requires approval", " \u276f Allow once", "   Deny once", "   Create deny rule to block future similar actions", "\u2500\u2500\u2500\u2500",
+    "   Allow once and enable Approve for me", "\u2500\u2500\u2500\u2500", " esc to close \u00b7 \u2191\u2193 to navigate \u00b7 \u21b5 to select \u00b7 Tab to edit",
+  ].join("\n");
+  assert.equal(screenState(permission), "choice");
+  assert.equal(screenState("\u203a  ask a question or describe a task \u21b5"), "prompt");
+  // Kiro draws its prompt before it listens to it.
+  assert.equal(screenState("  Welcome to Kiro CLI V3\n\u2022 Initializing...\n\u203a  Initializing \u00b7 type to queue a message"), "working");
   // Claude's own prompt is one, with its hints under it.
   assert.equal(screenState("\u276f \n\u2500\u2500\u2500\u2500\n  ? for shortcuts"), "prompt");
 });

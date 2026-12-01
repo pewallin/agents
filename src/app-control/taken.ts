@@ -32,9 +32,9 @@ function sentDirectory(program, uuid) {
 }
 
 // Keeps what was just given to an agent. `queued` are the queue files' names and contents.
-export function keepSent(program, uuid, { paneID, promptId, queued }, now = Date.now()) {
+export function keepSent(program, uuid, { paneID, promptId, queued, mark, fresh }, now = Date.now()) {
   const id = `${now}-${process.pid}`;
-  writeFileAtomic(path.join(sentDirectory(program, uuid), `${id}.json`), `${JSON.stringify({ at: now, paneID, promptId, queued })}\n`);
+  writeFileAtomic(path.join(sentDirectory(program, uuid), `${id}.json`), `${JSON.stringify({ at: now, paneID, promptId, queued, mark, fresh })}\n`);
 }
 
 // What waits to be taken, by agent: [{ uuid, file, sent }].
@@ -75,9 +75,33 @@ export function requeue(program, uuid, sent) {
   return true;
 }
 
-// Where a line stands: "taken", "refused" (the host says the agent did not get it), "waiting", or
-// "unknown": nothing this agent has says when it works.
-export function takenState(sent, { status, sessionFile = agentSessionFile, prompt = hostGet, now = Date.now() } = {}) {
+// The name of the file a line points at: in the line itself, and nowhere else.
+export function lineMark(line) {
+  return String(line || "").match(/\d{8}T\d{6}-[0-9a-f]{4}\.md/)?.[0];
+}
+
+// Whether a line's mark is on a screen, however the TUI wraps, indents and frames what was typed.
+export function showsMark(text, mark) {
+  return Boolean(mark) && String(text || "").replace(/[\s│┃║|╭╮╰╯]+/g, "").includes(mark);
+}
+
+function holdsMark(file, mark) {
+  try {
+    return Boolean(file && mark) && fs.readFileSync(file, "utf8").includes(mark);
+  } catch {
+    return false;
+  }
+}
+
+// How long after a line was typed it must show somewhere, if it came in at all.
+export const VANISHED_MS = 6 * 1000;
+
+// Where a line stands: "taken", "refused" (the agent did not get it: its host says so, or it is
+// nowhere), "waiting", or "unknown": nothing this agent has says when it works. `status` is the agent's
+// state, its screen's included; `hook` only what its hooks say; `screen` what its pane shows now.
+// A line given to an agent that had not shown itself yet (`fresh`: no hook, no session) may have gone
+// to a TUI that was only starting: its first hook, or a spinner on its screen, is then no turn.
+export function takenState(sent, { status, hook, screen, sessionFile = agentSessionFile, prompt = hostGet, now = Date.now() } = {}) {
   if (sent.promptId) {
     const answer = prompt(sent.paneID, `/api/prompt?id=${encodeURIComponent(sent.promptId)}`);
     if (answer?.state === "taken") return "taken";
@@ -85,24 +109,30 @@ export function takenState(sent, { status, sessionFile = agentSessionFile, promp
     if (answer?.state === "sent") return "waiting";
     // A host that no longer knows it (another process): the agent's own signs say.
   }
+  const shown = sent.seen || showsMark(screen, sent.mark);
+  const at = { hook: (Number(readAgentStateForPane(sent.paneID)?.ts) || 0) * 1000, written: 0 };
+  let file;
+  try {
+    file = sessionFile(sent.paneID)?.file;
+    at.written = file ? fs.statSync(file).mtimeMs : 0;
+  } catch {
+    at.written = 0;
+  }
+  // Its session has it.
+  if (holdsMark(file, sent.mark)) return "taken";
   // At work: it began.
   const asks = status === "attention" || status === "question";
-  if (status !== undefined && !asks && !AT_PROMPT_STATES.has(status)) return "taken";
-  // A turn shorter than a tick: its hooks reported, or its session was written to, since.
-  const hookAt = (Number(readAgentStateForPane(sent.paneID)?.ts) || 0) * 1000;
-  let writtenAt = 0;
-  try {
-    const file = sessionFile(sent.paneID)?.file;
-    writtenAt = file ? fs.statSync(file).mtimeMs : 0;
-  } catch {
-    writtenAt = 0;
-  }
-  // Hooks count in whole seconds. One that waits on the user began only if it did something since:
-  // a question before its session (whether it trusts the folder) says nothing.
-  if (Math.max(hookAt, writtenAt) >= sent.at + 1000) return "taken";
+  const works = state => Boolean(state) && state !== "attention" && state !== "question" && !AT_PROMPT_STATES.has(state);
+  if (works(sent.fresh && !shown ? hook : status)) return "taken";
+  // A turn shorter than a tick: its hooks reported, or its session was written to, since. Hooks count
+  // in whole seconds. One that waits on the user began only if it did something since: a question
+  // before its session (whether it trusts the folder) says nothing.
+  if ((!sent.fresh || shown) && Math.max(at.hook, at.written) >= sent.at + 1000) return "taken";
   // The host that had it is gone, and nothing has moved since: it never came to the agent.
-  if (sent.promptId && now - sent.at >= HOST_GONE_MS) return "refused";
-  return (status === undefined || asks) && !hookAt && !writtenAt && !sent.promptId ? "unknown" : "waiting";
+  if (sent.promptId) return now - sent.at >= HOST_GONE_MS ? "refused" : "waiting";
+  // Typed while the TUI was starting, and it shows nowhere: the TUI threw it away.
+  if (sent.fresh && !shown && screen !== undefined && sent.mark) return now - sent.at >= VANISHED_MS && !asks ? "refused" : "waiting";
+  return (status === undefined || asks) && !at.hook && !at.written ? "unknown" : "waiting";
 }
 
 // New Project's goal, kept until a coordinator has begun on it (Peter, 2026-12-01): the agent may

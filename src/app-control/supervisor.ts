@@ -6,7 +6,7 @@ import path from "node:path";
 import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { writeStatusFile, writeTaskReport } from "./briefs.js";
-import { deliveryFile, deliveryHold, effectiveStatus, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
+import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
 import { RIDER_SUFFIX, deliveryReminder, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, waitsLine, wakeLine, wakeSummary } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
@@ -29,7 +29,7 @@ import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
-import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, takenMs, takenState } from "./taken.js";
+import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState } from "./taken.js";
 
 // When a line still in a prompt gets its Enter once more.
 export const ENTER_AGAIN_MS = 8000;
@@ -506,7 +506,12 @@ export async function runSupervisor(command) {
         dropSent(file);
         continue;
       }
-      const taken = takenState(sent, { status: statusOf(record.paneID) });
+      // Seen once is seen: a long answer soon takes it off the screen.
+      if (sent.fresh && !sent.seen && showsMark(panes.get(record.paneID)?.text, sent.mark)) {
+        sent.seen = true;
+        writeFileAtomic(file, `${JSON.stringify(sent)}\n`);
+      }
+      const taken = takenState(sent, { status: statusOf(record.paneID), hook: HOOK_STATES.has(statuses.get(record.paneID)?.status) ? statuses.get(record.paneID).status : undefined, screen: panes.get(record.paneID)?.text });
       if (taken === "taken" || taken === "unknown") {
         if (taken === "taken") mark("begun", "its agent works on it");
         // An agent nothing is known of has it, unless it stands at a question.

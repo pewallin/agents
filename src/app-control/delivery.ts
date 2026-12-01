@@ -29,14 +29,22 @@ export const SCREEN_CHOICE = /^\s*[❯›>]\s*\d+[.)]\s+\S/;
 export const SCREEN_WORKING = /esc to interrupt|\besc esc\b|\(esc to cancel\b|\(\d+m? ?\d*s [·•]|^\s*[^\w\s⏺•]\s+[A-Z][a-z]+…/i;
 export const SCREEN_PROMPT = /^\s*[❯›>](\s|$)/;
 
+// What a TUI writes under what it asks (Kiro's permission: "esc to close · ↑↓ to navigate · ↵ to
+// select", with "❯ Allow once" above); under its prompt Enter sends.
+export const SCREEN_CHOICE_HINT = /(?:\benter\b|[↵⏎]).{0,12}\b(?:confirm|select|choose|continue|accept)\b/i;
+export const SCREEN_STARTING = /^\s*[❯›>]\s+Initializing\b/;
+
 export function screenState(text) {
   const lines = String(text || "").split(/\r?\n/).filter(line => line.trim());
   const bottom = count => lines.slice(-count);
   if (bottom(14).some(line => SCREEN_CHOICE.test(line))) return "choice";
   // A question the TUI asks before its session, marked like a prompt: Claude's folder trust ("❯ No,
   // exit" over "Yes, I trust this folder"). A line typed there, with its Enter, answers it.
-  if (parseTerminalQuestion(String(text || ""))) return "choice";
+  if (parseTerminalQuestion(String(text || "")) || bottom(3).some(line => SCREEN_CHOICE_HINT.test(line))) return "choice";
   if (bottom(8).some(line => SCREEN_WORKING.test(line))) return "working";
+  // Kiro shows its prompt before it listens to it ("› Initializing · type to queue a message"), and
+  // throws away what was typed there.
+  if (bottom(6).some(line => SCREEN_STARTING.test(line))) return "working";
   if (bottom(6).some(line => SCREEN_PROMPT.test(line))) return "prompt";
   return undefined;
 }

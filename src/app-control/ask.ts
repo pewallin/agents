@@ -13,7 +13,8 @@ import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
 import { oneLine } from "./processes.js";
 import { coordinationPaneRecords, ownCoordinationRecord, writeFileAtomic } from "./program.js";
-import { keepSent } from "./taken.js";
+import { readAgentStateForPane } from "./agent-state.js";
+import { keepSent, lineMark } from "./taken.js";
 import { readQuestion, recordQuestion, recordUserQuestion, waitFile, writeQuestion } from "./questions.js";
 import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
 import { supervisorLog } from "./supervisor.js";
@@ -253,6 +254,8 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
   const notes = queuedNotes(program, uuid);
   const line = deliveryLine(program, [...claimed.map(item => item.entry), ...notes.map(note => note.entry)], reminder);
   const hosted = hostsSession(record.paneID);
+  // Whether it has shown itself: what is typed before that may go to a TUI that only starts.
+  const fresh = !hosted && !readAgentStateForPane(record.paneID)?.ts;
   const prompted = hosted ? promptHosted(record.paneID, line) : undefined;
   const typed = hosted ? Boolean(prompted) : runTMux(["send-keys", "-t", record.paneID, "-l", line]) !== undefined;
   if (typed && !hosted) {
@@ -268,6 +271,8 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
     keepSent(program, uuid, {
       paneID: record.paneID,
       promptId: prompted?.promptId,
+      mark: lineMark(line),
+      ...(fresh ? { fresh } : {}),
       queued: claimed.filter(item => !item.name.endsWith(RIDER_SUFFIX)).map(({ name, entry }) => ({ name, entry, tries: entry.tries })),
     });
   }
