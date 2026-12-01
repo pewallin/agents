@@ -6,6 +6,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { RIDER_SUFFIX, pruneMessages, queueNames } from "./messages.js";
 import { runTMux } from "./panes.js";
+import { parseTerminalQuestion } from "../terminal-question.js";
 import { AT_PROMPT_STATES, oneLine, paneRunsAgent } from "./processes.js";
 import { readJSON, writeFileAtomic } from "./program.js";
 import { deliveredAt, supervisorLog } from "./supervisor.js";
@@ -32,6 +33,9 @@ export function screenState(text) {
   const lines = String(text || "").split(/\r?\n/).filter(line => line.trim());
   const bottom = count => lines.slice(-count);
   if (bottom(14).some(line => SCREEN_CHOICE.test(line))) return "choice";
+  // A question the TUI asks before its session, marked like a prompt: Claude's folder trust ("❯ No,
+  // exit" over "Yes, I trust this folder"). A line typed there, with its Enter, answers it.
+  if (parseTerminalQuestion(String(text || ""))) return "choice";
   if (bottom(8).some(line => SCREEN_WORKING.test(line))) return "working";
   if (bottom(6).some(line => SCREEN_PROMPT.test(line))) return "prompt";
   return undefined;

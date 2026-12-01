@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { reviveSupervisor } from "./supervisor-control.js";
-import { dropSent, keepSent, requeue, sentLines, takenState } from "./taken.js";
+import { GOAL_AGAIN_MS, dropGoal, dropSent, giveGoal, giveGoalAgain, keepGoal, keepSent, keptGoal, noteGoalRefused, requeue, sentLines, takenState } from "./taken.js";
 
 const none = () => undefined;
 
@@ -24,13 +24,59 @@ describe("a line that was given to an agent", () => {
   it("goes by the agent's own signs where no host says", () => {
     const sent = { at: 1000, paneID: "%999999", queued: [] };
     expect(takenState(sent, { status: "working", sessionFile: none })).toBe("taken");
-    expect(takenState(sent, { status: "attention", sessionFile: none })).toBe("taken");
+    expect(takenState(sent, { status: "attention", sessionFile: none })).toBe("unknown");
     expect(takenState(sent, { status: "idle", sessionFile: none })).toBe("waiting");
     expect(takenState(sent, { status: undefined, sessionFile: none })).toBe("unknown");
     // A turn no tick saw.
     const file = path.join(program, "transcript.jsonl");
     fs.writeFileSync(file, "{}");
     expect(takenState(sent, { status: "idle", sessionFile: () => ({ file }) })).toBe("taken");
+  });
+
+  it("is not taken by a question that came before the session, and goes back when its host is gone", () => {
+    const quiet = path.join(program, "old.jsonl");
+    fs.writeFileSync(quiet, "{}");
+    fs.utimesSync(quiet, 1, 1);
+    const sent = { at: 100_000, paneID: "%999999", promptId: "p1", queued: [] };
+    const trust = { status: "attention", prompt: none, sessionFile: () => ({ file: quiet }) };
+    expect(takenState(sent, { ...trust, now: 105_000 })).toBe("waiting");
+    expect(takenState(sent, { ...trust, now: 120_000 })).toBe("refused");
+    // A permission inside the turn the line began.
+    fs.utimesSync(quiet, 110, 110);
+    expect(takenState(sent, { ...trust, now: 120_000 })).toBe("taken");
+  });
+
+  it("New Project's goal is kept until an agent begins on that very message", () => {
+    expect(keptGoal(program)).toBeUndefined();
+    keepGoal(program, { text: "Build a page with today's date", messageId: "m1" });
+    expect(dropGoal(program, ["m0", undefined])).toBe(false);
+    expect(keptGoal(program)).toMatchObject({ text: "Build a page with today's date", messageId: "m1" });
+    expect(dropGoal(program, ["m0", "m1"])).toBe(true);
+    expect(keptGoal(program)).toBeUndefined();
+  });
+
+  it("gives the goal again to an agent started anew, or one that refused it, and to no other", () => {
+    const now = 1_000_000;
+    const record = { paneID: "%1", uuid: "c", panePid: 10 };
+    const queue = () => queueNames(program, "c", ".txt").map((name) => readQueued(path.join(program, ".queue", "c", name))?.summary);
+    const take = () => { for (const name of queueNames(program, "c", ".txt")) fs.rmSync(path.join(program, ".queue", "c", name)); };
+    giveGoal(program, record, { text: "Fix the cart", start: { text: "You coordinate", summary: "Coordinator of Cart" } }, now);
+    expect(queue()).toEqual(["Coordinator of Cart", "Fix the cart"]);
+    // It waits in the queue; then it was typed in, and the agent may have it.
+    expect(giveGoalAgain(program, { ...record, panePid: 11 }, now)).toBe(false);
+    take();
+    expect(giveGoalAgain(program, record, now + 3_600_000)).toBe(false);
+    // Its agent left without having begun, and another one runs in the pane.
+    expect(giveGoalAgain(program, { ...record, panePid: 11 }, now + 5_000)).toBe(true);
+    expect(queue()).toEqual(["Coordinator of Cart", "Fix the cart"]);
+    take();
+    // Its host said it got nothing.
+    noteGoalRefused(program, [keptGoal(program)!.messageId]);
+    expect(giveGoalAgain(program, { ...record, panePid: 11 }, now + 10_000)).toBe(false);
+    expect(giveGoalAgain(program, { ...record, panePid: 11 }, now + 5_000 + GOAL_AGAIN_MS)).toBe(true);
+    take();
+    dropGoal(program, [keptGoal(program)!.messageId]);
+    expect(giveGoalAgain(program, { ...record, panePid: 12 }, now)).toBe(false);
   });
 
   it("goes back as it was queued when refused, three times at most", () => {

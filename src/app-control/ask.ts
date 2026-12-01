@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { requestID } from "./app-socket.js";
 import { writeStatusFile } from "./briefs.js";
-import { deliveryState, readMessageRecord, updateMessageRecord, writeMessageRecord } from "./delivery.js";
+import { deliveryState, paneContent, readMessageRecord, screenState, updateMessageRecord, writeMessageRecord } from "./delivery.js";
 import { RIDER_SUFFIX, deliveryLine, queueNames, queuedNotes, readQueued } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { runTMux } from "./panes.js";
@@ -220,6 +220,9 @@ export function deliveryView(record) {
 // typing it again. True when the line was typed.
 export function typeQueuedLines(program, uuid, record, names, reminder) {
   const dir = path.join(program, ".queue", uuid);
+  // Looked at again as it is now, whatever its state was said to be: what is typed into a question,
+  // with its Enter, answers it, and only the user does that.
+  if (!hostsSession(record.paneID) && screenState(paneContent(record.paneID).text) === "choice") return false;
   const claimed = [];
   for (const name of names) {
     try {

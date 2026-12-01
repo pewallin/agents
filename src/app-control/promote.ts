@@ -16,6 +16,7 @@ import { paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, folderCoordinator, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, recordedCoordinatorProgram, setProgramName, taskPaths, uniqueTaskName, writeFileAtomic } from "./program.js";
 import { appendThreadMessage } from "./conversation.js";
 import { requireUserAct } from "./send.js";
+import { giveGoal, goalOnItsWay, keptGoal } from "./taken.js";
 import { COORDINATOR_SKILLS_OPTION } from "../session-log-pane.js";
 import { closeOpenQuestions } from "./questions.js";
 import { closedReportState } from "./report.js";
@@ -92,6 +93,7 @@ export async function runAgentPromote(command) {
   // conversation: it gets its role back, and no start message, which would cost a turn and have
   // it introduce itself and open its files again (Peter, 2026-11-27).
   const restore = Boolean(params.restore);
+  let startMessage;
   if (params.tell && !restore) {
     const memory = tookOver?.memoryRequested
       ? ` The coordinator before you writes ${tookOver.memory} and tells you when it is there; wait for that, read it, and do not write it yourself until then.`
@@ -105,18 +107,20 @@ export async function runAgentPromote(command) {
       start: fresh ? "fresh" : notes.coordinatedBefore ? "carry-on" : "promoted",
       steps: [carryOn, memory, nameThreads, elsewhere, transcript],
     });
-    enqueueMessage(program, uuid, text, params.notice || `Coordinator of “${programName(program)}”`, undefined, { lines: true, event: { kind: "start" } });
+    startMessage = { text, summary: params.notice || `Coordinator of “${programName(program)}”` };
   }
   // After the start, whichever millisecond it is: the two go in together, as the user's message.
-  if (goal) {
-    appendThreadMessage(program, { text: goal, via: "app" });
-    enqueueMessage(program, uuid, `From the user: ${goal}`, goal, undefined, { lines: true, event: { kind: "message", from: "user" }, at: Date.now() + 1 });
-  }
+  // One no coordinator has begun on comes with the next one, unless it waits in this one's queue.
+  const kept = goal ? undefined : keptGoal(program);
+  const left = kept && !goalOnItsWay(program, uuid, kept) ? kept.text : undefined;
+  if (goal) appendThreadMessage(program, { text: goal, via: "app" });
+  if (goal || left) giveGoal(program, { ...record, uuid }, { text: goal || left, start: startMessage ?? (left ? kept.start : undefined) });
+  else if (startMessage) enqueueMessage(program, uuid, startMessage.text, startMessage.summary, undefined, { lines: true, event: { kind: "start" } });
   // The user who made a running agent coordinator is about to talk to it: the line goes in now
   // if the agent waits at its prompt, not a supervisor tick or two later. An agent that has just
   // started, maybe in place of another, gets it from the supervisor once its screen settles.
   const deliveredNow = params.tell && !fresh && !restore ? await deliverQueuedNow(program, uuid, record) : undefined;
-  if (params.tell || tookOver || adopted.length) ensureSupervisor(program);
+  if (params.tell || tookOver || adopted.length || left) ensureSupervisor(program);
   const next = tookOver?.memoryRequested
     ? `The coordinator before you writes ${tookOver.memory} now and tells you with an <agents-event> line when it is there. Wait for that line and read the file before you act; do not write ${tookOver.memory} yourself until then.`
     : (carryOn + nameThreads + elsewhere).trim() || undefined;

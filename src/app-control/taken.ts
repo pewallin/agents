@@ -10,6 +10,7 @@ import path from "node:path";
 import { AT_PROMPT_STATES } from "./processes.js";
 import { agentSessionFile, readAgentStateForPane } from "./agent-state.js";
 import { hostGet } from "./approvals.js";
+import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { shellQuote } from "./launch.js";
 import { sharedCLIPath } from "./briefs.js";
 import { readJSON, writeFileAtomic } from "./program.js";
@@ -19,6 +20,9 @@ export function takenMs() {
   const ms = Number(process.env.AGENTS_APP_TAKEN_MS);
   return Number.isFinite(ms) && ms > 0 ? ms : 2 * 60 * 1000;
 }
+
+// How long a host that does not answer may be on its way back (a newer one takes over its pane).
+const HOST_GONE_MS = 15 * 1000;
 
 // How many times a line the host says its agent refused is sent again.
 export const MAX_TRIES = 3;
@@ -73,7 +77,7 @@ export function requeue(program, uuid, sent) {
 
 // Where a line stands: "taken", "refused" (the host says the agent did not get it), "waiting", or
 // "unknown": nothing this agent has says when it works.
-export function takenState(sent, { status, sessionFile = agentSessionFile, prompt = hostGet } = {}) {
+export function takenState(sent, { status, sessionFile = agentSessionFile, prompt = hostGet, now = Date.now() } = {}) {
   if (sent.promptId) {
     const answer = prompt(sent.paneID, `/api/prompt?id=${encodeURIComponent(sent.promptId)}`);
     if (answer?.state === "taken") return "taken";
@@ -81,8 +85,9 @@ export function takenState(sent, { status, sessionFile = agentSessionFile, promp
     if (answer?.state === "sent") return "waiting";
     // A host that no longer knows it (another process): the agent's own signs say.
   }
-  // At work, or waiting on the user in a turn: it began.
-  if (status !== undefined && !AT_PROMPT_STATES.has(status)) return "taken";
+  // At work: it began.
+  const asks = status === "attention" || status === "question";
+  if (status !== undefined && !asks && !AT_PROMPT_STATES.has(status)) return "taken";
   // A turn shorter than a tick: its hooks reported, or its session was written to, since.
   const hookAt = (Number(readAgentStateForPane(sent.paneID)?.ts) || 0) * 1000;
   let writtenAt = 0;
@@ -92,9 +97,69 @@ export function takenState(sent, { status, sessionFile = agentSessionFile, promp
   } catch {
     writtenAt = 0;
   }
-  if (status === undefined && !hookAt && !writtenAt) return "unknown";
-  // Hooks count in whole seconds.
-  return Math.max(hookAt, writtenAt) >= sent.at + 1000 ? "taken" : "waiting";
+  // Hooks count in whole seconds. One that waits on the user began only if it did something since:
+  // a question before its session (whether it trusts the folder) says nothing.
+  if (Math.max(hookAt, writtenAt) >= sent.at + 1000) return "taken";
+  // The host that had it is gone, and nothing has moved since: it never came to the agent.
+  if (sent.promptId && now - sent.at >= HOST_GONE_MS) return "refused";
+  return (status === undefined || asks) && !hookAt && !writtenAt && !sent.promptId ? "unknown" : "waiting";
+}
+
+// New Project's goal, kept until a coordinator has begun on it (Peter, 2026-12-01): the agent may
+// never start, its pane may close with the line in its queue, and nobody else knows what it said.
+function goalFile(program) {
+  return path.join(program, ".run", "goal.json");
+}
+
+export function keepGoal(program, { text, start, messageId, panePid, at = Date.now() }) {
+  writeFileAtomic(goalFile(program), `${JSON.stringify({ at, text, start, messageId, panePid })}\n`);
+}
+
+// Gives a coordinator the goal, after its start message when that came with it.
+export function giveGoal(program, record, { text, start }, now = Date.now()) {
+  if (start) enqueueMessage(program, record.uuid, start.text, start.summary, undefined, { lines: true, event: { kind: "start" }, at: now });
+  // After the start, whichever millisecond it is: the two go in together, as the user's message.
+  const messageId = enqueueMessage(program, record.uuid, `From the user: ${text}`, text, undefined, { lines: true, event: { kind: "message", from: "user" }, at: now + 1 });
+  keepGoal(program, { text, start, messageId, panePid: record.panePid, at: now });
+  return messageId;
+}
+
+// Whether the goal is on its way to an agent: in its queue, or given to it and not yet begun on.
+export function goalOnItsWay(program, uuid, goal) {
+  return queueNames(program, uuid, ".txt").some(name => readQueued(path.join(program, ".queue", uuid, name))?.id === goal.messageId)
+    || queueNames(program, uuid, ".sending").length > 0
+    || sentLines(program).some(line => line.uuid === uuid && line.sent?.queued?.some(item => item.entry?.id === goal.messageId));
+}
+
+// Gives the goal again where nobody began on it: to the agent started anew in the coordinator's pane
+// (it left at a question, or crashed), and after a minute where the host said it refused it. Never
+// to an agent that may have it.
+export const GOAL_AGAIN_MS = 60 * 1000;
+export function giveGoalAgain(program, record, now = Date.now()) {
+  const goal = keptGoal(program);
+  if (!goal || !record?.uuid || goalOnItsWay(program, record.uuid, goal)) return false;
+  if (goal.panePid === record.panePid && !(goal.refused && now - goal.at >= GOAL_AGAIN_MS)) return false;
+  giveGoal(program, record, goal, now);
+  return true;
+}
+
+// That the host said no agent got it.
+export function noteGoalRefused(program, ids) {
+  const goal = keptGoal(program);
+  if (goal && ids.includes(goal.messageId)) writeFileAtomic(goalFile(program), `${JSON.stringify({ ...goal, refused: true })}\n`);
+}
+
+export function keptGoal(program) {
+  const goal = readJSON(goalFile(program), undefined);
+  return goal && typeof goal.text === "string" && goal.text ? goal : undefined;
+}
+
+// `ids`: the messages an agent began on.
+export function dropGoal(program, ids) {
+  const goal = keptGoal(program);
+  if (!goal || !ids.includes(goal.messageId)) return false;
+  fs.rmSync(goalFile(program), { force: true });
+  return true;
 }
 
 // What its sender's coordinator is told of a worker that did not begin on a line.
