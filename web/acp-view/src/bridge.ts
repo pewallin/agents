@@ -3,7 +3,7 @@
 // version it speaks (data-acp-bridge on <html>), so a view and an app of different releases are
 // noticed in the pane's log instead of failing quietly. Bump BRIDGE_VERSION when a channel or its
 // message changes.
-export const BRIDGE_VERSION = 13;
+export const BRIDGE_VERSION = 14;
 
 /** The app's message handlers (window.webkit.messageHandlers.<name>.postMessage). */
 export const APP_HANDLERS = {
@@ -20,6 +20,9 @@ export const APP_HANDLERS = {
   /** The thread a coordinator's pane has open beside it (a reply: { task, title } or {}), named
    *  with what the user writes to the coordinator. */
   beside: "agentsNextBeside",
+  /** A page drawn from a record (record-page.ts) asks the app to act: {action: send | resolve |
+   *  reopen | open | subagents | back, task?, text?, steer?, address?, tab?}. */
+  record: "agentsNextRecord",
 } as const;
 export type AppHandler = (typeof APP_HANDLERS)[keyof typeof APP_HANDLERS];
 
@@ -29,6 +32,8 @@ export const PAGE_ENTRIES = {
   applyCoordination: "__agentsNextApplyCoordination",
   /** A project's Threads page: its rows (threads-list.ts). */
   applyThreads: "__agentsNextApplyThreads",
+  /** A page drawn from a record: the record and what the page shows of it (record-page.ts). */
+  applyRecord: "__agentsNextApplyRecord",
   openBeside: "__agentsNextOpenBeside",
   conversationFailed: "__agentsNextConversationFailed",
   /** Puts text in the prompt field without sending it (Welcome's start prompt). The app calls it
