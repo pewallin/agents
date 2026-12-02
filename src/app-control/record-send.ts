@@ -51,7 +51,7 @@ export function freshPrompt(program, task) {
     brief && fs.existsSync(brief) ? `Your brief: ${brief}. Read it first.` : undefined,
     fs.existsSync(memory) ? `The project's memory: ${memory}.` : undefined,
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",
-    `Say what the user should read with \`agents post "<text>"\`; report to the coordinator with \`agents report "<text>"\`. ${languageReminder(program)}`,
+    `Say what the user should read with \`${sharedCLIPath()} agent post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} agent report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with `" + sharedCLIPath() + " agent quiet`"}. ${languageReminder(program)}`,
   ].filter(Boolean).join("\n\n");
 }
 
