@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEndedWindows, ensureHome, homeSessionName, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { closeEndedWindows, ensureHome, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { appendEntry } from "./record.js";
 import { readRecord, readRuns, recordDir } from "./record.js";
 import { deliverToRecord, freshPrompt } from "./record-send.js";
 
@@ -73,6 +74,28 @@ describe("the agents' home", () => {
     const result = deliverToRecord(program, "x", "Hej", { start: () => { throw new Error("Copilot is not signed in"); }, supervise: () => undefined });
     expect(result).toMatchObject({ delivered: false, failed: true });
     expect(readRecord(recordDir(program, "x")).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "failed", why: "Copilot is not signed in" });
+  });
+
+  it("calls a subagent that died mid-turn interrupted, reminds a turn that posted nothing once, and rests an idle one", () => {
+    const dir = recordDir(program, "a");
+    const dying = startSubagent(program, "a", { command: "true", agent: "claude" });
+    appendEntry(dir, { kind: "turn", run: dying.run, phase: "start" });
+    for (let tries = 0; tries < 50 && tmux("display-message", "-p", "-t", dying.pane, "#{pane_dead}") !== "1"; tries++) execFileSync("sleep", ["0.1"]);
+    const reminders: string[] = [];
+    const remind = (_uuid: string, text: string) => reminders.push(text);
+    expect(homeTick(program, remind)).toBe(0);
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "interrupted", why: "claude ended" });
+    const live = startSubagent(program, "b", { command: "cat", agent: "kiro" });
+    const bdir = recordDir(program, "b");
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
+    expect(homeTick(program, remind)).toBe(1);
+    expect(homeTick(program, remind)).toBe(1);
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]).toMatch(/agents post/);
+    expect(homeTick(program, remind, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
+    expect(runningSubagent(program, "b")).toBeUndefined();
+    expect(readRuns(bdir)[0].why).toMatch(/rested/);
   });
 
   it("keeps an ended window until nobody has it linked, then closes it", () => {

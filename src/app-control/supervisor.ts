@@ -27,6 +27,7 @@ import { processWatches, readWatches } from "./watch.js";
 import { startFreshRunIfCold } from "./fresh-run.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
+import { homeTick } from "./home.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
 import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState } from "./taken.js";
@@ -620,11 +621,13 @@ export async function runSupervisor(command) {
       supervisorLog(`gave the goal again to the coordinator in ${lead.paneID}: no agent had begun on it`);
     }
     const offered = followOffers(program, records);
+    // The agents' home (threads rework, step 2): rest, reminders, a subagent that died mid-turn.
+    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note" } }), now);
     const watching = processWatches(program);
     // A notify mark waits for its coordinator's turn to end.
     if (dropStaleNotify(program, now)) supervisorLog("a notify mark no turn took is dropped");
     const notifying = pendingTurnNotify(program) && records.some(record => record.program === program && record.role === "coordinator" && !record.dead) ? 1 : 0;
-    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 && goalWaits === 0 ? quietTicks + 1 : 0;
+    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 && goalWaits === 0 && homeRunning === 0 ? quietTicks + 1 : 0;
     if (quietTicks >= 10) {
       supervisorLog("no workers, watches or queued lines; exiting");
       fs.rmSync(pidFile, { force: true });

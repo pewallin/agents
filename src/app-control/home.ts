@@ -11,7 +11,9 @@ import { shellQuote } from "./launch.js";
 import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
 import { runTMux, runTMuxRequired } from "./panes.js";
-import { appendEntry, appendRun, newRunID, readRuns, recordDir, updateRun } from "./record.js";
+import fs from "node:fs";
+import path from "node:path";
+import { appendEntry, appendRun, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
 
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
@@ -108,6 +110,69 @@ export function closeEndedWindows(program) {
     closed.push(window);
   }
   return closed;
+}
+
+/** A subagent rests after this long idle with no open card (and at once when its thread is resolved). */
+export const REST_IDLE_MS = 30 * 60 * 1000;
+
+function remindedFile(program) {
+  return path.join(program, ".run", "reminded-turns.json");
+}
+
+/**
+ * The supervisor's look at the home, every tick: a subagent that died mid-turn is an interrupted
+ * turn; an idle one rests after 30 minutes with no open card, a resolved thread's at once; a turn
+ * that ended with neither a post nor quiet gets one short reminder; ended windows nobody linked
+ * close. Answers how many subagents run, which keeps the supervisor going. `remind(uuid, text)`
+ * queues the reminder line.
+ */
+export function homeTick(program, remind, now = Date.now()) {
+  const name = homeSessionName(program);
+  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`]);
+  if (!listing) return 0;
+  let reminded = {};
+  try { reminded = JSON.parse(fs.readFileSync(remindedFile(program), "utf8")); } catch { /* none yet */ }
+  let running = 0;
+  for (const line of listing.split("\n")) {
+    const [window, pane, windowTask, run, dead] = line.split("\t");
+    if (!run) continue;
+    const task = windowTask && windowTask !== "coordinator" ? windowTask : undefined;
+    const dir = recordDir(program, task);
+    const entries = readRecord(dir);
+    const turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
+    const last = turns.at(-1);
+    if (dead === "1") {
+      if (last?.phase === "start") {
+        const agent = readRuns(dir).find((entry) => entry.id === run)?.agent || "its agent";
+        appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why: `${agent} ended` });
+        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: "ended in its turn" });
+      }
+      continue;
+    }
+    running += 1;
+    const resolved = recordState(entries) === "resolved";
+    const lastAt = Date.parse(entries.at(-1)?.at ?? "") || now;
+    if (resolved || (last?.phase !== "start" && !openCard(entries) && now - lastAt >= REST_IDLE_MS)) {
+      runTMux(["kill-window", "-t", window]);
+      updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: resolved ? "its thread was resolved" : "rested after 30 minutes idle" });
+      running -= 1;
+      continue;
+    }
+    // A turn that ended ok with neither a post nor quiet since it began: one short reminder.
+    if (last?.phase === "end" && last.outcome === "ok" && !reminded[last.id]) {
+      const startAt = turns.findLast?.((entry) => entry.phase === "start")?.at ?? turns.filter((entry) => entry.phase === "start").at(-1)?.at;
+      const posted = entries.some((entry) => entry.kind === "post" && (!startAt || entry.at >= startAt));
+      if (!posted) {
+        const uuid = runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]);
+        if (uuid) remind(uuid, "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
+      }
+      reminded[last.id] = new Date(now).toISOString();
+      fs.mkdirSync(path.dirname(remindedFile(program)), { recursive: true });
+      fs.writeFileSync(remindedFile(program), `${JSON.stringify(reminded)}\n`);
+    }
+  }
+  closeEndedWindows(program);
+  return running;
 }
 
 export { shellQuote };
