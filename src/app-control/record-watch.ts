@@ -3,19 +3,21 @@
 //   {type: "state", record, state, line?, title?, resolved?}   a record's state and row line
 //   {type: "entry", record, entry}                             a new entry of a record
 //   {type: "steps", record, steps?}                            a record's live step list, whole
+//   {type: "runs", record, runs}                               its subagents, newest first, whole
+//   {type: "meta", record, title?, brief?}                     a thread's title and brief, at start
 // `record` is "coordinator" or a thread's task. It starts with every record's state (and, with
 // --entries, every entry so far), then streams what changes. --once stops after the start.
 import fs from "node:fs";
 import path from "node:path";
-import { CONVERSATION_FILE, STEPS_FILE, readRecord, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps";
+  type: "state" | "entry" | "steps" | "runs" | "meta";
   record: string;
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; stepsAt: number; lastID?: string; state?: string; line?: string }
+interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string }
 
 function records(program: string): Array<{ name: string; dir: string }> {
   const found = [{ name: "coordinator", dir: recordDir(program) }];
@@ -51,8 +53,13 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
   const out: WatchLine[] = [];
   for (const { name, dir } of records(program)) {
     const first = !seen.has(name);
-    const watched = seen.get(name) ?? { dir, size: -1, stepsAt: -1 };
+    const watched = seen.get(name) ?? { dir, size: -1, stepsAt: -1, runsSize: -1 };
     seen.set(name, watched);
+    if (first && name !== "coordinator") {
+      const brief = briefOf(dir)?.split(/^## How to work here[ \t]*$/m)[0].trim();
+      const title = titleOf(dir);
+      out.push({ type: "meta", record: name, ...(title ? { title } : {}), ...(brief ? { brief } : {}) });
+    }
     const now = size(path.join(dir, CONVERSATION_FILE));
     if (now !== watched.size) {
       const entries = readRecord(dir);
@@ -69,6 +76,11 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
         watched.state = state;
         watched.line = line;
       }
+    }
+    const runsSize = size(path.join(dir, RUNS_FILE));
+    if (runsSize !== watched.runsSize) {
+      if (!(first && runsSize === 0)) out.push({ type: "runs", record: name, runs: readRuns(dir) });
+      watched.runsSize = runsSize;
     }
     const stepsAt = mtime(path.join(dir, STEPS_FILE));
     if (stepsAt !== watched.stepsAt) {

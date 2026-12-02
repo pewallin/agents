@@ -18,6 +18,7 @@ describe("agents watch", () => {
     const seen = new Map();
     expect(watchStep(program, seen)).toEqual([
       { type: "state", record: "coordinator", state: "working" },
+      { type: "meta", record: "a", title: "Bygg parsern" },
       { type: "state", record: "a", state: "idle", line: "Jag börjar.", title: "Bygg parsern" },
     ]);
     expect(watchStep(program, seen)).toEqual([]);
