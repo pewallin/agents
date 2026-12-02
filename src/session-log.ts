@@ -411,6 +411,8 @@ export interface SessionLogTapOptions {
   /** A prompt's turn ended: what it was asked, its steps (tool titles, a failed one marked) and
    *  its answer (the turn's last message), for a coordinator's conversation (conversation.ts). */
   onTurn?: (turn: SessionLogTurn) => void;
+  /** A prompt's turn began (the thread record's `turn start`, threads rework step 2). */
+  onTurnStart?: (sessionId: string, prompt: string) => void;
   log?: (message: string) => void;
 }
 
@@ -422,6 +424,8 @@ export interface SessionLogTurn {
   steps: string[];
   reply: string;
   stopReason?: string;
+  /** Why the prompt failed, when the agent answered it with an error. */
+  error?: string;
   config: Record<string, string>;
 }
 
@@ -582,6 +586,7 @@ export class SessionLogTap {
         this.writeUser(open, prompt, false);
         const text = (prompt as Array<{ type?: unknown; text?: unknown }>).filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text as string).join("\n");
         open.turn = { startedAt: Date.now(), tools: 0, edits: 0, failed: 0, prompt: text, steps: [], reply: "" };
+        try { this.options.onTurnStart?.(sessionId, text); } catch (error) { this.fail(error); }
       }
     } else if (message.method === "session/set_config_option" && sessionId && typeof params.configId === "string" && typeof params.value === "string") {
       const open = this.logs.get(sessionId);
@@ -693,7 +698,8 @@ export class SessionLogTap {
         try {
           this.options.onTurn?.({
             sessionId: asked.sessionId, prompt: turn.prompt, startedAt: new Date(turn.startedAt), ms: Date.now() - turn.startedAt,
-            steps: turn.steps, reply: turn.reply, stopReason: typeof stopReason === "string" ? stopReason : undefined, config: { ...open.config },
+            steps: turn.steps, reply: turn.reply, stopReason: typeof stopReason === "string" ? stopReason : undefined,
+            ...(message.error ? { error: errorText(message.error) } : {}), config: { ...open.config },
           });
         } catch (error) {
           this.fail(error);

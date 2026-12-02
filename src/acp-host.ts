@@ -27,6 +27,7 @@ import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
+import { appendEntry, appendRun, readRuns, recordDir } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
@@ -416,9 +417,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   const promptPath = acpHostPromptPath(metadataPath);
   const reviews = new ReviewStore();
   // A coordinator's pane: its conversation with the user is kept apart from its sessions.
-  const coordinatorTurn = (turn: SessionLogTurn) => {
+  const coordinatorTurn = (turn: SessionLogTurn): boolean => {
     const program = options.coordinatorProgram?.();
-    if (!program) return;
+    if (!program) return false;
     const woke = parseEnvelopeLine(turn.prompt);
     // Quiet unless the coordinator chose to notify in this turn (R7); a turn that ends with
     // nothing to say never notifies. A turn it ended with `agents quiet` is hidden and never
@@ -448,6 +449,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // A view that loads the pane again shows the conversation, this turn in it (once seeded).
     const history = conversationHistory(turn.sessionId);
     if (history && hosted?.sessionId === turn.sessionId) hosted.replaceHistory(history);
+    return quiet;
   };
   /** The logs of a session and the sessions it went on from in the pane, oldest first. */
   const chainLogs = (sessionId: string) => {
@@ -495,7 +497,39 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       return log ? sessionLogUpdates(log.lines, log.path) : [];
     }).map((update) => JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } }));
   };
-  const sessionLog = options.sessionLog ? new SessionLogTap({ ...options.sessionLog, cwd: options.cwd, log, onTurn: (turn) => { try { coordinatorTurn(turn); } catch (error) { log(`the coordinator's conversation: ${error instanceof Error ? error.message : String(error)}`); } } }) : undefined;
+  // The thread record (threads rework, step 2): the pane's agent session is one subagent (a run) of
+  // the coordinator or thread it works for, and each of its turns a start and an end there.
+  const ownRecord = (): string | undefined => {
+    const program = options.coordinatorProgram?.();
+    if (program) return recordDir(program);
+    const own = options.ownThread?.();
+    return own ? recordDir(own.program, own.task) : undefined;
+  };
+  const runOf = (sessionId: string) => `run-${sessionId}`;
+  const recordTurnStart = (sessionId: string) => {
+    const dir = ownRecord();
+    if (!dir) return;
+    if (!readRuns(dir).some((run) => run.id === runOf(sessionId))) {
+      appendRun(dir, { id: runOf(sessionId), agent: options.historyAgent ?? options.agent.id, session: sessionId, start: "fresh", startedAt: new Date().toISOString() });
+    }
+    appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start" });
+  };
+  const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
+    const dir = ownRecord();
+    if (!dir) return;
+    const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "interrupted" : quiet ? "quiet" : "ok";
+    const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
+    appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
+  };
+  const sessionLog = options.sessionLog ? new SessionLogTap({
+    ...options.sessionLog, cwd: options.cwd, log,
+    onTurnStart: (sessionId) => { try { recordTurnStart(sessionId); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); } },
+    onTurn: (turn) => {
+      let quiet = false;
+      try { quiet = coordinatorTurn(turn); } catch (error) { log(`the coordinator's conversation: ${error instanceof Error ? error.message : String(error)}`); }
+      try { recordTurnEnd(turn, quiet); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); }
+    },
+  }) : undefined;
   /** The user's prompt from a view of a coordinator's pane, as a message of its conversation; a
    *  line the CLI typed (an envelope) is a wake, not the user's. */
   const userPrompt = (line: string) => {

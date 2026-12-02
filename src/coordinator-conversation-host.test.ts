@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startAcpHost, type AcpHost } from "./acp-host.js";
 import { markTurnNotify, markTurnQuiet, readThread } from "./app-control/conversation.js";
+import { readRecord, readRuns } from "./app-control/record.js";
 
 // The stand-in agent of acp-rest.test.ts.
 const AGENT = (dir: string) => `
@@ -164,6 +165,11 @@ describe("a coordinator's pane", () => {
     await answer;
     expect(readThread(program).at(-1)).toMatchObject({ reply: "Hello" });
     expect(readThread(program).at(-1)).not.toHaveProperty("quiet");
+    // The record has each turn's start and end, the quiet one as quiet, and the subagent once.
+    const ends = readRecord(program).filter((entry) => entry.kind === "turn" && entry.phase === "end").map((entry) => (entry as { outcome?: string }).outcome);
+    expect(ends).toEqual(["quiet", "ok"]);
+    expect(readRecord(program).filter((entry) => entry.kind === "turn" && entry.phase === "start")).toHaveLength(2);
+    expect(readRuns(program)).toEqual([expect.objectContaining({ id: expect.stringMatching(/^run-/), start: "fresh" })]);
   }, 20_000);
 
   it("shows a run that started fresh below the runs it went on from in the pane", async () => {

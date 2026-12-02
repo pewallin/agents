@@ -114,6 +114,19 @@ export const MCP_AS = { type: "string", description: "Only when a call is refuse
 
 export const MCP_TOOLS = [
   {
+    name: "post",
+    description: "Say something to the user on your page (a thread's, or the coordinator's): short, in their language. Anything they must decide on, or that changes what they get, goes in a post, never only in a report. notify (coordinator only) asks the app to notify them: waiting, done or failed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "What the user reads." },
+        notify: { type: "string", enum: ["waiting", "done", "failed"] },
+        as: MCP_AS,
+      },
+      required: ["text"],
+    },
+  },
+  {
     name: "report",
     description: "Report your status as a worker to your coordinator: one short line that stands on its own. done and blocked change your row in the app and wake your coordinator. Progress (no state) wakes nobody. Ask the user with the ask tool (to_user).",
     inputSchema: {
@@ -227,6 +240,8 @@ export function mcpArguments(name, input) {
   const args = input || {};
   const text = value => (value === undefined || value === null ? undefined : String(value));
   switch (name) {
+  case "post":
+    return { argv: ["agent", "post", text(args.text) || "", ...(args.notify !== undefined ? ["--notify", String(args.notify)] : [])] };
   case "report": {
     const argv = ["agent", "report", text(args.status) || ""];
     const state = args.state || "progress";

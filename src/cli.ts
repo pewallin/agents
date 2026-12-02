@@ -91,6 +91,10 @@ if (firstArg === "thread" && args[1] === "edit") {
 }
 // A coordinator ends its turn without a word to the user (`agents quiet`), and sets the project's
 // language (`agents program language <name>`): app-control/quiet.ts, language.ts.
+if (firstArg === "post") {
+  await (await import("./app-control/main.js")).runAppControl(["agent", "post", ...args.slice(1)]);
+  process.exit(0);
+}
 if (firstArg === "quiet") {
   await (await import("./app-control/main.js")).runAppControl(["agent", "quiet", ...args.slice(1)]);
   process.exit(0);
@@ -747,6 +751,19 @@ program
       if (entry.kind === "message") console.log(`> ${entry.text}`);
       else console.log(`${entry.reply ?? ""}\n  · ${entry.how.start === "fresh" ? "fresh" : "continued"}${typeof entry.ms === "number" ? `, ${Math.round(entry.ms / 1000)} s` : ""}`);
     }
+  });
+
+// A project's records as they change (threads rework, step 2): the one channel the app subscribes
+// to per open project, locally or over SSH (src/app-control/record-watch.ts).
+program
+  .command("watch")
+  .description("Stream a project's thread records: states, new entries and step lists, one JSON line each")
+  .requiredOption("--program <dir>", "The project folder")
+  .option("--entries", "Begin with every entry so far, not only each record's state")
+  .option("--once", "Stop after the beginning")
+  .action(async (opts) => {
+    const { runWatch } = await import("./app-control/record-watch.js");
+    await runWatch(opts.program, { entries: Boolean(opts.entries), once: Boolean(opts.once) });
   });
 
 // What an ACP session showed, from the session log its pane's host wrote (src/session-log.ts):
