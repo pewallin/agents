@@ -61,9 +61,9 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
       <nav className="crumb" aria-label={data.task ? "Thread" : "Coordinator"}>
         {data.task ? (
           <>
-            <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); act({ action: "open", address: "coordinator", tab: event.altKey }); }}>{data.project}</a>
+            <a className="crumb-link" href="agents-coordinator:" title="Click: go to the coordinator · ⌥-click: as a tab">{data.project}</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
-            <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); act({ action: "open", address: "threads", tab: event.altKey }); }}>Threads</a>
+            <a className="crumb-link" href="agents-thread:" title="Click: open Threads · ⌥-click: as a tab">Threads</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
             <span className="crumb-here" title={data.task}>{data.title ?? data.task}</span>
           </>
@@ -71,9 +71,9 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
           <>
             <span className="crumb-here">{data.project}</span>
             <span className="crumb-sep" aria-hidden="true">·</span>
-            <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); act({ action: "open", address: "threads", tab: event.altKey }); }}>Threads{threads ? ` ${threads}` : ""}</a>
+            <a className="crumb-link" href="agents-thread:" title="Click: open Threads · ⌥-click: as a tab">Threads{threads ? ` ${threads}` : ""}</a>
             <span className="crumb-sep" aria-hidden="true">·</span>
-            <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); act({ action: "open", address: "notes", tab: event.altKey }); }}>Notes</a>
+            <a className="crumb-link" href="agents-notes:" title="Click: open the notes beside · ⌥-click: as a tab">Notes</a>
           </>
         )}
         {data.stale && <span className="crumb-stale">{data.stale.host} does not answer · {clock(data.stale.since)}</span>}
