@@ -47,6 +47,8 @@ const MENU_OPTIONS = 9;
 const YES_NO = /[[(]\s*(?:(?:y|yes)\s*\/\s*(?:n|no)(?:\s*\/\s*\w+)*|(?:n|no)\s*\/\s*(?:y|yes))\s*[\])]\s*[:?>]?$/i;
 /** "Press Enter to continue", "Press any key…", "Hit return": a whole line, and a short one. */
 const CONTINUE = /^(?:press|hit)\s+(?:enter|return|any key|a key)\b.{0,60}$/i;
+/** The hand-off host's lines while the view has the session, also when a narrow pane wraps the first. */
+const HANDOFF_PLACEHOLDER = /\bis in the ACP view \(|^Press Enter here to go on in the terminal\.$/;
 /** A dialog's frame: box-drawing characters and the spaces inside them. */
 const FRAME = /^[\s│┃║|╭╮╰╯┌┐└┘─━═]+|[\s│┃║|╭╮╰╯┌┐└┘─━═]+$/g;
 
@@ -67,6 +69,10 @@ export function parseTerminalQuestion(screen: string): TerminalQuestion | null {
   const shown = nonEmpty(lines).map((line) => line.trim());
   const last = shown.at(-1);
   if (!last) return null;
+  // The hand-off host has the pane while its view has the session (acp-handoff.ts, inView) and
+  // shows the view's transcript under its own lines: nothing there asks the user, and its "Press
+  // Enter here" line switched a coordinator's pane to its terminal mid-turn (2026-12-02).
+  if (shown.some((line) => HANDOFF_PLACEHOLDER.test(line))) return null;
   if (YES_NO.test(last)) return { kind: "yes-no", text: shown.slice(-4) };
   if (CONTINUE.test(last)) return { kind: "continue", text: shown.slice(-4) };
   return parseMenu(lines);

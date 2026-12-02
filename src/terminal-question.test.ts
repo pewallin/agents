@@ -152,6 +152,16 @@ describe("parseTerminalQuestion", () => {
     expect(parseTerminalQuestion("Press Enter to continue\n$ \n")).toBeNull();
   });
 
+  it("takes nothing the hand-off host shows while its view has the session for a question", () => {
+    const placeholder = "Kiro is in the ACP view (session sess_0d05d413-86da-442a-a15c-89b4a2ac55be).\nPress Enter here to go on in the terminal.\n";
+    expect(parseTerminalQuestion(placeholder)).toBeNull();
+    // The view's transcript under it, a question of the agent's in the view included.
+    expect(parseTerminalQuestion(`${placeholder}\n• Let me read the message file first\n  Overwrite it? [y/N]\n`)).toBeNull();
+    // A narrow pane wraps the first line.
+    expect(parseTerminalQuestion("Claude is in the ACP vi\new (a new session).\nPress Enter here to go on in the terminal.\n")).toBeNull();
+    expect(parseTerminalQuestion("Logged in.\nPress Enter to continue\n")?.kind).toBe("continue");
+  });
+
   it("reads nothing on an empty screen", () => {
     expect(parseTerminalQuestion("\n\n  \n")).toBeNull();
   });
