@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readAgentStateForPane } from "./agent-state.js";
 import { readToken, requestAppControl, requestID } from "./app-socket.js";
-import { LANGUAGE_OPTION, coordinatorLanguage, ensureSharedCLI, threadTitle, workerPrompt, writeBrief, writeTaskMeta, briefWarning } from "./briefs.js";
+import { coordinatorLanguage, ensureSharedCLI, threadTitle, workerPrompt, writeBrief, writeTaskMeta, briefWarning } from "./briefs.js";
 import { requireTitle, titleSeed } from "./threads.js";
 import { inheritCoordinatorBackground } from "./coordinator.js";
 import { paneApprovals, withApprovals } from "./approvals.js";
@@ -193,8 +193,6 @@ export async function runAgentSpawn(command, currentSocketPath) {
     setPaneOption(newPane, "@agents_program", program);
     setPaneOption(newPane, "@agents_report_state", "started");
     setPaneOption(newPane, "@agents_report_at", String(Math.floor(Date.now() / 1000)));
-    // Its own sub-workers, should it start any, talk to the user in the same language.
-    if (language) setPaneOption(newPane, LANGUAGE_OPTION, language);
     // A respawn's new session says why in its log's first turn (agents session-log).
     if (respawn && !respawn.resume) setPaneOption(newPane, SESSION_HOW_OPTION, JSON.stringify({ start: "respawn", ...(typeof params.why === "string" && params.why.trim() ? { why: params.why.trim().slice(0, 300) } : {}) }));
     if (sub && !respawn) noteSubWorker(program, sub, task, command.prompt);

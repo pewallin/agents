@@ -197,10 +197,10 @@ export function buildTurns(state: Pick<SessionState, "items" | "toolCalls">): Tu
 }
 
 /** The commands of `agents app agent` that tell the project something and are no work of their own. */
-const NOTE_VERBS = "report|resolve|notify|steps|edit|title|remind|watch";
+const NOTE_VERBS = "report|resolve|notify|steps|edit|title|remind|watch|quiet|language";
 const NOTE_COMMAND = new RegExp(`^(?:[A-Za-z_]\\w*=\\S*\\s+)*["']?(?:\\$\\{?\\w+\\}?|\\S*agents-app-control|(?:\\S*/)?agents["']?\\s+app(?:-control)?)["']?\\s+agent\\s+(?:${NOTE_VERBS})\\b`);
 const ASSIGNMENT = /^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s*)+$/;
-const NOTE_TOOL = /(?:^|[^A-Za-z0-9])agents(?:__|[.:/ ]|\W+)(?:report|edit|steps|notify)\b/i;
+const NOTE_TOOL = /(?:^|[^A-Za-z0-9])agents(?:__|[.:/ ]|\W+)(?:report|edit|steps|notify|quiet)\b/i;
 
 /** Whether a call only tells the project something: a command of the agents CLI (nothing else in
  *  it), or a tool of its MCP server. */
@@ -210,6 +210,24 @@ export function isProjectNote(call: ToolCall): boolean {
   if (command === undefined) return call.kind !== "execute" && NOTE_TOOL.test(call.title ?? "");
   const parts = commandParts(command);
   return parts.some((part) => NOTE_COMMAND.test(part)) && parts.every((part) => NOTE_COMMAND.test(part) || ASSIGNMENT.test(part));
+}
+
+const QUIET_COMMAND = /(?:agents-app-control["']?\s+agent|(?:^|[\s/"'])agents["']?\s+(?:app(?:-control)?\s+agent\s+)?)\s*quiet\b/;
+const QUIET_TOOL = /(?:^|[^A-Za-z0-9])agents(?:__|[.:/ ]|\W+)quiet\b/i;
+
+/** Whether a call ended the coordinator's turn quiet (`agents quiet`, `agents-app-control agent
+ *  quiet`, the MCP tool quiet): nothing of that turn shows, whatever its answer says. */
+export function isQuietCall(call: ToolCall): boolean {
+  if (call.status === "failed") return false;
+  const input = call.rawInput as { command?: unknown } | null | undefined;
+  const command = Array.isArray(input?.command) ? input.command.join(" ") : typeof input?.command === "string" ? input.command : undefined;
+  if (command === undefined) return call.kind !== "execute" && QUIET_TOOL.test(call.title ?? "");
+  return commandParts(command).some((part) => QUIET_COMMAND.test(part));
+}
+
+/** Whether the coordinator ended this turn with `agents quiet`. */
+export function ranQuiet(turn: Pick<Turn, "steps">): boolean {
+  return turn.steps.some((step) => step.type === "tool" && isQuietCall(step.call));
 }
 
 /** A shell command's parts, split where one command ends and the next begins, outside quotes. */

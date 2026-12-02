@@ -11,10 +11,10 @@ import { skillFile, userInstructions } from "./coordinator.js";
 import { shellQuote } from "./launch.js";
 import { queuedNotes } from "./messages.js";
 import { fail, usage } from "./output.js";
-import { localPaneRef, resolveLocalSourcePane, setPaneOption, tmuxPaneOption } from "./panes.js";
+import { resolveLocalSourcePane } from "./panes.js";
 import { sleep } from "./placement.js";
 import { oneLine } from "./processes.js";
-import { readJSON, taskPaths, writeFileAtomic } from "./program.js";
+import { programLanguage, readJSON, recordedCoordinatorProgram, setProgramLanguage, taskPaths, writeFileAtomic } from "./program.js";
 import { subWorkerLead } from "./spawn-support.js";
 import { readFileOr } from "./supervisor-control.js";
 import { threadsEpoch } from "./threads.js";
@@ -61,16 +61,16 @@ export function asHint(name) {
   return `It finds your pane by itself; should it ever say it cannot tell which agent you are, add --as ${name}.`;
 }
 
-// The language the user talks in, which a coordinator's workers talk to them in too. The
-// coordinator names it (`--language`), and its pane keeps it for later workers.
-export const LANGUAGE_OPTION = "@agents_language";
-
+// The language the user talks in, which a coordinator's workers talk to them in too: the
+// project's (program.json `language`). `--language` names it for one spawn and, when the project
+// has none yet, for the project.
 export function coordinatorLanguage(params, coordinatorRecord) {
   const given = params.language === undefined ? "" : oneLine(params.language, 40);
   if (params.language !== undefined && !given) fail(64, "usage", "--language needs a language, e.g. --language Swedish.");
-  if (!coordinatorRecord) return given || undefined;
-  if (given && !params["dry-run"]) setPaneOption(localPaneRef(coordinatorRecord.paneID), LANGUAGE_OPTION, given);
-  return given || tmuxPaneOption(coordinatorRecord.paneID, LANGUAGE_OPTION) || undefined;
+  const program = coordinatorRecord ? recordedCoordinatorProgram(coordinatorRecord) : undefined;
+  const stored = programLanguage(program);
+  if (given && program && !stored && !params["dry-run"]) setProgramLanguage(program, given);
+  return given || stored || undefined;
 }
 
 export function languageSentence(language) {

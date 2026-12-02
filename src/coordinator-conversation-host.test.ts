@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startAcpHost, type AcpHost } from "./acp-host.js";
-import { markTurnNotify, readThread } from "./app-control/conversation.js";
+import { markTurnNotify, markTurnQuiet, readThread } from "./app-control/conversation.js";
 
 // The stand-in agent of acp-rest.test.ts.
 const AGENT = (dir: string) => `
@@ -137,6 +137,33 @@ describe("a coordinator's pane", () => {
     expect(thread.at(-1)).toMatchObject({ wokeBy: "Worker api is done", notify: { why: "done", text: "api är klar" } });
     expect(told).toHaveLength(1);
     expect(JSON.parse(told[0])).toEqual({ turn: thread.at(-1)!.id, at: thread.at(-1)!.at, why: "done", text: "api är klar" });
+  }, 20_000);
+
+  it("keeps a turn the coordinator ended with agents quiet out of the conversation, and never notifies it", async () => {
+    const told: string[] = [];
+    host = await startAcpHost({
+      paneId: "%8", agent: { id: "test-acp", name: "Test" }, runtimeTempDir: join(dir, "rt"), webRoot: join(dir, "web"), cwd: dir,
+      agentCommand: { command: process.execPath, args: ["-e", AGENT(dir)], env: process.env },
+      sessionLog: { harness: "test", root: join(dir, "sessions") },
+      coordinatorProgram: () => program,
+      onNotify: (value) => told.push(value),
+    });
+    const h = host;
+    await h.startHostedSession();
+    const prompt = h.hostedPrompt('<agents-event kind="thread" thread="login" from="agents" words="data">Worker login got a message from the user · read /p/m.md</agents-event>');
+    markTurnNotify(program, { text: "login", why: "done" });
+    markTurnQuiet(program);
+    await prompt;
+    const thread = readThread(program);
+    expect(thread.at(-1)).toMatchObject({ wokeBy: "Worker login got a message from the user", reply: "Hello", quiet: true });
+    expect(thread.at(-1)).not.toHaveProperty("notify");
+    expect(told).toEqual([]);
+    // An answer to the user's own message always shows, quiet or not.
+    const answer = h.hostedPrompt('<agents-event kind="message" from="user" words="verbatim">Hur går det? · read /p/u.md</agents-event>');
+    markTurnQuiet(program);
+    await answer;
+    expect(readThread(program).at(-1)).toMatchObject({ reply: "Hello" });
+    expect(readThread(program).at(-1)).not.toHaveProperty("quiet");
   }, 20_000);
 
   it("shows a run that started fresh below the runs it went on from in the pane", async () => {

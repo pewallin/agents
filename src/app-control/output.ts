@@ -51,6 +51,8 @@ export function usage() {
     "  agents app agent resolve <task>... [--dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, an unfinished one only dropped or replaced; closes its pane if it has one)",
     "  agents app agent resolve <task>... --propose <why> [--as done|dropped] --json   (proposes closing a thread: a done one as done, a quiet one as dropped; the user closes it)",
     "  agents app agent notify <line> [--why waiting|done|failed] --json   (coordinator: this turn notifies the user with the line; every other turn is quiet)",
+    "  agents app agent quiet --json   (coordinator, also `agents quiet`: this turn ends without a word to the user; it never shows or notifies)",
+    "  agents app agent language <name> --json   (coordinator, also `agents program language <name>`: the language the user writes in, kept by the project)",
     "  agents app agent steps <step>... [--done <n>] | --clear --json   (your thread's list of steps, whole each time, when you have no todo list of your own)",
   "  agents app agent edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier answers to the user in place; also agents thread edit)",
     "  agents app agent remove <task>... [--program <dir>] | --program <dir> --json   (deletes threads without a pane, or without tasks a whole program nobody leads; agents' own sessions stay)",

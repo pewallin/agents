@@ -7,7 +7,8 @@
 //            wokeBy?, ms, summary?, steps (≤30 titles), reply, notify?: {why?, text}}   a
 //            coordinator run that ended: its answer is what the user reads; how it started is in
 //            its details only. `notify` is there when the coordinator chose to notify the user of
-//            this turn (`agent notify`, R7); every other turn is quiet.
+//            this turn (`agent notify`, R7); every other turn is quiet. `quiet: true` when the
+//            coordinator ended it with `agents quiet`: it is never shown, whatever its answer says.
 //
 // A reply over 16 KB is kept in <program>/replies/<id>.md and the line names it (replyFile). The
 // coordinator's pane shows this file, not its sessions' logs; a turn's Open session shows the run's
@@ -52,6 +53,8 @@ export interface ThreadTurn {
   notify?: TurnNotify;
   /** When the coordinator last edited its answer (readThread withEdits: `reply` is then the new text). */
   edited?: string;
+  /** The coordinator ended this turn with `agents quiet`: nothing of it shows, its answer neither. */
+  quiet?: boolean;
 }
 
 /** The coordinator's edit of one of its answers (answer-edits.ts): the turn, its answer as it was
@@ -272,6 +275,34 @@ export function takeTurnNotify(program: string, startedAt: Date): TurnNotify | u
   return { ...(pending.why ? { why: pending.why } : {}), text: pending.text };
 }
 
+function quietFile(program: string): string {
+  return path.join(program, ".run", "quiet.json");
+}
+
+/** The coordinator's choice to end the turn it is in without a word to the user (`agents
+ *  quiet`): the turn that ends takes it, and nothing of that turn shows or notifies, whatever its
+ *  last message says. Quiet wins over a notify mark of the same turn, which goes. */
+export function markTurnQuiet(program: string, at = new Date()): { at: string } {
+  const value = { at: at.toISOString() };
+  const dir = path.join(program, ".run");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = quietFile(program);
+  const temporary = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  fs.renameSync(temporary, file);
+  fs.rmSync(notifyFile(program), { force: true });
+  return value;
+}
+
+/** Takes the quiet mark for a turn that started at `startedAt`, as takeTurnNotify does: a mark
+ *  from before the turn began belongs to an earlier turn and goes. Taken once. */
+export function takeTurnQuiet(program: string, startedAt: Date): boolean {
+  let at = NaN;
+  try { at = Date.parse((JSON.parse(fs.readFileSync(quietFile(program), "utf8")) as { at?: string }).at ?? ""); } catch { return false; }
+  fs.rmSync(quietFile(program), { force: true });
+  return Number.isFinite(at) && at >= startedAt.getTime() - 2_000;
+}
+
 /** The value of NOTIFY_OPTION for a turn that notifies: JSON in ASCII (\u escapes), since a tmux
  *  client in a locale without UTF-8 stores other letters as "_". */
 export function notifyOptionValue(turn: string | undefined, at: string, notify: TurnNotify): string {
@@ -290,11 +321,14 @@ export function threadUpdates(entries: ThreadEntry[]): Array<Record<string, unkn
   const updates: Array<Record<string, unknown>> = [];
   let previous: ThreadEntry | undefined;
   for (const entry of entries) {
+    // A quiet turn leaves no trace: no wake line, no steps, no answer.
+    if (entry.kind === "turn" && entry.quiet) { previous = entry; continue; }
     if (entry.kind === "turn" && entry.wokeBy && previous?.kind !== "message" && !entry.reply && !entry.replyFile) continue;
     if (entry.kind === "message") {
       updates.push({ sessionUpdate: "user_message_chunk", content: { type: "text", text: entry.text } });
     } else {
-      if (entry.wokeBy && previous?.kind !== "message") {
+      // A line about a thread's turn ("… stopped without a report") is never shown; the answer is.
+      if (entry.wokeBy && previous?.kind !== "message" && !isTurnLine(entry.wokeBy)) {
         const said = entry.wokeBy.replace(/</g, "‹");
         updates.push({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `<agents-event kind="wake" from="agents" words="data">${said}</agents-event>` } });
       }
@@ -307,6 +341,12 @@ export function threadUpdates(entries: ThreadEntry[]): Array<Record<string, unkn
     previous = entry;
   }
   return updates;
+}
+
+/** A wake that only says a thread ended a turn without a report: not an event of the coordinator's
+ *  page, even above an answer. */
+export function isTurnLine(summary: string): boolean {
+  return /\bstopped (again )?without (a (new )?report|reporting)\b/.test(summary);
 }
 
 /** A session log's lines as the seed needs them (session-log.ts SessionLogLine). */

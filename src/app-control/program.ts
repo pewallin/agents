@@ -157,6 +157,20 @@ export function setProgramName(program, name) {
   writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify({ ...meta, name }, null, 2)}\n`);
 }
 
+// The language the user writes in (program.json `language`): the coordinator sets it the first time
+// the user writes (`agents program language <name>`), and every envelope's reminder, brief and
+// spawn of the project names it.
+export function programLanguage(program) {
+  const language = program ? programMeta(program)?.language : undefined;
+  return typeof language === "string" && language.trim() ? language.trim() : undefined;
+}
+
+export function setProgramLanguage(program, language) {
+  const meta = programMeta(program) || {};
+  if (meta.language === language) return;
+  writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify({ ...meta, language }, null, 2)}\n`);
+}
+
 export function runGit(cwd, args) {
   const result = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", timeout: 5000 });
   return result.status === 0 ? result.stdout.trim() : "";

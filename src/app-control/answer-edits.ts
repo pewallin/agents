@@ -99,7 +99,7 @@ export function threadEditEvent(program, task, number, text) {
   const summary = `Worker ${task} edited its answer ${number} to the user: "${preview}"`;
   return {
     summary,
-    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn without a reply.`,
+    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with agent quiet.`,
     event: { kind: "thread", thread: task, from: `worker:${task}` },
   };
 }

@@ -164,6 +164,13 @@ export function parseDelivery(text: string): { summary: string; file?: string; k
   return { summary: body.slice(0, at).trim(), file: body.slice(at + READ.length).split(/\s/)[0], ...said };
 }
 
+/** A wake that only says a thread ended a turn without a report ("Worker ui stopped without a
+ *  report"): never an event line of the coordinator's page, even above its answer (Peter,
+ *  2026-12-02). The agents CLI's conversation.ts isTurnLine says the same. */
+export function isTurnLine(summary: string): boolean {
+  return /\bstopped (again )?without (a (new )?report|reporting)\b/.test(summary);
+}
+
 /** Whether nobody has written to the coordinator yet: what the agents CLI delivers (its start, a
  *  wake) is no message of yours. */
 export function isBeforeFirstMessage(turns: ReadonlyArray<{ user?: { text: string } | null }>): boolean {

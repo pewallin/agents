@@ -89,6 +89,16 @@ if (firstArg === "thread" && args[1] === "edit") {
   await (await import("./app-control/main.js")).runAppControl(["agent", "edit", ...args.slice(2)]);
   process.exit(0);
 }
+// A coordinator ends its turn without a word to the user (`agents quiet`), and sets the project's
+// language (`agents program language <name>`): app-control/quiet.ts, language.ts.
+if (firstArg === "quiet") {
+  await (await import("./app-control/main.js")).runAppControl(["agent", "quiet", ...args.slice(1)]);
+  process.exit(0);
+}
+if (firstArg === "program" && args[1] === "language") {
+  await (await import("./app-control/main.js")).runAppControl(["agent", "language", ...args.slice(2)]);
+  process.exit(0);
+}
 // What was clumsy with these tools, while Agents Next's development setting collects it.
 if (firstArg === "feedback") {
   await (await import("./app-control/main.js")).runAppControl(args);

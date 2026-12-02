@@ -9,6 +9,8 @@ import { ensureSharedCLI } from "./briefs.js";
 import { parseCommand } from "./command.js";
 import { runMCPServer } from "./mcp.js";
 import { runAgentNotify } from "./notify.js";
+import { runAgentQuiet } from "./quiet.js";
+import { runAgentLanguage } from "./language.js";
 import { runAgentEdit } from "./answer-edits.js";
 import { writeFeedback } from "./feedback.js";
 import { outputResponse, setCommandArgv, usage } from "./output.js";
@@ -80,6 +82,12 @@ export async function runAppControl(argv) {
   }
   if (command.kind === "agent-notify") {
     outputResponse(await runAgentNotify(command));
+  }
+  if (command.kind === "agent-quiet") {
+    outputResponse(await runAgentQuiet(command));
+  }
+  if (command.kind === "agent-language") {
+    outputResponse(await runAgentLanguage(command));
   }
   if (command.kind === "agent-steps") {
     outputResponse(runAgentSteps(command));

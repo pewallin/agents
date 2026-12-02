@@ -102,7 +102,7 @@ describe("a thread edits its own answer", () => {
   it("says in its wake line which thread and answer, with the start of the new text", () => {
     const event = threadEditEvent("/p", "fix", 2, `Ny text ${"x".repeat(400)}`);
     expect(event.summary).toMatch(/^Worker fix edited its answer 2 to the user: "Ny text x+…"$/);
-    expect(event.text).toContain("end your turn without a reply");
+    expect(event.text).toContain("end your turn with agent quiet");
   });
 });
 

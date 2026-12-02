@@ -18,14 +18,14 @@ import { errorDetail } from "./errors";
 import { attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
-import { buildTurns, changesOf, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
 import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
 import { AgentEventLine, BriefRow, DeliveryRow, threadHref, useUserWords } from "./coordination-view";
-import { besideContext, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
+import { besideContext, isTurnLine, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
 import { makePageSize } from "./fold";
 import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, optionTarget, slashDraft, viewCommandPicks, viewCommands, type Choice, type SlashCommand, type ViewCommandId } from "./slash";
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
@@ -843,8 +843,10 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   // A thread page shows its brief under its top line (ThreadBrief), not again as a row.
   const briefOnTop = useOwnThread((state) => PAGE_OPTIONS.threadPresentation && Boolean(state.thread?.brief));
   const delivery = parseDelivery(user.text);
+  const coordinator = useCoordination((state) => state.role === "coordinator");
   // Your own words the app sent for you (from a thread beside you): your message, as typed here.
   if (delivery?.from === "user" && delivery.words === "verbatim") return <UserWords file={delivery.file} summary={delivery.summary} at={user.at} />;
+  if (delivery && coordinator && isTurnLine(delivery.summary)) return null;
   if (delivery && PAGE_OPTIONS.threadPresentation) {
     // A project's page (C1, C4): what started the turn is one event line, a chip and a plain verb,
     // never the message file behind it; a session starting ("Coordinator of …") never shows.
@@ -883,7 +885,14 @@ const TurnView = memo(function TurnView({ turn, last, working, cwd }: { turn: Tu
   // a coordinator's pane not at all, as it is woken for every message in its threads (2026-11-27).
   const coordinator = useCoordination((state) => state.role === "coordinator");
   const delivery = turn.user ? parseDelivery(turn.user.text) : null;
-  const quiet = delivery && delivery.from !== "user" && !answerText.trim() && !streaming;
+  const woken = Boolean(delivery && delivery.from !== "user");
+  // A coordinator's turn a wake began that it ended with `agents quiet` leaves no trace, whatever
+  // its answer says (Peter, 2026-12-02), and one a wake began shows only once it ended with an
+  // answer, so a turn that goes quiet never shows at all while it runs. An answer to the user's
+  // own message always shows.
+  const endedQuiet = coordinator && woken && ranQuiet(turn);
+  if (coordinator && woken && (endedQuiet || (streaming && delivery?.kind !== "start"))) return null;
+  const quiet = woken && !answerText.trim() && !streaming;
   if (quiet && (level === "results" || coordinator)) return null;
   if (quiet && level === "steps") return <UserItem user={turn.user!} />;
   return (

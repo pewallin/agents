@@ -187,6 +187,11 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "quiet",
+    description: "Coordinator only: end a turn a wake began without a word to the user, when it needs nothing from them. A turn that tells the user something ends with that answer instead, never both. Nothing of a quiet turn shows or notifies; write no text, and never that you stay quiet.",
+    inputSchema: { type: "object", properties: { as: MCP_AS } },
+  },
+  {
     name: "status",
     description: "List your workers (all: every task of the program) with their status, report line, latest question and queued messages.",
     inputSchema: { type: "object", properties: { all: { type: "boolean" }, as: MCP_AS } },
@@ -265,6 +270,8 @@ export function mcpArguments(name, input) {
     if (args.turn !== undefined) argv.push("--turn", String(args.turn));
     return { argv };
   }
+  case "quiet":
+    return { argv: ["agent", "quiet"] };
   case "status":
     return { argv: ["agent", "status", ...(args.all ? ["--all"] : [])] };
   case "delivery":

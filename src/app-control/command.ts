@@ -325,6 +325,18 @@ export function parseCommand(argv) {
     return { kind: "agent-notify", text: positional.join(" "), params };
   }
 
+  if (command === "agent" && subcommand === "quiet") {
+    const { positional, params } = parseOptions(rest);
+    if (positional.length > 0) fail(64, "usage", "agent quiet takes no text: a quiet turn says nothing to the user.");
+    return { kind: "agent-quiet", params };
+  }
+
+  if (command === "agent" && subcommand === "language") {
+    const { positional, params } = parseOptions(rest);
+    if (positional.length === 0) fail(64, "usage", "agent language needs the user's language, e.g. agent language Swedish.");
+    return { kind: "agent-language", language: positional.join(" "), params };
+  }
+
   if (command === "agent" && subcommand === "steps") {
     const { positional, params } = parseOptions(rest, new Set(["clear"]));
     if (!params.clear && positional.length === 0) fail(64, "usage", "agent steps needs the whole list, one argument per step: agent steps \"<step>\" \"<step>\" ... --done <how many are done>; or --clear.");

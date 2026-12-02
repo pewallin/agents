@@ -7,7 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { workerGuideLines } from "./briefs.js";
-import { appendThreadTurn, markTurnNotify, notifyOptionValue, pendingTurnNotify, takeTurnNotify, threadUpdates, type ThreadEntry } from "./conversation.js";
+import { appendThreadTurn, isTurnLine, markTurnNotify, markTurnQuiet, notifyOptionValue, pendingTurnNotify, takeTurnNotify, takeTurnQuiet, threadUpdates, type ThreadEntry } from "./conversation.js";
+import { coordinatorReminder, workerReminder } from "./messages.js";
+import { programLanguage, setProgramLanguage } from "./program.js";
 import { slug, taskPaths, uniqueTaskName } from "./program.js";
 import { quietThreadLine, quietThreadMs, threadActivityAt, wakeForQuietThreads } from "./quiet-threads.js";
 import { proposeClose, titleSeed } from "./threads.js";
@@ -74,6 +76,57 @@ describe("a turn notifies only when the coordinator marks it (R7)", () => {
   });
 });
 
+describe("a quiet turn leaves no trace (threads rework, step 1)", () => {
+  it("is taken by the turn it was marked in, once, and drops a notify mark of the same turn", () => {
+    const startedAt = new Date("2026-12-02T10:00:00.000Z");
+    markTurnNotify(program, { text: "a är klar", why: "done" }, new Date("2026-12-02T10:00:03.000Z"));
+    markTurnQuiet(program, new Date("2026-12-02T10:00:05.000Z"));
+    expect(pendingTurnNotify(program)).toBeUndefined();
+    expect(takeTurnQuiet(program, startedAt)).toBe(true);
+    expect(takeTurnQuiet(program, startedAt)).toBe(false);
+  });
+
+  it("does not carry a mark from an earlier turn into a later one", () => {
+    markTurnQuiet(program, new Date("2026-12-02T09:00:00.000Z"));
+    expect(takeTurnQuiet(program, new Date("2026-12-02T10:00:00.000Z"))).toBe(false);
+  });
+
+  it("hides a quiet turn and the wake that began it, whatever its answer says", () => {
+    const entries: ThreadEntry[] = [
+      { kind: "turn", id: "t-1", at: "2026-12-02T10:00:10.000Z", startedAt: "2026-12-02T10:00:00.000Z", how: { start: "continue" }, wokeBy: "Worker a got a message from the user", steps: ["Edit MEMORY.md"], reply: "This wake needs nothing from Peter.", quiet: true },
+      { kind: "message", id: "m-1", at: "2026-12-02T10:02:00.000Z", from: "user", text: "Hur går det?" },
+      { kind: "turn", id: "t-2", at: "2026-12-02T10:02:10.000Z", startedAt: "2026-12-02T10:02:00.000Z", how: { start: "continue" }, reply: "a jobbar.", quiet: true },
+      { kind: "turn", id: "t-3", at: "2026-12-02T10:03:10.000Z", startedAt: "2026-12-02T10:03:00.000Z", how: { start: "continue" }, wokeBy: "Worker b stopped without a report", reply: "b behöver dig." },
+    ];
+    const said = threadUpdates(entries).map((update) => JSON.stringify(update));
+    expect(said.some((line) => line.includes("needs nothing") || line.includes("got a message") || line.includes("MEMORY.md"))).toBe(false);
+    // The user's message stays; a quiet turn after it shows nothing.
+    expect(said.some((line) => line.includes("Hur går det?"))).toBe(true);
+    expect(said.some((line) => line.includes("a jobbar."))).toBe(false);
+    // A "stopped without a report" line is never drawn, the answer after it is.
+    expect(said.some((line) => line.includes("stopped without"))).toBe(false);
+    expect(said.some((line) => line.includes("b behöver dig."))).toBe(true);
+  });
+
+  it("knows the lines about a thread's turn", () => {
+    expect(isTurnLine("Worker a stopped without a report")).toBe(true);
+    expect(isTurnLine("Worker a worked on new input after its done report and stopped without reporting on it")).toBe(true);
+    expect(isTurnLine("Worker a is done")).toBe(false);
+  });
+});
+
+describe("the project keeps the user's language", () => {
+  it("is named in every envelope's reminder, the coordinator's and a worker's", () => {
+    expect(programLanguage(program)).toBeUndefined();
+    expect(coordinatorReminder(program)).toMatch(/agent language <name>/);
+    setProgramLanguage(program, "Swedish");
+    expect(programLanguage(program)).toBe("Swedish");
+    expect(coordinatorReminder(program)).toContain("Write to the user in Swedish.");
+    expect(coordinatorReminder(program)).toContain("agent quiet");
+    expect(workerReminder({ task: "a", program })).toContain("Write to the user in Swedish.");
+  });
+});
+
 describe("a thread's task name is a hidden slug of its title (C7)", () => {
   it("makes ASCII of a title in any language", () => {
     expect(slug("Bygg tjänsteskelett för WI-03")).toBe("bygg-tjansteskelett-for-wi-03");
@@ -131,7 +184,8 @@ describe("quiet threads get a close proposal (P8)", () => {
   it("say how to propose it as done or as dropped", () => {
     const line = quietThreadLine(program, "quiet", "Bygg tjänsteskelett", 3, "Halfway there");
     expect(line).toMatch(/^Thread quiet \("Bygg tjänsteskelett"\) has had no activity for 3 days\. Its last report: "Halfway there"\./);
-    expect(line).toContain("end your turn without a reply");
+    expect(line).toContain("end your turn with ");
+    expect(line).toContain("agent quiet");
   });
 
   it("are proposed with how they close", () => {

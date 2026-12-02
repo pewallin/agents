@@ -427,6 +427,17 @@ thread.jsonl's `turn` then has `notify: {why?, text}`, and the host's `onNotify`
 turn that ends without an answer drops the mark and stays quiet. A wake whose turn ended with no
 answer is not drawn from thread.jsonl at all (`threadUpdates`).
 
+Since 2026-12-02 (threads rework, step 1) every coordinator turn ends with its answer or `agent
+quiet` (`agents quiet`, the MCP tool `quiet`). The mark waits in `<program>/.run/quiet.json` and
+drops a notify mark of the same turn; the host takes it with the turn (`quiet: true`), which never
+notifies and is not drawn from thread.jsonl, its wake line neither, whatever its last message says.
+Quiet hides only a turn a wake began: an answer to the user's own message always shows (a Kiro
+answered the goal and then ran quiet, 2026-12-02). The view hides it the same way when it draws the
+session itself: a coordinator's turn a wake began with a quiet call in its steps (`ranQuiet` in
+turns.ts) is not drawn; a turn a wake began shows only once it ended with an answer, never while it
+runs; and a wake line
+about a thread's turn ("stopped without a report", `isTurnLine`) is never drawn.
+
 ## A thread's own page (Projects and Threads, 2026-11-27)
 
 A project's thread lives in one place, its agent's own pane (R1). There is no copy of it beside

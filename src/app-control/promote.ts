@@ -6,14 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { agentSessionFile } from "./agent-state.js";
 import { requestID } from "./app-socket.js";
-import { LANGUAGE_OPTION, asHint, coordinatorCLIName, coordinatorLanguage, ensureSharedCLI, languageSentence, threadTitle, writeBrief, writeStatusFile, writeTaskMeta, writeTaskReport, briefWarning, workerGuidePath } from "./briefs.js";
+import { asHint, coordinatorCLIName, coordinatorLanguage, ensureSharedCLI, languageSentence, threadTitle, writeBrief, writeStatusFile, writeTaskMeta, writeTaskReport, briefWarning, workerGuidePath } from "./briefs.js";
 import { coordinatorToTakeOver, giveCoordinatorBackground, goneCoordinators, inheritCoordinatorBackground, programNotes, protocolFile, protocolText, skillFile, starterContext, takeOver, userInstructions, userInstructionsPath, waitForSpawnedRecord } from "./coordinator.js";
 import { shellQuote } from "./launch.js";
 import { enqueueMessage } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { localPaneRef, paneIDFromRef, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
 import { paneRunsAgent } from "./processes.js";
-import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, folderCoordinator, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, recordedCoordinatorProgram, setProgramName, taskPaths, uniqueTaskName, writeFileAtomic } from "./program.js";
+import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, folderCoordinator, notifyApp, ownCoordinationRecord, programLanguage, programMeta, programName, readJSON, recordedCoordinatorProgram, setProgramLanguage, setProgramName, taskPaths, uniqueTaskName, writeFileAtomic } from "./program.js";
 import { appendThreadMessage } from "./conversation.js";
 import { requireUserAct } from "./send.js";
 import { giveGoal, goalOnItsWay, keptGoal } from "./taken.js";
@@ -57,6 +57,7 @@ export async function runAgentPromote(command) {
     recordCoordinatorSession(program, { via: "promote", agent: own.agent, session: own.sessionId, uuid, cwd: tmuxPaneOption(record.paneID, "@agents_command_cwd") || undefined });
   }
   const language = coordinatorLanguage(params, record);
+  if (language && !programLanguage(program)) setProgramLanguage(program, language);
   const contextFile = path.join(program, "CONTEXT.md");
   if (!fs.existsSync(contextFile)) writeFileAtomic(contextFile, starterContext(record));
   // OVERVIEW.md is no longer kept: a file a program has from before is left as it is.
@@ -193,7 +194,7 @@ export async function runAgentProtocol(command) {
   }
   const program = recordedCoordinatorProgram(record) || coordinatorProgram(record);
   const cli = ensureSharedCLI();
-  const language = tmuxPaneOption(record.paneID, LANGUAGE_OPTION) || undefined;
+  const language = programLanguage(program);
   const notes = programNotes(program).files.filter(file => /\/(MEMORY|CONTEXT)\.md$/.test(file));
   const lead = `You are the coordinator of this work in tmux pane ${record.paneID}; your context was compacted, so here is your protocol again. Run the CLI as ${shellQuote(cli)}. ${asHint(coordinatorCLIName(ensurePaneUUID(record)))}${language ? ` Give your workers --language ${language}.` : ""}${notes.length ? ` What you or a coordinator before you kept is in ${notes.join(" and ")}; read it before you act.` : ""}`;
   return {
@@ -257,7 +258,6 @@ export async function runAgentAdopt(command) {
   setPaneOption(pane, "@agents_program", program);
   setPaneOption(pane, "@agents_report_state", "started");
   setPaneOption(pane, "@agents_report_at", String(Math.floor(Date.now() / 1000)));
-  if (language) setPaneOption(pane, LANGUAGE_OPTION, language);
   noteSubWorker(program, sub, task, command.text);
   // Its pane stays where it is; the line reaches it once it is idle.
   enqueueMessage(program, ensurePaneUUID(target), `ROLE: worker. The coordinator in pane ${own.paneID} takes you on for task "${task}". Read your brief at ${files.brief} and do the task; read ${workerGuidePath(program)} once: how workers work here. ${languageSentence(language)} Report with: ${shellQuote(files.cli)} agent report "<one-line status>" --done (or --blocked); ask your coordinator with ${shellQuote(files.cli)} agent ask "<question>", the user with agent ask --user "<question>".`, `You are a worker on task "${task}"`, undefined, { event: { kind: "start", thread: task } });

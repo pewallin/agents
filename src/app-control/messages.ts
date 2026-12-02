@@ -11,7 +11,7 @@ import { protocolFile } from "./coordinator.js";
 import { newMessageID } from "./delivery.js";
 import { shellQuote } from "./launch.js";
 import { SETTLED_REPORTS, oneLine } from "./processes.js";
-import { readJSON, taskPaths, writeFileAtomic } from "./program.js";
+import { programLanguage, readJSON, taskPaths, writeFileAtomic } from "./program.js";
 import { appInputState, deliveredAt, userDeliveredAt } from "./supervisor.js";
 import { readFileOr } from "./supervisor-control.js";
 import { clockText } from "./watch.js";
@@ -121,8 +121,8 @@ export function threadEvent(program, task, by, text) {
     // What the user writes in a thread is for that thread: the coordinator is told so that it
     // knows, and acts only when asked or when it changes the project's plan.
     text: by === "user"
-      ? `${summary}. It is for that thread; you are told so that you know. ${whole}. Act only when they ask you or it changes the project's plan; otherwise end your turn without a reply.`
-      : `${summary}. ${whole}. If it changes nothing for you, end your turn without a reply.`,
+      ? `${summary}. It is for that thread; you are told so that you know. ${whole}. Act only when they ask you or it changes the project's plan; otherwise end your turn with ${shellQuote(sharedCLIPath())} agent quiet.`
+      : `${summary}. ${whole}. If it changes nothing for you, end your turn with ${shellQuote(sharedCLIPath())} agent quiet.`,
     event: { kind: "thread", thread: task, from: by === "user" ? "agents" : `worker:${task}` },
   };
 }
@@ -198,7 +198,15 @@ export const WAKE_DETAIL_LIMIT = 200;
 export function coordinatorReminder(program) {
   const protocol = protocolFile();
   const memory = memoryReminder(program);
-  return `(Reminder: you coordinate. Delegate new work to workers, keep replies to the user to a sentence or two that lead with the outcome, name the worker whose pane has the details instead of retelling them, and leave solutions to the workers.${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
+  return `(Reminder: you coordinate. Delegate new work to workers, keep replies to the user to a sentence or two that lead with the outcome, name the worker whose pane has the details instead of retelling them, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} agent quiet\` and no text, never both, and never a line saying that you stay quiet. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
+}
+
+// The project's language as every reminder says it; while the project has none, how to set it.
+export function languageReminder(program) {
+  const language = programLanguage(program);
+  return language
+    ? `Write to the user in ${language}.`
+    : `Write to the user in the language they write to you in, and set it once with \`${shellQuote(sharedCLIPath())} agent language <name>\`.`;
 }
 
 // A coordinator's MEMORY.md is read whole by every coordinator that takes over: it stays short.
@@ -222,7 +230,8 @@ export function memoryReminder(program) {
 // What every delivery to a worker ends with: a message from its coordinator is work to report
 // on, also after an earlier done, since the coordinator does not read the worker's pane.
 export function workerReminder(record) {
-  return `(Reminder: you are worker ${record.task}. Your coordinator does not read your pane: when you have finished what this asks, report with ${shellQuote(sharedCLIPath())} agent report "<one-line status>" --done (or --blocked; a question for the user is agent ask --user), or the agents MCP report tool, also after an earlier done.)`;
+  const language = programLanguage(record.program);
+  return `(Reminder: you are worker ${record.task}.${language ? ` Write to the user in ${language}.` : ""} Your coordinator does not read your pane: when you have finished what this asks, report with ${shellQuote(sharedCLIPath())} agent report "<one-line status>" --done (or --blocked; a question for the user is agent ask --user), or the agents MCP report tool, also after an earlier done.)`;
 }
 
 export function deliveryReminder(record) {

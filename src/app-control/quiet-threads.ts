@@ -41,7 +41,7 @@ export function threadActivityAt(program, row, { live, deliveredAt = () => 0 } =
 export function quietThreadLine(program, task, title, days, line) {
   const cli = shellQuote(sharedCLIPath());
   const last = line ? ` Its last report: "${oneLine(line, 200)}".` : "";
-  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If its goal is done, propose closing it: ${cli} agent resolve ${task} --propose "<why, in the user's language>". If it is no longer wanted, propose dropping it: add --as dropped. The user sees a close card in the thread and closes it, or keeps it open. If it should stay open, end your turn without a reply.`;
+  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If its goal is done, propose closing it: ${cli} agent resolve ${task} --propose "<why, in the user's language>". If it is no longer wanted, propose dropping it: add --as dropped. The user sees a close card in the thread and closes it, or keeps it open. If it should stay open, end your turn with ${cli} agent quiet.`;
 }
 
 /**

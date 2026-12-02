@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, changesOf, keepUnchanged, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -372,5 +372,19 @@ describe("withTurnTimes", () => {
       [{ startedAt: 1, endedAt: 2 }, { startedAt: 3, endedAt: 9, diffs: [{ path: "/a.md", oldText: "x\n", newText: "y\nz\n" }] }]);
     expect(timed[0]).toEqual({ id: "a", startedAt: 1, endedAt: 2, changes: [] });
     expect(timed[1].changes).toEqual([{ path: "/a.md", added: 2, removed: 1, edits: [{ oldText: "x\n", newText: "y\nz\n" }] }]);
+  });
+});
+
+describe("a coordinator's quiet turn", () => {
+  const call = (title: string, kind: ToolKind | undefined, rawInput: unknown, status: ToolStatus = "completed"): ToolCall => ({ id: "q", title, kind, status, content: [], locations: [], rawInput });
+  it("is told by the call that ended it quiet", () => {
+    expect(isQuietCall(call("Run", "execute", { command: "/Users/p/.agents/agents/bin/agents-app-control agent quiet" }))).toBe(true);
+    expect(isQuietCall(call("Run", "execute", { command: "agents quiet" }))).toBe(true);
+    expect(isQuietCall(call("Run", "execute", { command: ["agents", "app", "agent", "quiet", "--json"] }))).toBe(true);
+    expect(isQuietCall(call("mcp__agents__quiet", "other", {}))).toBe(true);
+    expect(isQuietCall(call("Run", "execute", { command: "agents-app-control agent status" }))).toBe(false);
+    expect(isQuietCall(call("Run", "execute", { command: "echo quiet" }))).toBe(false);
+    expect(isQuietCall(call("Run", "execute", { command: "agents quiet" }, "failed"))).toBe(false);
+    expect(ranQuiet({ steps: [{ type: "remark", id: "r", text: "Nothing for Peter" }, { type: "tool", id: "t", call: call("Run", "execute", { command: "agents quiet" }) }] })).toBe(true);
   });
 });

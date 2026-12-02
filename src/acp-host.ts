@@ -27,7 +27,7 @@ import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
-import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, threadUpdates } from "./app-control/conversation.js";
+import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
 import { markSessionLogInTui, sessionLogChain, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
@@ -421,10 +421,16 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!program) return;
     const woke = parseEnvelopeLine(turn.prompt);
     // Quiet unless the coordinator chose to notify in this turn (R7); a turn that ends with
-    // nothing to say never notifies.
+    // nothing to say never notifies. A turn it ended with `agents quiet` is hidden and never
+    // notifies, whatever its last message says (Kiro narrates even when told to end empty).
+    // Quiet hides only a turn a wake began: an answer to the user's own message always shows (a
+    // Kiro that answered the user and then ran `agent quiet` hid its answer, 2026-12-02).
+    const quietMarked = takeTurnQuiet(program, turn.startedAt);
+    const quiet = quietMarked && woke !== undefined && woke.from !== "user";
+    if (quietMarked && !quiet) log("the coordinator ended a turn the user's message began with agent quiet; its answer shows");
     const marked = takeTurnNotify(program, turn.startedAt);
-    const notify = marked && turn.reply.trim() ? marked : undefined;
-    if (marked && !notify) log("the coordinator marked a turn to notify that ended without an answer; it stays quiet");
+    const notify = marked && turn.reply.trim() && !quiet ? marked : undefined;
+    if (marked && !notify) log(`the coordinator marked a turn to notify that ended ${quiet ? "quiet" : "without an answer"}; it stays quiet`);
     const entry = appendThreadTurn(program, {
       startedAt: turn.startedAt.toISOString(),
       ...(options.historyAgent ? { agent: options.historyAgent } : {}),
@@ -436,6 +442,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       steps: turn.steps,
       ...(turn.reply ? { reply: turn.reply } : {}),
       ...(notify ? { notify } : {}),
+      ...(quiet ? { quiet: true } : {}),
     });
     if (notify) options.onNotify?.(notifyOptionValue(entry.id, entry.at, notify));
     // A view that loads the pane again shows the conversation, this turn in it (once seeded).
