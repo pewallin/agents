@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Parsing a command line into the command to run.
 
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
@@ -323,6 +324,16 @@ export function parseCommand(argv) {
     const { positional, params } = parseOptions(rest);
     if (positional.length === 0) fail(64, "usage", "agent notify needs the line the user reads: agent notify \"<line>\" [--why waiting|done|failed].");
     return { kind: "agent-notify", text: positional.join(" "), params };
+  }
+
+  if (command === "agent" && subcommand === "post") {
+    const { positional, params } = parseOptions(rest);
+    let text = positional.join(" ");
+    if (params.file !== undefined) {
+      try { text = fs.readFileSync(String(params.file), "utf8"); } catch { fail(2, "fileUnavailable", `Could not read ${params.file}.`); }
+    }
+    if (!text.trim()) fail(64, "usage", "agent post needs what the user reads: agent post \"<text>\" [--notify waiting|done|failed], or --file <file>.");
+    return { kind: "agent-post", text, params };
   }
 
   if (command === "agent" && subcommand === "quiet") {

@@ -22,6 +22,7 @@ import { confirmSteer, findSteered, followOffer, settleOffer, steerCodex, steerT
 import { agentStatuses, ensureSupervisor, readFileOr } from "./supervisor-control.js";
 import { isFinished, markUnresolved } from "./threads.js";
 import { appendThreadMessage } from "./conversation.js";
+import { appendEntry, recordDir } from "./record.js";
 
 // The app runs `agent send --from user` with a token of its own (AGENTS_USER_ACT) and confirms it
 // over its control socket; anything else that claims to be the user is refused.
@@ -293,8 +294,13 @@ export async function runAgentSend(command) {
 
     // The user writing to a thread answers what it asked them; to a coordinator, it is a message of
     // its conversation (conversation.ts).
-    const answeredUser = fromUser ? answerUserQuestions(program, target, new Date().toISOString()) : [];
+    const answeredUser = fromUser ? answerUserQuestions(program, target, new Date().toISOString(), raw) : [];
     if (fromUser && target.role === "coordinator") appendThreadMessage(program, { text: raw || "", via: "app" });
+    // The record (threads rework, step 2): the user's message lands before delivery, in the
+    // coordinator's record or its thread's; an answer to the open card is that card's answer.
+    if (fromUser && (target.role === "coordinator" || target.task) && !answeredUser.length) {
+      appendEntry(recordDir(program, target.role === "coordinator" ? undefined : target.task), { kind: "message", from: "user", text: raw || "", via: "app" });
+    }
     const summary = question || answeredUser.length ? `Answer from ${senderName(own)}` : late ? `Late reply from ${senderName(own)}` : `Message from ${senderName(own)}`;
     enqueueMessage(program, targetUUID, line, summary, id, { lines: fromUser, event: { kind: question ? "answer" : "message", from: senderFrom(own), thread: target.task || own.task, replyTo: question?.id || late?.id || repliesTo } });
     const queuedRecord = writeMessageRecord(program, record, "queued", `for the prompt of pane ${target.paneID}`, { reason: undefined });

@@ -10,6 +10,7 @@ import { parseCommand } from "./command.js";
 import { runMCPServer } from "./mcp.js";
 import { runAgentNotify } from "./notify.js";
 import { runAgentQuiet } from "./quiet.js";
+import { runAgentPost } from "./post.js";
 import { runAgentLanguage } from "./language.js";
 import { runAgentEdit } from "./answer-edits.js";
 import { writeFeedback } from "./feedback.js";
@@ -82,6 +83,9 @@ export async function runAppControl(argv) {
   }
   if (command.kind === "agent-notify") {
     outputResponse(await runAgentNotify(command));
+  }
+  if (command.kind === "agent-post") {
+    outputResponse(runAgentPost(command));
   }
   if (command.kind === "agent-quiet") {
     outputResponse(await runAgentQuiet(command));

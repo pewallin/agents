@@ -1,0 +1,27 @@
+// @ts-nocheck
+// agent post (`agents post`, the MCP tool post): what the user reads, short and in their language,
+// on the page of the thread or coordinator that posts it (threads rework, M2). A turn that posts
+// nothing shows only its work line. `--notify waiting|done|failed` asks the app to notify the user
+// of the post (a coordinator's choice; a thread's post notifies only through its coordinator).
+//
+// Anything the user must decide on, or that changes what they get, goes in a post, never only in a
+// report (`agents report`, for the coordinator).
+import { requestID } from "./app-socket.js";
+import { fail } from "./output.js";
+import { ownCoordinationRecord } from "./program.js";
+import { ownRecordDir } from "./own-record.js";
+import { appendEntry } from "./record.js";
+
+export const POST_NOTIFY = ["waiting", "done", "failed"];
+
+export function runAgentPost(command) {
+  const record = ownCoordinationRecord(command.params, "agent post");
+  const dir = ownRecordDir(record);
+  if (!dir) fail(2, "notInProject", "Only a project's coordinator and its threads post; this agent is neither.");
+  const text = String(command.text || "").trim();
+  if (!text) fail(64, "usage", "agent post needs what the user reads, in their language: agent post \"<text>\" [--notify waiting|done|failed].");
+  const notify = command.params.notify === undefined ? undefined : String(command.params.notify).toLowerCase();
+  if (notify !== undefined && !POST_NOTIFY.includes(notify)) fail(64, "usage", `agent post --notify is ${POST_NOTIFY.join(", ")}.`);
+  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify } : {}) });
+  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}) } };
+}

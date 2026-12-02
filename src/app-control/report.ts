@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { appendEntry, recordDir } from "./record.js";
 // agent report, status, wait and close.
 
 import path from "node:path";
@@ -39,6 +40,9 @@ export async function runAgentReport(command) {
     details = String(params.details);
   }
   const { files, previous, rendered } = writeOwnReport(record, state, line, { outputs: [].concat(params.output || []), details });
+  // The thread's record keeps each report as an entry, for the coordinator (threads rework, M2).
+  const outputs = [].concat(params.output || []).map(String);
+  appendEntry(recordDir(record.program, record.task), { kind: "report", text: details ? `${line}\n\n${details}` : line, ...(outputs.length ? { outputs } : {}) });
   // A finished task has no questions left to answer: a late answer comes as a late reply.
   if (state === "done") closeOpenQuestions(record.program, record.uuid, "the worker reported done");
   // `--ask user`, from before `agent ask --user`: the same question for the user.

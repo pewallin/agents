@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { appendEntry, recordDir } from "./record.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -123,6 +124,7 @@ export function updateTaskMeta(program, task, change) {
 export function markResolved(program, task, at = new Date().toISOString(), outcome) {
   return updateTaskMeta(program, task, meta => {
     if (meta.resolved) return meta;
+    appendEntry(recordDir(program, task), { kind: "resolved", who: outcome?.by || outcome?.who || "user", at });
     const next = { ...meta, resolved: at };
     if (outcome) next.outcome = threadOutcome(outcome, at);
     delete next.proposedClose;
@@ -145,6 +147,7 @@ export function threadOutcome({ kind, why, by, who }, at = new Date().toISOStrin
 // Open again: its outcome and any proposal to close it go with `resolved`.
 export function markUnresolved(program, task) {
   return updateTaskMeta(program, task, meta => {
+    if (meta.resolved) appendEntry(recordDir(program, task), { kind: "reopened", who: "user" });
     delete meta.resolved;
     delete meta.outcome;
     delete meta.proposedClose;

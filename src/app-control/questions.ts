@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { appendEntry, recordDir } from "./record.js";
 // Questions a worker asks and their answers.
 
 import fs from "node:fs";
@@ -81,6 +82,8 @@ export function recordUserQuestion(program, record, line) {
   const id = newMessageID();
   record.uuid = ensurePaneUUID(record);
   writeQuestion(program, { id, task: record.task, from: record.uuid, to: "user", text: line, askedAt: new Date().toISOString(), blocking: false, state: "open" });
+  // The thread's record: the one orange card (threads rework, step 2).
+  if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: line });
   return id;
 }
 
@@ -94,6 +97,7 @@ export function closeUserQuestions(program, task, reason) {
   if (!task) return;
   for (const question of (questionsByTask(program).get(task) || []).filter(item => item.state === "open" && isUserQuestion(item))) {
     writeQuestion(program, { ...question, state: "closed", closedAt: new Date().toISOString(), closedReason: reason });
+    appendEntry(recordDir(program, task), { kind: "answer", card: question.id, choice: "closed" });
   }
 }
 
@@ -145,13 +149,14 @@ export function answerQuestion(program, question, target, answer) {
 // before that is answered, and once none is open the worker's report says progress again. The
 // questions answered; none when there was nothing to answer.
 // By task, not pane: a thread reopened in a new pane answers what was asked in its old one.
-export function answerUserQuestions(program, record, userAt) {
+export function answerUserQuestions(program, record, userAt, text) {
   if (!record?.task || !userAt) return [];
   const at = new Date().toISOString();
   const answered = (questionsByTask(program).get(record.task) || [])
     .filter(question => question.state === "open" && isUserQuestion(question) && (Date.parse(question.askedAt) || 0) < userAt);
   for (const question of answered) {
     writeQuestion(program, { ...question, state: "answered", answer: { via: "user", from: "user", at } });
+    appendEntry(recordDir(program, record.task), { kind: "answer", card: question.id, ...(text ? { text } : {}) });
   }
   if (answered.length === 0) return [];
   const open = (questionsByTask(program).get(record.task) || []).some(item => item.state === "open");

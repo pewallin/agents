@@ -1,0 +1,262 @@
+// A thread's or the coordinator's record (threads rework, step 2): everything it has said and been
+// told, kept by the CLI in the project folder, the only source of truth about threads.
+//
+//   <program>/conversation.jsonl            the coordinator's record
+//   <program>/runs.jsonl                    the coordinator's subagents
+//   <program>/steps.json                    its live step list, replaced whole
+//   <program>/tasks/<task>/conversation.jsonl, runs.jsonl, steps.json   a thread's
+//
+// conversation.jsonl and runs.jsonl are only appended, one JSON line each, under <dir>/record.lock.
+// A run's line is appended again when it changes (it ended, it learned its session): the last line
+// of an id is the run as it stands.
+//
+// Entries of conversation.jsonl (kind):
+//   message   {from: "user", text, via?}                    the user's message, before delivery
+//   post      {run?, text, notify?}                         `agents post`: what the user reads
+//   report    {run?, text, outputs?}                        `agents report`: for the coordinator
+//   card      {card, ask: question|permission|resolve, text, options?, run?}   the one orange card
+//   answer    {card, text?, choice?}                        the user's answer; the card leaves
+//   turn      {run, phase: start|end, outcome?, why?}       a subagent's turn; end has its outcome
+//   edit      {post, text}                                  `agents edit`: a post changes in place
+//   resolved  {who}  /  reopened {who}                       the thread's own state
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+
+export const CONVERSATION_FILE = "conversation.jsonl";
+export const RUNS_FILE = "runs.jsonl";
+export const STEPS_FILE = "steps.json";
+
+export type TurnOutcome = "ok" | "quiet" | "interrupted" | "failed";
+export type CardKind = "question" | "permission" | "resolve";
+export type NotifyReason = "waiting" | "done" | "failed";
+
+interface EntryBase { id: string; at: string }
+
+export type RecordEntry = EntryBase & (
+  | { kind: "message"; from: "user"; text: string; via?: string }
+  | { kind: "post"; run?: string; text: string; notify?: NotifyReason }
+  | { kind: "report"; run?: string; text: string; outputs?: string[] }
+  | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string }
+  | { kind: "answer"; card: string; text?: string; choice?: string }
+  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string }
+  | { kind: "edit"; post: string; text: string }
+  | { kind: "resolved"; who: string }
+  | { kind: "reopened"; who: string }
+);
+
+export type RecordEntryInput = RecordEntry extends infer E ? E extends RecordEntry ? Omit<E, "id" | "at"> & { at?: string } : never : never;
+
+/** Why a subagent started: the user sees it on the subagents page. */
+export type RunStart = "fresh" | "continued" | "replaced";
+
+export interface RunLine {
+  id: string;
+  agent: string;
+  session?: string;
+  start: RunStart;
+  why?: string;
+  startedAt: string;
+  endedAt?: string;
+  /** The tmux window in the agents' home while it runs (never read by the app). */
+  window?: string;
+  /** The ACP view host build it runs on, for Restart on an older one. */
+  host?: string;
+}
+
+export interface StepList { steps: string[]; done: number; at: string }
+
+export type RecordState = "needs-you" | "working" | "failed" | "idle" | "resolved";
+
+/** The record's folder: a thread's under tasks/, the coordinator's the program's own. */
+export function recordDir(program: string, task?: string): string {
+  return task ? path.join(program, "tasks", task) : program;
+}
+
+function newID(prefix: string, at: Date): string {
+  return `${prefix}-${at.getTime().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+}
+
+const PREFIX: Record<RecordEntry["kind"], string> = {
+  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s",
+};
+
+/** Runs `work` holding <dir>/record.lock; a lock older than 10 s is a writer that died. */
+export function withRecordLock<T>(dir: string, work: () => T): T {
+  const lock = path.join(dir, "record.lock");
+  fs.mkdirSync(dir, { recursive: true });
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    try {
+      fs.closeSync(fs.openSync(lock, "wx"));
+      break;
+    } catch {
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) { fs.rmSync(lock, { force: true }); continue; }
+      } catch { continue; }
+      if (Date.now() > deadline) throw new Error(`${lock} is held`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+}
+
+function readLines<T>(file: string): T[] {
+  let text = "";
+  try { text = fs.readFileSync(file, "utf8"); } catch { return []; }
+  const lines: T[] = [];
+  for (const raw of text.split("\n")) {
+    if (!raw.trim()) continue;
+    try { lines.push(JSON.parse(raw) as T); } catch { /* a torn line */ }
+  }
+  return lines;
+}
+
+/** Appends one entry and answers it with its id and time. */
+export function appendEntry(dir: string, input: RecordEntryInput, now = new Date()): RecordEntry {
+  const at = input.at ?? now.toISOString();
+  const entry = { ...input, id: newID(PREFIX[input.kind], now), at } as RecordEntry;
+  if ("text" in entry && typeof entry.text === "string") (entry as { text: string }).text = entry.text.replace(/\r\n?/g, "\n").trim();
+  withRecordLock(dir, () => fs.appendFileSync(path.join(dir, CONVERSATION_FILE), `${JSON.stringify(entry)}\n`, { mode: 0o600 }));
+  return entry;
+}
+
+/** The record, entries after `after` (an id) only. */
+export function readRecord(dir: string, options: { after?: string } = {}): RecordEntry[] {
+  const entries = readLines<RecordEntry>(path.join(dir, CONVERSATION_FILE)).filter((entry) => entry && typeof entry.id === "string" && typeof entry.kind === "string");
+  if (!options.after) return entries;
+  const from = entries.findIndex((entry) => entry.id === options.after);
+  return from < 0 ? entries : entries.slice(from + 1);
+}
+
+/** Posts as the user reads them: an edited post has its new text and `edited`. */
+export function shownPosts(entries: RecordEntry[]): Array<Extract<RecordEntry, { kind: "post" }> & { edited?: string }> {
+  const edits = new Map<string, Extract<RecordEntry, { kind: "edit" }>>();
+  for (const entry of entries) if (entry.kind === "edit") edits.set(entry.post, entry);
+  return entries.flatMap((entry) => {
+    if (entry.kind !== "post") return [];
+    const edit = edits.get(entry.id);
+    return [edit ? { ...entry, text: edit.text, edited: edit.at } : entry];
+  });
+}
+
+/** The card that waits on the user, if any: the latest card no answer took. */
+export function openCard(entries: RecordEntry[]): Extract<RecordEntry, { kind: "card" }> | undefined {
+  const answered = new Set(entries.flatMap((entry) => (entry.kind === "answer" ? [entry.card] : [])));
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (entry.kind === "card" && !answered.has(entry.card)) return entry;
+  }
+  return undefined;
+}
+
+/**
+ * Where a thread stands, from its record alone; whether a subagent runs is never an input.
+ * Resolved: the last of resolved/reopened is resolved. Needs you: an open card. Working: a turn
+ * started and not ended, or a message of the user's no turn has started on since. Failed: the last
+ * turn ended failed or interrupted and nothing came after. Idle: anything else.
+ */
+export function recordState(entries: RecordEntry[]): RecordState {
+  const lastResolve = [...entries].reverse().find((entry) => entry.kind === "resolved" || entry.kind === "reopened");
+  if (lastResolve?.kind === "resolved") return "resolved";
+  if (openCard(entries)) return "needs-you";
+  const open = new Set<string>();
+  let lastTurn: Extract<RecordEntry, { kind: "turn" }> | undefined;
+  let lastTurnIndex = -1;
+  let lastMessageIndex = -1;
+  let lastStartIndex = -1;
+  entries.forEach((entry, index) => {
+    if (entry.kind === "turn") {
+      if (entry.phase === "start") { open.add(entry.run); lastStartIndex = index; } else open.delete(entry.run);
+      lastTurn = entry;
+      lastTurnIndex = index;
+    } else if (entry.kind === "message") {
+      lastMessageIndex = index;
+    }
+  });
+  if (open.size > 0) return "working";
+  if (lastMessageIndex > lastStartIndex) return "working";
+  if (lastTurn?.phase === "end" && (lastTurn.outcome === "failed" || lastTurn.outcome === "interrupted")) {
+    const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit");
+    if (!after) return "failed";
+  }
+  return "idle";
+}
+
+function firstSentence(text: string, limit = 160): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  const end = line.search(/[.!?](\s|$)/);
+  const sentence = end > 0 ? line.slice(0, end + 1) : line;
+  return sentence.length > limit ? `${sentence.slice(0, limit - 1)}…` : sentence;
+}
+
+/** A row's one line: the open question while it waits on the user, else the first sentence of the
+ *  last post, else the brief's first line. */
+export function rowLine(entries: RecordEntry[], brief?: string): string | undefined {
+  const card = openCard(entries);
+  if (card) return firstSentence(card.text);
+  const post = shownPosts(entries).at(-1);
+  if (post) return firstSentence(post.text);
+  const first = brief?.split("\n").map((line) => line.replace(/^#+\s*/, "").trim()).find(Boolean);
+  return first ? firstSentence(first) : undefined;
+}
+
+/** Why the last turn failed, for the failure box and the row: the end's `why`. */
+export function failure(entries: RecordEntry[]): { outcome: TurnOutcome; why?: string; at: string } | undefined {
+  if (recordState(entries) !== "failed") return undefined;
+  const end = [...entries].reverse().find((entry): entry is Extract<RecordEntry, { kind: "turn" }> => entry.kind === "turn" && entry.phase === "end");
+  return end ? { outcome: end.outcome ?? "failed", ...(end.why ? { why: end.why } : {}), at: end.at } : undefined;
+}
+
+// ---------------------------------------------------------------- runs
+
+export function appendRun(dir: string, run: RunLine): RunLine {
+  withRecordLock(dir, () => fs.appendFileSync(path.join(dir, RUNS_FILE), `${JSON.stringify(run)}\n`, { mode: 0o600 }));
+  return run;
+}
+
+export function newRunID(now = new Date()): string {
+  return newID("run", now);
+}
+
+/** Every subagent as it stands, newest first: the last line of each id wins. */
+export function readRuns(dir: string): RunLine[] {
+  const byID = new Map<string, RunLine>();
+  for (const line of readLines<RunLine>(path.join(dir, RUNS_FILE))) {
+    if (line && typeof line.id === "string") byID.set(line.id, { ...byID.get(line.id), ...line });
+  }
+  return [...byID.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+}
+
+/** Records a change to a run (it ended, it has its session now). */
+export function updateRun(dir: string, id: string, change: Partial<RunLine>): RunLine | undefined {
+  const current = readRuns(dir).find((run) => run.id === id);
+  if (!current) return undefined;
+  return appendRun(dir, { ...current, ...change, id });
+}
+
+// ---------------------------------------------------------------- steps
+
+export function writeSteps(dir: string, steps: string[], done: number, now = new Date()): StepList | undefined {
+  const file = path.join(dir, STEPS_FILE);
+  fs.mkdirSync(dir, { recursive: true });
+  if (steps.length === 0) { fs.rmSync(file, { force: true }); return undefined; }
+  const value: StepList = { steps, done: Math.max(0, Math.min(steps.length, Math.round(done))), at: now.toISOString() };
+  const temporary = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  fs.renameSync(temporary, file);
+  return value;
+}
+
+export function readSteps(dir: string): StepList | undefined {
+  try {
+    const value = JSON.parse(fs.readFileSync(path.join(dir, STEPS_FILE), "utf8")) as StepList;
+    return Array.isArray(value.steps) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}

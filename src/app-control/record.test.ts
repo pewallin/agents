@@ -1,0 +1,89 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { appendEntry, appendRun, failure, newRunID, openCard, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, shownPosts, updateRun, writeSteps } from "./record.js";
+
+let program: string;
+beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "record-")); });
+afterEach(() => { fs.rmSync(program, { recursive: true, force: true }); });
+
+describe("a thread's record", () => {
+  it("keeps entries in order, reads after an id, and leaves no lock", () => {
+    const dir = recordDir(program, "wi-03");
+    const message = appendEntry(dir, { kind: "message", from: "user", text: "  Bygg det\r\nnu ", via: "page" });
+    const post = appendEntry(dir, { kind: "post", run: "run-1", text: "Jag börjar." });
+    expect(readRecord(dir).map((entry) => entry.kind)).toEqual(["message", "post"]);
+    expect(readRecord(dir)[0]).toMatchObject({ from: "user", text: "Bygg det\nnu" });
+    expect(readRecord(dir, { after: message.id })).toEqual([post]);
+    expect(fs.existsSync(path.join(dir, "record.lock"))).toBe(false);
+    expect(dir).toBe(path.join(program, "tasks", "wi-03"));
+    expect(recordDir(program)).toBe(program);
+  });
+
+  it("shows an edited post with its new text", () => {
+    const dir = recordDir(program, "a");
+    const post = appendEntry(dir, { kind: "post", text: "Fel." });
+    appendEntry(dir, { kind: "edit", post: post.id, text: "Rätt." });
+    expect(shownPosts(readRecord(dir))).toEqual([expect.objectContaining({ id: post.id, text: "Rätt.", edited: expect.any(String) })]);
+  });
+
+  it("knows its state from the record alone", () => {
+    const dir = recordDir(program, "a");
+    const state = () => recordState(readRecord(dir));
+    expect(state()).toBe("idle");
+    appendEntry(dir, { kind: "message", from: "user", text: "Gör det" });
+    expect(state()).toBe("working");
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+    expect(state()).toBe("working");
+    appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Vilken databas? Postgres eller SQLite." });
+    expect(state()).toBe("needs-you");
+    expect(rowLine(readRecord(dir))).toBe("Vilken databas?");
+    appendEntry(dir, { kind: "answer", card: "q1", text: "Postgres" });
+    expect(openCard(readRecord(dir))).toBeUndefined();
+    expect(state()).toBe("working");
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok" });
+    expect(state()).toBe("idle");
+    appendEntry(dir, { kind: "message", from: "user", text: "Och testerna?" });
+    appendEntry(dir, { kind: "turn", run: "r2", phase: "start" });
+    appendEntry(dir, { kind: "turn", run: "r2", phase: "end", outcome: "interrupted", why: "Claude avslutades" });
+    expect(state()).toBe("failed");
+    expect(failure(readRecord(dir))).toMatchObject({ outcome: "interrupted", why: "Claude avslutades" });
+    // A report changes nothing the user sees; anything else after the failure does.
+    appendEntry(dir, { kind: "report", text: "state: half done" });
+    expect(state()).toBe("failed");
+    appendEntry(dir, { kind: "post", text: "Jag fortsätter." });
+    expect(state()).toBe("idle");
+    appendEntry(dir, { kind: "resolved", who: "user" });
+    expect(state()).toBe("resolved");
+    appendEntry(dir, { kind: "reopened", who: "user" });
+    expect(state()).toBe("idle");
+  });
+
+  it("names a row by its last post, else its brief", () => {
+    const dir = recordDir(program, "a");
+    expect(rowLine(readRecord(dir), "# Goal\n\nBuild the parser")).toBe("Goal");
+    appendEntry(dir, { kind: "post", text: "Parsern är klar. PR:en är uppe." });
+    expect(rowLine(readRecord(dir), "# Goal")).toBe("Parsern är klar.");
+  });
+});
+
+describe("a thread's subagents and steps", () => {
+  it("keeps each run as it stands, newest first", () => {
+    const dir = recordDir(program, "a");
+    const first = appendRun(dir, { id: newRunID(new Date("2026-12-02T10:00:00Z")), agent: "kiro", start: "fresh", startedAt: "2026-12-02T10:00:00.000Z" });
+    appendRun(dir, { id: "run-2", agent: "claude", start: "replaced", why: "stopped responding", startedAt: "2026-12-02T11:00:00.000Z" });
+    updateRun(dir, first.id, { endedAt: "2026-12-02T10:30:00.000Z", session: "s1" });
+    const runs = readRuns(dir);
+    expect(runs.map((run) => run.id)).toEqual(["run-2", first.id]);
+    expect(runs[1]).toMatchObject({ agent: "kiro", session: "s1", endedAt: "2026-12-02T10:30:00.000Z" });
+  });
+
+  it("replaces the step list whole, and an empty list removes it", () => {
+    const dir = recordDir(program, "a");
+    writeSteps(dir, ["Läs", "Bygg", "Testa"], 5);
+    expect(readSteps(dir)).toMatchObject({ steps: ["Läs", "Bygg", "Testa"], done: 3 });
+    writeSteps(dir, [], 0);
+    expect(readSteps(dir)).toBeUndefined();
+  });
+});

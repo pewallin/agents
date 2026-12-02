@@ -6,6 +6,7 @@ import { requestID } from "./app-socket.js";
 import { fail } from "./output.js";
 import { ownCoordinationRecord } from "./program.js";
 import { threadPlan } from "./threads.js";
+import { recordDir, writeSteps } from "./record.js";
 import { stepsFromList, threadStepsPath, writePlanFile } from "../acp-plan.js";
 
 /** How many of the steps are done: a whole number, at most all of them. */
@@ -23,5 +24,6 @@ export function runAgentSteps(command) {
   const texts = command.params.clear ? [] : command.steps;
   const steps = stepsFromList(texts, stepsDone(command.params.clear ? undefined : command.params.done, texts.length));
   writePlanFile(threadStepsPath(record.program, record.task), steps);
+  writeSteps(recordDir(record.program, record.task), steps.map(({ text }) => text), steps.filter(({ status }) => status === "completed").length);
   return { id: requestID("cli"), ok: true, result: { task: record.task, steps: steps.map(({ text, status }) => ({ text, status })) } };
 }
