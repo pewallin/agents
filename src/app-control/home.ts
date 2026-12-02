@@ -23,6 +23,11 @@ export function homeSessionName(program) {
   return `${programName(program).replace(/[.:]/g, "-")} · agents`;
 }
 
+/** Whether a pane lives in an agents' home (its session is hidden). */
+export function inHome(paneID) {
+  return runTMux(["display-message", "-p", "-t", paneID, `#{${HIDDEN_OPTION}}`]) === "1";
+}
+
 /** Makes the home on first need; answers its name. */
 export function ensureHome(program) {
   const name = homeSessionName(program);

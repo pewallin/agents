@@ -18,6 +18,8 @@ import { recordStartFailure, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry, readRecord, recordDir, shownPosts } from "./record.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
+import { ensureSharedCLI, sharedCLIPath, workerGuidePath } from "./briefs.js";
+import { protocolFile } from "./coordinator.js";
 
 /** How many of the record's latest entries a fresh subagent is given. */
 export const FRESH_ENTRIES = 20;
@@ -43,7 +45,9 @@ export function freshPrompt(program, task) {
   const brief = task ? path.join(dir, "brief.md") : undefined;
   const memory = path.join(program, "MEMORY.md");
   return [
-    task ? `ROLE: worker. You work on thread "${task}" of the project in ${program}.` : `ROLE: coordinator of the project in ${program}.`,
+    task
+      ? `ROLE: worker. You work on thread "${task}" of the project in ${program}. Read ${workerGuidePath(program)} once: how workers work here. Run the CLI as ${sharedCLIPath()}.`
+      : `ROLE: coordinator of the project in ${program}. Your protocol: ${protocolFile() || "the agents-coordinator skill's coordinator.md"}; read it first. Run the CLI as ${sharedCLIPath()}.`,
     brief && fs.existsSync(brief) ? `Your brief: ${brief}. Read it first.` : undefined,
     fs.existsSync(memory) ? `The project's memory: ${memory}.` : undefined,
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",
@@ -55,6 +59,7 @@ export function freshPrompt(program, task) {
 export function deliverToRecord(program, task, text, { via = "app", start = startSubagent, supervise = ensureSupervisor } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
+  ensureSharedCLI();
   const message = appendEntry(dir, { kind: "message", from: "user", text, via });
   let running = runningSubagent(program, task);
   let started;

@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { inHome, startSubagent } from "./home.js";
+import { freshPrompt } from "./record-send.js";
 // agent spawn.
 
 import fs from "node:fs";
@@ -11,7 +13,8 @@ import { inheritCoordinatorBackground } from "./coordinator.js";
 import { paneApprovals, withApprovals } from "./approvals.js";
 import { agentLaunch, agentNameFromLaunchCommand, agentProfile, assertOK, buildNewAgentArgv, controlHasArgument, normalizeAgentName, renderLaunchCommand } from "./launch.js";
 import { fail, setFailureContext, usage } from "./output.js";
-import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, setPaneOption, tmuxPaneOption } from "./panes.js";
+import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, setPaneOption, tmuxPaneOption } from "./panes.js";
+import { enqueueMessage } from "./messages.js";
 import { createPaneThroughApp, waitForExecutableShell, waitForPaneAddressable } from "./placement.js";
 import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, notifyApp, readJSON, resolveCoordinatorProgram, taskPaths, uniqueTaskName, waitForPaneUUID, workspaceWindowID } from "./program.js";
 import { respawnMarker } from "./promote.js";
@@ -180,6 +183,18 @@ export async function runAgentSpawn(command, currentSocketPath) {
     if (!parentRecord.role) setPaneOption(localPaneRef(parentRecord.paneID), "@agents_role", "coordinator");
     if (!respawn) writeBrief(program, task, command.prompt, parentRecord, language);
     writeTaskMeta(program, task, { launchCommand, cwd, parentUUID, ...(sub ? { parentTask: sub.parentTask } : {}), ...(explicitModel ? { model: explicitModel } : {}), ...(title ? { title } : {}) });
+    // A coordinator that runs in the agents' home starts its threads there too, without the app
+    // (threads rework, step 2, M3/M4): nothing appears on screen.
+    if (!respawn && !params["dry-run"] && inHome(parentRecord.paneID)) {
+      releaseSpawnLock();
+      const started = startSubagent(program, task, { command: launchCommand, agent: launchAgent, start: "fresh", why: "its coordinator started it" });
+      setPaneOption(localPaneRef(started.pane), "@agents_parent", parentUUID);
+      if (title) setPaneOption(localPaneRef(started.pane), "@agents_title", title);
+      const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+      enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task } });
+      ensureSupervisor(program);
+      return { id: requestID("cli"), ok: true, result: { task, program, title, home: started.home, run: started.run, placement: "home" } };
+    }
   }
   const markWorker = newPane => {
     if (!task) return;
