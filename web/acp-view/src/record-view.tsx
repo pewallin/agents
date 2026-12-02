@@ -4,6 +4,7 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
+import { useCoordination } from "./coordination";
 import { failureText, pageItems, subagentsLabel, useRecordPage, working, type PageItem, type RecordPageData } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
@@ -195,6 +196,18 @@ export function RecordApp({ threads }: { threads?: number }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [busy]);
+  // A post that names a task shows that thread's chip, by its title, as the view's own pages do.
+  useEffect(() => {
+    if (!data) return;
+    useCoordination.setState({
+      programName: data.project,
+      threads: (data.threads ?? []).map((thread) => ({ task: thread.task, title: thread.title })),
+    });
+  }, [data?.project, data?.threads]);
+  // The pane's tab is named after the page: the thread's title, or the project's.
+  useEffect(() => {
+    if (data) document.title = data.task ? data.title ?? data.task : data.project;
+  }, [data?.task, data?.title, data?.project]);
   // The page opens at once from what the app has: blank only until its first record arrives.
   if (!data) return <div className="view record-page" />;
   return (

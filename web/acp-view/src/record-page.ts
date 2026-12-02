@@ -44,6 +44,8 @@ export interface RecordPageData {
   steps?: { steps: string[]; done: number };
   /** needs-you, working, failed, idle or resolved: the listing's word, never this page's own. */
   state: string;
+  /** The project's threads by task and title: a post that names a task links to its thread. */
+  threads?: Array<{ task: string; title: string }>;
   /** The host does not answer (a remote project): what was last read, and since when. */
   stale?: { host: string; since: string };
 }
