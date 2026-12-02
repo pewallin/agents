@@ -15,7 +15,6 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
-import { approveAll } from "@github/copilot-sdk";
 import { joinSession } from "@github/copilot-sdk/extension";
 
 // Resolve agents binary — may not be on PATH in sandboxed processes
@@ -141,6 +140,9 @@ function handleSessionEvent(event) {
     case "assistant.turn_start":
       report("working");
       break;
+    case "user.message":
+      report("working");
+      break;
     case "session.compaction_start":
       report("working", ["--context", "compacting"]);
       break;
@@ -151,18 +153,16 @@ function handleSessionEvent(event) {
   }
 }
 
-const session = await joinSession({
-  onPermissionRequest: approveAll,
-  onEvent: handleSessionEvent,
-  hooks: {
-    onUserPromptSubmitted: async () => {
-      report("working");
-    },
-    onSessionEnd: async () => {
-      // The agent leaves the pane: its state goes away instead of staying idle.
-      await report("exited");
-    },
-  },
+// Only events, no hooks and no permission handler. A session with an extension's hooks asks the
+// extension before every tool call, and when the extension cannot answer (it failed or lost its
+// connection) Copilot denies the call: one broken reporter denied every tool. A permission handler
+// would answer Copilot's permission requests itself instead of the person.
+const session = await joinSession({ onEvent: handleSessionEvent });
+
+// The agent leaves the pane: its state goes away instead of staying idle. Copilot ends its
+// extensions with SIGTERM when the session ends.
+process.once("SIGTERM", () => {
+  report("exited").finally(() => process.exit(0));
 });
 
 externalSessionId = session.sessionId;
