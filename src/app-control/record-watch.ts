@@ -94,3 +94,15 @@ export async function runWatch(program: string, options: { entries?: boolean; on
     emit();
   }
 }
+
+/** A project's threads from their records alone (`agents threads --program`): state, row line,
+ *  title and when it last changed, newest activity first within each state. No pane fields. */
+export function recordThreads(program: string): Array<{ task: string; title?: string; state: string; line?: string; at?: string }> {
+  return records(program).filter((record) => record.name !== "coordinator").map(({ name, dir }) => {
+    const entries = readRecord(dir);
+    const line = rowLine(entries, briefOf(dir));
+    const title = titleOf(dir);
+    const at = entries.at(-1)?.at;
+    return { task: name, ...(title ? { title } : {}), state: recordState(entries), ...(line ? { line } : {}), ...(at ? { at } : {}) };
+  });
+}

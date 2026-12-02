@@ -824,9 +824,15 @@ program
   .command("threads")
   .description("List the coordinator threads of a folder's programs")
   .option("--cwd <path>", "Folder whose programs to list (defaults to the current directory)")
+  .option("--program <dir>", "One project's threads from their records alone (state, row line, title)")
   .option("--repair", "Search transcripts again for the sessions of each thread")
   .option("--json", "Output as JSON")
   .action(async (opts) => {
+    if (opts.program) {
+      const { recordThreads } = await import("./app-control/record-watch.js");
+      console.log(JSON.stringify({ program: opts.program, threads: recordThreads(opts.program) }, null, 2));
+      return;
+    }
     const threads = await import("./app-control/threads.js");
     const cwd = opts.cwd || process.cwd();
     if (opts.repair) {
