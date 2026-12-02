@@ -7,7 +7,7 @@ import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 
 /** working, waits (for you), idle, dead (its session is, and it is not finished), watches (it
  *  waits on a watch or reminder of its own), or resolved (folded at the foot). */
-export type RowMark = "working" | "waits" | "idle" | "dead" | "watches" | "resolved";
+export type RowMark = "working" | "waits" | "idle" | "dead" | "watches" | "resolved" | "failed";
 
 export interface ThreadRow {
   task: string;
@@ -66,6 +66,18 @@ export function waitsLine(waits: { text?: string; until?: string }): string {
 
 /** The open rows in the order the app gives them (the order they started, so a row never
  *  moves), and the resolved ones apart. */
+/** Threads in sections (threads rework, D2): Needs you (only while there is one; a failed thread
+ *  is there too, its mark red), Working, Idle. A row keeps its place in the listing's order and
+ *  moves section only when its state changes, never by age. */
+export function threadSections(threads: ThreadRow[]): Array<{ name: string; rows: ThreadRow[] }> {
+  const of = (marks: RowMark[]) => threads.filter((row) => marks.includes(row.mark));
+  return [
+    { name: "Needs you", rows: of(["waits", "failed"]) },
+    { name: "Working", rows: of(["working"]) },
+    { name: "Idle", rows: of(["idle", "watches", "dead"]) },
+  ].filter((section) => section.rows.length > 0);
+}
+
 export function splitRows(threads: ThreadRow[]): { open: ThreadRow[]; resolved: ThreadRow[] } {
   return { open: threads.filter((row) => row.mark !== "resolved"), resolved: threads.filter((row) => row.mark === "resolved") };
 }

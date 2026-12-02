@@ -38,7 +38,7 @@ import { contextPercent, usageText, usageTitle, type SessionUsage } from "./usag
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
-import { type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, useThreadsList } from "./threads-list";
+import { type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
 import { editFor, followAnswerEdits, followOwnThread, PAGE_OPTIONS, proposalKey, showsEdits, shownProposal, useAnswerEdits, useOwnThread, workLine, type AnswerEdit, type OwnThread } from "./thread-page";
 import "./view.css";
 
@@ -3241,6 +3241,8 @@ const threadsOf = location.pathname === "/threads"
 /** A row's mark: Working spins, Waits for you is orange, Idle shows nothing (States and marks). */
 function RowMarkView({ mark }: { mark: RowMark }) {
   if (mark === "idle") return <span className="thread-mark idle" aria-label="Idle" />;
+  // Failed (threads rework, D8): the last turn failed or stopped unexpectedly, in red.
+  if (mark === "failed") return <span className="thread-mark failed" aria-label="Failed"><svg className="wk-mark failed" viewBox="0 0 10 10" role="img" aria-label="Failed"><circle cx="5" cy="5" r="4.2" fill="currentColor" /></svg></span>;
   const state = mark === "waits" ? "needs-you" : mark;
   return <span className={`thread-mark ${state}`}><StateMark state={state} /></span>;
 }
@@ -3329,7 +3331,12 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
       </div>
       <div className="scroll"><div className="col">
       {open.length === 0 && resolved.length === 0 && <p className="threads-empty">Threads your coordinator starts show here.</p>}
-      {open.length > 0 && <section className="thread-group">{open.map(row)}</section>}
+      {threadSections(open).map((section) => (
+        <section className="thread-group" key={section.name} aria-label={section.name}>
+          <h3 className="thread-section">{section.name}</h3>
+          {section.rows.map(row)}
+        </section>
+      ))}
       {resolved.length > 0 && (
         <section className="thread-group">
           <button type="button" className="thread-fold" aria-expanded={showsResolved} onClick={() => setShowsResolved(!showsResolved)}>

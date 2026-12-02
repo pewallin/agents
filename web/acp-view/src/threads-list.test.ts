@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rowsFromListing, shortAge, splitRows } from "./threads-list";
+import { rowsFromListing, shortAge, splitRows, threadSections, type RowMark, type ThreadRow } from "./threads-list";
 
 describe("the Threads tab's rows", () => {
   it("reads the host's listing in the rows' words when the app does not feed the page", () => {
@@ -27,5 +27,14 @@ describe("the Threads tab's rows", () => {
     expect(shortAge("2026-11-28T09:00:00Z", now)).toBe("3h");
     expect(shortAge("2026-11-26T12:00:00Z", now)).toBe("2d");
     expect(shortAge(undefined, now)).toBe("");
+  });
+});
+
+describe("Threads in sections", () => {
+  it("puts waiting and failed threads under Needs you, then Working and Idle, keeping the listing's order", () => {
+    const row = (task: string, mark: RowMark): ThreadRow => ({ task, title: task, mark });
+    expect(threadSections([row("a", "idle"), row("b", "working"), row("c", "failed"), row("d", "waits"), row("e", "idle")]).map((section) => [section.name, section.rows.map((r) => r.task)]))
+      .toEqual([["Needs you", ["c", "d"]], ["Working", ["b"]], ["Idle", ["a", "e"]]]);
+    expect(threadSections([row("a", "idle")]).map((section) => section.name)).toEqual(["Idle"]);
   });
 });
