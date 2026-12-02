@@ -94,6 +94,8 @@ export async function runRecordSend(args) {
   const program = flag("program");
   const from = flag("from");
   const json = words.includes("--json") ? (words.splice(words.indexOf("--json"), 1), true) : false;
+  // ⌥⏎ (a steer) is queued like ⏎ until steering through the home lands (the CLI's steer path).
+  if (words.includes("--steer")) words.splice(words.indexOf("--steer"), 1);
   if (from !== "user") fail(64, "usage", "agents send takes --from user: the user's message, from the app.");
   // Only the app sends as the user (AGENTS_USER_ACT, checked over its socket).
   await requireUserAct();
