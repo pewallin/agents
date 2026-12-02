@@ -91,6 +91,13 @@ if (firstArg === "thread" && args[1] === "edit") {
 }
 // A coordinator ends its turn without a word to the user (`agents quiet`), and sets the project's
 // language (`agents program language <name>`): app-control/quiet.ts, language.ts.
+// The user's message to a thread or the coordinator, through its record (threads rework, step 2).
+if (firstArg === "send" && args.includes("--from")) {
+  const { runRecordSend } = await import("./app-control/record-send.js");
+  const { outputResponse } = await import("./app-control/output.js");
+  outputResponse(await runRecordSend(args.slice(1)));
+  process.exit(0);
+}
 if (firstArg === "post") {
   await (await import("./app-control/main.js")).runAppControl(["agent", "post", ...args.slice(1)]);
   process.exit(0);

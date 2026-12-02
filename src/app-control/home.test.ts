@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEndedWindows, ensureHome, homeSessionName, restSubagent, runningSubagent, startSubagent } from "./home.js";
-import { readRuns, recordDir } from "./record.js";
+import { readRecord, readRuns, recordDir } from "./record.js";
+import { deliverToRecord, freshPrompt } from "./record-send.js";
 
 let root: string;
 let program: string;
@@ -48,6 +49,30 @@ describe("the agents' home", () => {
     expect(restSubagent(program, "wi-03")).toBe(true);
     expect(runningSubagent(program, "wi-03")).toBeUndefined();
     expect(readRuns(recordDir(program, "wi-03"))[0].endedAt).toEqual(expect.any(String));
+  });
+
+  it("delivers the user's message to a thread: starts its subagent in the home, then queues to it", () => {
+    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ launchCommand: "cat" }));
+    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "brief.md"), "# Task\n\n## Brief\n\nBuild it.\n");
+    const supervised: string[] = [];
+    const first = deliverToRecord(program, "wi-03", "Bygg det", { supervise: (dir: string) => supervised.push(dir) });
+    expect(first).toMatchObject({ delivered: true, started: true });
+    expect(readRecord(recordDir(program, "wi-03"))[0]).toMatchObject({ kind: "message", from: "user", text: "Bygg det" });
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "wi-03")!.pane, "@agents_uuid");
+    const queued = fs.readdirSync(path.join(program, ".queue", uuid)).filter((name) => name.endsWith(".txt"));
+    expect(queued).toHaveLength(2);
+    const second = deliverToRecord(program, "wi-03", "Och testerna", { supervise: (dir: string) => supervised.push(dir) });
+    expect(second).toMatchObject({ delivered: true, started: false, run: first.run });
+    expect(supervised).toEqual([program, program]);
+    expect(freshPrompt(program, "wi-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
+  });
+
+  it("says a start that failed in the record", () => {
+    fs.mkdirSync(recordDir(program, "x"), { recursive: true });
+    const result = deliverToRecord(program, "x", "Hej", { start: () => { throw new Error("Copilot is not signed in"); }, supervise: () => undefined });
+    expect(result).toMatchObject({ delivered: false, failed: true });
+    expect(readRecord(recordDir(program, "x")).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "failed", why: "Copilot is not signed in" });
   });
 
   it("keeps an ended window until nobody has it linked, then closes it", () => {
