@@ -10,7 +10,7 @@ import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type Comp
 import { withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
-import { RecordApp } from "./record-view";
+import { RecordApp, SubagentsApp } from "./record-view";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll } from "./acp-connection";
@@ -3226,6 +3226,8 @@ const outputId = decodeURIComponent(location.pathname.match(/^\/output\/([^/]+)/
 const COORDINATOR_HREF = "agents-coordinator:";
 /** A page drawn from a record (?page=record): the app gives it its record. */
 const recordPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "record";
+/** A record's subagents (?page=subagents): the app gives it the record too. */
+const subagentsPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "subagents";
 const NOTES_HREF = "agents-notes:";
 
 /** A coordinator's threads (/threads?program=&from=). */
@@ -3562,6 +3564,7 @@ function App() {
   if (specimenFrame !== null) return <SpecimenPage />;
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
   if (recordPage) return <RecordApp />;
+  if (subagentsPage) return <SubagentsApp />;
   if (!token) return <Notice>The page needs the pane's token. Open it from Agents Next.</Notice>;
   if (reviewId) return <ReviewPage id={reviewId} />;
   if (beadId) return <BeadPage id={beadId} />;

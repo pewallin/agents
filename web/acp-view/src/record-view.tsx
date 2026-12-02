@@ -208,3 +208,47 @@ export function RecordApp({ threads }: { threads?: number }) {
     </div>
   );
 }
+
+function since(at: string, end?: string): string {
+  const from = new Date(at);
+  if (Number.isNaN(from.getTime())) return "";
+  const until = end ? new Date(end) : null;
+  const day = from.toLocaleDateString([], { month: "short", day: "numeric" });
+  return `${day} ${clock(at)}${until ? `–${clock(end!)}` : ""}`;
+}
+
+/** "Subagents · <title>" (threads rework, step 4): every subagent of the thread or coordinator,
+ *  newest first: its agent, running in green while live, why it started, and when. */
+export function SubagentsApp() {
+  const data = useRecordPage((state) => state.data);
+  if (!data) return <div className="view record-page" />;
+  const runs = [...data.runs].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  const why = (run: RecordPageData["runs"][number]) =>
+    run.start === "replaced" ? `Replaced${run.why ? `: ${run.why}` : ""}` : run.start === "continued" ? "Continued from the one before" : run.why ? `Fresh: ${run.why}` : "Fresh";
+  return (
+    <div className="view record-page subagents-page" data-acp-ready="true">
+      <div className="main">
+        <div className="crumb-bar record-top">
+          <nav className="crumb" aria-label="Subagents">
+            {data.task
+              ? <a className="crumb-link" href={`agents-thread:${encodeURIComponent(data.task)}`}>{data.title ?? data.task}</a>
+              : <a className="crumb-link" href="agents-coordinator:">{data.project}</a>}
+            <span className="crumb-sep" aria-hidden="true">›</span>
+            <span className="crumb-here">Subagents</span>
+          </nav>
+        </div>
+        <div className="scroll-wrap"><div className="scroll"><div className="col">
+          {runs.length === 0 && <p className="threads-empty">No subagent has worked here yet. One starts when you write.</p>}
+          {runs.map((run) => (
+            <div key={run.id} className="subagent-row">
+              <span className="subagent-agent">{run.agent.charAt(0).toUpperCase() + run.agent.slice(1)}</span>
+              {!run.endedAt && <span className="subagent-running">running</span>}
+              <span className="subagent-why">{why(run)}</span>
+              <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
+            </div>
+          ))}
+        </div></div></div>
+      </div>
+    </div>
+  );
+}

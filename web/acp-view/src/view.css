@@ -995,3 +995,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-page .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .thread-section { margin: 10px 0 2px; font-size: calc(var(--fs) - 1.5px); font-weight: 500; color: var(--dim); }
 .thread-mark.failed { color: var(--red); }
+.subagent-row { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hair); }
+.subagent-agent { font-weight: 500; color: var(--fg); }
+.subagent-running { color: var(--green, #3fb950); font-size: calc(var(--fs) - 1.5px); }
+.subagent-why { flex: 1; min-width: 0; color: var(--fg2); }
+.subagent-when { color: var(--dim); font-size: calc(var(--fs) - 1.5px); font-variant-numeric: tabular-nums; }
