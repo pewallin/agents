@@ -26,6 +26,24 @@ import { runAgentRemind, runAgentWatch } from "./watch.js";
 
 export async function runAppControl(argv) {
   setCommandArgv(argv);
+  // The record's commands the app runs for the user (threads rework, step 3), through the same
+  // launcher as every app-control command: `send <task> --from user --program`, `resolve <task> --program`.
+  if (argv[0] === "send" && argv.includes("--from")) {
+    const { runRecordSend } = await import("./record-send.js");
+    outputResponse(await runRecordSend(argv.slice(1)));
+    return;
+  }
+  if (argv[0] === "watch" && argv.includes("--program")) {
+    const { runWatch } = await import("./record-watch.js");
+    const at = argv.indexOf("--program");
+    await runWatch(argv[at + 1], { entries: argv.includes("--entries"), once: argv.includes("--once") });
+    return;
+  }
+  if (argv[0] === "resolve" && argv.includes("--program")) {
+    const { runRecordResolve } = await import("./record-send.js");
+    outputResponse(await runRecordResolve(argv.slice(1)));
+    return;
+  }
   const command = parseCommand(argv);
   const currentSocketPath = socketPath();
   if (command.kind === "help") {

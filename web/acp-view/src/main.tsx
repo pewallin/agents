@@ -3228,6 +3228,8 @@ const COORDINATOR_HREF = "agents-coordinator:";
 const recordPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "record";
 /** A record's subagents (?page=subagents): the app gives it the record too. */
 const subagentsPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "subagents";
+const threadsPageProgram = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "threads"
+  ? new URLSearchParams(location.search).get("program") : null;
 const NOTES_HREF = "agents-notes:";
 
 /** A coordinator's threads (/threads?program=&from=). */
@@ -3565,6 +3567,8 @@ function App() {
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
   if (recordPage) return <RecordApp />;
   if (subagentsPage) return <SubagentsApp />;
+  // A project's Threads, served by the app itself and fed its rows (threads rework, step 3).
+  if (threadsPageProgram) return <ThreadsPage program={threadsPageProgram} folder="" />;
   if (!token) return <Notice>The page needs the pane's token. Open it from Agents Next.</Notice>;
   if (reviewId) return <ReviewPage id={reviewId} />;
   if (beadId) return <BeadPage id={beadId} />;

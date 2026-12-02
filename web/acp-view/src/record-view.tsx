@@ -90,7 +90,9 @@ function Brief({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={`record-brief${open ? " open" : ""}`}>
-      <div className="record-brief-text">{text}</div>
+      <div className="record-brief-text say">
+        <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={text} streaming={false} /></Suspense>
+      </div>
       <button type="button" className="crumb-link" onClick={() => setOpen(!open)}>{open ? "Brief ‹" : "Brief ›"}</button>
     </div>
   );
@@ -230,9 +232,8 @@ export function SubagentsApp() {
       <div className="main">
         <div className="crumb-bar record-top">
           <nav className="crumb" aria-label="Subagents">
-            {data.task
-              ? <a className="crumb-link" href={`agents-thread:${encodeURIComponent(data.task)}`}>{data.title ?? data.task}</a>
-              : <a className="crumb-link" href="agents-coordinator:">{data.project}</a>}
+            {/* Back to the page it was opened from (⌘[ does the same). */}
+            <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); history.back(); }}>{data.task ? data.title ?? data.task : data.project}</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
             <span className="crumb-here">Subagents</span>
           </nav>
