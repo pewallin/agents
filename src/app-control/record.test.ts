@@ -62,7 +62,7 @@ describe("a thread's record", () => {
 
   it("names a row by its last post, else its brief", () => {
     const dir = recordDir(program, "a");
-    expect(rowLine(readRecord(dir), "# Goal\n\nBuild the parser")).toBe("Goal");
+    expect(rowLine(readRecord(dir), "# Goal\n\nBuild the parser")).toBe("Build the parser");
     appendEntry(dir, { kind: "post", text: "Parsern är klar. PR:en är uppe." });
     expect(rowLine(readRecord(dir), "# Goal")).toBe("Parsern är klar.");
   });

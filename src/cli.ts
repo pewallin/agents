@@ -98,6 +98,12 @@ if (firstArg === "send" && args.includes("--from")) {
   outputResponse(await runRecordSend(args.slice(1)));
   process.exit(0);
 }
+if (firstArg === "resolve" && args.includes("--program")) {
+  const { runRecordResolve } = await import("./app-control/record-send.js");
+  const { outputResponse } = await import("./app-control/output.js");
+  outputResponse(await runRecordResolve(args.slice(1)));
+  process.exit(0);
+}
 if (firstArg === "post") {
   await (await import("./app-control/main.js")).runAppControl(["agent", "post", ...args.slice(1)]);
   process.exit(0);

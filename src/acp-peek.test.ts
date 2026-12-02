@@ -220,7 +220,9 @@ describe("the coordination's files", () => {
     const { readText } = await import("./acp-peek.js");
     const home = realpathSync(mkdtempSync(join(tmpdir(), "acp-home-")));
     const previous = process.env.HOME;
+    const shared = process.env.AGENTS_SHARED_HOME;
     process.env.HOME = home;
+    process.env.AGENTS_SHARED_HOME = join(home, ".agents");
     try {
       mkdirSync(join(home, ".agents/programs/app/tasks/ui"), { recursive: true });
       writeFileSync(join(home, ".agents/programs/app/tasks/ui/brief.md"), "# Task: ui\n\n## Brief\n\nFix it.\n");
@@ -230,6 +232,7 @@ describe("the coordination's files", () => {
       expect(readText(root, "README.md")).toBe("# Hello\n");
     } finally {
       process.env.HOME = previous;
+      process.env.AGENTS_SHARED_HOME = shared;
       rmSync(home, { recursive: true, force: true });
     }
   });

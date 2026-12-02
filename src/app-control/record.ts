@@ -164,21 +164,22 @@ export function recordState(entries: RecordEntry[]): RecordState {
   const lastResolve = [...entries].reverse().find((entry) => entry.kind === "resolved" || entry.kind === "reopened");
   if (lastResolve?.kind === "resolved") return "resolved";
   if (openCard(entries)) return "needs-you";
-  const open = new Set<string>();
   let lastTurn: Extract<RecordEntry, { kind: "turn" }> | undefined;
   let lastTurnIndex = -1;
   let lastMessageIndex = -1;
   let lastStartIndex = -1;
   entries.forEach((entry, index) => {
     if (entry.kind === "turn") {
-      if (entry.phase === "start") { open.add(entry.run); lastStartIndex = index; } else open.delete(entry.run);
+      if (entry.phase === "start") lastStartIndex = index;
       lastTurn = entry;
       lastTurnIndex = index;
     } else if (entry.kind === "message") {
       lastMessageIndex = index;
     }
   });
-  if (open.size > 0) return "working";
+  // The latest turn decides: a start no end followed is under way (an earlier run's start that
+  // never ended belongs to a subagent that is gone).
+  if (lastTurn?.phase === "start") return "working";
   if (lastMessageIndex > lastStartIndex) return "working";
   if (lastTurn?.phase === "end" && (lastTurn.outcome === "failed" || lastTurn.outcome === "interrupted")) {
     const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit");
@@ -201,7 +202,7 @@ export function rowLine(entries: RecordEntry[], brief?: string): string | undefi
   if (card) return firstSentence(card.text);
   const post = shownPosts(entries).at(-1);
   if (post) return firstSentence(post.text);
-  const first = brief?.split("\n").map((line) => line.replace(/^#+\s*/, "").trim()).find(Boolean);
+  const first = brief?.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith("#"));
   return first ? firstSentence(first) : undefined;
 }
 

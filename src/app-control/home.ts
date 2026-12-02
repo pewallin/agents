@@ -76,6 +76,8 @@ export function startSubagent(program, task, { command, agent, start = "fresh", 
   for (const [key, value] of [
     ["@agents_program", program], ["@agents_task", task || ""], ["@agents_role", task ? "worker" : "coordinator"],
     ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_uuid", crypto.randomUUID().toLowerCase()],
+    // What it runs, so a coordinator here starts its threads with the same agent.
+    ["@agents_command_launch", String(command).trim()], ["@agents_command_cwd", folder],
   ]) {
     if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
   }

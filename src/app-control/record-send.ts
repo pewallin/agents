@@ -15,7 +15,8 @@ import { fail } from "./output.js";
 import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { recordStartFailure, runningSubagent, startSubagent } from "./home.js";
-import { appendEntry, readRecord, recordDir, shownPosts } from "./record.js";
+import { appendEntry, openCard, readRecord, recordDir, shownPosts } from "./record.js";
+import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath } from "./briefs.js";
@@ -60,7 +61,11 @@ export function deliverToRecord(program, task, text, { via = "app", start = star
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
-  const message = appendEntry(dir, { kind: "message", from: "user", text, via });
+  // An open card waits on the user: this is its answer (the card leaves), else a message.
+  const card = task ? openCard(readRecord(dir)) : undefined;
+  const answered = card ? answerUserQuestions(program, { task }, Date.now(), text) : [];
+  if (card && answered.length === 0) appendEntry(dir, { kind: "answer", card: card.card, text });
+  const message = card ? { id: card.card } : appendEntry(dir, { kind: "message", from: "user", text, via });
   let running = runningSubagent(program, task);
   let started;
   if (!running) {
@@ -78,7 +83,7 @@ export function deliverToRecord(program, task, text, { via = "app", start = star
     return { message: message.id, delivered: false, failed: true };
   }
   if (started) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
-  enqueueMessage(program, uuid, `From the user:\n${text}`, "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
+  enqueueMessage(program, uuid, `From the user${card ? `, answering your question "${card.text}"` : ""}:\n${text}`, card ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
   supervise(program);
   return { message: message.id, delivered: true, run: running.run, started: Boolean(started) };
 }
@@ -102,3 +107,25 @@ export async function runRecordSend(args) {
 }
 
 export { programLanguage, shownPosts };
+
+/** `agents resolve <task> --program <dir> [--reopen]` (threads rework, D3): the user resolves a
+ *  thread (its subagent rests at once) or reopens it. From the app only (AGENTS_USER_ACT). */
+export async function runRecordResolve(args) {
+  const words = [...args];
+  const at = words.indexOf("--program");
+  const program = at >= 0 ? words.splice(at, 2)[1] : undefined;
+  const reopen = words.includes("--reopen");
+  const [task] = words.filter((word) => !word.startsWith("--"));
+  if (!program || !task) fail(64, "usage", "agents resolve <task> --program <dir> [--reopen]");
+  await requireUserAct();
+  const dir = path.resolve(program);
+  if (!fs.existsSync(recordDir(dir, task))) fail(2, "unknownThread", `No thread '${task}' in ${dir}.`);
+  const { markResolved, markUnresolved } = await import("./threads.js");
+  if (reopen) markUnresolved(dir, task);
+  else {
+    markResolved(dir, task, undefined, { kind: "done", by: "user" });
+    const { restSubagent } = await import("./home.js");
+    restSubagent(dir, task, "its thread was resolved");
+  }
+  return { id: requestID("cli"), ok: true, result: { task, resolved: !reopen } };
+}

@@ -61,6 +61,7 @@ beforeEach(() => {
   write(command, "#!/bin/sh\nexit 0\n");
   chmodSync(command, 0o755);
   vi.stubEnv("HOME", home);
+  vi.stubEnv("AGENTS_SHARED_HOME", join(home, ".agents"));
   vi.stubEnv("AGENTS_HOME", join(home, ".agents", "agents-app"));
   vi.stubEnv("AGENTS_SETUP_HASH_PATH", join(home, "setup-hash"));
   vi.stubEnv("AGENTS_NO_AUTO_SETUP", "1");

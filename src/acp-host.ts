@@ -7,7 +7,7 @@
 // Only this machine reaches it (127.0.0.1), and only a page with the pane's token can open the
 // agent: the WebSocket needs the token, an Origin of this server and a Host of this server. The
 // token is in the pane's metadata file (0600), which is how the app finds the host's address.
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -27,7 +27,7 @@ import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
-import { appendEntry, appendRun, readRuns, recordDir } from "./app-control/record.js";
+import { appendEntry, appendRun, readRuns, recordDir, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
@@ -505,11 +505,27 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const own = options.ownThread?.();
     return own ? recordDir(own.program, own.task) : undefined;
   };
-  const runOf = (sessionId: string) => `run-${sessionId}`;
+  // A subagent the CLI started in the agents' home carries its run (@agents_run); any other pane's
+  // agent session is a run of its own.
+  let homeRun: string | undefined | null = null;
+  const runOf = (sessionId: string) => {
+    if (homeRun === null) {
+      // Only inside tmux (the pane the host runs in); never a guess at another server.
+      if (!process.env.TMUX) homeRun = undefined;
+      else try {
+        homeRun = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_run"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
+      } catch {
+        homeRun = undefined;
+      }
+    }
+    return homeRun ?? `run-${sessionId}`;
+  };
   const recordTurnStart = (sessionId: string) => {
     const dir = ownRecord();
     if (!dir) return;
-    if (!readRuns(dir).some((run) => run.id === runOf(sessionId))) {
+    const known = readRuns(dir).find((run) => run.id === runOf(sessionId));
+    if (known && !known.session) updateRun(dir, known.id, { session: sessionId });
+    if (!known) {
       appendRun(dir, { id: runOf(sessionId), agent: options.historyAgent ?? options.agent.id, session: sessionId, start: "fresh", startedAt: new Date().toISOString() });
     }
     appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start" });
