@@ -471,6 +471,9 @@ test("a thread with a record is listed as its record says: state, row line, open
   assert.deepEqual(withRecordState(base, program, "parser"), base);
   const dir = recordDir(program, "parser");
   appendEntry(dir, { kind: "post", text: "Jag läser koden. Sedan bygger jag." });
+  // A thread of the old model (no subagent in the home) is listed as before.
+  assert.deepEqual(withRecordState(base, program, "parser"), base);
+  fs.writeFileSync(path.join(dir, "runs.jsonl"), "");
   let listed = withRecordState(base, program, "parser");
   assert.equal(listed.state, "stopped");
   assert.equal(listed.line, "Jag läser koden.");

@@ -481,6 +481,9 @@ export function threadEntry(program, row, record, status, transcriptOf, question
  * Record states map to the listing's: needs-you, working, failed, idle → stopped, resolved.
  */
 export function withRecordState(entry, program, task, files = taskPaths(program, task)) {
+  // A thread of the record model has run subagents in the agents' home (runs.jsonl); one of the
+  // old model, worked in a pane of its own, is listed as before until that model is removed.
+  if (!fs.existsSync(path.join(recordDir(program, task), "runs.jsonl"))) return entry;
   const entries = readRecord(recordDir(program, task));
   if (entries.length === 0) return entry;
   const state = recordState(entries);
