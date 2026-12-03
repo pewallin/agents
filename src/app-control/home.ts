@@ -231,6 +231,14 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     running += 1;
     // What it waits on in its terminal, said on its thread's page.
     if (statuses) noteTerminalWaits(program, dir, run, statuses.get(pane), now);
+    // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
+    // agent the settings name now.
+    if (last?.phase !== "start" && readRuns(dir).find((entry) => entry.id === run)?.switchAfterTurn) {
+      runTMux(["kill-window", "-t", window]);
+      updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: "switched to another agent" });
+      running -= 1;
+      continue;
+    }
     const resolved = recordState(entries) === "resolved";
     const lastAt = Date.parse(entries.at(-1)?.at ?? "") || now;
     if (resolved || (last?.phase !== "start" && !openCard(entries) && now - lastAt >= REST_IDLE_MS)) {

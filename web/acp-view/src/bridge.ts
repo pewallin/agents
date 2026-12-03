@@ -36,6 +36,8 @@ export const PAGE_ENTRIES = {
   applyRecord: "__agentsNextApplyRecord",
   /** A subagent's transcript page: its session's updates from `from` on (record-page.ts). */
   applyTranscript: "__agentsNextApplyTranscript",
+  /** What the app could not do for a record page (a setting, Stop): said quietly above its field. */
+  recordNotice: "__agentsNextRecordNotice",
   openBeside: "__agentsNextOpenBeside",
   conversationFailed: "__agentsNextConversationFailed",
   /** Puts text in the prompt field without sending it (Welcome's start prompt). The app calls it

@@ -306,3 +306,43 @@ describe("a spare that can open the host's session", () => {
     }
   });
 });
+
+// An agent whose session offers a model and an effort as config options, as Claude's and Codex's do.
+const CONFIG_AGENT = `
+const readline = require("node:readline");
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+const options = (model, effort) => [
+  { id: "model", category: "model", type: "select", currentValue: model, options: [{ value: "sonnet", name: "Sonnet" }, { value: "opus", name: "Opus" }] },
+  { id: "effort", category: "thought_level", type: "select", currentValue: effort, options: [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
+];
+let model = "sonnet", effort = "low";
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1 } });
+  else if (message.method === "session/new") send({ id: message.id, result: { sessionId: "s1", configOptions: options(model, effort) } });
+  else if (message.method === "session/set_config_option") {
+    if (message.params.configId === "model") model = message.params.value; else effort = message.params.value;
+    send({ id: message.id, result: { configOptions: options(model, effort) } });
+  }
+});
+`;
+
+describe("the project's settings on a session the host holds", () => {
+  it("sets its model and effort from the next turn, and tells an attached view", async () => {
+    const child = spawn(process.execPath, ["-e", CONFIG_AGENT], { stdio: ["pipe", "pipe", "pipe"] });
+    const session = new HostedSession(child);
+    try {
+      await session.start("/tmp");
+      const seen: string[] = [];
+      session.attach((line) => seen.push(line), undefined, true);
+      expect(await session.setSetting("model", "Opus")).toBe("set");
+      expect(await session.setSetting("effort", "high")).toBe("set");
+      expect(await session.setSetting("effort", "high")).toBe("same");
+      expect(await session.setSetting("model", "gpt-5")).toMatch(/not one the agent offers/);
+      const updates = seen.map((line) => JSON.parse(line)).filter((message) => message.params?.update?.sessionUpdate === "config_option_update");
+      expect(updates.at(-1).params.update.configOptions.map((option: { currentValue: string }) => option.currentValue)).toEqual(["opus", "high"]);
+    } finally {
+      await session.stop();
+    }
+  });
+});

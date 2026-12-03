@@ -14,7 +14,7 @@
 // transcript while Claude Code starts) fills the view meanwhile.
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
-import { AcpLaunchSettingsApplier, type AcpLaunchSettings } from "./acp-launch-settings.js";
+import { AcpLaunchSettingsApplier, settingRequest, type AcpLaunchSettings } from "./acp-launch-settings.js";
 import { AcpUsageFill } from "./acp-usage-fill.js";
 import { KiroSteering } from "./kiro-steering.js";
 import { AcpCompaction, type CompactionWay } from "./acp-compaction.js";
@@ -204,6 +204,34 @@ export class HostedSession {
         }
       }
     }
+  }
+
+  /**
+   * Sets the session's model or effort ("model", "effort") as the user chose in the project's
+   * settings, from its next turn: through the agent's own config option (or its models field), and
+   * told to an attached view as the agent's own update, so its chip follows. Answers "set", "same",
+   * or why it could not.
+   */
+  async setSetting(setting: "model" | "effort", wanted: string): Promise<string> {
+    const sessionId = this.sessionId;
+    if (!sessionId || !this.opened) return "the host holds no session";
+    const request = settingRequest(setting, wanted, this.opened);
+    if (!request) return "same";
+    if ("missing" in request) return request.missing;
+    if (request.method === "session/set_mode") return `the agent offers no ${setting} setting`;
+    if (request.method === "session/set_model") {
+      await this.request(request.method, { sessionId, modelId: request.modelId }, 15_000);
+      const models = this.opened.models as Record<string, unknown> | undefined;
+      this.opened = { ...this.opened, models: { ...models, currentModelId: request.modelId } };
+      this.fromAgent(JSON.stringify({ jsonrpc: "2.0", method: "_agents/current_model", params: { sessionId, modelId: request.modelId } }));
+      return "set";
+    }
+    const answer = await this.request(request.method, { sessionId, configId: request.configId, value: request.value }, 15_000);
+    const options = Array.isArray(this.opened.configOptions) ? this.opened.configOptions as Array<Record<string, unknown>> : [];
+    const configOptions = Array.isArray(answer.configOptions) ? answer.configOptions
+      : options.map((entry) => entry.id === request.configId ? { ...entry, currentValue: request.value } : entry);
+    this.fromAgent(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "config_option_update", configOptions } } }));
+    return "set";
   }
 
   /** What a view that loads the session later is given instead of the session's own history (a

@@ -44,6 +44,21 @@ export async function runAppControl(argv) {
     await runWatchSession(argv[argv.indexOf("--session") + 1], { once: argv.includes("--once") });
     return;
   }
+  if (argv[0] === "project" && argv[1] === "set") {
+    const { runProjectSet } = await import("./record-send.js");
+    outputResponse(await runProjectSet(argv.slice(2)));
+    return;
+  }
+  if (argv[0] === "project" && argv[1] === "stop") {
+    const { runProjectStop } = await import("./record-send.js");
+    outputResponse(await runProjectStop(argv.slice(2)));
+    return;
+  }
+  if (argv[0] === "project" && argv[1] === "switch") {
+    const { runProjectSwitch } = await import("./record-send.js");
+    outputResponse(await runProjectSwitch(argv.slice(2)));
+    return;
+  }
   if (argv[0] === "project" && argv[1] === "new") {
     const { runProjectNew } = await import("./record-send.js");
     outputResponse(await runProjectNew(argv.slice(2)));

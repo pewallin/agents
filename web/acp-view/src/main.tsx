@@ -7,7 +7,7 @@
 // The look: a reading column, the agent's text straight on the page, its work as quiet gray lines
 // that open on demand, one floating field to write in.
 import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
-import { withDictation } from "./dictation";
+import { useAppDictation, withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
 import { act as recordAct, RecordApp, SubagentsApp } from "./record-view";
@@ -1191,35 +1191,6 @@ const useOpeningConversation = create<{ text: string | null; failure: string | n
 definePageEntry(PAGE_ENTRIES.conversationFailed, (message: string | null) => {
   useOpeningConversation.setState({ text: null, failure: message || null });
 });
-
-type DictationState = "idle" | "recording" | "transcribing";
-
-/** Dictation by Agents Next: the field's microphone asks the app to record, the app's chosen
- *  transcription provider writes it down, and the words come back into the field. Its state and
- *  its text arrive as `agents-next-dictation` events; outside the app there is no microphone. */
-function useAppDictation(onText: (text: string) => void): { available: boolean; state: DictationState; error: string | null; toggle: () => void } {
-  const handler = appHandler(APP_HANDLERS.dictation);
-  const [state, setState] = useState<DictationState>("idle");
-  const [error, setError] = useState<string | null>(null);
-  const onTextRef = useRef(onText);
-  onTextRef.current = onText;
-  useEffect(() => {
-    const onEvent = (event: Event) => {
-      const detail = (event as CustomEvent<{ state?: DictationState; text?: string; error?: string }>).detail ?? {};
-      if (detail.state) setState(detail.state);
-      setError(detail.error ?? null);
-      if (detail.text) onTextRef.current(detail.text);
-    };
-    window.addEventListener(PAGE_EVENTS.dictation, onEvent);
-    return () => window.removeEventListener(PAGE_EVENTS.dictation, onEvent);
-  }, []);
-  return {
-    available: Boolean(handler),
-    state,
-    error,
-    toggle: () => handler?.postMessage({ action: "toggle" }),
-  };
-}
 
 type SlashItem =
   | { kind: "command"; command: SlashCommand }

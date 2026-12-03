@@ -16,20 +16,38 @@ describe("agents watch", () => {
     fs.writeFileSync(path.join(recordDir(program, "a"), "task.json"), JSON.stringify({ title: "Bygg parsern" }));
     appendEntry(recordDir(program, "a"), { kind: "post", text: "Jag börjar. Det tar en stund." });
     const seen = new Map();
-    expect(watchStep(program, seen)).toEqual([
+    const lines = (step: ReturnType<typeof watchStep>) => step.filter((line) => line.type !== "settings");
+    expect(lines(watchStep(program, seen))).toEqual([
       { type: "state", record: "coordinator", state: "working" },
       { type: "meta", record: "a", title: "Bygg parsern" },
       { type: "state", record: "a", state: "idle", line: "Jag börjar.", title: "Bygg parsern" },
     ]);
-    expect(watchStep(program, seen)).toEqual([]);
+    expect(lines(watchStep(program, seen))).toEqual([]);
     const card = appendEntry(recordDir(program, "a"), { kind: "card", card: "q1", ask: "question", text: "Postgres eller SQLite?" });
     writeSteps(recordDir(program, "a"), ["Läs", "Bygg"], 1);
-    const next = watchStep(program, seen);
+    const next = lines(watchStep(program, seen));
     expect(next).toEqual([
       { type: "entry", record: "a", entry: card },
       { type: "state", record: "a", state: "needs-you", line: "Postgres eller SQLite?", title: "Bygg parsern" },
       { type: "steps", record: "a", steps: expect.objectContaining({ steps: ["Läs", "Bygg"], done: 1 }) },
     ]);
+  });
+
+  it("says each record's agent, model and effort, and again when the user changes them", () => {
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Butik", folder: "/w", agent: "kiro-cli chat", model: "claude-opus-4.5" }));
+    fs.mkdirSync(recordDir(program, "a"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "a"), "task.json"), JSON.stringify({ title: "Bygg parsern" }));
+    const seen = new Map();
+    const settings = (step: ReturnType<typeof watchStep>) => Object.fromEntries(step.filter((line) => line.type === "settings").map((line) => [line.record, line.settings]));
+    const first = settings(watchStep(program, seen));
+    expect(first.coordinator).toMatchObject({ agent: "kiro-cli chat", name: "Kiro", model: "claude-opus-4.5", from: "coordinator", takes: { model: true, effort: false }, workers: { name: "Kiro", follows: true } });
+    expect(first.a).toMatchObject({ agent: "kiro-cli chat", from: "coordinator", follows: true });
+    expect(settings(watchStep(program, seen))).toEqual({});
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Butik", folder: "/w", agent: "kiro-cli chat", workers: { agent: "codex", effort: "high" } }));
+    fs.utimesSync(path.join(program, "program.json"), new Date(), new Date(Date.now() + 5000));
+    const next = settings(watchStep(program, seen));
+    expect(next.a).toMatchObject({ agent: "codex", name: "Codex", effort: "high", from: "workers", follows: true, takes: { model: true, effort: true } });
+    expect(next.coordinator).toMatchObject({ name: "Kiro", workers: { name: "Codex", follows: false } });
   });
 
   it("lists a project's threads from their records", () => {

@@ -64,6 +64,8 @@ export interface RunLine {
   pane?: string;
   /** The ACP view host build it runs on, for Restart on an older one. */
   host?: string;
+  /** Switch Now while it was in a turn: it ends once the turn does (Project Agent Settings). */
+  switchAfterTurn?: boolean;
 }
 
 export interface StepList { steps: string[]; done: number; at: string }

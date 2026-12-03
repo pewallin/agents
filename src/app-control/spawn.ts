@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { inHome, startSubagent } from "./home.js";
-import { freshPrompt } from "./record-send.js";
+import { freshPrompt, recordAgent } from "./record-send.js";
+import { workersSettings, writeSettings } from "./agent-settings.js";
 // agent spawn.
 
 import fs from "node:fs";
@@ -191,7 +192,14 @@ export async function runAgentSpawn(command, currentSocketPath) {
     }
     if (!params["dry-run"]) {
       releaseSpawnLock();
-      const started = startSubagent(program, task, { command: launchCommand, agent: launchAgent, start: "fresh", why: "its coordinator started it" });
+      // A thread runs as the project's workers do (Project Agent Settings), unless its coordinator
+      // named an agent or a model for it: then that is the thread's own choice.
+      const namedAgent = profile?.command || params["launch-command"];
+      if (!respawn && (namedAgent || params.model)) {
+        writeSettings(program, { kind: "thread", task }, { agent: namedAgent || workersSettings(program).agent, ...(params.model ? { model: params.model } : {}) });
+      }
+      const threadCommand = withApprovals(recordAgent(program, task), approvals);
+      const started = startSubagent(program, task, { command: threadCommand, agent: threadCommand.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" });
       setPaneOption(localPaneRef(started.pane), "@agents_parent", parentUUID);
       if (title) setPaneOption(localPaneRef(started.pane), "@agents_title", title);
       const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);

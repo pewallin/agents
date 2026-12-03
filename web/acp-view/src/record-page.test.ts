@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureText, pageItems, runAt, subagentsLabel, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, agentOptions, agentTitle, choiceName, failureText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -77,5 +77,27 @@ describe("an agent's words", () => {
   it("show as an event line, never as the user's bubble", () => {
     const items = pageItems([e("message", { from: "agent", who: "claude", text: "Bygg en butik" })]);
     expect(items).toEqual([expect.objectContaining({ kind: "event", text: "claude: Bygg en butik" })]);
+  });
+});
+
+describe("the row of a project page's agent settings", () => {
+  const kiro = { agent: "kiro-cli chat", name: "Kiro", model: "claude-opus-4.5", takes: { model: true, effort: false } };
+  it("lists Default, what the agent offers, and a current choice it does not offer", () => {
+    expect(settingChoices([{ value: "opus", name: "Opus" }], "opus")).toEqual([{ value: "default", name: "Default" }, { value: "opus", name: "Opus" }]);
+    expect(settingChoices(undefined, "gpt-5")).toEqual([{ value: "default", name: "Default" }, { value: "gpt-5", name: "gpt-5" }]);
+    expect(choiceName([{ value: "opus", name: "Opus" }], "opus")).toBe("Opus");
+    expect(choiceName(undefined, undefined)).toBe("Default");
+  });
+  it("names an agent by its profile, and lists the one it runs when no profile has it", () => {
+    const profiles = [{ title: "Claude", command: "claude" }, { title: "Kiro (reporting)", command: "kiro-cli chat" }];
+    expect(agentTitle(profiles, kiro)).toBe("Kiro (reporting)");
+    expect(agentOptions([{ title: "Claude", command: "claude" }], kiro).map((entry) => entry.title)).toEqual(["Kiro", "Claude"]);
+    expect(agentKey("/opt/bin/kiro-cli chat")).toBe("kiro");
+  });
+  it("says when another agent runs than the one chosen", () => {
+    const settings = { ...kiro, agent: "claude", name: "Claude", from: "coordinator" as const, workers: { ...kiro, follows: true }, choices: {} };
+    expect(switchLine(settings, "Claude")).toBeUndefined();
+    expect(switchLine({ ...settings, running: { name: "Kiro" } }, "Claude")).toBe("Kiro keeps working until it rests. Claude takes over at the next start.");
+    expect(switchLine({ ...settings, running: { name: "Kiro", switching: true } }, "Claude")).toBe("Kiro stops after this turn. Claude takes your next message.");
   });
 });

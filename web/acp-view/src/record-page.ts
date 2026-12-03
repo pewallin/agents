@@ -50,6 +50,75 @@ export interface RecordPageData {
   threads?: Array<{ task: string; title: string }>;
   /** The host does not answer (a remote project): what was last read, and since when. */
   stale?: { host: string; since: string };
+  /** The agent, model and effort this record runs (Project Agent Settings), from `agents watch`. */
+  settings?: RecordSettings;
+  /** The agents the user can choose, as their profiles in the app name them. */
+  agents?: Array<{ title: string; command: string }>;
+}
+
+export interface Choice { value: string; name: string }
+
+export interface AgentSetting {
+  /** The command its TUI runs, as its profile has it. */
+  agent: string;
+  name: string;
+  model?: string;
+  effort?: string;
+  /** Whether the agent takes a model, an effort. */
+  takes: { model: boolean; effort: boolean };
+}
+
+export interface RecordSettings extends AgentSetting {
+  /** Where it comes from: a thread follows the workers, which follow the coordinator. */
+  from: "coordinator" | "workers" | "thread";
+  /** A thread's page: whether it follows the workers. */
+  follows?: boolean;
+  workers: AgentSetting & { follows: boolean };
+  /** Another agent runs now (it keeps working until it rests), or it ends after its turn. */
+  running?: { name: string; switching?: boolean };
+  /** Each agent's models and efforts, by its name ("claude", "kiro"), as it last offered them. */
+  choices: Record<string, { model?: Choice[]; effort?: Choice[] }>;
+}
+
+/** An agent's name as the CLI knows it ("kiro", "claude"), from its command. */
+export function agentKey(command: string): string {
+  const first = command.trim().split(/\s+/)[0] ?? "";
+  const name = (first.split("/").pop() ?? "").toLowerCase();
+  return name === "kiro-cli" || name === "kiro-cli-chat" ? "kiro" : name;
+}
+
+/** What a setting's menu lists: Default, the agent's choices, and the current one if it is none
+ *  of them (an agent that has not run here yet offers none). */
+export function settingChoices(offered: Choice[] | undefined, current: string | undefined): Choice[] {
+  const list = [{ value: "default", name: "Default" }, ...(offered ?? [])];
+  if (current && !list.some((choice) => choice.value === current)) list.push({ value: current, name: current });
+  return list;
+}
+
+/** The name of a value among choices. */
+export function choiceName(offered: Choice[] | undefined, value: string | undefined): string {
+  if (!value) return "Default";
+  return offered?.find((choice) => choice.value === value)?.name ?? value;
+}
+
+/** The agents a menu lists: the user's profiles, and the one it runs if no profile has it. */
+export function agentOptions(agents: Array<{ title: string; command: string }> | undefined, current: AgentSetting): Array<{ title: string; command: string }> {
+  const list = [...(agents ?? [])];
+  if (!list.some((entry) => entry.command.trim() === current.agent.trim())) list.unshift({ title: current.name, command: current.agent });
+  return list;
+}
+
+/** What the agent is called in the row: its profile's title, else the CLI's name for it. */
+export function agentTitle(agents: Array<{ title: string; command: string }> | undefined, setting: AgentSetting): string {
+  return agents?.find((entry) => entry.command.trim() === setting.agent.trim())?.title ?? setting.name;
+}
+
+/** The line above the field while another agent than the chosen one runs. */
+export function switchLine(settings: RecordSettings, title: string): string | undefined {
+  const running = settings.running;
+  if (!running) return undefined;
+  if (running.switching) return `${running.name} stops after this turn. ${title} takes your next message.`;
+  return `${running.name} keeps working until it rests. ${title} takes over at the next start.`;
 }
 
 export const useRecordPage = create<{ data: RecordPageData | null }>(() => ({ data: null }));
@@ -79,7 +148,13 @@ export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[]
   return have;
 }
 
+/** What the app could not do for the page, said above its field until something else is. */
+export const useRecordNotice = create<{ text: string | null }>(() => ({ text: null }));
+
 if (typeof window !== "undefined") {
+  definePageEntry(PAGE_ENTRIES.recordNotice, (text: string | null) => {
+    useRecordNotice.setState({ text: typeof text === "string" && text.trim() ? text.trim().slice(0, 300) : null });
+  });
   definePageEntry(PAGE_ENTRIES.applyRecord, (value: RecordPageData) => {
     useRecordPage.setState({ data: value }, true);
   });

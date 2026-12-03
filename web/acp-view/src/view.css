@@ -1008,3 +1008,26 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .subagent-running { color: var(--green, #3fb950); font-size: calc(var(--fs) - 1.5px); }
 .subagent-why { flex: 1; min-width: 0; color: var(--fg2); }
 .subagent-when { color: var(--dim); font-size: calc(var(--fs) - 1.5px); font-variant-numeric: tabular-nums; }
+
+/* A record page's field (coordinator and threads): the ACP view's field, its edge faintly in the
+   page's colour so a project's page is told from an agent's own view. Its row holds the agent,
+   model and effort the record runs, the workers' card on the coordinator's page, voice and
+   Send or Stop. */
+.record-page .box { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 38%, var(--edge)), var(--shadow); }
+.record-page .box .row .queued-hint { color: var(--faint); font-size: calc(var(--fs) - 2.5px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.record-page .switch-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.link-button { all: unset; cursor: pointer; color: var(--link, var(--fg2)); border-bottom: 1px solid var(--hair); }
+.link-button:hover { color: var(--fg); }
+.link-button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 2px; }
+/* Opaque enough that the field it rises over does not read through it (a pop inside the field gets no blur of its own). */
+.pop.settings-card { min-width: 260px; background: color-mix(in srgb, var(--bg) 94%, transparent); }
+.pop.settings-card .gh:first-child { padding-top: 2px; }
+.pop.settings-card .it .mv { display: inline-flex; align-items: center; gap: 3px; color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pop.settings-card .it select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.settings-note { font-size: calc(var(--fs) - 2.5px); color: var(--faint); padding: 6px 9px 3px; white-space: normal; }
+/* The workers' chip keeps its word in a narrow field: "Kiro" alone would read as the coordinator's. */
+.box .row > .opt.workers { flex: none; }
+@container field (max-width: 600px) {
+  .record-page .box .row .opt.workers .lb, .record-page .box .row .opt.workers .v { display: inline; }
+  .record-page .box .row .opt.workers { padding: 2px 7px; }
+}

@@ -14,22 +14,24 @@ import { languageReminder, enqueueMessage } from "./messages.js";
 import { fail } from "./output.js";
 import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
-import { recordStartFailure, runningSubagent, startSubagent } from "./home.js";
-import { appendEntry, openCard, readRecord, recordDir, shownPosts } from "./record.js";
+import { recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { appendEntry, openCard, readRecord, recordDir, shownPosts, updateRun } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath } from "./briefs.js";
 import { protocolFile } from "./coordinator.js";
+import { effectiveSettings, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
+import { acpViewHost } from "./spawn-support.js";
+import { spawnSync } from "node:child_process";
 
 /** How many of the record's latest entries a fresh subagent is given. */
 export const FRESH_ENTRIES = 20;
 
-/** The agent a record's subagents run: the thread's own launch command, else the project's. */
+/** The command a record's subagents start with: the coordinator's, the workers' or the thread's own
+ *  agent, with its model and effort (agent-settings.ts). */
 export function recordAgent(program, task) {
-  const meta = task ? readJSON(path.join(recordDir(program, task), "task.json"), {}) : {};
-  const project = readJSON(path.join(program, "program.json"), {});
-  return String(meta.launchCommand || project.agent || "kiro-cli").trim();
+  return effectiveSettings(program, task || undefined).command;
 }
 
 /** What a fresh subagent starts from: its brief, the record's recent entries and the memory. */
@@ -80,7 +82,8 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   let started;
   if (!running) {
     try {
-      started = start(program, task, { command: recordAgent(program, task), agent: recordAgent(program, task).split(/\s+/)[0], start: "fresh", why: from === "user" ? "the user wrote" : `${who || "an agent"} made the project` });
+      const command = recordAgent(program, task);
+      started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: from === "user" ? "the user wrote" : `${who || "an agent"} made the project` });
       running = { window: started.window, pane: started.pane, run: started.run };
     } catch (error) {
       recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
@@ -170,4 +173,144 @@ export async function runProjectNew(args) {
   const who = agent.split(/\s+/)[0];
   const started = goal ? deliverToRecord(made.program, undefined, goal, { via: "cli", from: "agent", who }) : undefined;
   return { id: requestID("cli"), ok: true, result: { program: made.program, name: name.trim(), folder, agent, started: Boolean(started?.delivered) } };
+}
+
+/** A model or effort for a subagent that runs now, through its ACP host: from its next turn, where
+ *  its agent lets the session change it. Answers what the host said, or why it could not. */
+export function setRunningSetting(pane, settings, { host = undefined } = {}) {
+  const view = host ?? acpViewHost(String(pane));
+  if (!view) return { applied: false, why: "no host" };
+  const result = spawnSync("curl", ["-s", "-m", "20", "-K", "-", "-X", "POST", "-H", "Content-Type: application/json",
+    "--data-binary", JSON.stringify(settings), `${view.url}/api/settings`], {
+    input: `header = "Authorization: Bearer ${view.token}"\n`,
+    encoding: "utf8",
+    timeout: 25000,
+  });
+  try {
+    const answer = JSON.parse(result.stdout || "{}");
+    return { applied: answer.applied === true, ...(answer.why ? { why: answer.why } : {}) };
+  } catch {
+    return { applied: false, why: "the host did not answer" };
+  }
+}
+
+function threadTasks(program) {
+  try {
+    return fs.readdirSync(path.join(program, "tasks")).filter((task) => fs.existsSync(path.join(program, "tasks", task, "task.json")));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `agents project set --program <dir> [--thread <task> | --workers] [--agent "<command>" | --follow]
+ * [--model <id>|default] [--effort <level>|default]` (Project Agent Settings): the user's choice of
+ * the agent, model and effort the coordinator, the workers or one thread runs. Saved at once; a new
+ * agent takes over at the record's next start (nothing restarts by itself), while a model or effort
+ * is also set on a subagent running the same agent now, from its next turn. From the app only.
+ */
+export async function runProjectSet(args) {
+  const words = [...args];
+  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const program = flag("program");
+  const thread = flag("thread");
+  const agent = flag("agent");
+  const model = flag("model");
+  const effort = flag("effort");
+  const workers = words.includes("--workers");
+  const follow = words.includes("--follow");
+  if (!program || (thread && workers) || (follow && !thread && !workers) || (!agent && model === undefined && effort === undefined && !follow)) {
+    fail(64, "usage", "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default]");
+  }
+  await requireUserAct();
+  const dir = path.resolve(program);
+  if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
+  const target = thread ? { kind: "thread", task: thread } : workers ? { kind: "workers" } : { kind: "coordinator" };
+  // What each record runs before and after: a record whose agent stays gets the model and effort now.
+  const affected = thread ? [thread] : workers ? threadTasks(dir).filter((task) => !threadOwnChoice(dir, task)) : [undefined, ...threadTasks(dir).filter((task) => !threadOwnChoice(dir, task) && !workersOwnChoice(dir))];
+  const before = new Map(affected.map((task) => [task ?? "coordinator", effectiveSettings(dir, task)]));
+  let choice;
+  try {
+    choice = writeSettings(dir, target, { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), follow });
+  } catch (error) {
+    fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
+  }
+  const live = [];
+  for (const task of affected) {
+    const was = before.get(task ?? "coordinator");
+    const now = effectiveSettings(dir, task);
+    if (!was || was.agent !== now.agent) continue;
+    const change = {};
+    if (was.model !== now.model && now.model) change.model = now.model;
+    if (was.effort !== now.effort && now.effort) change.effort = now.effort;
+    if (Object.keys(change).length === 0) continue;
+    const running = runningSubagent(dir, task);
+    if (!running) continue;
+    live.push({ record: task ?? "coordinator", ...setRunningSetting(running.pane, change) });
+  }
+  return { id: requestID("cli"), ok: true, result: { program: dir, target: thread ?? (workers ? "workers" : "coordinator"), choice: choice ?? null, live } };
+}
+
+/**
+ * `agents project switch --program <dir> [--thread <task>]` (Switch Now): the coordinator's or a
+ * thread's running subagent ends, after its turn if it is in one, so the next message starts the
+ * agent its settings now name. From the app only.
+ */
+export async function runProjectSwitch(args) {
+  const words = [...args];
+  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const program = flag("program");
+  const thread = flag("thread");
+  if (!program) fail(64, "usage", "agents project switch --program <dir> [--thread <task>]");
+  await requireUserAct();
+  const dir = path.resolve(program);
+  return { id: requestID("cli"), ok: true, result: switchRecord(dir, thread) };
+}
+
+/** Ends a record's running subagent now, or marks it to end once its turn does. */
+export function switchRecord(program, task) {
+  const running = runningSubagent(program, task);
+  if (!running) return { switched: false, running: false };
+  const dir = recordDir(program, task || undefined);
+  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
+  if (last?.phase === "start") {
+    updateRun(dir, running.run, { switchAfterTurn: true });
+    return { switched: false, running: true, afterTurn: true };
+  }
+  restSubagent(program, task, "switched to another agent");
+  return { switched: true, running: false };
+}
+
+/**
+ * `agents project stop --program <dir> [--thread <task>]` (Stop on a project page): the turn of the
+ * coordinator's or a thread's running subagent stops, through its ACP host (session/cancel), as
+ * Stop in the ACP view does. Fails with why when nothing runs or the host holds no turn.
+ */
+export async function runProjectStop(args) {
+  const words = [...args];
+  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const program = flag("program");
+  const thread = flag("thread");
+  if (!program) fail(64, "usage", "agents project stop --program <dir> [--thread <task>]");
+  await requireUserAct();
+  const stopped = stopRecord(path.resolve(program), thread);
+  if (!stopped.stopped) fail(2, "notStopped", stopped.why);
+  return { id: requestID("cli"), ok: true, result: stopped };
+}
+
+/** Stops the running turn of a record's subagent through its host. */
+export function stopRecord(program, task, { host = undefined } = {}) {
+  const running = runningSubagent(program, task);
+  if (!running) return { stopped: false, why: "Nothing runs here to stop." };
+  const view = host ?? acpViewHost(String(running.pane));
+  if (!view) return { stopped: false, why: "Its agent could not be reached to stop it. Open Terminal and stop it there." };
+  const result = spawnSync("curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "5", "-K", "-", "-X", "POST", `${view.url}/api/cancel`], {
+    input: `header = "Authorization: Bearer ${view.token}"\n`,
+    encoding: "utf8",
+    timeout: 8000,
+  });
+  const code = String(result.stdout || "").trim();
+  if (code === "200") return { stopped: true, run: running.run };
+  if (code === "409") return { stopped: false, why: "Its agent is not in a turn it can stop from here. Open Terminal and stop it there." };
+  return { stopped: false, why: "Its agent did not answer. Open Terminal and stop it there." };
 }

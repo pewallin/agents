@@ -763,6 +763,31 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       void rest(true).then((rested) => sendJson(response, 200, { rested, resting: resting !== undefined }));
       return;
     }
+    // The project's settings changed (agents project set): the model or effort of the session the
+    // host holds, from its next turn. 409 when it holds none; the choice then waits for a start.
+    if (request.method === "POST" && request.url === "/api/settings") {
+      if (!tokensMatch(token, request.headers.authorization?.replace(/^Bearer\s+/i, ""))) {
+        response.writeHead(401, { "Cache-Control": "no-store" }).end();
+        return;
+      }
+      readJson(request).then(async (body) => {
+        const session = hosted;
+        if (!session?.alive || !session.sessionId) { sendJson(response, 409, { applied: false, why: "the host holds no session" }); return; }
+        const wanted = (body ?? {}) as { model?: unknown; effort?: unknown };
+        const said: string[] = [];
+        let applied = false;
+        for (const setting of ["model", "effort"] as const) {
+          const value = wanted[setting];
+          if (typeof value !== "string" || !value.trim()) continue;
+          const outcome = await session.setSetting(setting, value.trim()).catch((error: unknown) => error instanceof Error ? error.message : String(error));
+          if (outcome === "set" || outcome === "same") applied = true;
+          else said.push(outcome);
+          log(`settings: ${setting} ${value.trim()}: ${outcome}`);
+        }
+        sendJson(response, 200, { applied, ...(said.length ? { why: said.join("; ") } : {}) });
+      }, () => sendJson(response, 400, { applied: false, why: "The body is not JSON." }));
+      return;
+    }
     // A line for the agent, as typed into its TUI: the host's own session takes it as a prompt.
     if (request.method === "POST" && request.url === "/api/prompt") {
       const auth = request.headers.authorization?.replace(/^Bearer\s+/i, "");

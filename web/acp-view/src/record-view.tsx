@@ -2,10 +2,11 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
-import { agentLabel, failureText, pageItems, runAt, subagentsLabel, useRecordPage, working, type PageItem, type RecordPageData } from "./record-page";
+import { useAppDictation, withDictation } from "./dictation";
+import { agentKey, agentLabel, agentOptions, agentTitle, choiceName, failureText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -186,19 +187,172 @@ function Steps({ steps }: { steps: { steps: string[]; done: number } }) {
   );
 }
 
+function Down() {
+  return <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4l2.5 2.5L7.5 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>;
+}
+
+type Target = "coordinator" | "workers" | "thread";
+
+/** The value a thread's or the workers' agent menu gives "follow". */
+const FOLLOW = "\u0000follow";
+
+/** Asks the app to save a choice for the coordinator, the workers or this thread. */
+function choose(data: RecordPageData, target: Target, change: { agent?: string; model?: string; effort?: string; follow?: boolean }): void {
+  act({ action: "settings", target, ...(target === "thread" ? { task: data.task } : {}), ...change });
+}
+
+/** One setting as a chip with a standard menu: its label, its value, and a hidden select. */
+function Chip({ label, value, title, model, children, onChange, current }: {
+  label?: string; value: string; title: string; model?: boolean; current: string; children: ReactNode; onChange: (value: string) => void;
+}) {
+  return (
+    <label className={`opt${model ? " model" : ""}`} title={title}>
+      {label && <span className="lb">{label}</span>} <span className="v">{value}</span> <Down />
+      <select value={current} aria-label={label ?? "Agent"} onChange={(event) => onChange(event.target.value)}>{children}</select>
+    </label>
+  );
+}
+
+/** The model and effort of one agent setting, as chips or as rows of the settings card. */
+function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting: AgentSetting, target: Target, Row: typeof Chip) {
+  const offered = settings.choices[agentKey(setting.agent)] ?? {};
+  return (
+    <>
+      {setting.takes.model && (
+        <Row label="Model" model value={choiceName(offered.model, setting.model)} current={setting.model ?? "default"}
+          title={`Model: ${choiceName(offered.model, setting.model)}`} onChange={(value) => choose(data, target, { model: value })}>
+          {settingChoices(offered.model, setting.model).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
+        </Row>
+      )}
+      {setting.takes.effort && (
+        <Row label="Effort" value={choiceName(offered.effort, setting.effort)} current={setting.effort ?? "default"}
+          title={`Effort: ${choiceName(offered.effort, setting.effort)}`} onChange={(value) => choose(data, target, { effort: value })}>
+          {settingChoices(offered.effort, setting.effort).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
+        </Row>
+      )}
+    </>
+  );
+}
+
+/** A row of the settings card: what it sets, then its value, over the whole row. */
+function CardRow({ label, value, title, current, children, onChange }: Parameters<typeof Chip>[0]) {
+  return (
+    <label className="it" title={title}>
+      <span>{label ?? "Agent"}</span>
+      <span className="mv">{value} <Down /></span>
+      <select value={current} aria-label={label ?? "Agent"} onChange={(event) => onChange(event.target.value)}>{children}</select>
+    </label>
+  );
+}
+
+/** The project's settings as a card above the field (coordinator's page): the coordinator's agent,
+ *  model and effort, and the workers', which start as the coordinator's. */
+function SettingsCard({ data, settings }: { data: RecordPageData; settings: RecordSettings }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  const workers = settings.workers;
+  const workersTitle = workers.follows ? "Same as coordinator" : agentTitle(data.agents, workers);
+  return (
+    <div className="more" ref={box}>
+      <button className={`opt level workers${open ? " open" : ""}`} type="button" aria-expanded={open}
+        title={`Workers: ${workersTitle}. Threads start with this unless their own page says otherwise.`}
+        onClick={() => setOpen((value) => !value)}>
+        <span className="lb">Workers</span> <span className="v">{workers.follows ? "Same" : agentTitle(data.agents, workers)}</span> <Down />
+      </button>
+      {open && (
+        <div className="pop more-pop settings-card" role="group" aria-label="Project settings">
+          <div className="gh">Coordinator</div>
+          <CardRow value={agentTitle(data.agents, settings)} current={settings.agent} title="The coordinator's agent"
+            onChange={(value) => choose(data, "coordinator", { agent: value })}>
+            {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
+          </CardRow>
+          {modelAndEffort(data, settings, settings, "coordinator", CardRow)}
+          <div className="gh">Workers</div>
+          <CardRow value={workersTitle} current={workers.follows ? FOLLOW : workers.agent} title="The agent new threads start with"
+            onChange={(value) => choose(data, "workers", value === FOLLOW ? { follow: true } : { agent: value })}>
+            <option value={FOLLOW}>Same as coordinator</option>
+            {agentOptions(data.agents, workers).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
+          </CardRow>
+          {!workers.follows && modelAndEffort(data, settings, workers, "workers", CardRow)}
+          <div className="settings-note">A thread can differ on its own page.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The agent, model and effort the page's record runs (Project Agent Settings): chips under the
+ *  field, each a standard menu. A thread's agent menu starts with the workers' default. */
+function SettingsRow({ data, settings }: { data: RecordPageData; settings: RecordSettings }) {
+  const target: Target = data.task ? "thread" : "coordinator";
+  const title = agentTitle(data.agents, settings);
+  const follows = Boolean(data.task) && settings.follows !== false;
+  return (
+    <>
+      <Chip value={title} current={follows ? FOLLOW : settings.agent}
+        title={follows ? `Agent: ${title}, as the workers` : `Agent: ${title}`}
+        onChange={(value) => choose(data, target, value === FOLLOW ? { follow: true } : { agent: value })}>
+        {data.task && <option value={FOLLOW}>{`Workers' default (${agentTitle(data.agents, settings.workers)})`}</option>}
+        {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
+      </Chip>
+      {modelAndEffort(data, settings, settings, target, Chip)}
+      {!data.task && <SettingsCard data={data} settings={settings} />}
+    </>
+  );
+}
+
 function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  const notice = useRecordNotice((state) => state.text);
+  // Voice, as in the ACP view: the app records and writes it down, the words land in the field.
+  const dictation = useAppDictation((spoken) => {
+    setText((current) => withDictation(current, spoken));
+    requestAnimationFrame(() => {
+      const element = ref.current;
+      if (!element) return;
+      element.focus();
+      element.setSelectionRange(element.value.length, element.value.length);
+    });
+  });
+  // A notice goes once the user does something else here, or after a while.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => useRecordNotice.setState({ text: null }), 12_000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const send = (steer: boolean) => {
     const value = text.trim();
     if (!value) return;
+    useRecordNotice.setState({ text: null });
     act({ action: "send", task: data.task, text: value, ...(steer ? { steer: true } : {}) });
     setText("");
   };
+  const settings = data.settings;
+  // Above the box, so the chip under the pointer never moves.
+  const switching = settings && switchLine(settings, agentTitle(data.agents, settings));
   return (
     <div className="dock"><div className="inner">
       {data.steps && data.steps.steps.length > 0 && <Steps steps={data.steps} />}
-      <div className="box">
+      {notice
+        ? <div className="note-line" role="status">{notice}</div>
+        : switching && (
+          <div className="note-line switch-line" role="status">
+            {switching}
+            {!settings?.running?.switching && (
+              <> <button type="button" className="link-button" onClick={() => act({ action: "switch", task: data.task })}>Switch Now</button></>
+            )}
+          </div>
+        )}
+      <form className="box" onSubmit={(event) => { event.preventDefault(); send(false); }}>
         <textarea ref={ref} className="input" rows={1} value={text} placeholder={data.task ? "Write to the thread" : "Write to the coordinator"}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -207,8 +361,32 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
               send(event.altKey);
             }
           }} />
-        {busy && text.trim() && <div className="row"><span>Sends when the turn ends · ⌥⏎ steers</span></div>}
-      </div>
+        <div className="row">
+          {settings && <SettingsRow data={data} settings={settings} />}
+          <span className="sp" />
+          {busy && text.trim() && <span className="queued-hint">Sends when the turn ends · ⌥⏎ steers</span>}
+          {dictation.available && (
+            <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
+              aria-label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
+              title={dictation.error ?? (dictation.state === "recording" ? "Stop, and write it into the field (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
+              disabled={dictation.state === "transcribing"}
+              onClick={dictation.toggle}>
+              {dictation.state === "transcribing"
+                ? <span className="mic-wait" aria-hidden="true" />
+                : <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="5" y="1.6" width="4" height="7" rx="2" fill={dictation.state === "recording" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" /><path d="M3 6.8a4 4 0 0 0 8 0M7 10.8v1.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
+            </button>
+          )}
+          {/* As in the ACP view: Stop while the agent works and nothing is typed, else Send. */}
+          {busy && !text.trim()
+            ? <button className="go stop" type="button" aria-label="Stop" title="Stop the turn"
+                onClick={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}>
+                <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3.8" y="3.8" width="6.4" height="6.4" rx="1.3" fill="currentColor" /></svg>
+              </button>
+            : <button className={`go${text.trim() ? "" : " off"}`} type="submit" aria-label={busy ? "Queue" : "Send"} disabled={!text.trim()}>
+                <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>}
+        </div>
+      </form>
     </div></div>
   );
 }

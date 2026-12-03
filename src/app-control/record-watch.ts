@@ -5,20 +5,74 @@
 //   {type: "steps", record, steps?}                            a record's live step list, whole
 //   {type: "runs", record, runs}                               its subagents, newest first, whole
 //   {type: "meta", record, title?, brief?}                     a thread's title and brief, at start
+//   {type: "settings", record, settings}                       the agent, model and effort it runs,
+//                                                              whole, whenever they change
 // `record` is "coordinator" or a thread's task. It starts with every record's state (and, with
 // --entries, every entry so far), then streams what changes. --once stops after the start.
 import fs from "node:fs";
 import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
+import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
+import { agentChoices, agentOf, agentTakes, effectiveSettings, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings";
   record: string;
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string }
+interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string }
+
+/** The names the row shows for the agents the CLI knows. */
+const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
+
+export function agentName(command: string): string {
+  const agent = agentOf(command);
+  return AGENT_NAMES[agent] ?? (agent ? agent.charAt(0).toUpperCase() + agent.slice(1) : command);
+}
+
+/** Each agent's models and efforts, read at most once a minute. */
+const choicesRead = new Map<string, { at: number; choices: AgentChoices }>();
+
+function choicesOf(agent: string, now = Date.now()): AgentChoices {
+  const cached = choicesRead.get(agent);
+  if (cached && now - cached.at < 60_000) return cached.choices;
+  const choices = agentChoices(agent);
+  choicesRead.set(agent, { at: now, choices });
+  return choices;
+}
+
+function described(choice: { agent: string; model?: string; effort?: string }) {
+  return { agent: choice.agent, name: agentName(choice.agent), ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}), takes: agentTakes(choice.agent) };
+}
+
+/** What a record's page shows in the row under its field (Project Agent Settings): the agent,
+ *  model and effort it runs and where they come from, the workers' (on the coordinator's page),
+ *  the agent that runs now when it is another, and the models and efforts each agent offers. */
+export function recordSettings(program: string, record: string, dir: string): Record<string, unknown> {
+  const task = record === "coordinator" ? undefined : record;
+  const effective = effectiveSettings(program, task);
+  const workers = workersSettings(program);
+  const choices: Record<string, AgentChoices> = {};
+  for (const agent of new Set([...ACP_VIEW_AGENTS.map((entry) => entry.agent), agentOf(effective.agent), agentOf(workers.agent)])) {
+    if (!agent) continue;
+    const offered = choicesOf(agent);
+    if (offered.model || offered.effort) choices[agent] = offered;
+  }
+  const run = readRuns(dir).find((entry) => !entry.endedAt);
+  const running = run && normalizeAgentName(run.agent) !== agentOf(effective.agent)
+    ? { name: agentName(run.agent), ...(run.switchAfterTurn ? { switching: true } : {}) }
+    : run?.switchAfterTurn ? { name: agentName(run.agent), switching: true } : undefined;
+  return {
+    ...described(effective),
+    from: effective.from,
+    ...(task ? { follows: !threadOwnChoice(program, task) } : {}),
+    workers: { ...described(workers), follows: !workersOwnChoice(program) },
+    ...(running ? { running } : {}),
+    choices,
+  };
+}
 
 function records(program: string): Array<{ name: string; dir: string }> {
   const found = [{ name: "coordinator", dir: recordDir(program) }];
@@ -87,6 +141,17 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
         watched.state = state;
         watched.line = line;
+      }
+    }
+    // Read again only when what they come from changed, or a minute went (an agent's offer).
+    const settingsKey = [mtime(path.join(program, "program.json")), mtime(path.join(dir, "task.json")), size(path.join(dir, RUNS_FILE)), Math.floor(Date.now() / 60_000)].join(":");
+    if (settingsKey !== watched.settingsKey) {
+      watched.settingsKey = settingsKey;
+      let settings: string | undefined;
+      try { settings = JSON.stringify(recordSettings(program, name, dir)); } catch { settings = undefined; }
+      if (settings && settings !== watched.settings) {
+        out.push({ type: "settings", record: name, settings: JSON.parse(settings) });
+        watched.settings = settings;
       }
     }
     const runsSize = size(path.join(dir, RUNS_FILE));

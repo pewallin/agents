@@ -782,6 +782,44 @@ projectCommand
     console.log(JSON.stringify(await runProjectNew(args)));
   });
 
+// The agent, model and effort a project's coordinator, its workers or one thread runs (Project
+// Agent Settings): the user's choice, from the app (src/app-control/record-send.ts).
+projectCommand
+  .command("set")
+  .description("Set the agent, model or effort of a project's coordinator, its workers or one thread (the user's act, from Agents Next)")
+  .requiredOption("--program <dir>", "The project folder")
+  .option("--thread <task>", "One thread instead of the coordinator")
+  .option("--workers", "The project's workers instead of the coordinator")
+  .option("--agent <command>", "The agent's command, as in its profile")
+  .option("--follow", "The workers or the thread follow again instead of a choice of their own")
+  .option("--model <id>", "A model, or default")
+  .option("--effort <level>", "An effort, or default")
+  .action(async (opts) => {
+    const { runProjectSet } = await import("./app-control/record-send.js");
+    const args = ["--program", opts.program, ...(opts.thread ? ["--thread", opts.thread] : []), ...(opts.workers ? ["--workers"] : []),
+      ...(opts.agent ? ["--agent", opts.agent] : []), ...(opts.follow ? ["--follow"] : []),
+      ...(opts.model !== undefined ? ["--model", opts.model] : []), ...(opts.effort !== undefined ? ["--effort", opts.effort] : [])];
+    console.log(JSON.stringify(await runProjectSet(args)));
+  });
+projectCommand
+  .command("stop")
+  .description("Stop the running turn of a project's coordinator or one thread (the user's act, from Agents Next)")
+  .requiredOption("--program <dir>", "The project folder")
+  .option("--thread <task>", "One thread instead of the coordinator")
+  .action(async (opts) => {
+    const { runProjectStop } = await import("./app-control/record-send.js");
+    console.log(JSON.stringify(await runProjectStop(["--program", opts.program, ...(opts.thread ? ["--thread", opts.thread] : [])])));
+  });
+projectCommand
+  .command("switch")
+  .description("End the coordinator's or a thread's running agent (after its turn) so the next message starts the one its settings name")
+  .requiredOption("--program <dir>", "The project folder")
+  .option("--thread <task>", "One thread instead of the coordinator")
+  .action(async (opts) => {
+    const { runProjectSwitch } = await import("./app-control/record-send.js");
+    console.log(JSON.stringify(await runProjectSwitch(["--program", opts.program, ...(opts.thread ? ["--thread", opts.thread] : [])])));
+  });
+
 // A project's records as they change (threads rework, step 2): the one channel the app subscribes
 // to per open project, locally or over SSH (src/app-control/record-watch.ts).
 program

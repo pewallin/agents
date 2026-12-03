@@ -1,5 +1,5 @@
 // The agents' home on a private tmux server (never the user's): TMUX unset, its own socket.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEndedWindows, endGoneRuns, ensureHome, liveRuns, noteTerminalWaits, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { readRecord, readRuns, recordDir } from "./record.js";
-import { deliverToRecord, freshPrompt, runProjectNew } from "./record-send.js";
+import { deliverToRecord, freshPrompt, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
+import { writeSettings } from "./agent-settings.js";
 
 let root: string;
 let program: string;
@@ -54,7 +55,7 @@ describe("the agents' home", () => {
 
   it("delivers the user's message to a thread: starts its subagent in the home, then queues to it", () => {
     fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
-    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ launchCommand: "cat" }));
+    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
     fs.writeFileSync(path.join(recordDir(program, "wi-03"), "brief.md"), "# Task\n\n## Brief\n\nBuild it.\n");
     const supervised: string[] = [];
     const first = deliverToRecord(program, "wi-03", "Bygg det", { supervise: (dir: string) => supervised.push(dir) });
@@ -82,6 +83,67 @@ describe("the agents' home", () => {
     fs.rmSync(madeProgram, { recursive: true, force: true });
   });
 
+  it("starts a thread with the agent, model and effort the project's settings name", () => {
+    fs.mkdirSync(recordDir(program, "fix"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "fix"), "task.json"), JSON.stringify({ title: "Fix" }));
+    writeSettings(program, { kind: "coordinator" }, { agent: "claude", model: "opus" });
+    expect(recordAgent(program, undefined)).toBe("claude --model opus");
+    expect(recordAgent(program, "fix")).toBe("claude --model opus");
+    writeSettings(program, { kind: "workers" }, { agent: "codex", effort: "high" });
+    expect(recordAgent(program, "fix")).toBe("codex -c model_reasoning_effort=high");
+    expect(recordAgent(program, undefined)).toBe("claude --model opus");
+  });
+
+  it("switches a subagent now when it is idle, and after its turn when it is in one", () => {
+    const dir = recordDir(program, "s");
+    fs.mkdirSync(dir, { recursive: true });
+    const idle = startSubagent(program, "s", { command: "cat", agent: "kiro-cli" });
+    expect(switchRecord(program, "s")).toEqual({ switched: true, running: false });
+    expect(readRuns(dir).find((run) => run.id === idle.run)).toMatchObject({ endedAt: expect.any(String), why: "switched to another agent" });
+    const busy = startSubagent(program, "s", { command: "cat", agent: "kiro-cli" });
+    appendEntry(dir, { kind: "turn", run: busy.run, phase: "start" });
+    expect(switchRecord(program, "s")).toEqual({ switched: false, running: true, afterTurn: true });
+    const remind = () => {};
+    expect(homeTick(program, remind)).toBe(1);
+    appendEntry(dir, { kind: "turn", run: busy.run, phase: "end", outcome: "ok" });
+    appendEntry(dir, { kind: "post", text: "Klart." });
+    expect(homeTick(program, remind)).toBe(0);
+    expect(runningSubagent(program, "s")).toBeUndefined();
+    expect(readRuns(dir).find((run) => run.id === busy.run)).toMatchObject({ endedAt: expect.any(String), why: "switched to another agent" });
+    expect(switchRecord(program, "s")).toEqual({ switched: false, running: false });
+  });
+
+  it("stops a running turn and sets a model through the subagent's host, and says why when it cannot", async () => {
+    // The host in a process of its own: the CLI asks it with curl, which waits for the answer.
+    const log = path.join(root, "asked.log");
+    const server = spawn(process.execPath, ["-e", `
+      const fs = require("node:fs"); let cancels = 0;
+      const server = require("node:http").createServer((request, response) => {
+        let body = ""; request.on("data", (chunk) => { body += chunk; });
+        request.on("end", () => {
+          fs.appendFileSync(${JSON.stringify(log)}, request.method + " " + request.url + " " + request.headers.authorization + " " + body + "\\n");
+          if (request.url === "/api/cancel") response.writeHead(++cancels === 1 ? 200 : 409).end("{}");
+          else response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ applied: true }));
+        });
+      });
+      server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+    `], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      const port = await new Promise<string>((resolve) => server.stdout!.once("data", (data) => resolve(String(data).trim())));
+      const host = { url: `http://127.0.0.1:${port}`, token: "t0k" };
+      expect(stopRecord(program, "q", { host })).toEqual({ stopped: false, why: "Nothing runs here to stop." });
+      const started = startSubagent(program, "q", { command: "cat", agent: "claude" });
+      expect(stopRecord(program, "q", { host })).toEqual({ stopped: true, run: started.run });
+      expect(stopRecord(program, "q", { host }).why).toMatch(/not in a turn/);
+      expect(setRunningSetting(started.pane, { model: "opus" }, { host })).toEqual({ applied: true });
+      const asked = fs.readFileSync(log, "utf8").trim().split("\n");
+      expect(asked[0]).toBe("POST /api/cancel Bearer t0k ");
+      expect(asked[2]).toBe('POST /api/settings Bearer t0k {"model":"opus"}');
+    } finally {
+      server.kill();
+    }
+  });
+
   it("ends a run whose subagent is gone without a word (its window closed, its tmux server quit)", () => {
     const kept = startSubagent(program, "a", { command: "cat", agent: "test" });
     const gone = startSubagent(program, "b", { command: "cat", agent: "test" });
@@ -100,7 +162,7 @@ describe("the agents' home", () => {
   it("answers a permission card with the option the user picks, and other words go on as a message", () => {
     const dir = recordDir(program, "p");
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
     const started = startSubagent(program, "p", { command: "cat", agent: "test" });
     appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", run: started.run, text: "May it: ls?", options: ["Yes", "No"] });
     const picked = deliverToRecord(program, "p", "Yes", { supervise: () => {} });
