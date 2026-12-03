@@ -127,3 +127,16 @@ describe("a turn someone stopped", () => {
     expect(items[1]).toMatchObject({ text: "Stopped" });
   });
 });
+
+describe("a turn that never said it ended", () => {
+  it("is over once a later turn starts or its subagent has ended", () => {
+    const runs = [{ id: "r1", agent: "kiro-cli", startedAt: "2026-12-03T07:00:00Z", endedAt: "2026-12-03T09:00:00Z" }, { id: "r2", agent: "kiro-cli", startedAt: "2026-12-03T09:50:00Z" }];
+    const entries = [e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "end", outcome: "ok" })];
+    expect(pageItems(entries, runs).filter((item) => item.kind === "work").map((item) => (item as { working: boolean }).working)).toEqual([false, false]);
+    expect(pageItems([e("turn", { run: "r1", phase: "start" })], runs).map((item) => (item as { working: boolean }).working)).toEqual([false]);
+    expect(working([e("turn", { run: "r1", phase: "start" })], runs)).toBe(false);
+    // The same subagent starting again.
+    const again = pageItems([e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "end", outcome: "ok" })], runs);
+    expect(again.filter((item) => item.kind === "work").map((item) => (item as { working: boolean }).working)).toEqual([false, false]);
+  });
+});

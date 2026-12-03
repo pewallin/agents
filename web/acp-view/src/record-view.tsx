@@ -403,7 +403,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   const data = useRecordPage((state) => state.data);
   const [now, setNow] = useState(() => Date.now());
   const items = useMemo(() => (data ? pageItems(data.entries, data.runs) : []), [data]);
-  const busy = data ? working(data.entries) : false;
+  const busy = data ? working(data.entries, data.runs) : false;
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);

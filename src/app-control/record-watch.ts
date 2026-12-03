@@ -97,14 +97,25 @@ function briefOf(dir: string): string | undefined {
 }
 
 /** A thread's state: resolved while its task.json says so (markResolved writes it with the
- *  entry; markUnresolved takes it away), else what its record says. */
+ *  entry; markUnresolved takes it away), done when its worker's report says so and nothing ran
+ *  since, else what its record says. */
 function stateOf(dir: string, entries: RecordEntry[], name: string): string {
   if (name !== "coordinator") {
     try {
       if ((JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { resolved?: unknown }).resolved) return "resolved";
     } catch { /* no task.json */ }
   }
-  return recordState(entries);
+  const state = recordState(entries);
+  // A thread whose worker reported it done and that nothing has woken since is done: its chip in a
+  // post and its row then say so, before the user resolves it.
+  if (state === "idle" && name !== "coordinator") {
+    try {
+      const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")) as { state?: unknown; updatedAt?: unknown };
+      const lastTurn = entries.filter((entry) => entry.kind === "turn").at(-1)?.at ?? "";
+      if (report.state === "done" && (typeof report.updatedAt !== "string" || report.updatedAt >= lastTurn)) return "done";
+    } catch { /* no report */ }
+  }
+  return state;
 }
 
 function titleOf(dir: string): string | undefined {

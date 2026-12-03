@@ -230,6 +230,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
       case "turn": {
         const key = entry.run ?? "";
         if (entry.phase === "start") {
+          // A turn that never said it ended (it hung, or its subagent went without a word) is
+          // over once a later turn starts, of the same subagent or another: one works at a time.
+          for (const [other, open] of work) {
+            open.working = false;
+            work.delete(other);
+          }
           const line = { kind: "work" as const, id: entry.id, run: entry.run, startedAt: entry.at, working: true };
           work.set(key, line);
           items.push(line);
@@ -271,6 +277,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   for (const failure of failures) {
     if (items.indexOf(failure) !== items.length - 1) items.splice(items.indexOf(failure), 1);
   }
+  // A turn whose subagent has ended is not under way, whether or not its end was written.
+  for (const open of work.values()) {
+    const run = runs.find((entry) => entry.id === open.run);
+    if (run?.endedAt) open.working = false;
+  }
   // The notice that stands about a subagent, last: what keeps the work from going on.
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
   const notice = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));
@@ -287,9 +298,9 @@ export function runAt(runs: RecordRun[], at: string): string | undefined {
 }
 
 /** Whether a turn is under way: the field queues (⏎) while one is. */
-export function working(entries: RecordEntry[]): boolean {
+export function working(entries: RecordEntry[], runs: RecordRun[] = []): boolean {
   const last = [...entries].reverse().find((entry) => entry.kind === "turn");
-  return last?.phase === "start";
+  return last?.phase === "start" && !runs.find((run) => run.id === last.run)?.endedAt;
 }
 
 /** An agent's name as people say it: "kiro-cli" is Kiro, "claude" Claude. */
