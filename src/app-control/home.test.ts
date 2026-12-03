@@ -108,6 +108,17 @@ describe("the agents' home", () => {
     expect(homeTick(program, remind)).toBe(1);
     expect(reminders).toHaveLength(1);
     expect(reminders[0]).toMatch(/agents post/);
+    // The turn the reminder began gets none of its own, and a turn that asked the user (a card)
+    // said something: neither is reminded.
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
+    appendEntry(bdir, { kind: "card", card: "q1", ask: "question", text: "Vilken port?" });
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    expect(reminders).toHaveLength(1);
+    appendEntry(bdir, { kind: "answer", card: "q1", text: "8080" });
     expect(homeTick(program, remind, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
     expect(runningSubagent(program, "b")).toBeUndefined();
     expect(readRuns(bdir)[0].why).toMatch(/rested/);
