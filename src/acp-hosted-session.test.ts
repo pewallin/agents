@@ -171,8 +171,10 @@ describe("a session the host holds", () => {
     ]);
   });
 
-  it("keeps the agent's question for a view that attaches later", async () => {
-    const session = hosted();
+  it("keeps the agent's question for a view that attaches later, and says when the view answered it", async () => {
+    const asked: string[] = [];
+    const settled: string[] = [];
+    const session = hosted({ onAsk: (id) => asked.push(id), onAskSettled: (id) => settled.push(id) });
     await session.start("/tmp");
     const turn = session.prompt("ask");
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -181,6 +183,24 @@ describe("a session the host holds", () => {
     const ask = await next((message) => message.method === "session/request_permission");
     view.fromView(JSON.stringify({ jsonrpc: "2.0", id: ask.id, result: { outcome: { outcome: "selected", optionId: "ok" } } }));
     expect(await turn).toBe("end_turn");
+    expect(asked.length).toBe(1);
+    expect(settled).toEqual(asked);
+  });
+
+  it("says a question no longer waits when the agent goes, and not for one answered from outside", async () => {
+    const settled: string[] = [];
+    let askId = "";
+    const session = hosted({ onAsk: (id) => { askId = id; }, onAskSettled: (id) => settled.push(id) });
+    await session.start("/tmp");
+    void session.prompt("ask").catch(() => undefined);
+    for (let attempt = 0; attempt < 100 && !askId; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(session.answerAsk(askId, "ok")).toBe(true);
+    expect(settled).toEqual([]);
+    void session.prompt("ask").catch(() => undefined);
+    const first = askId;
+    for (let attempt = 0; attempt < 100 && askId === first; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    await session.stop();
+    expect(settled).toEqual([askId]);
   });
 });
 

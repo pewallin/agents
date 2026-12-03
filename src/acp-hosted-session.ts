@@ -56,6 +56,9 @@ export interface HostedSessionTaps {
   compaction?: CompactionWay;
   /** A question of the agent's for permission that waits on an answer (answerAsk answers it). */
   onAsk?: (id: string, params: Record<string, unknown>) => void;
+  /** That question no longer waits: answered in a view, cancelled with its turn, or gone with
+   *  the agent. Not called for an answerAsk. */
+  onAskSettled?: (id: string) => void;
 }
 
 export interface HostedView {
@@ -124,6 +127,7 @@ export class HostedSession {
         this.view?.send(JSON.stringify({ jsonrpc: "2.0", id: viewId, error: { code: -32603, message: "the agent exited" } }));
       }
       this.view?.ids.clear();
+      for (const id of this.asks.keys()) this.taps.onAskSettled?.(id);
       this.asks.clear();
       resolve();
     }));
@@ -250,7 +254,7 @@ export class HostedSession {
   cancel(): void {
     if (!this.sessionId) return;
     // A question that waits is answered as cancelled, as ACP asks of a client that cancels.
-    for (const id of [...this.asks.keys()]) this.answerAsk(id, null);
+    for (const id of [...this.asks.keys()]) { this.answerAsk(id, null); this.taps.onAskSettled?.(id); }
     this.toAgent(JSON.stringify({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.sessionId } }));
   }
 
@@ -496,7 +500,7 @@ export class HostedSession {
     }
     if (message.method === undefined) {
       // The view answers the agent's question.
-      this.asks.delete(String(id));
+      if (this.asks.delete(String(id))) this.taps.onAskSettled?.(String(id));
       this.toAgent(line);
       return;
     }

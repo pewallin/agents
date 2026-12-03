@@ -479,15 +479,6 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     startTui(resumable ? agent.resume(tuiCommand, id) : tuiCommand);
   };
 
-  /** The pane is out of sight in its project's parked session (Agents Next). */
-  const paneIsParked = (pane: string): boolean => {
-    try {
-      return execFileSync("tmux", ["display-message", "-p", "-t", pane, "#{@agents_parked}"], { encoding: "utf8", timeout: 3_000 }).trim() === "1";
-    } catch {
-      return false;
-    }
-  };
-
   /** Marks the pane as one whose host holds the agent's session: lines for the agent go to the
    *  host as prompts (agents-app-control), not typed into the pane. */
   const setHosted = (on: boolean) => {
@@ -732,8 +723,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     if (sessionId && input.firstPrompt) {
       // The app shows the view while the agent waits: a hand-off agent at work cannot be
       // switched to. Without a view the brief goes all the same, a little later.
-      // A thread read as a page of its project is parked: no view of it shows, so none is waited for.
-      const attached = paneIsParked(paneId) ? false : await host.viewAttached(30_000);
+      const attached = await host.viewAttached(30_000);
       log(`the brief goes to session ${sessionId}${attached ? "" : " (no view attached)"}`);
       void host.hostedPrompt(input.firstPrompt).catch((error: unknown) => log(`the brief did not reach ${agent.name}: ${error instanceof Error ? error.message : String(error)}`));
     }

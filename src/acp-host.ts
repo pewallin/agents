@@ -537,6 +537,16 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
   };
+  /** The agent went in its turn (it crashed or was killed): the turn ends interrupted on its page,
+   *  with how it ended, so the page never shows it working on. */
+  const recordAgentGone = (sessionId: string | undefined, how: string) => {
+    const dir = ownRecord();
+    if (!dir || !sessionId) return;
+    const run = runOf(sessionId);
+    const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+    if (last?.kind !== "turn" || last.phase !== "start") return;
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why: `${options.agent.name} exited in its turn (${how})` });
+  };
   // A subagent in the agents' home asks for permission where nobody sees its terminal or a view:
   // its thread gets a card with the agent's options, and the user's pick on its page answers it.
   const permissionCards = new Map<string, { dir: string; askId: string; options: Array<{ optionId: string; name: string }> }>();
@@ -550,6 +560,16 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       answerPermission?.(waiting.askId, picked?.optionId ?? null);
       log(`the user ${picked ? `picked "${picked.name}"` : "answered no option"} on a permission card`);
       permissionCards.delete(card);
+    }
+    if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
+  };
+  /** A question answered in a view or dropped with its turn: its card closes, so the page asks
+   *  nothing that no longer waits. */
+  const permissionSettled = (askId: string) => {
+    for (const [card, waiting] of permissionCards) {
+      if (waiting.askId !== askId) continue;
+      permissionCards.delete(card);
+      if (!readRecord(waiting.dir).some((entry) => entry.kind === "answer" && entry.card === card)) appendEntry(waiting.dir, { kind: "answer", card });
     }
     if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
   };
@@ -1256,6 +1276,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const session = new HostedSession(child, {
       launchSettings,
       onAsk: (askId, params) => { try { permissionCard(askId, params); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
+      onAskSettled: (askId) => { try { permissionSettled(askId); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       kiroSteering: options.agent.id === "kiro",
       compaction: compactionWay(options.agent.id),
       sessionUsage: options.sessionUsage,
@@ -1286,6 +1307,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       activity.clientGone(0);
       if (hosted !== session || closed) return;
       const sessionId = session.sessionId;
+      if (inTurn) { try { recordAgentGone(sessionId, `${code ?? signal}`); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); } }
       if (inTurn || !sessionId || !opensFromLog(sessionId)) setEnded(true);
       if (sessionId && opensFromLog(sessionId)) {
         hosted = undefined;
