@@ -72,6 +72,12 @@ export interface AgentSetting {
   effort?: string;
   /** Whether the agent takes a model, an effort. */
   takes: { model: boolean; effort: boolean };
+  /** Why it takes no effort here (the agent has none, or Kiro's Auto model): said on the dimmed chip. */
+  effortWhy?: string;
+  /** Its approval level, always said: the chosen one, else what its command gives; its levels, mildest first. */
+  approvals?: { value: string; levels: Choice[] };
+  /** Why it has no approval level (Pi asks about nothing). */
+  approvalsWhy?: string;
 }
 
 export interface RecordSettings extends AgentSetting {

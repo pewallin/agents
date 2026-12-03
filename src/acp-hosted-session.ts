@@ -216,13 +216,20 @@ export class HostedSession {
    * told to an attached view as the agent's own update, so its chip follows. Answers "set", "same",
    * or why it could not.
    */
-  async setSetting(setting: "model" | "effort", wanted: string): Promise<string> {
+  async setSetting(setting: "model" | "effort" | "mode", wanted: string): Promise<string> {
     const sessionId = this.sessionId;
     if (!sessionId || !this.opened) return "the host holds no session";
     const request = settingRequest(setting, wanted, this.opened);
     if (!request) return "same";
     if ("missing" in request) return request.missing;
-    if (request.method === "session/set_mode") return `the agent offers no ${setting} setting`;
+    if (request.method === "session/set_mode") {
+      if (setting !== "mode") return `the agent offers no ${setting} setting`;
+      await this.request(request.method, { sessionId, modeId: request.modeId }, 15_000);
+      const modes = this.opened.modes as Record<string, unknown> | undefined;
+      this.opened = { ...this.opened, modes: { ...modes, currentModeId: request.modeId } };
+      this.fromAgent(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: request.modeId } } }));
+      return "set";
+    }
     if (request.method === "session/set_model") {
       await this.request(request.method, { sessionId, modelId: request.modelId }, 15_000);
       const models = this.opened.models as Record<string, unknown> | undefined;

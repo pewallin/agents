@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, commandWith, effectiveSettings, workersSettings, writeSettings } from "./agent-settings.js";
+import { agentChoices, approvalLevels, approvalsOf, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noEffortReason, workersSettings, writeSettings } from "./agent-settings.js";
 import { recordDir } from "./record.js";
 
 let program: string;
@@ -18,10 +18,44 @@ describe("an agent's command with a model and an effort", () => {
   it("uses each agent's own options, in place of those its command names", () => {
     expect(commandWith("claude --model sonnet --dangerously-skip-permissions", "opus", "high")).toBe("claude --dangerously-skip-permissions --model opus --effort high");
     expect(commandWith("codex -c model_reasoning_effort=low -m gpt-5", "gpt-5.1-codex", "high")).toBe("codex --model gpt-5.1-codex -c model_reasoning_effort=high");
-    expect(commandWith("kiro-cli chat --agent agents-reporting", "claude-opus-4.5", "high")).toBe("kiro-cli chat --agent agents-reporting --model claude-opus-4.5");
+    expect(commandWith("kiro-cli chat --agent agents-reporting", "claude-opus-4.5", "high")).toBe("kiro-cli chat --agent agents-reporting --model claude-opus-4.5 --effort high");
     expect(commandWith("opencode --model=a/b", "c/d")).toBe("opencode --model c/d");
     expect(commandWith("claude --model sonnet")).toBe("claude --model sonnet");
     expect(commandWith("cat", "x", "y")).toBe("cat");
+  });
+});
+
+describe("an agent's effort and approval levels", () => {
+  it("says why an agent takes no effort: none at all, or Kiro on its Auto model", () => {
+    expect(noEffortReason("opencode", undefined, "OpenCode")).toBe("OpenCode has no effort setting.");
+    expect(noEffortReason("kiro-cli chat", undefined, "Kiro")).toMatch(/Auto model takes no effort/);
+    expect(noEffortReason("kiro-cli chat", "auto", "Kiro")).toMatch(/Auto model/);
+    expect(noEffortReason("kiro-cli chat", "claude-opus-4.5", "Kiro")).toBeUndefined();
+    expect(noEffortReason("claude", undefined, "Claude")).toBeUndefined();
+  });
+
+  it("has each agent's own levels, Auto for Claude and Codex, and none for Pi", () => {
+    expect(approvalLevels("claude").map((level) => level.name)).toEqual(["Manual", "Accept edits", "Auto", "Bypass permissions"]);
+    expect(approvalLevels("codex").map((level) => level.name)).toEqual(["Read-only", "Workspace access", "Auto review", "Full access"]);
+    expect(approvalLevels("kiro-cli chat").map((level) => level.name)).toEqual(["Ask", "Allow all"]);
+    expect(approvalLevels("pi")).toEqual([]);
+    expect(noApprovalsReason("pi", "Pi")).toMatch(/asks about nothing/);
+  });
+
+  it("reads the level a command gives, and puts the chosen one in place of it", () => {
+    expect(approvalsOf("claude --dangerously-skip-permissions")).toBe("bypassPermissions");
+    expect(approvalsOf("claude")).toBe("default");
+    expect(approvalsOf("codex --full-auto")).toBe("workspace-write");
+    expect(approvalsOf("codex")).toBe("agent");
+    expect(approvalsOf("kiro-cli chat -a")).toBe("all");
+    expect(approvalsOf("kiro-cli chat")).toBe("ask");
+    expect(commandWithApprovals("claude --dangerously-skip-permissions --model opus", "auto")).toBe("claude --model opus --permission-mode auto");
+    expect(commandWithApprovals("codex -s read-only -a on-request -c approval_policy=never -m x", "agent-full-access")).toBe("codex -m x --dangerously-bypass-approvals-and-sandbox");
+    expect(commandWithApprovals("codex --yolo", "agent")).toBe("codex");
+    expect(commandWithApprovals("kiro-cli", "all")).toBe("kiro-cli chat --trust-all-tools");
+    expect(commandWithApprovals("kiro-cli chat -a --agent x", "ask")).toBe("kiro-cli chat --agent x");
+    expect(commandWithApprovals("opencode", "all")).toBe("opencode --auto");
+    expect(commandWithApprovals("pi", "all")).toBe("pi");
   });
 });
 
@@ -49,6 +83,17 @@ describe("a project's agent settings", () => {
     writeSettings(program, { kind: "coordinator" }, { effort: "default" });
     expect(effectiveSettings(program)).toMatchObject({ agent: "claude", model: "opus", command: "claude --model opus" });
     expect(effectiveSettings(program).effort).toBeUndefined();
+  });
+
+  it("starts each record with its approval level, and refuses one its agent does not have", () => {
+    writeSettings(program, { kind: "coordinator" }, { agent: "kiro-cli chat", approvals: "all" });
+    expect(effectiveSettings(program).command).toBe("kiro-cli chat --trust-all-tools");
+    expect(() => writeSettings(program, { kind: "coordinator" }, { approvals: "auto" })).toThrow(/not an approval level of kiro/);
+    // Another agent starts from its command's own level.
+    writeSettings(program, { kind: "coordinator" }, { agent: "claude" });
+    expect(effectiveSettings(program).approvals).toBeUndefined();
+    writeSettings(program, { kind: "workers" }, { approvals: "auto" });
+    expect(workersSettings(program).command).toBe("claude --permission-mode auto");
   });
 
   it("refuses what a command line could not carry as one word", () => {

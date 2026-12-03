@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { inHome, startSubagent } from "./home.js";
 import { freshPrompt, recordAgent } from "./record-send.js";
-import { workersSettings, writeSettings } from "./agent-settings.js";
+import { agentOf, approvalsOf, effectiveSettings, workersSettings, writeSettings } from "./agent-settings.js";
 // agent spawn.
 
 import fs from "node:fs";
@@ -196,9 +196,14 @@ export async function runAgentSpawn(command, currentSocketPath) {
       // named an agent or a model for it: then that is the thread's own choice.
       const namedAgent = profile?.command || params["launch-command"];
       if (!respawn && (namedAgent || params.model)) {
-        writeSettings(program, { kind: "thread", task }, { agent: namedAgent || workersSettings(program).agent, ...(params.model ? { model: params.model } : {}) });
+        // The same agent keeps the workers' approval level.
+        const workersNow = workersSettings(program);
+        const agent = namedAgent || workersNow.agent;
+        const level = agentOf(agent) === agentOf(workersNow.agent) ? workersNow.approvals ?? approvalsOf(workersNow.agent) : undefined;
+        writeSettings(program, { kind: "thread", task }, { agent, ...(params.model ? { model: params.model } : {}), ...(level ? { approvals: level } : {}) });
       }
-      const threadCommand = withApprovals(recordAgent(program, task), approvals);
+      // A level the user chose in the project's settings stands; else the coordinator's as it is now.
+      const threadCommand = effectiveSettings(program, task).approvals ? recordAgent(program, task) : withApprovals(recordAgent(program, task), approvals);
       const started = startSubagent(program, task, { command: threadCommand, agent: threadCommand.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" });
       setPaneOption(localPaneRef(started.pane), "@agents_parent", parentUUID);
       if (title) setPaneOption(localPaneRef(started.pane), "@agents_title", title);

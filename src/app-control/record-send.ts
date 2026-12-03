@@ -23,7 +23,7 @@ import { requireUserAct } from "./send.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { effectiveSettings, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
+import { approvalsOf, effectiveSettings, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
 import { acpViewHost } from "./spawn-support.js";
 import { spawnSync } from "node:child_process";
 
@@ -250,8 +250,9 @@ function threadTasks(program) {
 
 /**
  * `agents project set --program <dir> [--thread <task> | --workers] [--agent "<command>" | --follow]
- * [--model <id>|default] [--effort <level>|default]` (Project Agent Settings): the user's choice of
- * the agent, model and effort the coordinator, the workers or one thread runs. Saved at once; a new
+ * [--model <id>|default] [--effort <level>|default] [--approvals <level>|default]` (Project Agent
+ * Settings): the user's choice of the agent, model, effort and approval level the coordinator, the
+ * workers or one thread runs. Saved at once; a new
  * agent takes over at the record's next start (nothing restarts by itself), while a model or effort
  * is also set on a subagent running the same agent now, from its next turn. From the app only.
  */
@@ -263,10 +264,11 @@ export async function runProjectSet(args) {
   const agent = flag("agent");
   const model = flag("model");
   const effort = flag("effort");
+  const approvals = flag("approvals");
   const workers = words.includes("--workers");
   const follow = words.includes("--follow");
-  if (!program || (thread && workers) || (follow && !thread && !workers) || (!agent && model === undefined && effort === undefined && !follow)) {
-    fail(64, "usage", "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default]");
+  if (!program || (thread && workers) || (follow && !thread && !workers) || (!agent && model === undefined && effort === undefined && approvals === undefined && !follow)) {
+    fail(64, "usage", "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default]");
   }
   await requireUserAct();
   const dir = path.resolve(program);
@@ -277,7 +279,7 @@ export async function runProjectSet(args) {
   const before = new Map(affected.map((task) => [task ?? "coordinator", effectiveSettings(dir, task)]));
   let choice;
   try {
-    choice = writeSettings(dir, target, { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), follow });
+    choice = writeSettings(dir, target, { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(approvals !== undefined ? { approvals } : {}), follow });
   } catch (error) {
     fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
   }
@@ -289,6 +291,8 @@ export async function runProjectSet(args) {
     const change = {};
     if (was.model !== now.model && now.model) change.model = now.model;
     if (was.effort !== now.effort && now.effort) change.effort = now.effort;
+    const level = (settings) => settings.approvals ?? approvalsOf(settings.agent);
+    if (level(was) !== level(now) && level(now)) change.approvals = level(now);
     if (Object.keys(change).length === 0) continue;
     const running = runningSubagent(dir, task);
     if (!running) continue;

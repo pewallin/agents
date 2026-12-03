@@ -1036,3 +1036,11 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
   .record-page .box .row .opt.workers .lb, .record-page .box .row .opt.workers .v { display: inline; }
   .record-page .box .row .opt.workers { padding: 2px 7px; }
 }
+/* What workers inherit from the coordinator, and an Effort the agent does not offer: dimmed, said on hover. */
+.opt .v.inherit, .pop.settings-card .it.inherit .mv { color: var(--faint); }
+.opt.off { cursor: default; color: var(--faint); }
+.opt.off:hover { background: none; }
+.pop.settings-card .it.off { cursor: default; color: var(--faint); }
+.pop.settings-card .it.off:hover { background: none; }
+.pop.settings-card .it.off .mv { color: var(--faint); }
+.pop.settings-card .gh .gh-note { float: right; font-weight: 400; color: var(--faint); text-transform: none; letter-spacing: 0; }

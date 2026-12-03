@@ -783,7 +783,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       void rest(true).then((rested) => sendJson(response, 200, { rested, resting: resting !== undefined }));
       return;
     }
-    // The project's settings changed (agents project set): the model or effort of the session the
+    // The project's settings changed (agents project set): the model, effort or approvals of the session the
     // host holds, from its next turn. 409 when it holds none; the choice then waits for a start.
     if (request.method === "POST" && request.url === "/api/settings") {
       if (!tokensMatch(token, request.headers.authorization?.replace(/^Bearer\s+/i, ""))) {
@@ -793,9 +793,20 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       readJson(request).then(async (body) => {
         const session = hosted;
         if (!session?.alive || !session.sessionId) { sendJson(response, 409, { applied: false, why: "the host holds no session" }); return; }
-        const wanted = (body ?? {}) as { model?: unknown; effort?: unknown };
+        const wanted = (body ?? {}) as { model?: unknown; effort?: unknown; approvals?: unknown };
         const said: string[] = [];
         let applied = false;
+        // The approval level: an agent the host allows every tool call for takes ask or all; one
+        // with modes (Claude, Codex) takes the mode.
+        if (typeof wanted.approvals === "string" && wanted.approvals.trim()) {
+          const level = wanted.approvals.trim();
+          if (options.offersAllowAll && (level === "ask" || level === "all")) { setAllowAll(level === "all", "the project's settings"); applied = true; }
+          else {
+            const outcome = await session.setSetting("mode", level).catch((error: unknown) => error instanceof Error ? error.message : String(error));
+            if (outcome === "set" || outcome === "same") applied = true; else said.push(outcome);
+            log(`settings: approvals ${level}: ${outcome}`);
+          }
+        }
         for (const setting of ["model", "effort"] as const) {
           const value = wanted[setting];
           if (typeof value !== "string" || !value.trim()) continue;
@@ -917,18 +928,21 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     }
     return { agent: options.agent.id, ...(options.offersAllowAll ? { allowAll } : {}), ...(mode ? { mode } : {}) };
   };
+  /** Allows every tool call, or asks again, and tells every view. */
+  const setAllowAll = (wanted: boolean, who: string) => {
+    if (wanted === allowAll) return;
+    allowAll = wanted;
+    log(`${who} turned allowing every tool call ${allowAll ? "on" : "off"}`);
+    const notice = JSON.stringify({ jsonrpc: "2.0", method: ALLOW_ALL_METHOD, params: { offered: true, allowAll } });
+    for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(notice);
+  };
   /** The host's own request from a view (`_agents/allow_all`): its answer, or undefined for a
    *  message that goes to the agent. Every view is told when one of them turns it on or off. */
   const hostRequest = (line: string): string | undefined => {
     const message = parseJson(line);
     if (message?.method !== ALLOW_ALL_METHOD || (typeof message.id !== "string" && typeof message.id !== "number")) return undefined;
     const wanted = (message.params as { allowAll?: unknown } | undefined)?.allowAll;
-    if (options.offersAllowAll && typeof wanted === "boolean" && wanted !== allowAll) {
-      allowAll = wanted;
-      log(`a view turned allowing every tool call ${allowAll ? "on" : "off"}`);
-      const notice = JSON.stringify({ jsonrpc: "2.0", method: ALLOW_ALL_METHOD, params: { offered: true, allowAll } });
-      for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(notice);
-    }
+    if (options.offersAllowAll && typeof wanted === "boolean") setAllowAll(wanted, "a view");
     return JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { offered: options.offersAllowAll === true, allowAll: options.offersAllowAll === true && allowAll } });
   };
   // One view per session: two adapters on one session answer each other's questions (codex-acp

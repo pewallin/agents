@@ -40,7 +40,8 @@ describe("agents watch", () => {
     const seen = new Map();
     const settings = (step: ReturnType<typeof watchStep>) => Object.fromEntries(step.filter((line) => line.type === "settings").map((line) => [line.record, line.settings]));
     const first = settings(watchStep(program, seen));
-    expect(first.coordinator).toMatchObject({ agent: "kiro-cli chat", name: "Kiro", model: "claude-opus-4.5", from: "coordinator", takes: { model: true, effort: false }, workers: { name: "Kiro", follows: true } });
+    expect(first.coordinator).toMatchObject({ agent: "kiro-cli chat", name: "Kiro", model: "claude-opus-4.5", from: "coordinator", takes: { model: true, effort: true }, workers: { name: "Kiro", follows: true } });
+    expect(first.coordinator.choices.kiro.effort.map((choice: { value: string }) => choice.value)).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(first.a).toMatchObject({ agent: "kiro-cli chat", from: "coordinator", follows: true });
     expect(settings(watchStep(program, seen))).toEqual({});
     fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Butik", folder: "/w", agent: "kiro-cli chat", workers: { agent: "codex", effort: "high" } }));
@@ -48,6 +49,12 @@ describe("agents watch", () => {
     const next = settings(watchStep(program, seen));
     expect(next.a).toMatchObject({ agent: "codex", name: "Codex", effort: "high", from: "workers", follows: true, takes: { model: true, effort: true } });
     expect(next.coordinator).toMatchObject({ name: "Kiro", workers: { name: "Codex", follows: false } });
+    // Kiro on its Auto model takes no effort, and says why.
+    expect(next.coordinator.takes).toEqual({ model: true, effort: false });
+    expect(next.coordinator.effortWhy).toMatch(/Auto model takes no effort/);
+    // Every record says its approval level, even one nobody chose.
+    expect(next.coordinator.approvals).toEqual({ value: "ask", levels: [{ value: "ask", name: "Ask" }, { value: "all", name: "Allow all" }] });
+    expect(next.a.approvals.value).toBe("agent");
   });
 
   it("lists a project's threads from their records", () => {

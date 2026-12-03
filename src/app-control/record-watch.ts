@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
-import { agentChoices, agentOf, agentTakes, effectiveSettings, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
+import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
@@ -43,8 +43,18 @@ function choicesOf(agent: string, now = Date.now()): AgentChoices {
   return choices;
 }
 
-function described(choice: { agent: string; model?: string; effort?: string }) {
-  return { agent: choice.agent, name: agentName(choice.agent), ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}), takes: agentTakes(choice.agent) };
+function described(choice: { agent: string; model?: string; effort?: string; approvals?: string }) {
+  const name = agentName(choice.agent);
+  const takes = agentTakes(choice.agent);
+  const effortWhy = noEffortReason(choice.agent, choice.model, name);
+  const levels = approvalLevels(choice.agent);
+  const approvalsWhy = noApprovalsReason(choice.agent, name);
+  return {
+    agent: choice.agent, name, ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}),
+    takes: { model: takes.model, effort: takes.effort && !effortWhy }, ...(effortWhy ? { effortWhy } : {}),
+    // The level it runs with, always said: the one chosen, else the one its command gives.
+    ...(levels.length > 0 ? { approvals: { value: choice.approvals ?? approvalsOf(choice.agent), levels } } : { approvalsWhy }),
+  };
 }
 
 /** What a record's page shows in the row under its field (Project Agent Settings): the agent,
@@ -58,7 +68,9 @@ export function recordSettings(program: string, record: string, dir: string): Re
   for (const agent of new Set([...ACP_VIEW_AGENTS.map((entry) => entry.agent), agentOf(effective.agent), agentOf(workers.agent)])) {
     if (!agent) continue;
     const offered = choicesOf(agent);
-    if (offered.model || offered.effort) choices[agent] = offered;
+    // Until a session of it said which efforts it has, the levels its command takes.
+    const effort = offered.effort ?? EFFORT_LEVELS[agent]?.map((value) => ({ value, name: value === "xhigh" ? "Extra High" : value.charAt(0).toUpperCase() + value.slice(1) }));
+    if (offered.model || effort) choices[agent] = { ...offered, ...(effort ? { effort } : {}) };
   }
   const run = readRuns(dir).find((entry) => !entry.endedAt);
   const running = run && normalizeAgentName(run.agent) !== agentOf(effective.agent)

@@ -204,16 +204,16 @@ type Target = "coordinator" | "workers" | "thread";
 const FOLLOW = "\u0000follow";
 
 /** Asks the app to save a choice for the coordinator, the workers or this thread. */
-function choose(data: RecordPageData, target: Target, change: { agent?: string; model?: string; effort?: string; follow?: boolean }): void {
+function choose(data: RecordPageData, target: Target, change: { agent?: string; model?: string; effort?: string; approvals?: string; follow?: boolean }): void {
   act({ action: "settings", target, ...(target === "thread" ? { task: data.task } : {}), ...change });
 }
 
 /** One setting as a chip with a standard menu: its label, its value, and a hidden select. */
-function Chip({ label, value, title, model, children, onChange, current }: {
-  label?: string; value: string; title: string; model?: boolean; current: string; children: ReactNode; onChange: (value: string) => void;
+function Chip({ label, value, title, model, allow, on, children, onChange, current }: {
+  label?: string; value: string; title: string; model?: boolean; allow?: boolean; on?: boolean; inherit?: boolean; current: string; children: ReactNode; onChange: (value: string) => void;
 }) {
   return (
-    <label className={`opt${model ? " model" : ""}`} title={title}>
+    <label className={`opt${model ? " model" : ""}${allow ? " allow" : ""}${on ? " on" : ""}`} title={title}>
       {label && <span className="lb">{label}</span>} <span className="v">{value}</span> <Down />
       <select value={current} aria-label={label ?? "Agent"} onChange={(event) => onChange(event.target.value)}>{children}</select>
     </label>
@@ -221,30 +221,49 @@ function Chip({ label, value, title, model, children, onChange, current }: {
 }
 
 /** The model and effort of one agent setting, as chips or as rows of the settings card. */
-function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting: AgentSetting, target: Target, Row: typeof Chip) {
+function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting: AgentSetting, target: Target, Row: typeof Chip, inherit = false) {
   const offered = settings.choices[agentKey(setting.agent)] ?? {};
+  const card = Row === CardRow;
   return (
     <>
       {setting.takes.model && (
-        <Row label="Model" model value={choiceName(offered.model, setting.model)} current={setting.model ?? "default"}
+        <Row label="Model" model inherit={inherit} value={choiceName(offered.model, setting.model)} current={setting.model ?? "default"}
           title={`Model: ${choiceName(offered.model, setting.model)}`} onChange={(value) => choose(data, target, { model: value })}>
           {settingChoices(offered.model, setting.model).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
         </Row>
       )}
+      {!setting.takes.effort && setting.effortWhy && (card
+        ? <div className="it off" title={setting.effortWhy} aria-disabled="true"><span>Effort</span><span className="mv">Not offered</span></div>
+        : <span className="opt off" title={setting.effortWhy} aria-disabled="true"><span className="v">Effort</span></span>)}
       {setting.takes.effort && (
-        <Row label="Effort" value={choiceName(offered.effort, setting.effort)} current={setting.effort ?? "default"}
+        <Row label="Effort" inherit={inherit} value={choiceName(offered.effort, setting.effort)} current={setting.effort ?? "default"}
           title={`Effort: ${choiceName(offered.effort, setting.effort)}`} onChange={(value) => choose(data, target, { effort: value })}>
           {settingChoices(offered.effort, setting.effort).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
         </Row>
       )}
+      {setting.approvals && (() => {
+        const { value, levels } = setting.approvals;
+        const name = choiceName(levels, value);
+        // The level that asks about nothing is marked, as the ACP view marks Allow all.
+        const loosest = levels.length > 1 && value === levels[levels.length - 1].value;
+        return (
+          <Row label="Approvals" inherit={inherit} allow on={loosest} value={name} current={value}
+            title={`Approvals: ${name}`} onChange={(next) => choose(data, target, { approvals: next })}>
+            {levels.map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
+          </Row>
+        );
+      })()}
+      {!setting.approvals && setting.approvalsWhy && (card
+        ? <div className="it off" title={setting.approvalsWhy} aria-disabled="true"><span>Approvals</span><span className="mv">None</span></div>
+        : <span className="opt off" title={setting.approvalsWhy} aria-disabled="true"><span className="v">Approvals</span></span>)}
     </>
   );
 }
 
 /** A row of the settings card: what it sets, then its value, over the whole row. */
-function CardRow({ label, value, title, current, children, onChange }: Parameters<typeof Chip>[0]) {
+function CardRow({ label, value, title, current, inherit, children, onChange }: Parameters<typeof Chip>[0]) {
   return (
-    <label className="it" title={title}>
+    <label className={`it${inherit ? " inherit" : ""}`} title={title}>
       <span>{label ?? "Agent"}</span>
       <span className="mv">{value} <Down /></span>
       <select value={current} aria-label={label ?? "Agent"} onChange={(event) => onChange(event.target.value)}>{children}</select>
@@ -266,13 +285,14 @@ function SettingsCard({ data, settings }: { data: RecordPageData; settings: Reco
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
   }, [open]);
   const workers = settings.workers;
-  const workersTitle = workers.follows ? "Same as coordinator" : agentTitle(data.agents, workers);
+  // Workers that follow run as the coordinator: their row says what that is, dimmed.
+  const workersTitle = agentTitle(data.agents, workers);
   return (
     <div className="more" ref={box}>
       <button className={`opt level workers${open ? " open" : ""}`} type="button" aria-expanded={open}
-        title={`Workers: ${workersTitle}. Threads start with this unless their own page says otherwise.`}
+        title={`Workers: ${workersTitle}${workers.follows ? ", as the coordinator" : ""}. Threads start with this unless their own page says otherwise.`}
         onClick={() => setOpen((value) => !value)}>
-        <span className="lb">Workers</span> <span className="v">{workers.follows ? "Same" : agentTitle(data.agents, workers)}</span> <Down />
+        <span className="lb">Workers</span> <span className={`v${workers.follows ? " inherit" : ""}`}>{workersTitle}</span> <Down />
       </button>
       {open && (
         <div className="pop more-pop settings-card" role="group" aria-label="Project settings">
@@ -282,13 +302,13 @@ function SettingsCard({ data, settings }: { data: RecordPageData; settings: Reco
             {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
           </CardRow>
           {modelAndEffort(data, settings, settings, "coordinator", CardRow)}
-          <div className="gh">Workers</div>
-          <CardRow value={workersTitle} current={workers.follows ? FOLLOW : agentValue(data.agents, workers)} title="The agent new threads start with"
+          <div className="gh">Workers{workers.follows && <span className="gh-note">As the coordinator</span>}</div>
+          <CardRow value={workersTitle} inherit={workers.follows} current={workers.follows ? FOLLOW : agentValue(data.agents, workers)} title="The agent new threads start with"
             onChange={(value) => choose(data, "workers", value === FOLLOW ? { follow: true } : { agent: value })}>
             <option value={FOLLOW}>Same as coordinator</option>
             {agentOptions(data.agents, workers).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
           </CardRow>
-          {!workers.follows && modelAndEffort(data, settings, workers, "workers", CardRow)}
+          {modelAndEffort(data, settings, workers, "workers", CardRow, workers.follows)}
           <div className="settings-note">A thread can differ on its own page.</div>
         </div>
       )}

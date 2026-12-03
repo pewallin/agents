@@ -25,6 +25,8 @@ export interface AgentChoice {
   agent: string;
   model?: string;
   effort?: string;
+  /** The approval level, in the agent's own terms (APPROVALS); none: as its command says. */
+  approvals?: string;
 }
 
 export type SettingsSource = "coordinator" | "workers" | "thread";
@@ -40,11 +42,30 @@ export interface EffectiveSettings extends AgentChoice {
 const FLAGS: Record<string, { model?: string[]; effort?: string[] | "codex" }> = {
   claude: { model: ["--model"], effort: ["--effort"] },
   codex: { model: ["--model", "-m"], effort: "codex" },
-  kiro: { model: ["--model"] },
+  kiro: { model: ["--model"], effort: ["--effort"] },
   opencode: { model: ["--model", "-m"] },
   copilot: { model: ["--model"], effort: ["--effort", "--reasoning-effort"] },
   pi: { model: ["--model"], effort: ["--thinking"] },
 };
+
+/** The effort levels each agent's command takes, as its own documentation lists them: what the
+ *  Effort menu offers until one of its sessions has said which levels it has. */
+export const EFFORT_LEVELS: Record<string, string[]> = {
+  claude: ["low", "medium", "high", "xhigh", "max"],
+  codex: ["minimal", "low", "medium", "high", "xhigh"],
+  kiro: ["low", "medium", "high", "xhigh", "max"],
+  copilot: ["low", "medium", "high", "xhigh"],
+  pi: ["off", "minimal", "low", "medium", "high", "xhigh"],
+};
+
+/** Why the agent of `command` with `model` takes no effort, or nothing when it takes one. */
+export function noEffortReason(command: string, model: string | undefined, name: string): string | undefined {
+  const agent = agentOf(command);
+  if (!FLAGS[agent]?.effort) return `${name} has no effort setting.`;
+  // Kiro's Auto picks the model for each turn, and takes no effort (kirodotdev/Kiro#11873).
+  if (agent === "kiro" && (!model || model.toLowerCase() === "auto")) return "Kiro's Auto model takes no effort. Choose a model to set one.";
+  return undefined;
+}
 
 /** What a model or an effort may be: one word a command line carries as it is. */
 const VALUE = /^[A-Za-z0-9._:/@+[\]-]{1,120}$/;
@@ -62,7 +83,8 @@ function choiceOf(object: Record<string, unknown> | undefined): AgentChoice | un
   if (!agent) return undefined;
   const model = clean(object?.model);
   const effort = clean(object?.effort);
-  return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  const approvals = clean(object?.approvals);
+  return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
 }
 
 /** The agent's normalized name ("kiro", "claude"), from its command. */
@@ -105,6 +127,111 @@ export function commandWith(command: string, model?: string, effort?: string): s
   return kept.join(" ");
 }
 
+/** Each agent's own approval levels, mildest first, with the options that set each on its command
+ *  (Peter, 2026-12-03: the levels differ by agent; Claude and Codex have Auto). Pi asks about
+ *  nothing, so it has none. */
+interface Level { value: string; name: string; words: string[] }
+const APPROVALS: Record<string, { levels: Level[]; owned: { flags: string[]; bare: string[]; config?: RegExp } }> = {
+  claude: {
+    levels: [
+      { value: "default", name: "Manual", words: ["--permission-mode", "default"] },
+      { value: "acceptEdits", name: "Accept edits", words: ["--permission-mode", "acceptEdits"] },
+      { value: "auto", name: "Auto", words: ["--permission-mode", "auto"] },
+      { value: "bypassPermissions", name: "Bypass permissions", words: ["--permission-mode", "bypassPermissions"] },
+    ],
+    owned: { flags: ["--permission-mode"], bare: ["--dangerously-skip-permissions"] },
+  },
+  // codex-acp's modes, by the same ids; Auto review is Codex's own default.
+  codex: {
+    levels: [
+      { value: "read-only", name: "Read-only", words: ["-s", "read-only", "-a", "on-request"] },
+      { value: "workspace-write", name: "Workspace access", words: ["-s", "workspace-write", "-a", "on-request"] },
+      { value: "agent", name: "Auto review", words: [] },
+      { value: "agent-full-access", name: "Full access", words: ["--dangerously-bypass-approvals-and-sandbox"] },
+    ],
+    owned: { flags: ["-s", "--sandbox", "-a", "--ask-for-approval"], bare: ["--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--yolo"], config: /^(approval_policy|sandbox_mode)=/ },
+  },
+  kiro: {
+    levels: [{ value: "ask", name: "Ask", words: [] }, { value: "all", name: "Allow all", words: ["--trust-all-tools"] }],
+    owned: { flags: [], bare: ["-a", "--trust-all-tools"] },
+  },
+  opencode: {
+    levels: [{ value: "ask", name: "Ask", words: [] }, { value: "all", name: "Allow all", words: ["--auto"] }],
+    owned: { flags: [], bare: ["--auto"] },
+  },
+  copilot: {
+    levels: [{ value: "ask", name: "Ask", words: [] }, { value: "all", name: "Allow all", words: ["--allow-all-tools"] }],
+    owned: { flags: [], bare: ["--allow-all-tools", "--allow-all", "--yolo"] },
+  },
+};
+
+/** The approval levels the agent of `command` has, mildest first; none for one that asks nothing. */
+export function approvalLevels(command: string): Array<{ value: string; name: string }> {
+  return (APPROVALS[agentOf(command)]?.levels ?? []).map(({ value, name }) => ({ value, name }));
+}
+
+/** Why the agent of `command` has no approval level here, or nothing when it has. */
+export function noApprovalsReason(command: string, name: string): string | undefined {
+  if (APPROVALS[agentOf(command)]) return undefined;
+  return agentOf(command) === "pi" ? "Pi asks about nothing: it runs every tool call." : `${name} has no approval levels here.`;
+}
+
+/** The level the command's own options give, in the agent's terms. */
+export function approvalsOf(command: string): string | undefined {
+  const agent = agentOf(command);
+  const table = APPROVALS[agent];
+  if (!table) return undefined;
+  const words = command.trim().split(/\s+/);
+  const value = (...names: string[]) => {
+    for (let index = 0; index < words.length; index += 1) {
+      const [name, inline] = words[index].split("=", 2);
+      if (names.includes(name)) return inline ?? words[index + 1];
+    }
+    return undefined;
+  };
+  const config = (key: string) => {
+    for (let index = 0; index < words.length - 1; index += 1) {
+      if ((words[index] === "-c" || words[index] === "--config") && words[index + 1].startsWith(`${key}=`)) return words[index + 1].slice(key.length + 1).replace(/^"|"$/g, "");
+    }
+    return undefined;
+  };
+  if (agent === "claude") return words.includes("--dangerously-skip-permissions") ? "bypassPermissions" : value("--permission-mode") ?? "default";
+  if (agent === "codex") {
+    if (words.includes("--dangerously-bypass-approvals-and-sandbox") || words.includes("--yolo")) return "agent-full-access";
+    const sandbox = value("-s", "--sandbox") ?? config("sandbox_mode") ?? (words.includes("--full-auto") ? "workspace-write" : undefined);
+    const policy = value("-a", "--ask-for-approval") ?? config("approval_policy") ?? (words.includes("--full-auto") ? "on-request" : undefined);
+    if (sandbox === "danger-full-access" && (policy === "never" || policy === undefined)) return "agent-full-access";
+    if (sandbox === "read-only") return "read-only";
+    if (sandbox === "workspace-write" && policy === "on-request") return "workspace-write";
+    return "agent";
+  }
+  return table.owned.bare.some((flag) => words.includes(flag)) ? "all" : "ask";
+}
+
+/** The command with the approval level as the agent's own options, in place of any it names. */
+export function commandWithApprovals(command: string, level: string | undefined): string {
+  const agent = agentOf(command);
+  const table = APPROVALS[agent];
+  const chosen = table?.levels.find((entry) => entry.value === level);
+  if (!table || !chosen) return command.trim();
+  const words = command.trim().split(/\s+/);
+  const kept: string[] = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    const [name] = word.split("=", 1);
+    if (table.owned.bare.includes(word)) continue;
+    if (table.owned.flags.includes(name)) {
+      if (!word.includes("=") && words[index + 1] !== undefined && !words[index + 1].startsWith("-")) index += 1;
+      continue;
+    }
+    if (table.owned.config && (word === "-c" || word === "--config") && table.owned.config.test(words[index + 1] ?? "")) { index += 1; continue; }
+    kept.push(word);
+  }
+  // Kiro's options are its chat command's, the one without a name.
+  if (agent === "kiro" && chosen.words.length > 0 && kept.length === 1) kept.push("chat");
+  return [...kept, ...chosen.words].join(" ");
+}
+
 function programFile(program: string): string {
   return path.join(program, "program.json");
 }
@@ -137,14 +264,19 @@ export function effectiveSettings(program: string, task?: string): EffectiveSett
   if (own) { choice = own; from = "thread"; }
   else if (workers) { choice = workers; from = "workers"; }
   else { choice = coordinatorChoice(program); from = "coordinator"; }
-  return { ...choice, from, command: commandWith(choice.agent, choice.model, choice.effort) };
+  return { ...choice, from, command: commandOf(choice) };
+}
+
+/** The command a choice starts: an effort its agent cannot take with its model is left out. */
+function commandOf(choice: AgentChoice): string {
+  return commandWithApprovals(commandWith(choice.agent, choice.model, noEffortReason(choice.agent, choice.model, "") ? undefined : choice.effort), choice.approvals);
 }
 
 /** What a thread would run if it followed the workers. */
 export function workersSettings(program: string): EffectiveSettings {
   const workers = workersOwnChoice(program);
   const choice = workers ?? coordinatorChoice(program);
-  return { ...choice, from: workers ? "workers" : "coordinator", command: commandWith(choice.agent, choice.model, choice.effort) };
+  return { ...choice, from: workers ? "workers" : "coordinator", command: commandOf(choice) };
 }
 
 export type SettingsTarget = { kind: "coordinator" } | { kind: "workers" } | { kind: "thread"; task: string };
@@ -155,6 +287,8 @@ export interface SettingsChange {
   /** A model or effort; "default" or "" is the agent's default. */
   model?: string;
   effort?: string;
+  /** An approval level in the agent's terms (approvalLevels). */
+  approvals?: string;
   /** Workers or a thread follow again: their own choice goes. */
   follow?: boolean;
 }
@@ -172,7 +306,9 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     const switched = agent !== base.agent;
     const model = change.model !== undefined ? clean(change.model) : switched ? undefined : base.model;
     const effort = change.effort !== undefined ? clean(change.effort) : switched ? undefined : base.effort;
-    return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+    const approvals = change.approvals !== undefined ? clean(change.approvals) : switched ? undefined : base.approvals;
+    if (approvals && !approvalLevels(agent).some((level) => level.value === approvals)) throw new Error(`'${approvals}' is not an approval level of ${agentOf(agent) || agent}`);
+    return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
   };
   const write = (file: string, update: (object: Record<string, unknown>) => void) => {
     const object = readJSON(file, {}) ?? {};
@@ -183,6 +319,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     object.agent = choice.agent;
     if (choice.model) object.model = choice.model; else delete object.model;
     if (choice.effort) object.effort = choice.effort; else delete object.effort;
+    if (choice.approvals) object.approvals = choice.approvals; else delete object.approvals;
   };
   if (target.kind === "coordinator") {
     const choice = next(coordinatorChoice(program), coordinatorChoice(program));
@@ -205,7 +342,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
   const file = taskFile(program, target.task);
   if (!fs.existsSync(path.dirname(file))) throw new Error(`No thread '${target.task}'`);
   if (change.follow) {
-    write(file, (object) => { delete object.agent; delete object.model; delete object.effort; });
+    write(file, (object) => { delete object.agent; delete object.model; delete object.effort; delete object.approvals; });
     return undefined;
   }
   const choice = next(threadOwnChoice(program, target.task), workersSettings(program));
