@@ -113,3 +113,11 @@ describe("a notice about a subagent", () => {
     expect(pageItems([e("turn", { run: "r1", phase: "start" }), opened, e("notice", { notice: "silent-r1", reason: "silent", run: "r1", text: "", ended: true })], runs).some((item) => item.kind === "notice")).toBe(false);
   });
 });
+
+describe("a turn someone stopped", () => {
+  it("says Stopped in a quiet line and no failure", () => {
+    const items = pageItems([e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "stopped" })]);
+    expect(items.map((item) => item.kind)).toEqual(["work", "event"]);
+    expect(items[1]).toMatchObject({ text: "Stopped" });
+  });
+});

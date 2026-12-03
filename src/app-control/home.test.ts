@@ -276,6 +276,13 @@ describe("the agents' home", () => {
     homeTick(program, remind);
     expect(reminders).toHaveLength(1);
     appendEntry(bdir, { kind: "answer", card: "q1", text: "8080" });
+    // A permission it asked for says nothing to the user: that turn is reminded.
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
+    appendEntry(bdir, { kind: "card", card: "perm-9", ask: "permission", text: "May it: ls?", options: ["Allow"] });
+    appendEntry(bdir, { kind: "answer", card: "perm-9", choice: "Allow" });
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    expect(reminders).toHaveLength(2);
     expect(homeTick(program, remind, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
     expect(runningSubagent(program, "b")).toBeUndefined();
     expect(readRuns(bdir)[0].why).toMatch(/rested/);

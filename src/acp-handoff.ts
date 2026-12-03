@@ -574,6 +574,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     } catch (error) {
       lastHostError = error instanceof Error ? error.message : String(error);
       log(`the host's session did not start: ${lastHostError}`);
+      setHosted(false);
       transcript.dropReplay();
       host.closeClients();
       return undefined;
@@ -718,6 +719,11 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     reportViewActivity(agent.stateAgent, paneId)("idle");
     // The app shows the view's opening frame meanwhile, with this line on it.
     status("loading", tuiSession ? "Loading the session…" : `Starting ${agent.name}…`);
+    // Lines for the agent go to the host from now on, while it still starts its session (it
+    // refuses them until then, and they wait): a line typed into the pane meanwhile would reach
+    // the pane once the view has the session, and its Enter would hand the session to the TUI,
+    // where a question of the agent's (Kiro's workspace trust) waits where nobody looks.
+    setHosted(true);
     sessionId = await hostSession(continued(tuiSession));
     inView();
     if (sessionId && input.firstPrompt) {

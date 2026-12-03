@@ -22,7 +22,7 @@ export interface RecordEntry {
   options?: string[];
   choice?: string;
   phase?: "start" | "end";
-  outcome?: "ok" | "quiet" | "interrupted" | "failed";
+  outcome?: "ok" | "quiet" | "stopped" | "interrupted" | "failed";
   why?: string;
   post?: string;
   who?: string;
@@ -229,6 +229,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
             // A quiet turn leaves no trace at all.
             if (entry.outcome === "quiet") items.splice(items.indexOf(line), 1);
           }
+          // A turn someone stopped says so in a quiet line, not as a failure.
+          if (entry.outcome === "stopped") items.push({ kind: "event", id: entry.id, at: entry.at, text: "Stopped" });
           if (entry.outcome === "interrupted" || entry.outcome === "failed") {
             items.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.why ? { why: entry.why } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(line ? { ms: Date.parse(entry.at) - Date.parse(line.startedAt) } : {}) });
           }

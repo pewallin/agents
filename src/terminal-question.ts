@@ -40,7 +40,7 @@ const MARKED_LINE = new RegExp(`^[${SELECTED_MARKS}](\\s|$)`);
 /** How many lines a menu has under its options at most: its key hints. */
 const MENU_HINT_LINES = 3;
 /** A menu's key hint: Enter picks the selected option ("Enter to confirm", "enter confirm"). */
-const ENTER_HINT = /\benter\b.{0,12}\b(?:confirm|select|choose|continue|accept)/i;
+const ENTER_HINT = /(?:\benter\b|↵).{0,12}\b(?:confirm|select|choose|continue|accept)/i;
 /** How many options a menu without numbers has at most. */
 const MENU_OPTIONS = 9;
 /** y/n in brackets at the end of the line ([Y/n], (y/N), [yes/no], [y/n/q], [N/y]), then ":", "?" or ">". */
@@ -49,6 +49,8 @@ const YES_NO = /[[(]\s*(?:(?:y|yes)\s*\/\s*(?:n|no)(?:\s*\/\s*\w+)*|(?:n|no)\s*\
 const CONTINUE = /^(?:press|hit)\s+(?:enter|return|any key|a key)\b.{0,60}$/i;
 /** The hand-off host's lines while the view has the session, also when a narrow pane wraps the first. */
 const HANDOFF_PLACEHOLDER = /\bis in the ACP view \(|^Press Enter here to go on in the terminal\.$/;
+/** The hand-off host's line as it gives the session back to the TUI (acp-handoff.ts, giveBack). */
+const HANDOFF_BACK = /^Back to .+ in the terminal…$/;
 /** A dialog's frame: box-drawing characters and the spaces inside them. */
 const FRAME = /^[\s│┃║|╭╮╰╯┌┐└┘─━═]+|[\s│┃║|╭╮╰╯┌┐└┘─━═]+$/g;
 
@@ -65,7 +67,12 @@ function nonEmpty(lines: string[]): string[] {
  * the screen, where the cursor is. An agent's own output above its prompt is not one.
  */
 export function parseTerminalQuestion(screen: string): TerminalQuestion | null {
-  const lines = screen.split("\n").map(clean);
+  // What the hand-off host printed before it gave the session back to the TUI is history: only
+  // what came after its last "Back to … in the terminal" line is the screen the TUI asks on.
+  const all = screen.split("\n");
+  let back = all.length - 1;
+  while (back >= 0 && !HANDOFF_BACK.test(all[back].trim())) back -= 1;
+  const lines = all.slice(back + 1).map(clean);
   const shown = nonEmpty(lines).map((line) => line.trim());
   const last = shown.at(-1);
   if (!last) return null;

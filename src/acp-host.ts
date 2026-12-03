@@ -533,7 +533,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
     const dir = ownRecord();
     if (!dir) return;
-    const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "interrupted" : quiet ? "quiet" : "ok";
+    const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
   };

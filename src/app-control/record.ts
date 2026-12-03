@@ -30,7 +30,8 @@ export const CONVERSATION_FILE = "conversation.jsonl";
 export const RUNS_FILE = "runs.jsonl";
 export const STEPS_FILE = "steps.json";
 
-export type TurnOutcome = "ok" | "quiet" | "interrupted" | "failed";
+/** stopped: someone stopped the turn (Stop, Esc in its view); interrupted: its agent went. */
+export type TurnOutcome = "ok" | "quiet" | "stopped" | "interrupted" | "failed";
 export type CardKind = "question" | "permission" | "resolve";
 export type NotifyReason = "waiting" | "done" | "failed";
 

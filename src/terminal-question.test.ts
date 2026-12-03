@@ -162,6 +162,30 @@ describe("parseTerminalQuestion", () => {
     expect(parseTerminalQuestion("Logged in.\nPress Enter to continue\n")?.kind).toBe("continue");
   });
 
+  it("reads Kiro's workspace trust after the hand-off host gave the session back to its TUI", () => {
+    const screen = [
+      "Kiro is in the ACP view (session sess_b890822f-3bd6-4de9-b04a-da13962f13a8).",
+      "Press Enter here to go on in the terminal.",
+      "Back to Kiro in the terminal…",
+      " ──────────────────────────────────────────────────",
+      " Trust this workspace?",
+      " ──────────────────────────────────────────────────",
+      " /Users/peter/work/api",
+      "",
+      " Trusting lets Kiro use this workspace's configuration.",
+      "",
+      " ❯ Trust, continue",
+      "   Don't trust, exit",
+      " ──────────────────────────────────────────────────",
+      " esc to exit · ↑↓ to navigate · ↵ to select",
+      "",
+      " Revoke later by removing workspaceTrusted from",
+      " /Users/peter/.kiro/workspace-roots/798fb6f31a203c71/permissions.yaml",
+      "",
+    ].join("\n");
+    expect(parseTerminalQuestion(screen)).toEqual({ kind: "menu", text: ["Trust this workspace?", "/Users/peter/work/api", "Trusting lets Kiro use this workspace's configuration.", "❯ Trust, continue", "Don't trust, exit"] });
+  });
+
   it("reads nothing on an empty screen", () => {
     expect(parseTerminalQuestion("\n\n  \n")).toBeNull();
   });

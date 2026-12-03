@@ -12,6 +12,7 @@ import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
 import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
+import { parseTerminalQuestion } from "../terminal-question.js";
 import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
@@ -287,13 +288,13 @@ function deliveryNote(program, uuid) {
 
 export function homeTick(program, remind, now = Date.now(), statuses = undefined) {
   const name = homeSessionName(program);
-  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}`]);
+  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}`]);
   if (!listing) return 0;
   let reminded = {};
   try { reminded = JSON.parse(fs.readFileSync(remindedFile(program), "utf8")); } catch { /* none yet */ }
   let running = 0;
   for (const line of listing.split("\n")) {
-    const [window, pane, windowTask, run, dead, deadStatus, activity, uuid] = line.split("\t");
+    const [window, pane, windowTask, run, dead, deadStatus, activity, uuid, hosted] = line.split("\t");
     if (!run) continue;
     const task = windowTask && windowTask !== "coordinator" ? windowTask : undefined;
     const dir = recordDir(program, task);
@@ -315,7 +316,14 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     }
     running += 1;
     // What it waits on in its terminal, said on its thread's page.
-    if (statuses) noteTerminalWaits(program, dir, run, statuses.get(pane), now);
+    // A subagent in its TUI (its host gave the session back, or has none) may wait on a question
+    // its agent's hooks never report, such as Kiro's workspace trust before it starts: read from
+    // its screen by the rules the app reads a pane by.
+    const question = hosted !== "1" ? parseTerminalQuestion(runTMux(["capture-pane", "-p", "-t", pane]) || "") : null;
+    // A pane whose host holds the session asks for permission through its host, which puts the
+    // card on the page itself: the agent's state then says nothing about its terminal.
+    const asked = question ? { status: "attention", detail: question.kind === "menu" ? question.text[0] : question.text.join(" ") } : hosted === "1" ? undefined : statuses?.get(pane);
+    noteTerminalWaits(program, dir, run, asked, now);
     // No output for long in its turn, or a message it cannot be given: said on its page.
     noteNotices(program, dir, run, { agent, turnOpen: last?.phase === "start", activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid) }, now);
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
@@ -338,15 +346,24 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     if (last?.phase === "end" && last.outcome === "ok" && !reminded[last.id]) {
       const startAt = turns.findLast?.((entry) => entry.phase === "start")?.at ?? turns.filter((entry) => entry.phase === "start").at(-1)?.at;
       // A question for the user (a card) or a report says something too.
-      const posted = entries.some((entry) => (entry.kind === "post" || entry.kind === "card" || entry.kind === "report") && (!startAt || entry.at >= startAt));
+      // A permission its agent asked for (or a wait in its terminal) is the agent's own question,
+      // not something said to the user: it keeps the reminder.
+      const posted = entries.some((entry) => (entry.kind === "post" || entry.kind === "report" || (entry.kind === "card" && entry.ask !== "permission" && !entry.terminal)) && (!startAt || entry.at >= startAt));
       // The turn a reminder began gets none of its own: one reminder, never a chain of them.
       const ends = turns.filter((entry) => entry.phase === "end");
-      const afterReminder = ends.length > 1 && Boolean(reminded[ends[ends.length - 2].id]);
-      if (!posted && !afterReminder) {
+      // Every turn looked at is noted, so it is looked at once; only one that was reminded says so.
+      const previous = ends.length > 1 ? reminded[ends[ends.length - 2].id] : undefined;
+      const afterReminder = Boolean(previous) && previous !== "checked";
+      const remindNow = !posted && !afterReminder;
+      if (remindNow) {
         const uuid = runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]);
-        if (uuid) remind(uuid, "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
+        // A turn the user's own message began is an answer they wait for.
+        const asked = entries.some((entry) => entry.kind === "message" && entry.from === "user" && startAt && entry.at <= startAt && entry.at > (ends.at(-2)?.at ?? ""));
+        if (uuid) remind(uuid, asked
+          ? "The user wrote to you and sees nothing of your turn's text: post your answer to them now with `agents post \"<answer>\"`."
+          : "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
       }
-      reminded[last.id] = new Date(now).toISOString();
+      reminded[last.id] = remindNow ? new Date(now).toISOString() : "checked";
       fs.mkdirSync(path.dirname(remindedFile(program)), { recursive: true });
       fs.writeFileSync(remindedFile(program), `${JSON.stringify(reminded)}\n`);
     }

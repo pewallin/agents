@@ -193,7 +193,9 @@ export function statusRows(records, program, filter) {
   }
   for (const row of taskRows(program)) {
     if (seen.has(row.task) || !filter.closed(row)) continue;
-    rows.push(statusRow(row.task, program, row.report, { pane: null, agent: "closed", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved }));
+    // Without a running agent a thread is closed only when it is resolved: one whose subagent
+    // rests (or a thread from before the threads rework, whose pane is gone) is still open.
+    rows.push(statusRow(row.task, program, row.report, { pane: null, agent: row.meta.resolved ? "closed" : "resting", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved }));
   }
   return rows;
 }
@@ -260,8 +262,11 @@ export async function runAgentStatus(command) {
   if (!program) {
     return { id: requestID("cli"), ok: true, result: { program: null, tasks: [] } };
   }
-  const filter = params.all
-    ? { live: () => true, closed: () => true }
+  // A project's coordinator has every thread of its project: it starts a new run (a new pane, a
+  // new identity) whenever its session goes cold, and threads its earlier runs started, or a
+  // coordinator before the threads rework, are its threads all the same.
+  const filter = params.all || own.role === "coordinator"
+    ? { live: record => record.role !== "coordinator", closed: () => true }
     : {
       live: record => Boolean(own.uuid) && record.parent === own.uuid,
       closed: row => Boolean(own.uuid) && row.meta.parentUUID === own.uuid,
@@ -294,8 +299,8 @@ export async function runAgentWait(command) {
   for (;;) {
     const records = coordinationPaneRecords();
     const filter = {
-      live: record => wanted ? wanted.has(record.task) : Boolean(own.uuid) && record.parent === own.uuid,
-      closed: row => wanted ? wanted.has(row.task) : Boolean(own.uuid) && row.meta.parentUUID === own.uuid,
+      live: record => wanted ? wanted.has(record.task) : own.role === "coordinator" ? record.role !== "coordinator" : Boolean(own.uuid) && record.parent === own.uuid,
+      closed: row => wanted ? wanted.has(row.task) : own.role === "coordinator" || (Boolean(own.uuid) && row.meta.parentUUID === own.uuid),
     };
     const rows = statusRows(records, program, filter);
     if (wanted) {
