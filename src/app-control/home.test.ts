@@ -4,9 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEndedWindows, endGoneRuns, ensureHome, liveRuns, noteTerminalWaits, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { closeEndedWindows, endGoneRuns, ensureHome, HELD_MS, liveRuns, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
-import { readRecord, readRuns, recordDir } from "./record.js";
+import { openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { deliverToRecord, freshPrompt, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
 import { writeSettings } from "./agent-settings.js";
 
@@ -68,6 +68,15 @@ describe("the agents' home", () => {
     expect(second).toMatchObject({ delivered: true, started: false, run: first.run });
     expect(supervised).toEqual([program, program]);
     expect(freshPrompt(program, "wi-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
+  });
+
+  it("tells a carried-over coordinator where its earlier conversation and the project's context are", () => {
+    fs.writeFileSync(path.join(program, "thread.jsonl"), `${JSON.stringify({ kind: "message", from: "user", text: "hur går det?" })}\n`);
+    fs.writeFileSync(path.join(program, "CONTEXT.md"), "# Context\n");
+    const prompt = freshPrompt(program, undefined);
+    expect(prompt).toContain(`${path.join(program, "CONTEXT.md")}`);
+    expect(prompt).toMatch(/before the threads rework[\s\S]*thread\.jsonl/);
+    expect(freshPrompt(program, "wi-03")).not.toMatch(/threads rework/);
   });
 
   it("lets an agent make a project whose coordinator starts on its goal, marked as the agent's words", async () => {
@@ -147,10 +156,13 @@ describe("the agents' home", () => {
   it("ends a run whose subagent is gone without a word (its window closed, its tmux server quit)", () => {
     const kept = startSubagent(program, "a", { command: "cat", agent: "test" });
     const gone = startSubagent(program, "b", { command: "cat", agent: "test" });
+    appendEntry(recordDir(program, "b"), { kind: "turn", run: gone.run, phase: "start" });
     tmux("kill-window", "-t", gone.window);
     expect(liveRuns()?.has(kept.run)).toBe(true);
     expect(endGoneRuns(program)).toEqual([gone.run]);
     expect(readRuns(recordDir(program, "b"))[0]).toMatchObject({ endedAt: expect.any(String), why: "its window is gone" });
+    // The turn it was in ends with it: its page no longer says it works.
+    expect(readRecord(recordDir(program, "b")).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "interrupted", why: "Test's window closed" });
     expect(readRuns(recordDir(program, "a"))[0].endedAt).toBeUndefined();
     spawnSync("tmux", ["-S", socket, "kill-server"]);
     expect(liveRuns()).toEqual(new Set());
@@ -176,6 +188,22 @@ describe("the agents' home", () => {
     expect(tail[1]).toMatchObject({ kind: "message", from: "user", text: "Gör det inte, visa mig först" });
   });
 
+  it("proposes closing a thread as a card on its page, with no pane: Resolve resolves it, Keep open takes it back", async () => {
+    const { proposeClose } = await import("./threads.js");
+    const dir = recordDir(program, "c");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
+    proposeClose(program, "c", "PR #354 är mergad och DTS kör i TEST.");
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "card", ask: "resolve", text: "PR #354 är mergad och DTS kör i TEST.", options: ["Resolve", "Keep open"] });
+    expect(deliverToRecord(program, "c", "Keep open", { supervise: () => {} })).toMatchObject({ keptOpen: true });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")).proposedClose).toBeUndefined();
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", choice: "Keep open" });
+    proposeClose(program, "c", "Ingen vill ha den längre.", undefined, "dropped");
+    expect(deliverToRecord(program, "c", "Close as dropped", { supervise: () => {} })).toMatchObject({ resolved: true });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8"))).toMatchObject({ resolved: expect.any(String), outcome: { kind: "dropped", why: "Ingen vill ha den längre." } });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "resolved" });
+  });
+
   it("says on the page what a subagent waits on in its terminal, and closes it when the wait ends", () => {
     const dir = recordDir(program, "w");
     fs.mkdirSync(dir, { recursive: true });
@@ -189,6 +217,29 @@ describe("the agents' home", () => {
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer" });
   });
 
+  it("says on the page when a subagent in its turn shows nothing for long, or a message cannot reach it, and takes it back when that ends", () => {
+    const dir = recordDir(program, "n");
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.parse("2026-12-03T10:30:00Z");
+    const quietSince = now - SILENT_MS - 1000;
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: quietSince }, now)).toEqual(["silent"]);
+    expect(openNotice(readRecord(dir))).toMatchObject({ reason: "silent", run: "r1", since: new Date(quietSince).toISOString() });
+    expect(rowLine(readRecord(dir))).toMatch(/^No output from Kiro since \d\d:\d\d$/);
+    // Seen again: one notice.
+    noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: quietSince }, now + 1000);
+    expect(readRecord(dir).filter((entry) => entry.kind === "notice")).toHaveLength(1);
+    // It printed something: the notice ends.
+    noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: now }, now + 2000);
+    expect(openNotice(readRecord(dir))).toBeUndefined();
+    // A message held because its agent does not say whether it is at its prompt.
+    const delivery = { queued: 1, waiting: "the agent in pane %9 is in an unknown state, not waiting at its prompt", waitingSince: new Date(now - HELD_MS - 1000).toISOString() };
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false, activityAt: now, delivery }, now)).toEqual(["held"]);
+    expect(openNotice(readRecord(dir))?.text).toMatch(/^A message waits for Kiro/);
+    // Held because it works: no notice of that kind.
+    noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: now, delivery: { ...delivery, waiting: "the agent in pane %9 is working, not waiting at its prompt" } }, now);
+    expect(openNotice(readRecord(dir))).toBeUndefined();
+  });
+
   it("says a start that failed in the record", () => {
     fs.mkdirSync(recordDir(program, "x"), { recursive: true });
     const result = deliverToRecord(program, "x", "Hej", { start: () => { throw new Error("Copilot is not signed in"); }, supervise: () => undefined });
@@ -198,13 +249,14 @@ describe("the agents' home", () => {
 
   it("calls a subagent that died mid-turn interrupted, reminds a turn that posted nothing once, and rests an idle one", () => {
     const dir = recordDir(program, "a");
-    const dying = startSubagent(program, "a", { command: "true", agent: "claude" });
+    const dying = startSubagent(program, "a", { command: "false", agent: "claude" });
     appendEntry(dir, { kind: "turn", run: dying.run, phase: "start" });
     for (let tries = 0; tries < 50 && tmux("display-message", "-p", "-t", dying.pane, "#{pane_dead}") !== "1"; tries++) execFileSync("sleep", ["0.1"]);
     const reminders: string[] = [];
     const remind = (_uuid: string, text: string) => reminders.push(text);
     expect(homeTick(program, remind)).toBe(0);
-    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "interrupted", why: "claude ended" });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "interrupted", why: "Claude ended with exit status 1" });
+    expect(readRuns(dir)[0]).toMatchObject({ endedAt: expect.any(String), why: "ended in its turn: Claude ended with exit status 1" });
     const live = startSubagent(program, "b", { command: "cat", agent: "kiro" });
     const bdir = recordDir(program, "b");
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });

@@ -17,7 +17,7 @@ import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { runAgentSpawn } from "./spawn.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { coordinatorsFile, isFinished, markResolved, markUnresolved, proposeClose, readSessionLines, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
+import { coordinatorsFile, isFinished, keepOpen, markResolved, markUnresolved, proposeClose, readSessionLines, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
 import { agentResumeInvocation } from "../resume.js";
 import { oneLine } from "./processes.js";
 
@@ -70,7 +70,7 @@ export async function runAgentResolve(command) {
   const who = closerOf(own);
   // The user keeps a thread its coordinator proposed to close (T8): the proposal goes.
   if (params["keep-open"]) {
-    for (const task of command.tasks) updateTaskMeta(program, task, meta => { delete meta.proposedClose; return meta; });
+    for (const task of command.tasks) keepOpen(program, task);
     return { id: requestID("cli"), ok: true, result: { program, keptOpen: command.tasks } };
   }
   if (params.propose !== undefined) {
@@ -89,7 +89,7 @@ export async function runAgentResolve(command) {
     for (const task of command.tasks) proposeClose(program, task, why, undefined, as);
     writeStatusFile(program);
     for (const record of coordinationPaneRecords().filter(candidate => candidate.program === program)) notifyApp(record.sessionName);
-    return { id: requestID("cli"), ok: true, result: { program, proposed: command.tasks, as, why, next: `The user sees a card in the thread proposing to close it as ${as}, and closes it or keeps it open. Nothing is resolved yet.` } };
+    return { id: requestID("cli"), ok: true, result: { program, proposed: command.tasks, as, why, next: `The user sees a card on the thread's page proposing to close it as ${as}, and closes it or keeps it open. Nothing is resolved yet; you hear when they choose.` } };
   }
   const outcomes = new Map(command.tasks.map(task => [task, resolveOutcome(program, task, params, who)]));
   const records = coordinationPaneRecords().filter(record => record.program === program && isWorkerRecord(record));

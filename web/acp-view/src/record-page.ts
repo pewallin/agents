@@ -7,7 +7,7 @@
 import { create } from "zustand";
 import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 
-export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened";
+export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "notice";
 
 export interface RecordEntry {
   id: string;
@@ -28,6 +28,12 @@ export interface RecordEntry {
   who?: string;
   /** A card for what a subagent asks in its terminal: Open Terminal answers it there. */
   terminal?: boolean;
+  /** A notice about a subagent (no output for long, a message that cannot reach it): its id, why,
+   *  since when, and whether this entry ends it. */
+  notice?: string;
+  reason?: "silent" | "held";
+  since?: string;
+  ended?: boolean;
 }
 
 export interface RecordRun { id: string; agent: string; start?: string; why?: string; startedAt: string; endedAt?: string; session?: string }
@@ -47,7 +53,7 @@ export interface RecordPageData {
   /** needs-you, working, failed, idle or resolved: the listing's word, never this page's own. */
   state: string;
   /** The project's threads by task and title: a post that names a task links to its thread. */
-  threads?: Array<{ task: string; title: string }>;
+  threads?: Array<{ task: string; title: string; state?: string }>;
   /** The host does not answer (a remote project): what was last read, and since when. */
   stale?: { host: string; since: string };
   /** The agent, model and effort this record runs (Project Agent Settings), from `agents watch`. */
@@ -173,7 +179,8 @@ export type PageItem =
   | { kind: "work"; id: string; run?: string; startedAt: string; endedAt?: string; working: boolean }
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean }
-  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; why?: string; agent?: string; ms?: number };
+  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; why?: string; agent?: string; ms?: number }
+  | { kind: "notice"; id: string; at: string; reason: "silent" | "held"; text: string; since?: string; agent?: string; run?: string };
 
 /**
  * The conversation as the page draws it. A quiet turn leaves nothing; a turn that posts nothing
@@ -249,6 +256,10 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   for (const failure of failures) {
     if (items.indexOf(failure) !== items.length - 1) items.splice(items.indexOf(failure), 1);
   }
+  // The notice that stands about a subagent, last: what keeps the work from going on.
+  const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
+  const notice = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));
+  if (notice) items.push({ kind: "notice", id: notice.id, at: notice.at, reason: notice.reason ?? "silent", text: notice.text ?? "", ...(notice.since ? { since: notice.since } : {}), ...(agentOf(notice.run) ? { agent: agentOf(notice.run) } : {}), ...(notice.run ? { run: notice.run } : {}) });
   // A work line whose turn ended without anything shown after it stays: it says the turn happened.
   return items;
 }
@@ -278,6 +289,15 @@ export function subagentsLabel(runs: RecordRun[]): { count: number; title: strin
   const count = runs.length;
   const name = running ? `${agentLabel(running.agent)} running` : undefined;
   return { count, title: `${count} subagent${count === 1 ? "" : "s"}${name ? ` · ${name}` : ""}` };
+}
+
+/** What a notice says, counted on: "No output from Kiro for 14m". */
+export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: number): string {
+  if (item.reason === "silent" && item.since) {
+    const minutes = Math.max(1, Math.round((now - Date.parse(item.since)) / 60_000));
+    return `No output from ${agentLabel(item.agent ?? "its agent")} for ${minutes}m`;
+  }
+  return item.text;
 }
 
 /** What the failure box says: "Stopped unexpectedly after 4m (Claude ended)". */

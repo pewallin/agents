@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentKey, agentOptions, agentTitle, choiceName, failureText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, agentOptions, agentTitle, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -99,5 +99,17 @@ describe("the row of a project page's agent settings", () => {
     expect(switchLine(settings, "Claude")).toBeUndefined();
     expect(switchLine({ ...settings, running: { name: "Kiro" } }, "Claude")).toBe("Kiro keeps working until it rests. Claude takes over at the next start.");
     expect(switchLine({ ...settings, running: { name: "Kiro", switching: true } }, "Claude")).toBe("Kiro stops after this turn. Claude takes your next message.");
+  });
+});
+
+describe("a notice about a subagent", () => {
+  it("shows last while it stands, counted on, and goes when it ends", () => {
+    const runs = [{ id: "r1", agent: "kiro-cli", startedAt: "2026-12-03T10:00:00Z" }];
+    const opened = e("notice", { notice: "silent-r1", reason: "silent", run: "r1", text: "No output from Kiro since 10:05", since: "2026-12-03T10:05:00Z" });
+    const items = pageItems([e("turn", { run: "r1", phase: "start" }), opened], runs);
+    const notice = items.at(-1);
+    expect(notice).toMatchObject({ kind: "notice", reason: "silent", agent: "kiro-cli", run: "r1" });
+    expect(noticeText(notice as Extract<typeof notice, { kind: "notice" }>, Date.parse("2026-12-03T10:19:00Z"))).toBe("No output from Kiro for 14m");
+    expect(pageItems([e("turn", { run: "r1", phase: "start" }), opened, e("notice", { notice: "silent-r1", reason: "silent", run: "r1", text: "", ended: true })], runs).some((item) => item.kind === "notice")).toBe(false);
   });
 });

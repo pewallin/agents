@@ -124,6 +124,7 @@ export function updateTaskMeta(program, task, change) {
 export function markResolved(program, task, at = new Date().toISOString(), outcome) {
   return updateTaskMeta(program, task, meta => {
     if (meta.resolved) return meta;
+    closeResolveCard(recordDir(program, task));
     appendEntry(recordDir(program, task), { kind: "resolved", who: outcome?.by || outcome?.who || "user", at });
     const next = { ...meta, resolved: at };
     if (outcome) next.outcome = threadOutcome(outcome, at);
@@ -148,6 +149,7 @@ export function threadOutcome({ kind, why, by, who }, at = new Date().toISOStrin
 export function markUnresolved(program, task) {
   return updateTaskMeta(program, task, meta => {
     if (meta.resolved) appendEntry(recordDir(program, task), { kind: "reopened", who: "user" });
+    closeResolveCard(recordDir(program, task));
     delete meta.resolved;
     delete meta.outcome;
     delete meta.proposedClose;
@@ -157,8 +159,30 @@ export function markUnresolved(program, task) {
 
 // The coordinator's proposal to close a thread, with why: as done (a done thread), or as dropped
 // (P8: one quiet for days). The user closes it, or not.
+// The proposal is a card on the thread's page (the record's one orange card): its first option
+// resolves the thread, Keep open takes the proposal back. Nothing of it needs a pane.
+export const RESOLVE_OPTION = "Resolve";
+export const DROP_OPTION = "Close as dropped";
+export const KEEP_OPEN_OPTION = "Keep open";
+
 export function proposeClose(program, task, why, at = new Date().toISOString(), as = "done") {
+  const dir = recordDir(program, task);
+  closeResolveCard(dir);
+  fs.mkdirSync(dir, { recursive: true });
+  appendEntry(dir, { kind: "card", card: `close-${Date.now().toString(36)}`, ask: "resolve", text: why, options: [as === "dropped" ? DROP_OPTION : RESOLVE_OPTION, KEEP_OPEN_OPTION] });
   return updateTaskMeta(program, task, meta => ({ ...meta, proposedClose: { why, at, as } }));
+}
+
+// A proposal to close that is settled (resolved, kept open, reopened): its card leaves the page.
+export function closeResolveCard(dir, choice = undefined) {
+  const card = openCard(readRecord(dir));
+  if (card?.ask === "resolve") appendEntry(dir, { kind: "answer", card: card.card, ...(choice ? { choice } : {}) });
+}
+
+// The user keeps a thread its coordinator proposed to close (T8): the proposal goes.
+export function keepOpen(program, task, choice = undefined) {
+  closeResolveCard(recordDir(program, task), choice);
+  return updateTaskMeta(program, task, meta => { delete meta.proposedClose; return meta; });
 }
 
 // The worker's own done that its report ends on (lastWorkerReport), unless the thread was reopened

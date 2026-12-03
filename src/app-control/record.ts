@@ -19,6 +19,9 @@
 //   turn      {run, phase: start|end, outcome?, why?}       a subagent's turn; end has its outcome
 //   edit      {post, text}                                  `agents edit`: a post changes in place
 //   resolved  {who}  /  reopened {who}                       the thread's own state
+//   notice    {notice, reason: silent|held, text, run?, since?, ended?}   something about its subagent
+//             the user should know while it lasts (no output for long, a message that cannot reach
+//             it); the same notice with ended closes it
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -43,7 +46,12 @@ export type RecordEntry = EntryBase & (
   | { kind: "edit"; post: string; text: string }
   | { kind: "resolved"; who: string }
   | { kind: "reopened"; who: string }
+  | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean }
 );
+
+/** Why the page says something about a subagent: it has said nothing for long (silent), or a
+ *  message for it waits because nothing tells whether it is at its prompt (held). */
+export type NoticeReason = "silent" | "held";
 
 export type RecordEntryInput = RecordEntry extends infer E ? E extends RecordEntry ? Omit<E, "id" | "at"> & { at?: string } : never : never;
 
@@ -82,7 +90,7 @@ function newID(prefix: string, at: Date): string {
 }
 
 const PREFIX: Record<RecordEntry["kind"], string> = {
-  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s",
+  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", notice: "n",
 };
 
 /** Runs `work` holding <dir>/record.lock; a lock older than 10 s is a writer that died. */
@@ -158,6 +166,16 @@ export function openCard(entries: RecordEntry[]): Extract<RecordEntry, { kind: "
   return undefined;
 }
 
+/** The notice that stands now: the latest one opened and not ended. */
+export function openNotice(entries: RecordEntry[]): Extract<RecordEntry, { kind: "notice" }> | undefined {
+  const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended ? [entry.notice] : [])));
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (entry.kind === "notice" && !entry.ended && !ended.has(entry.notice)) return entry;
+  }
+  return undefined;
+}
+
 /**
  * Where a thread stands, from its record alone; whether a subagent runs is never an input.
  * Resolved: the last of resolved/reopened is resolved. Needs you: an open card. Working: a turn
@@ -186,7 +204,7 @@ export function recordState(entries: RecordEntry[]): RecordState {
   if (lastTurn?.phase === "start") return "working";
   if (lastMessageIndex > lastStartIndex) return "working";
   if (lastTurn?.phase === "end" && (lastTurn.outcome === "failed" || lastTurn.outcome === "interrupted")) {
-    const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit");
+    const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit" && entry.kind !== "notice");
     if (!after) return "failed";
   }
   return "idle";
@@ -204,6 +222,8 @@ function firstSentence(text: string, limit = 160): string {
 export function rowLine(entries: RecordEntry[], brief?: string): string | undefined {
   const card = openCard(entries);
   if (card) return firstSentence(card.text);
+  const notice = openNotice(entries);
+  if (notice) return firstSentence(notice.text);
   const post = shownPosts(entries).at(-1);
   if (post) return firstSentence(post.text);
   // The brief's first line that says what the thread is for: never a heading or the role line a

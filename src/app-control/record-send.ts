@@ -15,6 +15,7 @@ import { fail } from "./output.js";
 import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import * as threadsModule from "./threads.js";
 import { appendEntry, openCard, readRecord, recordDir, shownPosts, updateRun } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
@@ -47,12 +48,20 @@ export function freshPrompt(program, task) {
   });
   const brief = task ? path.join(dir, "brief.md") : undefined;
   const memory = path.join(program, "MEMORY.md");
+  const context = path.join(program, "CONTEXT.md");
+  // A project from before the threads rework kept its coordinator's conversation (the user's
+  // messages and the coordinator's replies) in thread.jsonl, which no page shows: a coordinator
+  // whose record has little of its own reads its end, so it knows what was going on.
+  const earlier = path.join(program, "thread.jsonl");
+  const carriedOver = !task && fs.existsSync(earlier) && readRecord(dir).filter((entry) => entry.kind === "message" || entry.kind === "post").length < FRESH_ENTRIES;
   return [
     task
       ? `ROLE: worker. You work on thread "${task}" of the project in ${program}. Read ${workerGuidePath(program)} once: how workers work here. Run the CLI as ${sharedCLIPath()}.`
       : `ROLE: coordinator of the project in ${program}. Your protocol: ${protocolFile() || "the agents-coordinator skill's coordinator.md"}; read it first. Run the CLI as ${sharedCLIPath()}.`,
     brief && fs.existsSync(brief) ? `Your brief: ${brief}. Read it first.` : undefined,
     fs.existsSync(memory) ? `The project's memory: ${memory}.` : undefined,
+    !task && fs.existsSync(context) ? `What every thread needs to know: ${context}.` : undefined,
+    carriedOver ? `This project had a coordinator before the threads rework: its conversation with the user (their messages and its replies) is in ${earlier}, older than the entries below. Read its last 40 lines before you answer, and \`agent status --json\` for every thread, open and closed.` : undefined,
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",
     `Say what the user should read with \`${sharedCLIPath()} agent post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} agent report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with `" + sharedCLIPath() + " agent quiet`"}. ${languageReminder(program)}`,
   ].filter(Boolean).join("\n\n");
@@ -74,7 +83,23 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
   }
-  const question = card && card.ask !== "permission" ? card : undefined;
+  // A proposal to close the thread: its first option resolves it, Keep open takes it back; other
+  // words keep the proposal and go to the agent.
+  if (card?.ask === "resolve" && task) {
+    const { DROP_OPTION, KEEP_OPEN_OPTION, RESOLVE_OPTION, keepOpen, markResolved } = threadsModule;
+    if (text === RESOLVE_OPTION || text === DROP_OPTION) {
+      const proposed = readJSON(path.join(dir, "task.json"), {})?.proposedClose;
+      appendEntry(dir, { kind: "answer", card: card.card, choice: text });
+      markResolved(program, task, undefined, text === DROP_OPTION ? { kind: "dropped", why: proposed?.why, by: "user" } : { kind: "done", by: "user" });
+      restSubagent(program, task, "its thread was resolved");
+      return { message: card.card, delivered: true, resolved: true };
+    }
+    if (text === KEEP_OPEN_OPTION) {
+      keepOpen(program, task, text);
+      return { message: card.card, delivered: true, keptOpen: true };
+    }
+  }
+  const question = card && card.ask !== "permission" && card.ask !== "resolve" ? card : undefined;
   const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text });
   const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}) });

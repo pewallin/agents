@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, choiceName, failureText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -162,6 +162,13 @@ function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: 
               <button type="button" className="pbtn" onClick={() => act({ action: "open-terminal", task: data.task, run: item.run })}>Open Terminal</button>
             </div>
           )}
+        </div>
+      );
+    case "notice":
+      return (
+        <div className="record-notice" role="status">
+          <span className="record-notice-text">{noticeText(item, now)}</span>
+          {item.run && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Subagent</button>}
         </div>
       );
     case "failure":
@@ -407,7 +414,8 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!data) return;
     useCoordination.setState({
       programName: data.project,
-      threads: (data.threads ?? []).map((thread) => ({ task: thread.task, title: thread.title })),
+      // With its state, so its chip has the mark the view's chips have (a failed one red).
+      threads: (data.threads ?? []).map((thread) => ({ task: thread.task, title: thread.title, ...(thread.state ? { threadState: thread.state === "failed" ? "dead" : thread.state } : {}) })),
     });
   }, [data?.project, data?.threads]);
   // The pane's tab is named after the page: the thread's title, or the project's.

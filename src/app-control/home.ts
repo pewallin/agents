@@ -147,6 +147,9 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
   for (const dir of dirs) {
     for (const run of readRuns(dir)) {
       if (run.endedAt || live.has(run.id)) continue;
+      // A turn it was in ends with it, said on its page, so the page never shows it working on.
+      const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run.id).at(-1);
+      if (last?.phase === "start") appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "interrupted", why: `${agentName(run.agent)}'s window closed` });
       updateRun(dir, run.id, { endedAt: now.toISOString(), why: "its window is gone" });
       ended.push(run.id);
     }
@@ -205,32 +208,116 @@ export function noteTerminalWaits(program, dir, run, status, now = Date.now()) {
   return waiting;
 }
 
+/** An agent's name as people say it: "kiro-cli" is Kiro. */
+function agentName(agent) {
+  const name = String(agent || "its agent").replace(/-cli$/, "");
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
+/** A subagent in its turn that has shown nothing this long gets a notice on its page. */
+export const SILENT_MS = 10 * 60 * 1000;
+/** A message for a subagent that has not said whether it is at its prompt this long: a notice. */
+export const HELD_MS = 60 * 1000;
+
+function noticesFile(program) {
+  return path.join(program, ".run", "home-notices.json");
+}
+
+function clock(ms) {
+  return new Date(ms).toTimeString().slice(0, 5);
+}
+
+/**
+ * What the page should say about a running subagent nobody sees (M3, problems said in place): it
+ * has shown no output for SILENT_MS in its turn, or a message for it is held because its agent
+ * does not say whether it is at its prompt (its status hooks do not report). A notice opens once
+ * and ends by itself when that stops being so. `activityAt` is its window's last output (ms);
+ * `delivery` the supervisor's note of the lines queued for it.
+ */
+export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery }, now = Date.now()) {
+  let notices = {};
+  try { notices = JSON.parse(fs.readFileSync(noticesFile(program), "utf8")); } catch { /* none yet */ }
+  const mine = notices[run] || {};
+  const name = agentName(agent);
+  const card = openCard(readRecord(dir));
+  const wanted = {};
+  if (turnOpen && !card && activityAt && now - activityAt >= SILENT_MS) {
+    wanted.silent = { text: `No output from ${name} since ${clock(activityAt)}`, since: new Date(activityAt).toISOString() };
+  }
+  const heldSince = Date.parse(delivery?.waitingSince ?? "");
+  if (!card && Number(delivery?.queued) > 0 && /unknown state/.test(delivery?.waiting ?? "") && now - heldSince >= HELD_MS) {
+    wanted.held = { text: `A message waits for ${name}: it has not said whether it is at its prompt since ${clock(heldSince)}`, since: new Date(heldSince).toISOString() };
+  }
+  let changed = false;
+  for (const reason of ["silent", "held"]) {
+    const open = mine[reason];
+    if (wanted[reason] && !open) {
+      const notice = `${reason}-${run}-${now}`;
+      appendEntry(dir, { kind: "notice", notice, reason, run, ...wanted[reason] });
+      mine[reason] = notice;
+      changed = true;
+    } else if (!wanted[reason] && open) {
+      if (readRecord(dir).some((entry) => entry.kind === "notice" && entry.notice === open && !entry.ended)) {
+        appendEntry(dir, { kind: "notice", notice: open, reason, run, text: "", ended: true });
+      }
+      delete mine[reason];
+      changed = true;
+    }
+  }
+  if (changed) {
+    if (Object.keys(mine).length) notices[run] = mine; else delete notices[run];
+    fs.mkdirSync(path.dirname(noticesFile(program)), { recursive: true });
+    fs.writeFileSync(noticesFile(program), `${JSON.stringify(notices)}\n`);
+  }
+  return Object.keys(wanted);
+}
+
+/** A dead pane's last words: the last line it printed before tmux's own. */
+function lastWords(pane) {
+  const screen = runTMux(["capture-pane", "-p", "-J", "-t", pane, "-S", "-40"]) || "";
+  const lines = screen.split("\n").map((line) => line.trim()).filter((line) => line && !/^Pane is dead/.test(line));
+  return lines.at(-1)?.slice(0, 200);
+}
+
+/** The lines queued for a pane's agent, as the supervisor last noted them (delivery.ts). */
+function deliveryNote(program, uuid) {
+  if (!uuid) return undefined;
+  try { return JSON.parse(fs.readFileSync(path.join(program, ".run", "delivery", `${uuid}.json`), "utf8")); } catch { return undefined; }
+}
+
 export function homeTick(program, remind, now = Date.now(), statuses = undefined) {
   const name = homeSessionName(program);
-  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`]);
+  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}`]);
   if (!listing) return 0;
   let reminded = {};
   try { reminded = JSON.parse(fs.readFileSync(remindedFile(program), "utf8")); } catch { /* none yet */ }
   let running = 0;
   for (const line of listing.split("\n")) {
-    const [window, pane, windowTask, run, dead] = line.split("\t");
+    const [window, pane, windowTask, run, dead, deadStatus, activity, uuid] = line.split("\t");
     if (!run) continue;
     const task = windowTask && windowTask !== "coordinator" ? windowTask : undefined;
     const dir = recordDir(program, task);
     const entries = readRecord(dir);
     const turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
     const last = turns.at(-1);
+    const agent = readRuns(dir).find((entry) => entry.id === run)?.agent;
     if (dead === "1") {
-      if (last?.phase === "start") {
-        const agent = readRuns(dir).find((entry) => entry.id === run)?.agent || "its agent";
-        appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why: `${agent} ended` });
-        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: "ended in its turn" });
+      // Said on its page with how it ended and the last it printed, in its turn or not: a
+      // subagent that ended by itself is something the user may need to know.
+      if (!readRuns(dir).find((entry) => entry.id === run)?.endedAt) {
+        const status = deadStatus && deadStatus !== "0" ? ` with exit status ${deadStatus}` : "";
+        const words = lastWords(pane);
+        const why = `${agentName(agent)} ended${status}${words ? `: ${words}` : ""}`;
+        if (last?.phase === "start") appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why });
+        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: last?.phase === "start" ? `ended in its turn: ${why}` : why });
       }
       continue;
     }
     running += 1;
     // What it waits on in its terminal, said on its thread's page.
     if (statuses) noteTerminalWaits(program, dir, run, statuses.get(pane), now);
+    // No output for long in its turn, or a message it cannot be given: said on its page.
+    noteNotices(program, dir, run, { agent, turnOpen: last?.phase === "start", activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid) }, now);
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
     // agent the settings name now.
     if (last?.phase !== "start" && readRuns(dir).find((entry) => entry.id === run)?.switchAfterTurn) {

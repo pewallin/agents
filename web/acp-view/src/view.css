@@ -550,6 +550,9 @@ th, td { overflow-wrap: break-word; }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 1.45em; padding: 0 5px; border-radius: var(--radius-xs); background: var(--tint); color: var(--fg);
   vertical-align: middle; white-space: nowrap; line-height: 1; max-width: 100%; cursor: pointer; transition: background var(--duration-fast); -webkit-user-select: none; user-select: none; }
 .chip:hover { background: var(--tint2); }
+/* In prose, a chip's words sit on the line's baseline: vertical-align: middle puts its centre half an x-height
+   above the baseline, which leaves its text about 0.12em low beside the words around it. */
+.say .chip { position: relative; top: -0.12em; }
 .chip svg { width: 12px; height: 12px; flex: none; color: var(--dim); }
 .chip .nm { font: var(--fs-mono) var(--mono); overflow: hidden; text-overflow: ellipsis; }
 .chip .at { color: var(--dim); font: var(--fs-mono) var(--mono); margin-left: -4px; }
@@ -986,6 +989,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-card-options, .record-failure-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .record-failure { border-radius: var(--radius-md); padding: 10px 12px; background: color-mix(in srgb, var(--red) 8%, transparent); display: flex; flex-direction: column; gap: 8px; }
 .record-failure-text { color: var(--red); }
+.record-notice { display: flex; align-items: baseline; gap: 10px; color: var(--orange); font-size: calc(var(--fs) - .5px); }
+.record-notice-text { min-width: 0; }
 .record-steps { margin: 0; padding: 6px 12px 6px 30px; font-size: calc(var(--fs) - 1px); color: var(--dim); background: var(--field); border-radius: var(--radius-md); }
 .record-steps li.done { color: var(--faint); text-decoration: line-through; }
 .record-steps li.now { color: var(--fg); }
