@@ -370,7 +370,10 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // A question for the user (a card) or a report says something too.
       // A permission its agent asked for (or a wait in its terminal) is the agent's own question,
       // not something said to the user: it keeps the reminder.
-      const posted = entries.some((entry) => (entry.kind === "post" || entry.kind === "report" || (entry.kind === "card" && entry.ask !== "permission" && !entry.terminal)) && (!startAt || entry.at >= startAt));
+      // A report is for the coordinator and never shows on the page: a turn that only reported
+      // has told the user nothing (Peter, 2026-12-03: a thread's answer and its question for him
+      // stayed in its terminal and its report).
+      const posted = entries.some((entry) => (entry.kind === "post" || (entry.kind === "card" && entry.ask !== "permission" && !entry.terminal)) && (!startAt || entry.at >= startAt));
       // The turn a reminder began gets none of its own: one reminder, never a chain of them.
       const ends = turns.filter((entry) => entry.phase === "end");
       // Every turn looked at is noted, so it is looked at once; only one that was reminded says so.
@@ -383,7 +386,9 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
         const asked = entries.some((entry) => entry.kind === "message" && entry.from === "user" && startAt && entry.at <= startAt && entry.at > (ends.at(-2)?.at ?? ""));
         if (uuid) remind(uuid, asked
           ? "The user wrote to you and sees nothing of your turn's text: post your answer to them now with `agents post \"<answer>\"`."
-          : "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
+          : task
+            ? "Your turn ended without a post: the user reads only what you post, never your turn's text or your report. Post your result now with `agents post \"<text>\"`, and ask anything they must decide with `agents ask --user \"<question>\"` (the MCP tool ask with to_user), or end with `agents quiet` if there is nothing for them."
+            : "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
       }
       reminded[last.id] = remindNow ? new Date(now).toISOString() : "checked";
       fs.mkdirSync(path.dirname(remindedFile(program)), { recursive: true });

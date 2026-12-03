@@ -291,13 +291,20 @@ describe("the agents' home", () => {
     homeTick(program, remind);
     expect(reminders).toHaveLength(1);
     appendEntry(bdir, { kind: "answer", card: "q1", text: "8080" });
+    // A report is for the coordinator: a turn that only reported is reminded to post.
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
+    appendEntry(bdir, { kind: "report", text: "Klart, väntar på beslut" });
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    expect(reminders.at(-1)).toMatch(/report/);
+    const remindedSoFar = reminders.length;
     // A permission it asked for says nothing to the user: that turn is reminded.
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
     appendEntry(bdir, { kind: "card", card: "perm-9", ask: "permission", text: "May it: ls?", options: ["Allow"] });
     appendEntry(bdir, { kind: "answer", card: "perm-9", choice: "Allow" });
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
     homeTick(program, remind);
-    expect(reminders).toHaveLength(2);
+    expect(reminders).toHaveLength(remindedSoFar);
     expect(homeTick(program, remind, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
     expect(runningSubagent(program, "b")).toBeUndefined();
     expect(readRuns(bdir)[0].why).toMatch(/rested/);

@@ -637,7 +637,8 @@ export function SubagentsApp() {
               <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
               {!run.endedAt && (
                 <button type="button" className="pbtn quiet subagent-terminal"
-                  onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open Terminal</button>
+                  title="The pane it runs in, as a tab beside you: while its session is in the view it shows a plain copy of it. Enter there hands the session to the agent's own terminal."
+                  onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open Pane</button>
               )}
             </div>
           ))}
