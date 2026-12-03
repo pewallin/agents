@@ -110,13 +110,26 @@ export function choiceName(offered: Choice[] | undefined, value: string | undefi
 /** The agents a menu lists: the user's profiles, and the one it runs if no profile has it. */
 export function agentOptions(agents: Array<{ title: string; command: string }> | undefined, current: AgentSetting): Array<{ title: string; command: string }> {
   const list = [...(agents ?? [])];
-  if (!list.some((entry) => entry.command.trim() === current.agent.trim())) list.unshift({ title: current.name, command: current.agent });
+  if (!agentProfile(agents, current)) list.unshift({ title: current.name, command: current.agent });
   return list;
+}
+
+/** The profile a setting runs: the one with its command, else the one of the same agent (a project
+ *  says "kiro-cli chat" where the profile says "kiro-cli"), so the list never shows it twice. */
+export function agentProfile(agents: Array<{ title: string; command: string }> | undefined, setting: AgentSetting): { title: string; command: string } | undefined {
+  const command = setting.agent.trim();
+  return agents?.find((entry) => entry.command.trim() === command)
+    ?? agents?.find((entry) => agentKey(entry.command) === agentKey(command));
+}
+
+/** The value the agent's menu has selected: its profile's command, else its own. */
+export function agentValue(agents: Array<{ title: string; command: string }> | undefined, setting: AgentSetting): string {
+  return agentProfile(agents, setting)?.command ?? setting.agent;
 }
 
 /** What the agent is called in the row: its profile's title, else the CLI's name for it. */
 export function agentTitle(agents: Array<{ title: string; command: string }> | undefined, setting: AgentSetting): string {
-  return agents?.find((entry) => entry.command.trim() === setting.agent.trim())?.title ?? setting.name;
+  return agentProfile(agents, setting)?.title ?? setting.name;
 }
 
 /** The line above the field while another agent than the chosen one runs. */

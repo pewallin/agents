@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -277,13 +277,13 @@ function SettingsCard({ data, settings }: { data: RecordPageData; settings: Reco
       {open && (
         <div className="pop more-pop settings-card" role="group" aria-label="Project settings">
           <div className="gh">Coordinator</div>
-          <CardRow value={agentTitle(data.agents, settings)} current={settings.agent} title="The coordinator's agent"
+          <CardRow value={agentTitle(data.agents, settings)} current={agentValue(data.agents, settings)} title="The coordinator's agent"
             onChange={(value) => choose(data, "coordinator", { agent: value })}>
             {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
           </CardRow>
           {modelAndEffort(data, settings, settings, "coordinator", CardRow)}
           <div className="gh">Workers</div>
-          <CardRow value={workersTitle} current={workers.follows ? FOLLOW : workers.agent} title="The agent new threads start with"
+          <CardRow value={workersTitle} current={workers.follows ? FOLLOW : agentValue(data.agents, workers)} title="The agent new threads start with"
             onChange={(value) => choose(data, "workers", value === FOLLOW ? { follow: true } : { agent: value })}>
             <option value={FOLLOW}>Same as coordinator</option>
             {agentOptions(data.agents, workers).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
@@ -304,7 +304,7 @@ function SettingsRow({ data, settings }: { data: RecordPageData; settings: Recor
   const follows = Boolean(data.task) && settings.follows !== false;
   return (
     <>
-      <Chip value={title} current={follows ? FOLLOW : settings.agent}
+      <Chip value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)}
         title={follows ? `Agent: ${title}, as the workers` : `Agent: ${title}`}
         onChange={(value) => choose(data, target, value === FOLLOW ? { follow: true } : { agent: value })}>
         {data.task && <option value={FOLLOW}>{`Workers' default (${agentTitle(data.agents, settings.workers)})`}</option>}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentKey, agentOptions, agentTitle, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -93,6 +93,12 @@ describe("the row of a project page's agent settings", () => {
     expect(agentTitle(profiles, kiro)).toBe("Kiro (reporting)");
     expect(agentOptions([{ title: "Claude", command: "claude" }], kiro).map((entry) => entry.title)).toEqual(["Kiro", "Claude"]);
     expect(agentKey("/opt/bin/kiro-cli chat")).toBe("kiro");
+  });
+  it("lists an agent once when the project names it otherwise than its profile", () => {
+    const profiles = [{ title: "Claude", command: "claude" }, { title: "Kiro", command: "kiro-cli" }];
+    expect(agentOptions(profiles, kiro).map((entry) => entry.title)).toEqual(["Claude", "Kiro"]);
+    expect(agentValue(profiles, kiro)).toBe("kiro-cli");
+    expect(agentTitle(profiles, kiro)).toBe("Kiro");
   });
   it("says when another agent runs than the one chosen", () => {
     const settings = { ...kiro, agent: "claude", name: "Claude", from: "coordinator" as const, workers: { ...kiro, follows: true }, choices: {} };
