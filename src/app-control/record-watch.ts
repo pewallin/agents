@@ -100,6 +100,14 @@ export async function runWatch(program: string, options: { entries?: boolean; on
   const emit = () => { for (const line of watchStep(program, seen, options)) write(JSON.stringify(line)); };
   emit();
   if (options.once) return;
+  // The app holds the stream's stdin open while it reads it: when the app goes, stdin ends and so
+  // does the stream (a stream must never outlive its reader). A terminal's stdin is left alone.
+  if (!process.stdin.isTTY) {
+    process.stdin.on("end", () => process.exit(0));
+    process.stdin.on("error", () => process.exit(0));
+    process.stdin.resume();
+  }
+  process.stdout.on("error", () => process.exit(0));
   const interval = options.intervalMs ?? 300;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, interval));
