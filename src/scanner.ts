@@ -12,6 +12,13 @@ import type { AgentLeafProcess } from "./scanner-discovery.js";
 import { extractClaudeRenameTitleFromTranscript, extractLatestCodexSessionTitlesFromIndexLines, loadHistoryForAgent, normalizeHistoryCwd, resolveAgentDisplayTitle } from "./scanner-history.js";
 import type { AgentSessionHistoryItem } from "./scanner-history.js";
 import type { AgentPane, AgentRuntimeState, AgentStatus } from "./scanner-types.js";
+/** The app's own sessions that link the user's windows (control clients, restores) show every pane
+ *  twice: skipped. A project's agents' home ("_agents_<project> · agents") holds its subagents
+ *  and is read like any session. */
+export function isAppLinkSession(session: string): boolean {
+  return session.startsWith("_agents_") && !session.endsWith(" · agents");
+}
+
 export type { AgentPane, AgentRuntimeState, AgentStatus } from "./scanner-types.js";
 export type { AgentSessionHistoryItem } from "./scanner-history.js";
 export { extractLatestCodexTokenUsageFromSessionLines, extractLatestCodexTokenUsageSampleFromSessionLines, inferContextFromContent, inferModelFromContent, inferModelMetadataFromContent } from "./scanner-runtime.js";
@@ -364,7 +371,7 @@ export function runtimeStates(paneIds?: string[]): AgentRuntimeState[] {
     if (!paneSet.has(tmuxPaneId) || resolvedPaneIds.has(tmuxPaneId)) continue;
 
     const session = pane.split(":")[0];
-    if (session.startsWith("_agents_")) continue;
+    if (isAppLinkSession(session)) continue;
 
     const pidNum = parseInt(pid, 10) || 0;
     const leaf = findAgentLeafInTree(pidNum, tree);
@@ -466,7 +473,7 @@ function scanSync(options: { requireProcess?: boolean; excludeProcessIDs?: numbe
     const [pane, pid, title, winname, _fgcmd, wactStr, tty, paneId, tmuxPaneId, cwdRaw, commandContentKind, commandLaunch, agentsUUID, paneDead, workspaceRenderMode] = fields;
 
     const session = pane.split(":")[0];
-    if (session.startsWith("_agents_")) continue;
+    if (isAppLinkSession(session)) continue;
 
     const pidNum = parseInt(pid, 10) || 0;
     const leaf = options.reporterProcessID

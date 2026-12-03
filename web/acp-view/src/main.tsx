@@ -11,7 +11,7 @@ import { withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
 import { act as recordAct, RecordApp, SubagentsApp } from "./record-view";
-import { useRecordPage, useTranscript } from "./record-page";
+import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll } from "./acp-connection";
@@ -3569,7 +3569,7 @@ function TranscriptApp() {
   const live = Boolean(run && !run.endedAt && !transcript.ended);
   const detail = useMemo(() => ({ level: "steps" as DetailLevel, openOutput: () => {} }), []);
   const cwd = transcript.cwd ?? "";
-  const agent = run ? run.agent.charAt(0).toUpperCase() + run.agent.slice(1) : "Subagent";
+  const agent = run ? agentLabel(run.agent) : "Subagent";
   const when = run ? new Date(run.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
   useEffect(() => { document.title = `${agent}${when ? ` ${when}` : ""}`; }, [agent, when]);
   // Show in Subagent: the turn the post was written in, once it is drawn.

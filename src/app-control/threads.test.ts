@@ -13,7 +13,7 @@ import {
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
   isFinished, proposeClose, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
 } from "./threads.js";
-import { appendEntry, recordDir } from "./record.js";
+import { appendEntry, recordDir, writeSteps } from "./record.js";
 
 function newProgram() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "threads-test-"));
@@ -477,6 +477,11 @@ test("a thread with a record is listed as its record says: state, row line, open
   assert.equal(listed.pane, null);
   assert.equal(listed.dead, undefined);
   assert.equal(listed.record, true);
+  writeSteps(dir, ["Läs", "Bygg", "Testa"], 1);
+  assert.deepEqual(withRecordState(base, program, "parser").plan, {
+    done: 1, total: 3, current: 1,
+    steps: [{ text: "Läs", status: "completed" }, { text: "Bygg", status: "in_progress" }, { text: "Testa", status: "pending" }],
+  });
   appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Postgres eller SQLite?" });
   listed = withRecordState(base, program, "parser");
   assert.equal(listed.state, "needs-you");

@@ -110,7 +110,13 @@ export async function runWatch(program: string, options: { entries?: boolean; on
   }
   process.stdout.on("error", () => process.exit(0));
   const interval = options.intervalMs ?? 300;
+  // Subagents gone without a word (a tmux restart) end, at the start and every ten seconds.
+  const { endGoneRuns } = await import("./home.js");
+  let looks = 0;
   for (;;) {
+    if (looks++ % Math.max(1, Math.round(10_000 / interval)) === 0) {
+      try { endGoneRuns(program); } catch { /* tmux could not say */ }
+    }
     await new Promise((resolve) => setTimeout(resolve, interval));
     emit();
   }

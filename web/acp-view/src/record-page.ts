@@ -187,11 +187,17 @@ export function working(entries: RecordEntry[]): boolean {
   return last?.phase === "start";
 }
 
+/** An agent's name as people say it: "kiro-cli" is Kiro, "claude" Claude. */
+export function agentLabel(agent: string): string {
+  const name = agent.replace(/-cli$/, "");
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
 /** The subagents icon's count and tooltip: "3 subagents · Claude running". */
 export function subagentsLabel(runs: RecordRun[]): { count: number; title: string } {
   const running = runs.find((run) => !run.endedAt);
   const count = runs.length;
-  const name = running ? `${running.agent.charAt(0).toUpperCase()}${running.agent.slice(1)} running` : undefined;
+  const name = running ? `${agentLabel(running.agent)} running` : undefined;
   return { count, title: `${count} subagent${count === 1 ? "" : "s"}${name ? ` · ${name}` : ""}` };
 }
 

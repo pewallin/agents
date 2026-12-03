@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEndedWindows, ensureHome, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { closeEndedWindows, endGoneRuns, ensureHome, liveRuns, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { readRecord, readRuns, recordDir } from "./record.js";
 import { deliverToRecord, freshPrompt } from "./record-send.js";
@@ -67,6 +67,21 @@ describe("the agents' home", () => {
     expect(second).toMatchObject({ delivered: true, started: false, run: first.run });
     expect(supervised).toEqual([program, program]);
     expect(freshPrompt(program, "wi-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
+  });
+
+  it("ends a run whose subagent is gone without a word (its window closed, its tmux server quit)", () => {
+    const kept = startSubagent(program, "a", { command: "cat", agent: "test" });
+    const gone = startSubagent(program, "b", { command: "cat", agent: "test" });
+    tmux("kill-window", "-t", gone.window);
+    expect(liveRuns()?.has(kept.run)).toBe(true);
+    expect(endGoneRuns(program)).toEqual([gone.run]);
+    expect(readRuns(recordDir(program, "b"))[0]).toMatchObject({ endedAt: expect.any(String), why: "its window is gone" });
+    expect(readRuns(recordDir(program, "a"))[0].endedAt).toBeUndefined();
+    spawnSync("tmux", ["-S", socket, "kill-server"]);
+    expect(liveRuns()).toEqual(new Set());
+    expect(endGoneRuns(program)).toEqual([kept.run]);
+    // tmux that cannot be asked ends nothing.
+    expect(endGoneRuns(program, undefined)).toEqual([]);
   });
 
   it("says a start that failed in the record", () => {

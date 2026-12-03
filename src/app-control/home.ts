@@ -10,7 +10,8 @@ import crypto from "node:crypto";
 import { shellQuote } from "./launch.js";
 import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
-import { runTMux, runTMuxRequired } from "./panes.js";
+import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
@@ -123,6 +124,36 @@ export function closeEndedWindows(program) {
   return closed;
 }
 
+/** The running subagents of the tmux server, by run: nil when tmux cannot be asked (a sandbox), an
+ *  empty set when no server runs (it was restarted or quit: every subagent is gone with it). */
+export function liveRuns(): Set<string> | undefined {
+  const result = spawnSync("tmux", tmuxArgs(["list-windows", "-a", "-F", `#{${RUN_OPTION}}\t#{pane_dead}`]), { encoding: "utf8", timeout: 3000 });
+  if (result.status !== 0) return /no server running|No such file or directory/.test(result.stderr || "") ? new Set() : undefined;
+  return new Set(result.stdout.split("\n").filter((line) => line && line.split("\t")[1] !== "1").map((line) => line.split("\t")[0]).filter(Boolean));
+}
+
+/**
+ * Runs whose subagent is gone without saying so (its window closed, its tmux server restarted):
+ * they end, so no page shows one running that is not and Open Terminal never links a window that
+ * is no longer its. A run is matched by its own id in tmux, never by a window id tmux may reuse.
+ */
+export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
+  if (!live) return [];
+  const ended = [];
+  const dirs = [recordDir(program)];
+  try {
+    for (const task of fs.readdirSync(path.join(program, "tasks"))) dirs.push(recordDir(program, task));
+  } catch { /* no threads */ }
+  for (const dir of dirs) {
+    for (const run of readRuns(dir)) {
+      if (run.endedAt || live.has(run.id)) continue;
+      updateRun(dir, run.id, { endedAt: now.toISOString(), why: "its window is gone" });
+      ended.push(run.id);
+    }
+  }
+  return ended;
+}
+
 /** A subagent rests after this long idle with no open card (and at once when its thread is resolved). */
 export const REST_IDLE_MS = 30 * 60 * 1000;
 
@@ -172,8 +203,12 @@ export function homeTick(program, remind, now = Date.now()) {
     // A turn that ended ok with neither a post nor quiet since it began: one short reminder.
     if (last?.phase === "end" && last.outcome === "ok" && !reminded[last.id]) {
       const startAt = turns.findLast?.((entry) => entry.phase === "start")?.at ?? turns.filter((entry) => entry.phase === "start").at(-1)?.at;
-      const posted = entries.some((entry) => entry.kind === "post" && (!startAt || entry.at >= startAt));
-      if (!posted) {
+      // A question for the user (a card) or a report says something too.
+      const posted = entries.some((entry) => (entry.kind === "post" || entry.kind === "card" || entry.kind === "report") && (!startAt || entry.at >= startAt));
+      // The turn a reminder began gets none of its own: one reminder, never a chain of them.
+      const ends = turns.filter((entry) => entry.phase === "end");
+      const afterReminder = ends.length > 1 && Boolean(reminded[ends[ends.length - 2].id]);
+      if (!posted && !afterReminder) {
         const uuid = runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]);
         if (uuid) remind(uuid, "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
       }

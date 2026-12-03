@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
-import { failureText, pageItems, runAt, subagentsLabel, useRecordPage, working, type PageItem, type RecordPageData } from "./record-page";
+import { agentLabel, failureText, pageItems, runAt, subagentsLabel, useRecordPage, working, type PageItem, type RecordPageData } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -259,6 +259,7 @@ function since(at: string, end?: string): string {
  *  newest first: its agent, running in green while live, why it started, and when. */
 export function SubagentsApp() {
   const data = useRecordPage((state) => state.data);
+  useEffect(() => { document.title = "Subagents"; }, []);
   if (!data) return <div className="view record-page" />;
   const runs = [...data.runs].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
   const why = (run: RecordPageData["runs"][number]) =>
@@ -268,8 +269,8 @@ export function SubagentsApp() {
       <div className="main">
         <div className="crumb-bar record-top">
           <nav className="crumb" aria-label="Subagents">
-            {/* Back to the page it was opened from (⌘[ does the same). */}
-            <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); history.back(); }}>{data.task ? data.title ?? data.task : data.project}</a>
+            {/* Its thread's or the coordinator's page (⌘[ goes back the way it came). */}
+            <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); act({ action: "record" }); }}>{data.task ? data.title ?? data.task : data.project}</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
             <span className="crumb-here">Subagents</span>
           </nav>
@@ -282,7 +283,7 @@ export function SubagentsApp() {
             <div key={run.id} className="subagent-row" role="link" tabIndex={0}
               onClick={() => act({ action: "transcript", task: data.task, run: run.id })}
               onKeyDown={(event) => { if (event.key === "Enter") act({ action: "transcript", task: data.task, run: run.id }); }}>
-              <span className="subagent-agent">{run.agent.charAt(0).toUpperCase() + run.agent.slice(1)}</span>
+              <span className="subagent-agent">{agentLabel(run.agent)}</span>
               {!run.endedAt && <span className="subagent-running">running</span>}
               <span className="subagent-why">{why(run)}</span>
               <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>

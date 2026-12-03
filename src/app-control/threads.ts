@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { appendEntry, failure as recordFailure, openCard, readRecord, recordDir, recordState, rowLine } from "./record.js";
+import { appendEntry, failure as recordFailure, openCard, readRecord, readSteps, recordDir, recordState, rowLine } from "./record.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -486,6 +486,15 @@ export function withRecordState(entry, program, task, files = taskPaths(program,
   const state = recordState(entries);
   const card = openCard(entries);
   const failed = recordFailure(entries);
+  // Its live step list is the record's (steps.json): the listing's plan shape, each step a text and
+  // a status, the one under way current.
+  const stepList = readSteps(recordDir(program, task));
+  const plan = stepList && stepList.steps.length > 0 ? {
+    done: Math.min(stepList.done, stepList.steps.length),
+    total: stepList.steps.length,
+    current: stepList.done < stepList.steps.length ? stepList.done : undefined,
+    steps: stepList.steps.map((text, index) => ({ text: String(text), status: index < stepList.done ? "completed" : index === stepList.done ? "in_progress" : "pending" })),
+  } : undefined;
   let brief;
   try { brief = fs.readFileSync(files.brief, "utf8").split(/^## Brief[ \t]*$/m)[1]?.split(/^## How to work here[ \t]*$/m)[0]; } catch { brief = undefined; }
   return {
@@ -495,6 +504,7 @@ export function withRecordState(entry, program, task, files = taskPaths(program,
     line: rowLine(entries, brief) ?? entry.line,
     waitingOn: card ? { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card } : undefined,
     failure: failed ? { outcome: failed.outcome, why: failed.why, at: failed.at } : undefined,
+    plan,
     resolvedAt: state === "resolved" ? ([...entries].reverse().find((item) => item.kind === "resolved")?.at ?? entry.resolvedAt) : undefined,
     updatedAt: entries.at(-1)?.at ?? entry.updatedAt,
     // Nothing of a pane: its subagents are the record's, out of sight.
