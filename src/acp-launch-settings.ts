@@ -265,8 +265,8 @@ export function claudeLaunchSettings(tuiCommand: string): AcpLaunchSettings | un
 
 /**
  * Kiro: --agent (Kiro's agents are the session's modes; with none named, the TUI's default
- * agent, the chat.defaultAgent setting, which `kiro-cli acp` does not follow), --model, --effort
- * (offered once a session has a model that takes one), and -a /
+ * agent, the chat.defaultAgent setting, which `kiro-cli acp` does not follow), --model, and -a /
+ * (--effort is no session setting: it goes to `kiro-cli acp` itself, kiroAcpArgs)
  * --trust-all-tools. Kiro 3's `acp` takes none of them as options of its own.
  */
 export function kiroLaunchSettings(tuiCommand: string, setting: (key: string) => string | undefined = kiroSetting): AcpLaunchSettings | undefined {
@@ -274,7 +274,6 @@ export function kiroLaunchSettings(tuiCommand: string, setting: (key: string) =>
   return launchSettings({
     mode: valueOf(list, "--agent") ?? setting("chat.defaultAgent"),
     model: valueOf(list, "--model"),
-    effort: valueOf(list, "--effort"),
   }, list.includes("-a") || list.includes("--trust-all-tools"));
 }
 

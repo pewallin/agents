@@ -59,26 +59,25 @@ export const EFFORT_LEVELS: Record<string, string[]> = {
   pi: ["off", "minimal", "low", "medium", "high", "xhigh"],
 };
 
-/** Whether Kiro's ACP agent (its view, where every subagent starts) lacks an effort setting. */
-export let viewTakesNoEffort = true;
-export function setViewTakesNoEffort(value: boolean): void { viewTakesNoEffort = value; }
-
 /** Why the agent of `command` with `model` takes no effort, or nothing when it takes one. */
 export function noEffortReason(command: string, model: string | undefined, name: string, setting: (key: string) => string | undefined = kiroSetting): string | undefined {
   const agent = agentOf(command);
   if (!FLAGS[agent]?.effort) return `${name} has no effort setting.`;
   // Kiro's Auto picks the model for each turn, and takes no effort (kirodotdev/Kiro#11873). Its
   // model is the one chosen here, else the command's, else Kiro's own default.
-  // Kiro runs in its view through `kiro-cli acp`, which has no effort setting: an effort chosen
-  // here would show while Kiro runs without it (the host logs "the agent offers no effort
-  // setting"). Only its TUI takes one, and a subagent starts in its view.
-  if (agent === "kiro" && viewTakesNoEffort) return "Kiro takes no effort in its view: its ACP agent has no effort setting.";
   if (agent === "kiro") {
     const words = command.trim().split(/\s+/);
     const at = words.indexOf("--model");
     const inline = words.find((word) => word.startsWith("--model="))?.slice("--model=".length);
     const runs = model ?? inline ?? (at >= 0 ? words[at + 1] : undefined) ?? setting("chat.defaultModel");
     if (!runs || runs.toLowerCase() === "auto") return "Kiro's Auto model takes no effort. Choose a model to set one.";
+    // A subagent runs in its view, through `kiro-cli acp`: its ACP agent has no effort setting, but
+    // the server takes one as `acp --effort` on its V2 engine (kiroAcpArgs), for the whole process.
+    const named = words.find((word) => word.startsWith("--agent-engine="))?.slice("--agent-engine=".length)
+      ?? (words.includes("--agent-engine") ? words[words.indexOf("--agent-engine") + 1] : undefined)
+      ?? (words.includes("--v3") ? "v3" : words.includes("--v2") ? "v2" : words.includes("--v1") ? "v1" : undefined)
+      ?? setting("chat.agentEngine");
+    if ((named ?? setting("acp.agentEngine") ?? "v2") !== "v2") return "Kiro's V3 engine takes no effort from here. It does on V2.";
   }
   return undefined;
 }

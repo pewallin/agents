@@ -201,15 +201,21 @@ export function copilotAcpArgs(tuiCommand: string | undefined): string[] {
  * setting of its own (acp.agentEngine) and does not follow the TUI's. v3 asks the client for an
  * access token (`_kiro/auth/getAccessToken`) unless it uses the CLI's own login.
  */
-export function kiroAcpArgs(tuiCommand: string | undefined, chatEngine: () => string | undefined = () => kiroSetting("chat.agentEngine")): string[] {
+export function kiroAcpArgs(tuiCommand: string | undefined, chatEngine: () => string | undefined = () => kiroSetting("chat.agentEngine"), acpEngine: () => string | undefined = () => kiroSetting("acp.agentEngine")): string[] {
   const words = commandWords(tuiCommand);
+  // The effort the command names (Project Agent Settings): Kiro offers it over ACP as no session
+  // setting, only as `acp --effort`, a V2 option that would keep a server on V2, so it goes only
+  // to a server that is V2 anyway.
+  const effortIndex = words.findIndex((word) => word === "--effort");
+  const effort = words.find((word) => word.startsWith("--effort="))?.slice("--effort=".length) ?? (effortIndex >= 0 ? words[effortIndex + 1] : undefined);
+  const withEffort = (args: string[], v2: boolean) => (effort && v2 ? [...args, "--effort", effort] : args);
   const engineIndex = words.findIndex((word) => word === "--agent-engine");
   const inline = words.find((word) => word.startsWith("--agent-engine="))?.slice("--agent-engine=".length);
   const engine = inline ?? (engineIndex >= 0 ? words[engineIndex + 1] : undefined)
     ?? (words.includes("--v3") ? "v3" : words.includes("--v2") ? "v2" : words.includes("--v1") ? "v1" : undefined)
     ?? chatEngine();
-  if (!engine) return ["acp"];
-  return engine === "v3" ? ["acp", "--agent-engine", "v3", "--auth-method", "cli"] : ["acp", "--agent-engine", engine];
+  if (!engine) return withEffort(["acp"], (acpEngine() ?? "v2") === "v2");
+  return engine === "v3" ? ["acp", "--agent-engine", "v3", "--auth-method", "cli"] : withEffort(["acp", "--agent-engine", engine], engine === "v2");
 }
 
 function executableOf(tuiCommand: string | undefined, name: string): string {

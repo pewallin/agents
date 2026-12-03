@@ -210,6 +210,11 @@ describe("kiroAcpArgs", () => {
     // a resumed v3 session would otherwise open on v2 and come back as a new one.
     expect(kiroAcpArgs("kiro-cli chat --tui --resume-id cli_a_b", () => "v3")).toEqual(["acp", "--agent-engine", "v3", "--auth-method", "cli"]);
     expect(kiroAcpArgs("kiro-cli chat --v2", () => "v3")).toEqual(["acp", "--agent-engine", "v2"]);
+    // The effort goes to a V2 server only: on V3 it is refused, and on an unnamed engine it would pin V2.
+    expect(kiroAcpArgs("kiro-cli chat --model m --effort high", none, none)).toEqual(["acp", "--effort", "high"]);
+    expect(kiroAcpArgs("kiro-cli chat --effort=max --v2", none)).toEqual(["acp", "--agent-engine", "v2", "--effort", "max"]);
+    expect(kiroAcpArgs("kiro-cli chat --effort high --v3", none)).toEqual(["acp", "--agent-engine", "v3", "--auth-method", "cli"]);
+    expect(kiroAcpArgs("kiro-cli chat --effort high", none, () => "v3")).toEqual(["acp"]);
     const command = agents.kiro.command({ tuiCommand: "/opt/kiro/bin/kiro-cli chat -a --v3 --resume-id sess_1", runtimeTempDir: "/tmp" });
     expect(command.command).toBe("/opt/kiro/bin/kiro-cli");
     expect(command.args).toEqual(["acp", "--agent-engine", "v3", "--auth-method", "cli"]);
