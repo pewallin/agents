@@ -28,14 +28,33 @@ import { appendEntry, recordDir } from "./record.js";
 // The app runs `agent send --from user` with a token of its own (AGENTS_USER_ACT) and confirms it
 // over its control socket; anything else that claims to be the user is refused.
 export async function requireUserAct() {
-  const act = process.env.AGENTS_USER_ACT || "";
   // On a remote host the app forwards a socket of its own over the command's ssh
-  // (AGENTS_USER_ACT_SOCKET), which answers only whether the act is one it gave.
+  // (AGENTS_USER_ACT_SOCKET), which answers only whether the act is one it gave. The act comes on
+  // stdin there, never in the environment or the command line, which others on the host can read.
   const forwarded = process.env.AGENTS_USER_ACT_SOCKET;
+  const act = forwarded ? await firstLineOfStdin() : process.env.AGENTS_USER_ACT || "";
   const answer = !act ? undefined
     : forwarded ? await verifyOverSocket(forwarded, act).finally(() => { try { fs.unlinkSync(forwarded); } catch { /* sshd's to clean */ } })
       : await appRequestIfRunning("user.act.verify", { act });
   if (answer?.verified !== true) fail(2, "userActRefused", "Only Agents Next sends a message as the user's; nothing was sent.");
+}
+
+/** The first line the app wrote on stdin (the act), or "" when none comes within a few seconds. */
+export function firstLineOfStdin(timeoutMs = 5000, input = process.stdin) {
+  return new Promise((resolve) => {
+    let text = "";
+    const done = (value) => { clearTimeout(timer); input.removeListener("data", onData); input.removeListener("end", onEnd); input.pause?.(); resolve(value); };
+    const onData = (chunk) => {
+      text += chunk.toString("utf8");
+      const end = text.indexOf("\n");
+      if (end >= 0) done(text.slice(0, end).trim());
+    };
+    const onEnd = () => done(text.trim());
+    const timer = setTimeout(() => done(""), timeoutMs);
+    input.on("data", onData);
+    input.on("end", onEnd);
+    input.resume?.();
+  });
 }
 
 /** Asks the app's act socket (one JSON line each way) whether `act` is one it gave. */

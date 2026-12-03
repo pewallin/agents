@@ -36,7 +36,7 @@ export function recordAgent(program, task) {
 export function freshPrompt(program, task) {
   const dir = recordDir(program, task || undefined);
   const recent = readRecord(dir).slice(-FRESH_ENTRIES).flatMap((entry) => {
-    if (entry.kind === "message") return [`- the user (${entry.at}): ${entry.text}`];
+    if (entry.kind === "message") return [entry.from === "user" ? `- the user (${entry.at}): ${entry.text}` : `- ${entry.who || "an agent"}, not the user (${entry.at}): ${entry.text}`];
     if (entry.kind === "post") return [`- you posted (${entry.at}): ${entry.text}`];
     if (entry.kind === "report") return [`- you reported (${entry.at}): ${entry.text.split("\n")[0]}`];
     if (entry.kind === "card") return [`- you asked the user (${entry.at}): ${entry.text}`];
@@ -57,7 +57,7 @@ export function freshPrompt(program, task) {
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
-export function deliverToRecord(program, task, text, { via = "app", start = startSubagent, supervise = ensureSupervisor } = {}) {
+export function deliverToRecord(program, task, text, { via = "app", from = "user", who, start = startSubagent, supervise = ensureSupervisor } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -65,12 +65,12 @@ export function deliverToRecord(program, task, text, { via = "app", start = star
   const card = task ? openCard(readRecord(dir)) : undefined;
   const answered = card ? answerUserQuestions(program, { task }, Date.now(), text) : [];
   if (card && answered.length === 0) appendEntry(dir, { kind: "answer", card: card.card, text });
-  const message = card ? { id: card.card } : appendEntry(dir, { kind: "message", from: "user", text, via });
+  const message = card ? { id: card.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}) });
   let running = runningSubagent(program, task);
   let started;
   if (!running) {
     try {
-      started = start(program, task, { command: recordAgent(program, task), agent: recordAgent(program, task).split(/\s+/)[0], start: "fresh", why: "the user wrote" });
+      started = start(program, task, { command: recordAgent(program, task), agent: recordAgent(program, task).split(/\s+/)[0], start: "fresh", why: from === "user" ? "the user wrote" : `${who || "an agent"} made the project` });
       running = { window: started.window, pane: started.pane, run: started.run };
     } catch (error) {
       recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
@@ -83,7 +83,12 @@ export function deliverToRecord(program, task, text, { via = "app", start = star
     return { message: message.id, delivered: false, failed: true };
   }
   if (started) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
-  enqueueMessage(program, uuid, `From the user${card ? `, answering your question "${card.text}"` : ""}:\n${text}`, card ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
+  if (from === "user") {
+    enqueueMessage(program, uuid, `From the user${card ? `, answering your question "${card.text}"` : ""}:\n${text}`, card ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
+  } else {
+    // Not the user's words: an agent made the project and gave it this goal (agents project new).
+    enqueueMessage(program, uuid, `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, "Goal from an agent", undefined, { lines: true, event: { kind: "message", from: "agent", thread: task || undefined } });
+  }
   supervise(program);
   return { message: message.id, delivered: true, run: running.run, started: Boolean(started) };
 }
@@ -130,4 +135,29 @@ export async function runRecordResolve(args) {
     restSubagent(dir, task, "its thread was resolved");
   }
   return { id: requestID("cli"), ok: true, result: { task, resolved: !reopen } };
+}
+
+/**
+ * `agents project new --name <name> [--folder <dir>] [--goal "<goal>"] [--agent "<command>"]`
+ * (threads rework): any agent can make a project for the user. It gets a program of its own and,
+ * with a goal, its coordinator starts in the project's agents' home with it, marked as the agent's
+ * words, never the user's. The user opens it from the picker; nothing on screen changes.
+ */
+export async function runProjectNew(args) {
+  const words = [...args];
+  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const name = flag("name");
+  const folder = path.resolve(flag("folder") || process.cwd());
+  const goal = flag("goal")?.trim();
+  const own = process.env.TMUX_PANE ? runTMux(["show-options", "-p", "-q", "-v", "-t", process.env.TMUX_PANE, "@agents_command_launch"]) : undefined;
+  const agent = (flag("agent") || own || "claude").trim();
+  if (!name?.trim()) fail(64, "usage", "agents project new --name <name> [--folder <dir>] [--goal \"<goal>\"] [--agent \"<command>\"]");
+  if (!fs.existsSync(folder)) fail(2, "folderMissing", `No folder ${folder}.`);
+  const { newProgram, writeFileAtomic } = await import("./program.js");
+  const made = newProgram({ folder, name: name.trim() });
+  fs.mkdirSync(made.program, { recursive: true });
+  writeFileAtomic(path.join(made.program, "program.json"), `${JSON.stringify({ ...made.meta, agent }, null, 2)}\n`);
+  const who = agent.split(/\s+/)[0];
+  const started = goal ? deliverToRecord(made.program, undefined, goal, { via: "cli", from: "agent", who }) : undefined;
+  return { id: requestID("cli"), ok: true, result: { program: made.program, name: name.trim(), folder, agent, started: Boolean(started?.delivered) } };
 }

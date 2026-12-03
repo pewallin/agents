@@ -5,7 +5,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { verifyOverSocket } from "./send.js";
+import { PassThrough } from "node:stream";
+import { firstLineOfStdin, verifyOverSocket } from "./send.js";
 
 let dir: string;
 let server: net.Server | undefined;
@@ -27,5 +28,14 @@ describe("the user act over a forwarded socket", () => {
     expect(await verifyOverSocket(socketPath, "good")).toEqual({ verified: false });
     expect(await verifyOverSocket(socketPath, "forged")).toEqual({ verified: false });
     expect(await verifyOverSocket(path.join(dir, "none"), "good")).toBeUndefined();
+  });
+
+  it("reads the act from the first line of stdin, and nothing when none comes", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "act-"));
+    const input = new PassThrough();
+    const read = firstLineOfStdin(1000, input);
+    input.write("tok-1\nrest");
+    expect(await read).toBe("tok-1");
+    expect(await firstLineOfStdin(50, new PassThrough())).toBe("");
   });
 });

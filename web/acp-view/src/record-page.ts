@@ -118,7 +118,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   for (const entry of entries) {
     switch (entry.kind) {
       case "message":
-        items.push({ kind: "you", id: entry.id, at: entry.at, text: entry.text ?? "" });
+        // An agent's words (it made the project with this goal) are never shown as the user's.
+        if (entry.from && entry.from !== "user") items.push({ kind: "event", id: entry.id, at: entry.at, text: `${entry.who ?? "An agent"}: ${entry.text ?? ""}` });
+        else items.push({ kind: "you", id: entry.id, at: entry.at, text: entry.text ?? "" });
         break;
       case "answer":
         if (entry.text) items.push({ kind: "you", id: entry.id, at: entry.at, text: entry.text, answers: cardText.get(entry.card ?? "") });

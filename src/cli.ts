@@ -766,6 +766,22 @@ program
     }
   });
 
+// A project for the user, made by an agent or a script (threads rework): its program and, with a
+// goal, its coordinator started in the project's agents' home (src/app-control/record-send.ts).
+const projectCommand = program.command("project").description("Make projects for the user");
+projectCommand
+  .command("new")
+  .description("Make a project; with --goal its coordinator starts on it in the agents' home")
+  .requiredOption("--name <name>", "The project's name")
+  .option("--folder <dir>", "Its folder (defaults to the current directory)")
+  .option("--goal <goal>", "What it should work on, as the agent's words")
+  .option("--agent <command>", "The agent its coordinator runs (defaults to the caller's, else claude)")
+  .action(async (opts) => {
+    const { runProjectNew } = await import("./app-control/record-send.js");
+    const args = ["--name", opts.name, ...(opts.folder ? ["--folder", opts.folder] : []), ...(opts.goal ? ["--goal", opts.goal] : []), ...(opts.agent ? ["--agent", opts.agent] : [])];
+    console.log(JSON.stringify(await runProjectNew(args)));
+  });
+
 // A project's records as they change (threads rework, step 2): the one channel the app subscribes
 // to per open project, locally or over SSH (src/app-control/record-watch.ts).
 program

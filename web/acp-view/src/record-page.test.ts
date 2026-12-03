@@ -72,3 +72,10 @@ describe("transcripts", () => {
     expect(runAt(runs, "2026-12-03T01:15:00Z")).toBeUndefined();
   });
 });
+
+describe("an agent's words", () => {
+  it("show as an event line, never as the user's bubble", () => {
+    const items = pageItems([e("message", { from: "agent", who: "claude", text: "Bygg en butik" })]);
+    expect(items).toEqual([expect.objectContaining({ kind: "event", text: "claude: Bygg en butik" })]);
+  });
+});

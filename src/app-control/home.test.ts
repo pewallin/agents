@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEndedWindows, endGoneRuns, ensureHome, liveRuns, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { readRecord, readRuns, recordDir } from "./record.js";
-import { deliverToRecord, freshPrompt } from "./record-send.js";
+import { deliverToRecord, freshPrompt, runProjectNew } from "./record-send.js";
 
 let root: string;
 let program: string;
@@ -67,6 +67,19 @@ describe("the agents' home", () => {
     expect(second).toMatchObject({ delivered: true, started: false, run: first.run });
     expect(supervised).toEqual([program, program]);
     expect(freshPrompt(program, "wi-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
+  });
+
+  it("lets an agent make a project whose coordinator starts on its goal, marked as the agent's words", async () => {
+    const made = await runProjectNew(["--name", "Butik", "--folder", root, "--goal", "Bygg en butik", "--agent", "cat"]);
+    const madeProgram = made.result.program;
+    expect(JSON.parse(fs.readFileSync(path.join(madeProgram, "program.json"), "utf8"))).toMatchObject({ name: "Butik", folder: root, agent: "cat" });
+    expect(readRecord(recordDir(madeProgram))[0]).toMatchObject({ kind: "message", from: "agent", who: "cat", text: "Bygg en butik" });
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(madeProgram, undefined)!.pane, "@agents_uuid");
+    const queued = fs.readdirSync(path.join(madeProgram, ".queue", uuid)).filter((name) => name.endsWith(".txt"))
+      .map((name) => fs.readFileSync(path.join(madeProgram, ".queue", uuid, name), "utf8")).join("\n");
+    expect(queued).toMatch(/not the user's own words/);
+    expect(freshPrompt(madeProgram, undefined)).toMatch(/cat, not the user/);
+    fs.rmSync(madeProgram, { recursive: true, force: true });
   });
 
   it("ends a run whose subagent is gone without a word (its window closed, its tmux server quit)", () => {
