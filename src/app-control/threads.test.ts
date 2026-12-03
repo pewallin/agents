@@ -11,8 +11,9 @@ import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
   appendSessionLine, derivedTitle, folderPrograms, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
-  isFinished, proposeClose, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits,
+  isFinished, proposeClose, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
 } from "./threads.js";
+import { appendEntry, recordDir } from "./record.js";
 
 function newProgram() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "threads-test-"));
@@ -461,4 +462,29 @@ test("a question a TUI asks before its session is a choice, never a prompt to ty
   assert.equal(screenState("  Welcome to Kiro CLI V3\n\u2022 Initializing...\n\u203a  Initializing \u00b7 type to queue a message"), "working");
   // Claude's own prompt is one, with its hints under it.
   assert.equal(screenState("\u276f \n\u2500\u2500\u2500\u2500\n  ? for shortcuts"), "prompt");
+});
+
+test("a thread with a record is listed as its record says: state, row line, open question, a failure; never a pane", () => {
+  const program = newProgram();
+  newTask(program, "parser");
+  const base = { task: "parser", state: "working", pane: "%12", agent: "working", dead: { kind: "silent", text: "x" }, line: "old" };
+  assert.deepEqual(withRecordState(base, program, "parser"), base);
+  const dir = recordDir(program, "parser");
+  appendEntry(dir, { kind: "post", text: "Jag läser koden. Sedan bygger jag." });
+  let listed = withRecordState(base, program, "parser");
+  assert.equal(listed.state, "stopped");
+  assert.equal(listed.line, "Jag läser koden.");
+  assert.equal(listed.pane, null);
+  assert.equal(listed.dead, undefined);
+  assert.equal(listed.record, true);
+  appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Postgres eller SQLite?" });
+  listed = withRecordState(base, program, "parser");
+  assert.equal(listed.state, "needs-you");
+  assert.equal(listed.waitingOn.text, "Postgres eller SQLite?");
+  appendEntry(dir, { kind: "answer", card: "q1", text: "SQLite" });
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "failed", why: "Copilot is not signed in" });
+  listed = withRecordState(base, program, "parser");
+  assert.equal(listed.state, "failed");
+  assert.equal(listed.failure.why, "Copilot is not signed in");
+  assert.equal(listed.waitingOn, undefined);
 });

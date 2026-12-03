@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { appendEntry, recordDir } from "./record.js";
+import { appendEntry, failure as recordFailure, openCard, readRecord, recordDir, recordState, rowLine } from "./record.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -430,7 +430,7 @@ export function threadEntry(program, row, record, status, transcriptOf, question
   const waitingOn = state === "needs-you"
     ? threadWaitingOn(reportState, report, status, record ? paneContent(record.paneID).text : "", question, record ? readAgentStateForPane(record.paneID) : undefined)
     : undefined;
-  return {
+  const entry = {
     task: row.task,
     program,
     title,
@@ -470,6 +470,41 @@ export function threadEntry(program, row, record, status, transcriptOf, question
     brief: fs.existsSync(files.brief) ? files.brief : undefined,
     report: fs.existsSync(files.report) ? files.report : undefined,
     summary: fs.existsSync(files.summary) ? files.summary : undefined,
+  };
+  return withRecordState(entry, program, row.task, files);
+}
+
+/**
+ * A thread with a record (threads rework, step 5) is what its record says, and nothing else:
+ * Needs you, the Dock, the tab, the column and ⌘K read this listing, so its state, row line and
+ * open question come from the record alone, never from a pane (its subagents run out of sight).
+ * Record states map to the listing's: needs-you, working, failed, idle → stopped, resolved.
+ */
+export function withRecordState(entry, program, task, files = taskPaths(program, task)) {
+  const entries = readRecord(recordDir(program, task));
+  if (entries.length === 0) return entry;
+  const state = recordState(entries);
+  const card = openCard(entries);
+  const failed = recordFailure(entries);
+  let brief;
+  try { brief = fs.readFileSync(files.brief, "utf8").split(/^## Brief[ \t]*$/m)[1]?.split(/^## How to work here[ \t]*$/m)[0]; } catch { brief = undefined; }
+  return {
+    ...entry,
+    record: true,
+    state: state === "idle" ? "stopped" : state,
+    line: rowLine(entries, brief) ?? entry.line,
+    waitingOn: card ? { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card } : undefined,
+    failure: failed ? { outcome: failed.outcome, why: failed.why, at: failed.at } : undefined,
+    resolvedAt: state === "resolved" ? ([...entries].reverse().find((item) => item.kind === "resolved")?.at ?? entry.resolvedAt) : undefined,
+    updatedAt: entries.at(-1)?.at ?? entry.updatedAt,
+    // Nothing of a pane: its subagents are the record's, out of sight.
+    dead: undefined,
+    waits: undefined,
+    held: undefined,
+    pane: null,
+    paneUUID: undefined,
+    agent: undefined,
+    reopen: undefined,
   };
 }
 
