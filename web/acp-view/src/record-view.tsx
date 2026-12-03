@@ -31,7 +31,8 @@ function SubagentsIcon({ data }: { data: RecordPageData }) {
   const { count, title } = subagentsLabel(data.runs);
   return (
     <button type="button" className="page-icon subagents" title={title} aria-label={title}
-      onClick={() => act({ action: "subagents", task: data.task })}>
+      // With one subagent the list has nothing to choose: straight to its session (Peter, 2026-12-03).
+      onClick={() => act(data.runs.length === 1 ? { action: "transcript", task: data.task, run: data.runs[0].id } : { action: "subagents", task: data.task })}>
       <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
         <rect x="1.5" y="3.5" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
         <rect x="5" y="1" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
@@ -637,8 +638,8 @@ export function SubagentsApp() {
               <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
               {!run.endedAt && (
                 <button type="button" className="pbtn quiet subagent-terminal"
-                  title="The pane it runs in, as a tab beside you: while its session is in the view it shows a plain copy of it. Enter there hands the session to the agent's own terminal."
-                  onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open Pane</button>
+                  title="Its session as a tab beside you, in the view it runs in; closing the tab leaves it working."
+                  onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open</button>
               )}
             </div>
           ))}
