@@ -344,7 +344,7 @@ export function readAcpHostMetadata(path: string): AcpHostMetadata | undefined {
   return undefined;
 }
 
-function tokensMatch(expected: string, given: string | null | undefined): boolean {
+export function tokensMatch(expected: string, given: string | null | undefined): boolean {
   if (!given) return false;
   const a = Buffer.from(expected);
   const b = Buffer.from(given);
@@ -546,6 +546,27 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
     if (last?.kind !== "turn" || last.phase !== "start") return;
     appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why: `${options.agent.name} exited in its turn (${how})` });
+  };
+  /** What a subagent in the agents' home does right now, for its page's work line (variant B,
+   *  Peter 2026-12-03): the tool it runs, or that it thinks or writes, in <record>/now.json. The
+   *  session's log has a tool only once it is done; this has it while it runs. */
+  let nowStep: string | undefined;
+  const noteNow = (line: string) => {
+    if (!homeRun) return;
+    const message = parseJson(line) as { method?: unknown; params?: { sessionId?: unknown; update?: Record<string, unknown> } } | undefined;
+    const update = message?.method === "session/update" ? message.params?.update : undefined;
+    if (!update) return;
+    const kind = update.sessionUpdate;
+    let step: string | undefined;
+    if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.title === "string" && update.status !== "completed" && update.status !== "failed") step = update.title;
+    else if (kind === "agent_thought_chunk") step = "Thinking";
+    else if (kind === "agent_message_chunk") step = "Writing";
+    if (!step || step === nowStep) return;
+    nowStep = step;
+    const dir = ownRecord();
+    if (!dir) return;
+    const sessionId = typeof message?.params?.sessionId === "string" ? message.params.sessionId : "";
+    writeFileSync(join(dir, "now.json"), `${JSON.stringify({ run: runOf(sessionId), step: step.replace(/\s+/g, " ").trim().slice(0, 120), at: new Date().toISOString() })}\n`);
   };
   // A subagent in the agents' home asks for permission where nobody sees its terminal or a view:
   // its thread gets a card with the agent's options, and the user's pick on its page answers it.
@@ -1297,6 +1318,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       onAgentLine: (line) => {
         diagnostics.message(0, "agent→host", line);
         sessionLog?.agentLine(hostedStream, line);
+        try { noteNow(line); } catch { /* the page's live line only */ }
         plan.agentLine(line);
         activity.agentLine(0, line);
         activityChanged();
@@ -1646,7 +1668,7 @@ function readJson(request: IncomingMessage, limit = 16 * 1024 * 1024): Promise<u
   });
 }
 
-function sendJson(response: ServerResponse, status: number, value: unknown): void {
+export function sendJson(response: ServerResponse, status: number, value: unknown): void {
   response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(value));
 }
 
@@ -1917,7 +1939,7 @@ const RAW_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml", ".bmp": "image/bmp", ".ico": "image/x-icon", ".tif": "image/tiff", ".tiff": "image/tiff", ".heic": "image/heic",
 };
 
-function handlePeek(
+export function handlePeek(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,

@@ -2,7 +2,7 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
-import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
@@ -119,12 +119,38 @@ function ThreadHead({ data }: { data: RecordPageData }) {
   );
 }
 
+/** What a record page shows of the turn under way (variant B, Peter 2026-12-03): the step its
+ *  subagent is on, in a word or two, and its steps live when the user unfolds them. The page is
+ *  the authored layer; this is only a sign of life, and the session itself one click away. The
+ *  ACP view's own parts draw it (main.tsx hands them in). */
+export interface LiveParts { Panel: ComponentType }
+export const LiveContext = createContext<LiveParts | null>(null);
+
 function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; now: number }) {
+  const live = useContext(LiveContext);
+  const [open, setOpen] = useState(false);
   const started = Date.parse(item.startedAt);
+  // The step its host last said, of this turn only: one said before the turn began is the last
+  // turn's.
+  const said = useRecordPage((state) => state.data?.now);
+  const step = item.working && said && (!said.at || Date.parse(said.at) >= started - 2000) && (!item.run || !said.run || said.run === item.run) ? said.step : undefined;
   const text = item.working
     ? `Working ${minutes(now - started)}`
     : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
-  return <div className={`work-line${item.working ? " shim" : ""}`}><span className="txt">{text}</span></div>;
+  return (
+    <>
+      <div className={`work-line${item.working ? " shim live" : ""}`}>
+        <span className="txt">{text}</span>
+        {step && <span className="work-step"> · {step}</span>}
+        {item.working && live && (
+          <button type="button" className="link-button work-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "Hide what it is doing" : "Show what it is doing"}
+          </button>
+        )}
+      </div>
+      {item.working && open && live && <div className="work-live" ref={(element) => { const scroll = element?.closest(".scroll"); if (scroll) scroll.scrollTop = scroll.scrollHeight; }}><live.Panel /></div>}
+    </>
+  );
 }
 
 /** A post's footer: ✓ time, "edited"; right-click › Show in Subagent opens the transcript there. */
@@ -513,15 +539,36 @@ export function RecordApp({ threads }: { threads?: number }) {
   useEffect(() => {
     if (data) document.title = data.task ? data.title ?? data.task : data.project;
   }, [data?.task, data?.title, data?.project]);
+  // A conversation's scroll: at the newest when it opens, and kept there as things arrive while the
+  // user is there; where they scrolled to, it stays. What arrives after the page opened eases in.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const seen = useRef<Set<string> | null>(null);
+  const arrived = useMemo(() => {
+    const fresh = new Set<string>();
+    if (seen.current) for (const item of items) if (!seen.current.has(item.id)) fresh.add(item.id);
+    if (items.length) seen.current = new Set([...(seen.current ?? []), ...items.map((item) => item.id)]);
+    return fresh;
+  }, [items]);
+  const onScroll = () => {
+    const scroll = scrollRef.current;
+    if (scroll) atEnd.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48;
+  };
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (scroll && atEnd.current) scroll.scrollTop = scroll.scrollHeight;
+  }, [items, data?.steps]);
   // The page opens at once from what the app has: blank only until its first record arrives.
   if (!data) return <Waiting />;
   return (
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main">
         <TopLine data={data} threads={threads} />
-        <div className="scroll-wrap"><div className="scroll"><div className="col">
+        <div className="scroll-wrap"><div className="scroll" ref={scrollRef} onScroll={onScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
-          {items.map((item) => <Item key={item.id} item={item} data={data} now={now} />)}
+          {items.map((item) => (
+            <div key={item.id} className={`record-item${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} /></div>
+          ))}
         </div></div></div>
         <Field data={data} busy={busy} />
       </div>

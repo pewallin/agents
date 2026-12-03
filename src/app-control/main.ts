@@ -36,7 +36,7 @@ export async function runAppControl(argv) {
   if (argv[0] === "watch" && argv.includes("--program")) {
     const { runWatch } = await import("./record-watch.js");
     const at = argv.indexOf("--program");
-    await runWatch(argv[at + 1], { entries: argv.includes("--entries"), once: argv.includes("--once") });
+    await runWatch(argv[at + 1], { entries: argv.includes("--entries"), once: argv.includes("--once"), serve: argv.includes("--serve") });
     return;
   }
   if (argv[0] === "watch" && argv.includes("--session")) {

@@ -47,6 +47,10 @@ export interface RecordPageData {
   title?: string;
   /** A thread's brief, folded away whole on its page. */
   brief?: string;
+  /** What its subagent does right now, as its host says (now.json): the work line's step. */
+  now?: { step: string; run?: string; at?: string };
+  /** The page host beside the record stream (page-host.ts): the chips resolve and peek through it. */
+  host?: { url: string; token: string; cwd: string };
   /** What its worker last reported (report.json), shown at the top of its page. */
   report?: { state: string; line: string; at?: string };
   entries: RecordEntry[];

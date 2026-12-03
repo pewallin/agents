@@ -18,12 +18,12 @@ import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsRe
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now";
   record: string;
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number }
+interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -174,6 +174,15 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
         watched.line = line;
       }
     }
+    // What its subagent does right now (now.json, its host's), for the page's work line.
+    const nowAt = mtime(path.join(dir, "now.json"));
+    if (nowAt !== watched.nowAt) {
+      watched.nowAt = nowAt;
+      try {
+        const now = JSON.parse(fs.readFileSync(path.join(dir, "now.json"), "utf8")) as { run?: unknown; step?: unknown; at?: unknown };
+        if (typeof now.step === "string") out.push({ type: "now", record: name, now: { step: now.step, ...(typeof now.run === "string" ? { run: now.run } : {}), ...(typeof now.at === "string" ? { at: now.at } : {}) } });
+      } catch { /* none yet */ }
+    }
     // What its worker last reported (report.json), for the top of its page: also a thread from
     // before the threads rework says where it stands.
     if (name !== "coordinator") {
@@ -216,8 +225,17 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
   return out;
 }
 
-export async function runWatch(program: string, options: { entries?: boolean; once?: boolean; intervalMs?: number; write?: (line: string) => void } = {}): Promise<void> {
+export async function runWatch(program: string, options: { entries?: boolean; once?: boolean; intervalMs?: number; write?: (line: string) => void; serve?: boolean } = {}): Promise<void> {
   const write = options.write ?? ((line: string) => process.stdout.write(`${line}\n`));
+  // The pages' own host, for the view's file links and peeks in the project's folder.
+  if (options.serve && !options.once) {
+    try {
+      const folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder as string | undefined;
+      const { startPageHost } = await import("../page-host.js");
+      const host = await startPageHost(folder || process.env.HOME || "/");
+      write(JSON.stringify({ type: "host", record: "", url: host.url, token: host.token, cwd: host.cwd }));
+    } catch { /* the pages draw their links as plain text */ }
+  }
   const seen = new Map<string, Watched>();
   const emit = () => { for (const line of watchStep(program, seen, options)) write(JSON.stringify(line)); };
   emit();

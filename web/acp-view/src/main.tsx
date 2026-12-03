@@ -10,7 +10,7 @@ import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type Comp
 import { useAppDictation, withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
-import { act as recordAct, PageBoundary, RecordApp, SubagentsApp } from "./record-view";
+import { act as recordAct, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
@@ -3581,6 +3581,64 @@ function TranscriptApp() {
   );
 }
 
+/** The turn its subagent is on now, from its session as the app pushes it to a record page. */
+function useLiveTurn(): { turn?: Turn; cwd: string } {
+  const transcript = useTranscript();
+  const applied = useRef<{ count: number; state: SessionState }>({ count: 0, state: emptySession() });
+  const session = useMemo(() => {
+    let { count, state } = applied.current;
+    if (transcript.updates.length < count) { count = 0; state = emptySession(); }
+    for (const update of transcript.updates.slice(count)) state = applyUpdate(state, update as Parameters<typeof applyUpdate>[1]);
+    applied.current = { count: transcript.updates.length, state };
+    return state;
+  }, [transcript.updates]);
+  const turns = useMemo(() => buildTurns(session), [session]);
+  return { turn: turns.at(-1), cwd: transcript.cwd ?? "" };
+}
+
+function LivePanel() {
+  const { turn, cwd } = useLiveTurn();
+  const detail = useMemo(() => ({ level: "steps" as DetailLevel, openOutput: () => {} }), []);
+  // Its steps and what it writes, without the prompt the page shows already as the user's words.
+  const steps = useMemo(() => (turn ? { ...turn, user: undefined } : undefined), [turn]);
+  if (!steps) return <p className="threads-empty">Nothing from its session yet.</p>;
+  return <DetailContext.Provider value={detail}><TurnView turn={steps} last working cwd={cwd} /></DetailContext.Provider>;
+}
+
+/** A record page with its subagent's live turn handed in (record-view.tsx's LiveContext), and
+ *  the ACP view's chips: file and ticket links with their peeks and titles, through the page host
+ *  the app's record stream starts for the project's folder (page-host.ts). */
+function RecordWithLive() {
+  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel }), []);
+  const host = useRecordPage((state) => state.data?.host);
+  const chipHost = useMemo<ChipHost | null>(() => {
+    if (!host) return null;
+    const pageJson = async <T,>(path: string, body?: unknown): Promise<T> => {
+      const response = await fetch(`${host.url}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { Authorization: `Bearer ${host.token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      if (!response.ok) throw new Error(`the page host answered ${response.status}`);
+      return await response.json() as T;
+    };
+    return {
+      cwd: host.cwd,
+      inApp: true,
+      hostJson: pageJson,
+      rawURL: (path) => `${host.url}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(host.token)}`,
+      open: (target, options) => {
+        // A web page or ticket opens by the app's link rule, as a link in a terminal does.
+        if (target.kind === "url" || target.kind === "ticket") { postToApp(APP_HANDLERS.link, { href: target.url, alternate: options.alternate, ...(options.command ? { gesture: "external" } : {}) }); return; }
+        if (target.kind === "bead" || target.kind === "commit") return;
+        openChip(target, options, () => {});
+      },
+    };
+  }, [host?.url, host?.token, host?.cwd]);
+  const page = <LiveContext.Provider value={parts}><RecordApp /></LiveContext.Provider>;
+  return chipHost ? <ChipHostContext.Provider value={chipHost}><PeekLayer>{page}</PeekLayer></ChipHostContext.Provider> : page;
+}
+
 function TranscriptTurn({ index, turn, last, working, cwd }: { index: number; turn: Turn; last: boolean; working: boolean; cwd: string }) {
   return (
     <>
@@ -3613,7 +3671,7 @@ function App() {
   // The specimen draws from data of its own: it needs no host.
   if (specimenFrame !== null) return <SpecimenPage />;
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
-  if (recordPage) return <PageBoundary><RecordApp /></PageBoundary>;
+  if (recordPage) return <PageBoundary><RecordWithLive /></PageBoundary>;
   if (subagentsPage) return <PageBoundary><SubagentsApp /></PageBoundary>;
   if (transcriptPage) return <PageBoundary><TranscriptApp /></PageBoundary>;
   // A project's Threads, served by the app itself and fed its rows (threads rework, step 3).
