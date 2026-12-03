@@ -7,6 +7,7 @@ import { defaultRehypePlugins, Streamdown } from "streamdown";
 import "streamdown/styles.css";
 import { CodeBlock, Quote } from "./blocks";
 import { Chip, NamedChip } from "./chips";
+import { WorkerChip } from "./coordination-view";
 import { useCoordination, type Coordination } from "./coordination";
 import { rehypeFileLinks, rehypePathRefs, rehypeTaskRefs } from "./paths";
 import { rehypeTicketLinks, useTicketRules, type TicketRule } from "./tickets";
@@ -39,6 +40,10 @@ function Link({ href, children, "data-ticket": ticket }: { href?: string; childr
     </a>
   );
   if (!href || href.startsWith("#")) return plain;
+  // A link to a thread of the program (its task name, or agents-thread:<task>) is that thread's
+  // chip, by its title and with its mark, as a task name in the prose is: never a link's text.
+  const task = decodeURIComponent(href.replace(/^agents-thread:/, ""));
+  if (programTasks.includes(task)) return <WorkerChip task={task} />;
   const text = textOf(children);
   // A link whose text is its address shows as the chip's own short name.
   const label = text && text !== href && text.replace(/^https?:\/\//, "") !== href.replace(/^https?:\/\//, "") ? children : undefined;

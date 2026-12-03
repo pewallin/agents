@@ -153,7 +153,7 @@ function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: 
           {item.options && item.options.length > 0 && (
             <div className="record-card-options">
               {item.options.map((option) => (
-                <button type="button" key={option} className="pbtn" onClick={() => act({ action: "send", task: data.task, text: option })}>{option}</button>
+                <button type="button" key={option} className="pbtn" onClick={() => act({ action: "send", task: data.task, text: option, card: item.card })}>{option}</button>
               ))}
             </div>
           )}

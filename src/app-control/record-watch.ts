@@ -92,8 +92,12 @@ function mtime(file: string): number {
   try { return fs.statSync(file).mtimeMs; } catch { return 0; }
 }
 
-function briefOf(dir: string): string | undefined {
-  try { return fs.readFileSync(path.join(dir, "brief.md"), "utf8").split(/^## Brief[ \t]*$/m)[1]; } catch { return undefined; }
+/** A thread's brief as its page shows it: what its brief says under "## Brief", without the role
+ *  line a coordinator may begin it with ("ROLE: worker …"), which is for the agent. */
+export function briefOf(dir: string): string | undefined {
+  let text: string | undefined;
+  try { text = fs.readFileSync(path.join(dir, "brief.md"), "utf8").split(/^## Brief[ \t]*$/m)[1]; } catch { return undefined; }
+  return text?.replace(/^\s*ROLE:[^\n]*\n+/i, "").split(/^## How to work here[ \t]*$/m)[0];
 }
 
 /** A thread's state: resolved while its task.json says so (markResolved writes it with the

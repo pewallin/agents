@@ -188,6 +188,21 @@ describe("the agents' home", () => {
     expect(tail[1]).toMatchObject({ kind: "message", from: "user", text: "Gör det inte, visa mig först" });
   });
 
+  it("answers a card's option only on that card, and never as a message once the card is gone", async () => {
+    const { answerCard } = await import("./record-send.js");
+    const dir = recordDir(program, "q");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
+    appendEntry(dir, { kind: "card", card: "perm-7", ask: "permission", text: "May it: ls?", options: ["Yes", "No"] });
+    appendEntry(dir, { kind: "answer", card: "perm-7" });
+    expect(() => answerCard(program, "q", "perm-7", "Yes")).toThrow();
+    expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
+    appendEntry(dir, { kind: "card", card: "perm-8", ask: "permission", text: "May it: rm?", options: ["Yes", "No"] });
+    expect(answerCard(program, "q", "perm-8", "Yes")).toMatchObject({ permission: true });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "perm-8", choice: "Yes" });
+    expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
+  });
+
   it("proposes closing a thread as a card on its page, with no pane: Resolve resolves it, Keep open takes it back", async () => {
     const { proposeClose } = await import("./threads.js");
     const dir = recordDir(program, "c");

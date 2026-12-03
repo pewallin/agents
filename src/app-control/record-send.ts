@@ -20,7 +20,8 @@ import { appendEntry, openCard, readRecord, recordDir, shownPosts, updateRun } f
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
-import { ensureSharedCLI, sharedCLIPath, workerGuidePath } from "./briefs.js";
+import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
+import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
 import { effectiveSettings, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
 import { acpViewHost } from "./spawn-support.js";
@@ -47,6 +48,9 @@ export function freshPrompt(program, task) {
     return [];
   });
   const brief = task ? path.join(dir, "brief.md") : undefined;
+  // How workers work here as this CLI says it: a project from before the threads rework keeps the
+  // guide of its time, which told workers to report instead of posting what the user reads.
+  if (task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
   const memory = path.join(program, "MEMORY.md");
   const context = path.join(program, "CONTEXT.md");
   // A project from before the threads rework kept its coordinator's conversation (the user's
@@ -65,6 +69,20 @@ export function freshPrompt(program, task) {
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",
     `Say what the user should read with \`${sharedCLIPath()} agent post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} agent report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with `" + sharedCLIPath() + " agent quiet`"}. ${languageReminder(program)}`,
   ].filter(Boolean).join("\n\n");
+}
+
+/**
+ * The user picked an option on a card (its button on the page): that card's answer and nothing
+ * else. A card no longer open (answered elsewhere, or its question went with its turn) takes no
+ * answer, and the pick never becomes a message: "Yes" on a permission is no word to the agent.
+ */
+export function answerCard(program, task, card, choice) {
+  const dir = recordDir(program, task || undefined);
+  const open = openCard(readRecord(dir));
+  if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
+    fail(2, "cardClosed", "That question is no longer open.", { card });
+  }
+  return deliverToRecord(program, task, choice);
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
@@ -136,6 +154,7 @@ export async function runRecordSend(args) {
   const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
   const program = flag("program");
   const from = flag("from");
+  const card = flag("card");
   const json = words.includes("--json") ? (words.splice(words.indexOf("--json"), 1), true) : false;
   // ⌥⏎ (a steer) is queued like ⏎ until steering through the home lands (the CLI's steer path).
   if (words.includes("--steer")) words.splice(words.indexOf("--steer"), 1);
@@ -146,7 +165,9 @@ export async function runRecordSend(args) {
   const [task, ...rest] = words;
   const text = rest.join(" ").trim();
   if (!text) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\"");
-  const result = deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text);
+  const result = card
+    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
+    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text);
   void json;
   return { id: requestID("cli"), ok: true, result };
 }
