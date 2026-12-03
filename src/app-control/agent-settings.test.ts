@@ -28,8 +28,12 @@ describe("an agent's command with a model and an effort", () => {
 describe("an agent's effort and approval levels", () => {
   it("says why an agent takes no effort: none at all, or Kiro on its Auto model", () => {
     expect(noEffortReason("opencode", undefined, "OpenCode")).toBe("OpenCode has no effort setting.");
-    expect(noEffortReason("kiro-cli chat", undefined, "Kiro")).toMatch(/Auto model takes no effort/);
-    expect(noEffortReason("kiro-cli chat", "auto", "Kiro")).toMatch(/Auto model/);
+    const none = () => undefined;
+    expect(noEffortReason("kiro-cli chat", undefined, "Kiro", none)).toMatch(/Auto model takes no effort/);
+    expect(noEffortReason("kiro-cli chat", "auto", "Kiro", none)).toMatch(/Auto model/);
+    // The model its command names, or Kiro's own default, counts too.
+    expect(noEffortReason("kiro-cli chat --model claude-opus-5.5", undefined, "Kiro", none)).toBeUndefined();
+    expect(noEffortReason("kiro-cli chat", undefined, "Kiro", (key) => key === "chat.defaultModel" ? "claude-opus-5.5" : undefined)).toBeUndefined();
     expect(noEffortReason("kiro-cli chat", "claude-opus-4.5", "Kiro")).toBeUndefined();
     expect(noEffortReason("claude", undefined, "Claude")).toBeUndefined();
   });

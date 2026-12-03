@@ -16,6 +16,7 @@ import { commandWords } from "../command-words.js";
 import { sessionLogsRoot } from "../session-log.js";
 import { readJSON, writeFileAtomic } from "./program.js";
 import { recordDir } from "./record.js";
+import { kiroSetting } from "../kiro-sessions.js";
 
 /** What a subagent starts without any setting: the agent the home always started. */
 export const DEFAULT_AGENT = "kiro-cli";
@@ -59,11 +60,18 @@ export const EFFORT_LEVELS: Record<string, string[]> = {
 };
 
 /** Why the agent of `command` with `model` takes no effort, or nothing when it takes one. */
-export function noEffortReason(command: string, model: string | undefined, name: string): string | undefined {
+export function noEffortReason(command: string, model: string | undefined, name: string, setting: (key: string) => string | undefined = kiroSetting): string | undefined {
   const agent = agentOf(command);
   if (!FLAGS[agent]?.effort) return `${name} has no effort setting.`;
-  // Kiro's Auto picks the model for each turn, and takes no effort (kirodotdev/Kiro#11873).
-  if (agent === "kiro" && (!model || model.toLowerCase() === "auto")) return "Kiro's Auto model takes no effort. Choose a model to set one.";
+  // Kiro's Auto picks the model for each turn, and takes no effort (kirodotdev/Kiro#11873). Its
+  // model is the one chosen here, else the command's, else Kiro's own default.
+  if (agent === "kiro") {
+    const words = command.trim().split(/\s+/);
+    const at = words.indexOf("--model");
+    const inline = words.find((word) => word.startsWith("--model="))?.slice("--model=".length);
+    const runs = model ?? inline ?? (at >= 0 ? words[at + 1] : undefined) ?? setting("chat.defaultModel");
+    if (!runs || runs.toLowerCase() === "auto") return "Kiro's Auto model takes no effort. Choose a model to set one.";
+  }
   return undefined;
 }
 
