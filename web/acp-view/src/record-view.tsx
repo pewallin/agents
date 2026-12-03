@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -360,6 +360,8 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     const value = text.trim();
     if (!value) return;
     useRecordNotice.setState({ text: null });
+    // Shown at once as the user's bubble, working; the record's own message takes its place.
+    usePendingSends.setState((state) => ({ sends: [...state.sends, { id: `pending-${Date.now()}`, text: value, at: new Date().toISOString(), task: data.task }] }));
     act({ action: "send", task: data.task, text: value, ...(steer ? { steer: true } : {}) });
     setText("");
   };
@@ -422,8 +424,28 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
 export function RecordApp({ threads }: { threads?: number }) {
   const data = useRecordPage((state) => state.data);
   const [now, setNow] = useState(() => Date.now());
-  const items = useMemo(() => (data ? pageItems(data.entries, data.runs) : []), [data]);
-  const busy = data ? working(data.entries, data.runs) : false;
+  const sends = usePendingSends((state) => state.sends);
+  const notice = useRecordNotice((state) => state.text);
+  // A send the app could not make leaves with its notice; one the record has leaves for its own.
+  useEffect(() => {
+    if (notice?.startsWith("Not sent") && sends.length) usePendingSends.setState({ sends: [] });
+  }, [notice, sends.length]);
+  useEffect(() => {
+    if (!data || !sends.length) return;
+    const left = settledSends(sends, data.entries);
+    if (left.length !== sends.length) usePendingSends.setState({ sends: left });
+  }, [data, sends]);
+  const items = useMemo(() => {
+    if (!data) return [];
+    const drawn = pageItems(data.entries, data.runs);
+    const mine = settledSends(sends.filter((send) => send.task === data.task), data.entries);
+    if (!mine.length) return drawn;
+    const shown: PageItem[] = mine.map((send) => ({ kind: "you", id: send.id, at: send.at, text: send.text }));
+    // Working from the moment it was sent, unless a turn already shows it working.
+    if (!drawn.some((item) => item.kind === "work" && item.working)) shown.push({ kind: "work", id: `${mine[0].id}-work`, startedAt: mine[0].at, working: true });
+    return [...drawn, ...shown];
+  }, [data, sends]);
+  const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);

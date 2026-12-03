@@ -198,7 +198,7 @@ export const WAKE_DETAIL_LIMIT = 200;
 export function coordinatorReminder(program) {
   const protocol = protocolFile();
   const memory = memoryReminder(program);
-  return `(Reminder: you coordinate. Delegate new work to workers, keep replies to the user to a sentence or two that lead with the outcome, name the worker whose pane has the details instead of retelling them, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} agent quiet\` and no text, never both, and never a line saying that you stay quiet. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
+  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, a short paragraph per thing with blank lines between and your question last, name the thread whose page has the details instead of retelling them, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} agent quiet\` and no text, never both, and never a line saying that you stay quiet. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
 }
 
 // The project's language as every reminder says it; while the project has none, how to set it.

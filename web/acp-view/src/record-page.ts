@@ -173,6 +173,18 @@ export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[]
   return have;
 }
 
+/** What the user just sent from this page and the record does not have yet: shown at once as
+ *  their bubble with a working line under it, so nothing waits on the app (Peter, 2026-12-03:
+ *  silent for seconds before "Working"). The record's own message takes its place. */
+export interface PendingSend { id: string; text: string; at: string; task?: string }
+export const usePendingSends = create<{ sends: PendingSend[] }>(() => ({ sends: [] }));
+
+/** Sends the record has by now (its message with the same words, at most a minute earlier) leave. */
+export function settledSends(sends: PendingSend[], entries: RecordEntry[]): PendingSend[] {
+  return sends.filter((send) => !entries.some((entry) => entry.kind === "message" && (entry.from ?? "user") === "user"
+    && (entry.text ?? "").trim() === send.text.trim() && Date.parse(entry.at) >= Date.parse(send.at) - 60_000));
+}
+
 /** What the app could not do for the page, said above its field until something else is. */
 export const useRecordNotice = create<{ text: string | null }>(() => ({ text: null }));
 
@@ -282,6 +294,14 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   const failures = items.filter((item) => item.kind === "failure");
   for (const failure of failures) {
     if (items.indexOf(failure) !== items.length - 1) items.splice(items.indexOf(failure), 1);
+  }
+  // The user's last message no turn has started on yet: its work line shows at once, working
+  // from when it was sent, and the turn's own line takes its place when it starts.
+  const lastMessage = [...entries].reverse().find((entry) => entry.kind === "message" && (entry.from ?? "user") === "user");
+  const lastStart = [...entries].reverse().find((entry) => entry.kind === "turn" && entry.phase === "start");
+  if (lastMessage && (!lastStart || Date.parse(lastStart.at) < Date.parse(lastMessage.at)) && ![...work.values()].some((line) => line.working)
+    && !entries.some((entry) => entry.kind === "turn" && entry.phase === "end" && Date.parse(entry.at) > Date.parse(lastMessage.at))) {
+    items.push({ kind: "work", id: `waiting-${lastMessage.id}`, startedAt: lastMessage.at, working: true });
   }
   // A turn whose subagent has ended is not under way, whether or not its end was written.
   for (const open of work.values()) {

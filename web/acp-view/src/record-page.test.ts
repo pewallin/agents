@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentKey, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, runAt, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, runAt, settledSends, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -138,5 +138,20 @@ describe("a turn that never said it ended", () => {
     // The same subagent starting again.
     const again = pageItems([e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "end", outcome: "ok" })], runs);
     expect(again.filter((item) => item.kind === "work").map((item) => (item as { working: boolean }).working)).toEqual([false, false]);
+  });
+});
+
+describe("what the user just sent", () => {
+  it("is working at once, and the record's message and turn take its place", () => {
+    const sent = e("message", { from: "user", text: "och nu?" }, "2026-12-03T12:00:00.000Z");
+    const waiting = pageItems([sent]);
+    expect(waiting.at(-1)).toMatchObject({ kind: "work", working: true, startedAt: "2026-12-03T12:00:00.000Z" });
+    const started = pageItems([sent, e("turn", { run: "r1", phase: "start" }, "2026-12-03T12:00:04.000Z")]);
+    expect(started.filter((item) => item.kind === "work")).toHaveLength(1);
+    const failed = pageItems([sent, e("turn", { run: "none", phase: "end", outcome: "failed", why: "no agent" }, "2026-12-03T12:00:02.000Z")]);
+    expect(failed.some((item) => item.kind === "work" && (item as { working: boolean }).working)).toBe(false);
+    const pending = [{ id: "p1", text: "och nu?", at: "2026-12-03T12:00:01.000Z" }];
+    expect(settledSends(pending, [])).toHaveLength(1);
+    expect(settledSends(pending, [sent])).toHaveLength(0);
   });
 });
