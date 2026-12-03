@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureText, pageItems, subagentsLabel, working, type RecordEntry } from "./record-page";
+import { failureText, pageItems, runAt, subagentsLabel, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -49,5 +49,26 @@ describe("a page from the record", () => {
     expect(working([e("turn", { run: "r1", phase: "start" })])).toBe(true);
     expect(working([e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "ok" })])).toBe(false);
     expect(subagentsLabel([{ id: "a", agent: "claude", startedAt: "x" }, { id: "b", agent: "kiro", startedAt: "y", endedAt: "z" }])).toEqual({ count: 2, title: "2 subagents · Claude running" });
+  });
+});
+
+describe("transcripts", () => {
+  it("a push from the page's end adds, from 0 starts again, and one the page partly has adds only the rest", () => {
+    const push = (from: number, updates: unknown[]) => ({ from, updates, times: [], ended: false });
+    expect(takeTranscript([], push(0, ["a", "b"]))).toEqual(["a", "b"]);
+    expect(takeTranscript(["a", "b"], push(2, ["c"]))).toEqual(["a", "b", "c"]);
+    expect(takeTranscript(["a", "b", "c"], push(0, ["x"]))).toEqual(["x"]);
+    expect(takeTranscript(["a", "b"], push(1, ["b", "c"]))).toEqual(["a", "b", "c"]);
+    expect(takeTranscript(["a"], push(3, ["d"]))).toEqual(["a"]);
+  });
+
+  it("a post is shown in the subagent that was running when it was written", () => {
+    const runs = [
+      { id: "r1", agent: "kiro", startedAt: "2026-12-03T01:00:00Z", endedAt: "2026-12-03T01:10:00Z" },
+      { id: "r2", agent: "claude", startedAt: "2026-12-03T01:20:00Z" },
+    ];
+    expect(runAt(runs, "2026-12-03T01:05:00Z")).toBe("r1");
+    expect(runAt(runs, "2026-12-03T01:25:00Z")).toBe("r2");
+    expect(runAt(runs, "2026-12-03T01:15:00Z")).toBeUndefined();
   });
 });

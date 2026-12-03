@@ -771,11 +771,14 @@ program
 program
   .command("watch")
   .description("Stream a project's thread records: states, new entries and step lists, one JSON line each")
-  .requiredOption("--program <dir>", "The project folder")
+  .option("--program <dir>", "The project folder")
+  .option("--session <id>", "A subagent's transcript instead: its session's log as the ACP view's updates")
   .option("--entries", "Begin with every entry so far, not only each record's state")
   .option("--once", "Stop after the beginning")
   .action(async (opts) => {
-    const { runWatch } = await import("./app-control/record-watch.js");
+    const { runWatch, runWatchSession } = await import("./app-control/record-watch.js");
+    if (opts.session) return runWatchSession(opts.session, { once: Boolean(opts.once) });
+    if (!opts.program) { console.error("agents watch needs --program <dir> or --session <id>"); process.exit(64); }
     await runWatch(opts.program, { entries: Boolean(opts.entries), once: Boolean(opts.once) });
   });
 

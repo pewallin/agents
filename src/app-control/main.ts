@@ -39,6 +39,11 @@ export async function runAppControl(argv) {
     await runWatch(argv[at + 1], { entries: argv.includes("--entries"), once: argv.includes("--once") });
     return;
   }
+  if (argv[0] === "watch" && argv.includes("--session")) {
+    const { runWatchSession } = await import("./record-watch.js");
+    await runWatchSession(argv[argv.indexOf("--session") + 1], { once: argv.includes("--once") });
+    return;
+  }
   if (argv[0] === "resolve" && argv.includes("--program")) {
     const { runRecordResolve } = await import("./record-send.js");
     outputResponse(await runRecordResolve(argv.slice(1)));

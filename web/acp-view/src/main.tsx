@@ -10,13 +10,14 @@ import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type Comp
 import { withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
-import { RecordApp, SubagentsApp } from "./record-view";
+import { act as recordAct, RecordApp, SubagentsApp } from "./record-view";
+import { useRecordPage, useTranscript } from "./record-page";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll } from "./acp-connection";
 import { choicesOf, currentName, modesLabel, settingLabel, settingTitle, splitOptions, withModels } from "./session-options";
 import { errorDetail } from "./errors";
-import { attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
+import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { buildTurns, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
@@ -3228,6 +3229,9 @@ const COORDINATOR_HREF = "agents-coordinator:";
 const recordPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "record";
 /** A record's subagents (?page=subagents): the app gives it the record too. */
 const subagentsPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "subagents";
+/** A subagent's transcript (?page=transcript&run=…, threads rework, step 4): the app gives it the
+ *  record and the run's session log as updates. */
+const transcriptPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "transcript";
 const threadsPageProgram = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "threads"
   ? new URLSearchParams(location.search).get("program") : null;
 const NOTES_HREF = "agents-notes:";
@@ -3542,6 +3546,79 @@ function SpecimenPage() {
   );
 }
 
+/** A subagent's transcript: the ACP view's own drawing of its session, read-only, every step shown
+ *  (a coordinator's quiet turns and wakes too), streaming while it runs. `at` (Show in Subagent)
+ *  scrolls to the turn that time falls in. Back: ⌘[ or the top line. */
+function TranscriptApp() {
+  const params = useMemo(() => new URLSearchParams(location.search), []);
+  const runID = params.get("run") ?? "";
+  const at = params.get("at");
+  const data = useRecordPage((state) => state.data);
+  const transcript = useTranscript();
+  // Updates are applied once each, in order: a push adds to the session drawn so far.
+  const applied = useRef<{ count: number; state: SessionState }>({ count: 0, state: { ...emptySession(), replaying: true } });
+  const session = useMemo(() => {
+    let { count, state } = applied.current;
+    if (transcript.updates.length < count) { count = 0; state = { ...emptySession(), replaying: true }; }
+    for (const update of transcript.updates.slice(count)) state = applyUpdate(state, update as Parameters<typeof applyUpdate>[1]);
+    applied.current = { count: transcript.updates.length, state };
+    return state;
+  }, [transcript.updates]);
+  const turns = useMemo(() => withTurnTimes(buildTurns(session), transcript.times), [session, transcript.times]);
+  const run = data?.runs.find((entry) => entry.id === runID);
+  const live = Boolean(run && !run.endedAt && !transcript.ended);
+  const detail = useMemo(() => ({ level: "steps" as DetailLevel, openOutput: () => {} }), []);
+  const cwd = transcript.cwd ?? "";
+  const agent = run ? run.agent.charAt(0).toUpperCase() + run.agent.slice(1) : "Subagent";
+  const when = run ? new Date(run.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  useEffect(() => { document.title = `${agent}${when ? ` ${when}` : ""}`; }, [agent, when]);
+  // Show in Subagent: the turn the post was written in, once it is drawn.
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (scrolled.current || !at || turns.length === 0) return;
+    const time = Date.parse(at);
+    let index = -1;
+    turns.forEach((turn, position) => { if (turn.startedAt !== undefined && turn.startedAt <= time) index = position; });
+    if (index < 0) return;
+    scrolled.current = true;
+    requestAnimationFrame(() => document.getElementById(`turn-${index}`)?.scrollIntoView({ block: "start" }));
+  }, [at, turns]);
+  return (
+    <DetailContext.Provider value={detail}>
+      <div className="view record-page transcript-page" data-acp-ready={transcript.arrived ? "true" : undefined}>
+        <div className="main">
+          <div className="crumb-bar record-top">
+            <nav className="crumb" aria-label="Transcript">
+              <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); recordAct({ action: "record" }); }}>{data ? (data.task ? data.title ?? data.task : data.project) : ""}</a>
+              <span className="crumb-sep" aria-hidden="true">›</span>
+              <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); recordAct({ action: "subagents" }); }}>Subagents</a>
+              <span className="crumb-sep" aria-hidden="true">›</span>
+              <span className="crumb-here">{agent}{when ? ` · ${when}` : ""}</span>
+              {live && <span className="subagent-running">running</span>}
+            </nav>
+          </div>
+          <div className="scroll-wrap"><div className="scroll"><div className="col">
+            {transcript.arrived && transcript.missing && <p className="threads-empty">Its session has no log yet.</p>}
+            {turns.map((turn, index) => (
+              <TranscriptTurn key={turn.id} index={index} turn={turn} last={index === turns.length - 1} working={live} cwd={cwd} />
+            ))}
+          </div></div></div>
+          <div className="transcript-foot">Read only{run?.session ? ` · ${run.session}` : ""}</div>
+        </div>
+      </div>
+    </DetailContext.Provider>
+  );
+}
+
+function TranscriptTurn({ index, turn, last, working, cwd }: { index: number; turn: Turn; last: boolean; working: boolean; cwd: string }) {
+  return (
+    <>
+      <div id={`turn-${index}`} className="turn-anchor" />
+      <TurnView turn={turn} last={last} working={working && last} cwd={cwd} />
+    </>
+  );
+}
+
 function App() {
   const [info, setInfo] = useState<HostInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -3567,6 +3644,7 @@ function App() {
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
   if (recordPage) return <RecordApp />;
   if (subagentsPage) return <SubagentsApp />;
+  if (transcriptPage) return <TranscriptApp />;
   // A project's Threads, served by the app itself and fed its rows (threads rework, step 3).
   if (threadsPageProgram) return <ThreadsPage program={threadsPageProgram} folder="" />;
   if (!token) return <Notice>The page needs the pane's token. Open it from Agents Next.</Notice>;

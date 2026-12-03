@@ -52,9 +52,41 @@ export interface RecordPageData {
 
 export const useRecordPage = create<{ data: RecordPageData | null }>(() => ({ data: null }));
 
+/** A subagent's transcript (threads rework, step 4): its session's log as the ACP view's updates,
+ *  handed on from `from` (`agents watch --session`). `missing` while its log is not there yet. */
+export interface TranscriptPush {
+  from: number;
+  updates: unknown[];
+  times: Array<{ startedAt: number; endedAt?: number }>;
+  ended: boolean;
+  missing?: boolean;
+  harness?: string;
+  cwd?: string;
+}
+
+export const useTranscript = create<{ updates: unknown[]; times: TranscriptPush["times"]; ended: boolean; missing: boolean; arrived: boolean; cwd?: string }>(
+  () => ({ updates: [], times: [], ended: false, missing: false, arrived: false }),
+);
+
+/** What a push does to the transcript the page has: from 0 it starts again; from its end it adds;
+ *  from anywhere else it is a push the page has partly (it keeps what it has). */
+export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[] {
+  if (push.from === 0) return push.updates;
+  if (push.from === have.length) return [...have, ...push.updates];
+  if (push.from < have.length && push.from + push.updates.length > have.length) return [...have, ...push.updates.slice(have.length - push.from)];
+  return have;
+}
+
 if (typeof window !== "undefined") {
   definePageEntry(PAGE_ENTRIES.applyRecord, (value: RecordPageData) => {
     useRecordPage.setState({ data: value }, true);
+  });
+  definePageEntry(PAGE_ENTRIES.applyTranscript, (value: TranscriptPush) => {
+    const have = useTranscript.getState();
+    useTranscript.setState({
+      updates: takeTranscript(have.updates, value), times: value.times ?? [], ended: Boolean(value.ended),
+      missing: Boolean(value.missing), arrived: true, ...(value.cwd ? { cwd: value.cwd } : {}),
+    });
   });
 }
 
@@ -140,6 +172,13 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   }
   // A work line whose turn ended without anything shown after it stays: it says the turn happened.
   return items;
+}
+
+/** The subagent that was running when `at` happened: the latest one whose span holds it. */
+export function runAt(runs: RecordRun[], at: string): string | undefined {
+  const time = Date.parse(at);
+  const holding = runs.filter((run) => Date.parse(run.startedAt) <= time && (!run.endedAt || Date.parse(run.endedAt) >= time));
+  return holding.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0]?.id;
 }
 
 /** Whether a turn is under way: the field queues (⏎) while one is. */

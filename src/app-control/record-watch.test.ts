@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendEntry, recordDir, writeSteps } from "./record.js";
-import { recordThreads, watchStep } from "./record-watch.js";
+import { recordThreads, watchSessionStep, watchStep } from "./record-watch.js";
 
 let program: string;
 beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "record-watch-")); });
@@ -43,5 +43,28 @@ describe("agents watch", () => {
   it("begins with every entry when asked", () => {
     const first = appendEntry(recordDir(program), { kind: "message", from: "user", text: "Hej" });
     expect(watchStep(program, new Map(), { entries: true })[0]).toEqual({ type: "entry", record: "coordinator", entry: first });
+  });
+});
+
+describe("agents watch --session", () => {
+  it("streams a subagent's session log as the view's updates, only what is new, a torn line later", () => {
+    const root = path.join(program, "sessions");
+    const file = path.join(root, "claude", "s-1.jsonl");
+    const seen = { offset: 0, rest: "", times: [], started: false };
+    expect(watchSessionStep("s-1", seen, root)).toEqual([{ type: "start", session: "s-1", missing: true }]);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const line = (value: Record<string, unknown>) => `${JSON.stringify({ v: 1, ...value })}\n`;
+    fs.writeFileSync(file, line({ n: 0, at: "2026-12-03T01:00:00.000Z", kind: "start", harness: "claude", cwd: "/w" })
+      + line({ n: 1, at: "2026-12-03T01:00:01.000Z", kind: "user", text: "Hej" }) + '{"v":1,"n":2,"at":"2026-12-03T01:00:02.000Z","ki');
+    const first = watchSessionStep("s-1", seen, root);
+    expect(first[0]).toEqual({ type: "start", session: "s-1", harness: "claude", cwd: "/w" });
+    expect(first[1]).toMatchObject({ type: "updates", updates: [{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Hej" } }], ended: false });
+    fs.appendFileSync(file, 'nd":"agent","text":"Hallå"}\n' + line({ n: 3, at: "2026-12-03T01:00:03.000Z", kind: "turnEnd" }));
+    const next = watchSessionStep("s-1", seen, root);
+    expect(next).toEqual([{
+      type: "updates", updates: [{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hallå" } }],
+      times: [{ startedAt: Date.parse("2026-12-03T01:00:01.000Z"), endedAt: Date.parse("2026-12-03T01:00:03.000Z") }], ended: true,
+    }]);
+    expect(watchSessionStep("s-1", seen, root)).toEqual([]);
   });
 });

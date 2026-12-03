@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
-import { failureText, pageItems, subagentsLabel, useRecordPage, working, type PageItem, type RecordPageData } from "./record-page";
+import { failureText, pageItems, runAt, subagentsLabel, useRecordPage, working, type PageItem, type RecordPageData } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -107,6 +107,29 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   return <div className={`work-line${item.working ? " shim" : ""}`}><span className="txt">{text}</span></div>;
 }
 
+/** A post's footer: ✓ time, "edited"; right-click › Show in Subagent opens the transcript there. */
+function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData }) {
+  const [menu, setMenu] = useState(false);
+  const run = runAt(data.runs, item.at);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(false);
+    window.addEventListener("click", close);
+    window.addEventListener("blur", close);
+    return () => { window.removeEventListener("click", close); window.removeEventListener("blur", close); };
+  }, [menu]);
+  return (
+    <div className="post-foot" onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
+      ✓ {clock(item.at)}{item.edited ? " · edited" : ""}
+      {menu && run && (
+        <div className="post-menu" role="menu">
+          <button type="button" role="menuitem" onClick={() => { setMenu(false); act({ action: "transcript", task: data.task, run, at: item.at }); }}>Show in Subagent</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: number }) {
   switch (item.kind) {
     case "you":
@@ -115,7 +138,7 @@ function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: 
       return (
         <div className="say record-post">
           <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
-          <div className="post-foot">✓ {clock(item.at)}{item.edited ? " · edited" : ""}</div>
+          <PostFoot item={item} data={data} />
         </div>
       );
     case "work":
@@ -254,11 +277,19 @@ export function SubagentsApp() {
         <div className="scroll-wrap"><div className="scroll"><div className="col">
           {runs.length === 0 && <p className="threads-empty">No subagent has worked here yet. One starts when you write.</p>}
           {runs.map((run) => (
-            <div key={run.id} className="subagent-row">
+            // A click opens its transcript in the same pane; Open Terminal shows a running one's
+            // terminal as a tab beside you (its window stays in the agents' home).
+            <div key={run.id} className="subagent-row" role="link" tabIndex={0}
+              onClick={() => act({ action: "transcript", task: data.task, run: run.id })}
+              onKeyDown={(event) => { if (event.key === "Enter") act({ action: "transcript", task: data.task, run: run.id }); }}>
               <span className="subagent-agent">{run.agent.charAt(0).toUpperCase() + run.agent.slice(1)}</span>
               {!run.endedAt && <span className="subagent-running">running</span>}
               <span className="subagent-why">{why(run)}</span>
               <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
+              {!run.endedAt && (
+                <button type="button" className="pbtn quiet subagent-terminal"
+                  onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open Terminal</button>
+              )}
             </div>
           ))}
         </div></div></div>

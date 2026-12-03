@@ -34,6 +34,8 @@ export const PAGE_ENTRIES = {
   applyThreads: "__agentsNextApplyThreads",
   /** A page drawn from a record: the record and what the page shows of it (record-page.ts). */
   applyRecord: "__agentsNextApplyRecord",
+  /** A subagent's transcript page: its session's updates from `from` on (record-page.ts). */
+  applyTranscript: "__agentsNextApplyTranscript",
   openBeside: "__agentsNextOpenBeside",
   conversationFailed: "__agentsNextConversationFailed",
   /** Puts text in the prompt field without sending it (Welcome's start prompt). The app calls it

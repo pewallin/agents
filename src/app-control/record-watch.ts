@@ -9,6 +9,7 @@
 // --entries, every entry so far), then streams what changes. --once stops after the start.
 import fs from "node:fs";
 import path from "node:path";
+import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
@@ -125,4 +126,71 @@ export function recordThreads(program: string): Array<{ task: string; title?: st
     const at = entries.at(-1)?.at;
     return { task: name, ...(title ? { title } : {}), state: recordState(entries), ...(line ? { line } : {}), ...(at ? { at } : {}) };
   });
+}
+
+/** A subagent's transcript as it grows (`agents watch --session <id>`, threads rework, step 4): what
+ *  its ACP host logged (session-log.ts) as the ACP view's own updates, so its page draws it as the
+ *  view does, read-only. One JSON line each:
+ *    {type: "start", session, harness?, cwd?, missing?}       once; missing while no log is there yet
+ *    {type: "updates", updates, times, turns, ended}          what is new; times and ended whole
+ *  `times` are each prompt's turn start and end; `ended` says the last turn ended. */
+export interface SessionWatched { path?: string; offset: number; rest: string; times: SessionLogLine[]; started: boolean }
+
+export function watchSessionStep(sessionId: string, seen: SessionWatched, root?: string): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  if (!seen.path) {
+    const found = findSessionLog(sessionId, root);
+    if (!found) {
+      if (!seen.started) out.push({ type: "start", session: sessionId, missing: true });
+      seen.started = true;
+      return out;
+    }
+    seen.path = found.path;
+  }
+  let text = "";
+  try {
+    const fd = fs.openSync(seen.path, "r");
+    try {
+      const length = fs.fstatSync(fd).size - seen.offset;
+      if (length > 0) {
+        const buffer = Buffer.alloc(length);
+        fs.readSync(fd, buffer, 0, length, seen.offset);
+        seen.offset += length;
+        text = buffer.toString("utf8");
+      }
+    } finally { fs.closeSync(fd); }
+  } catch { return out; }
+  if (!text) return out;
+  const whole = seen.rest + text;
+  const cut = whole.lastIndexOf("\n");
+  seen.rest = cut < 0 ? whole : whole.slice(cut + 1);
+  const lines = cut < 0 ? [] : parseSessionLog(whole.slice(0, cut));
+  if (lines.length === 0) return out;
+  const start = lines.find((line) => line.kind === "start");
+  if (start || !seen.started) {
+    out.push({ type: "start", session: sessionId, ...(typeof start?.harness === "string" ? { harness: start.harness } : {}), ...(typeof start?.cwd === "string" ? { cwd: start.cwd } : {}) });
+    seen.started = true;
+  }
+  seen.times.push(...lines.filter((line) => line.kind === "user" || line.kind === "turnEnd"));
+  const times = turnTimes(seen.times);
+  out.push({ type: "updates", updates: sessionLogUpdates(lines, seen.path), times, ended: times.at(-1)?.endedAt !== undefined });
+  return out;
+}
+
+export async function runWatchSession(sessionId: string, options: { once?: boolean; intervalMs?: number; write?: (line: string) => void; root?: string } = {}): Promise<void> {
+  const write = options.write ?? ((line: string) => process.stdout.write(`${line}\n`));
+  const seen: SessionWatched = { offset: 0, rest: "", times: [], started: false };
+  const emit = () => { for (const line of watchSessionStep(sessionId, seen, options.root)) write(JSON.stringify(line)); };
+  emit();
+  if (options.once) return;
+  if (!process.stdin.isTTY) {
+    process.stdin.on("end", () => process.exit(0));
+    process.stdin.on("error", () => process.exit(0));
+    process.stdin.resume();
+  }
+  process.stdout.on("error", () => process.exit(0));
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, options.intervalMs ?? 300));
+    emit();
+  }
 }

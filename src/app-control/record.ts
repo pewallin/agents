@@ -58,8 +58,10 @@ export interface RunLine {
   why?: string;
   startedAt: string;
   endedAt?: string;
-  /** The tmux window in the agents' home while it runs (never read by the app). */
+  /** The tmux window in the agents' home while it runs: Open Terminal links it beside the user. */
   window?: string;
+  /** Its pane in the agents' home, for Open Terminal. */
+  pane?: string;
   /** The ACP view host build it runs on, for Restart on an older one. */
   host?: string;
 }

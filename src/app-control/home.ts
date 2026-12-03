@@ -86,7 +86,7 @@ export function startSubagent(program, task, { command, agent, start = "fresh", 
     if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
   }
   runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
-  appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window });
+  appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window, pane });
   return { run, window, pane, home };
 }
 
