@@ -10,7 +10,7 @@ import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type Comp
 import { useAppDictation, withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
-import { act as recordAct, RecordApp, SubagentsApp } from "./record-view";
+import { act as recordAct, PageBoundary, RecordApp, SubagentsApp } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
@@ -3613,9 +3613,9 @@ function App() {
   // The specimen draws from data of its own: it needs no host.
   if (specimenFrame !== null) return <SpecimenPage />;
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
-  if (recordPage) return <RecordApp />;
-  if (subagentsPage) return <SubagentsApp />;
-  if (transcriptPage) return <TranscriptApp />;
+  if (recordPage) return <PageBoundary><RecordApp /></PageBoundary>;
+  if (subagentsPage) return <PageBoundary><SubagentsApp /></PageBoundary>;
+  if (transcriptPage) return <PageBoundary><TranscriptApp /></PageBoundary>;
   // A project's Threads, served by the app itself and fed its rows (threads rework, step 3).
   if (threadsPageProgram) return <ThreadsPage program={threadsPageProgram} folder="" />;
   if (!token) return <Notice>The page needs the pane's token. Open it from Agents Next.</Notice>;

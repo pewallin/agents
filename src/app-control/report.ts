@@ -3,6 +3,7 @@ import { appendEntry, recordDir } from "./record.js";
 // agent report, status, wait and close.
 
 import path from "node:path";
+import { inHome } from "./home.js";
 import { requestID } from "./app-socket.js";
 import { sharedCLIPath, taskRows, writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryState } from "./delivery.js";
@@ -177,7 +178,9 @@ export function statusRows(records, program, filter) {
       subWorkers: subs.length
         ? { total: subs.length, working: subs.filter(candidate => (statuses.get(candidate.paneID)?.status || "unknown") === "working").length }
         : undefined,
-      pane: localPaneRef(record.paneID),
+      // A subagent in the agents' home is its thread, not a pane the user has: no pane id for a
+      // coordinator to copy into what the user reads ("(%61)").
+      pane: inHome(record.paneID) ? null : localPaneRef(record.paneID),
       agent: statuses.get(record.paneID)?.status || "unknown",
       contextUsed: statuses.get(record.paneID)?.contextUsed,
       dead: deadState({

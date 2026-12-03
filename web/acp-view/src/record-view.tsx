@@ -2,7 +2,7 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
@@ -207,7 +207,7 @@ function Steps({ steps }: { steps: { steps: string[]; done: number } }) {
   return (
     <ol className="record-steps">
       {steps.steps.map((step, index) => (
-        <li key={index} className={index < steps.done ? "done" : index === steps.done ? "now" : ""}>{step}</li>
+        <li key={index} className={index < steps.done ? "done" : index === steps.done ? "now" : ""}>{typeof step === "string" ? step : String((step as { text?: unknown })?.text ?? "")}</li>
       ))}
     </ol>
   );
@@ -439,6 +439,36 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   );
 }
 
+/** A page that could not be drawn says so, never a blank pane (Peter, 2026-12-03: a thread's page
+ *  was empty when its agent's todo list had a shape the page did not draw). */
+export class PageBoundary extends Component<{ children: ReactNode }, { error?: string }> {
+  state: { error?: string } = {};
+  static getDerivedStateFromError(error: unknown) { return { error: error instanceof Error ? error.message : String(error) }; }
+  componentDidCatch(error: unknown, info: ErrorInfo) { console.error("record page", error, info.componentStack); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="view record-page"><div className="main"><div className="scroll-wrap"><div className="scroll"><div className="col">
+        <div className="record-failure" role="alert">
+          <div className="record-failure-text">This page could not be shown: {this.state.error}</div>
+          <div className="record-failure-actions"><button type="button" className="pbtn" onClick={() => this.setState({ error: undefined })}>Try Again</button></div>
+        </div>
+      </div></div></div></div></div>
+    );
+  }
+}
+
+/** While a page waits for its first record: after a moment it says so instead of staying blank. */
+function Waiting() {
+  const [late, setLate] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setLate(true), 3000); return () => clearTimeout(timer); }, []);
+  return (
+    <div className="view record-page"><div className="main"><div className="scroll-wrap"><div className="scroll"><div className="col">
+      {late && <p className="threads-empty">This page's record has not arrived yet. If it stays empty, close the tab and open the thread again from Threads.</p>}
+    </div></div></div></div></div>
+  );
+}
+
 /** A page from a record. `threads` is how many open threads the coordinator's top line counts. */
 export function RecordApp({ threads }: { threads?: number }) {
   const data = useRecordPage((state) => state.data);
@@ -484,7 +514,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (data) document.title = data.task ? data.title ?? data.task : data.project;
   }, [data?.task, data?.title, data?.project]);
   // The page opens at once from what the app has: blank only until its first record arrives.
-  if (!data) return <div className="view record-page" />;
+  if (!data) return <Waiting />;
   return (
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main">

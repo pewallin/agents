@@ -90,3 +90,13 @@ describe("a thread's subagents and steps", () => {
     expect(readSteps(dir)).toBeUndefined();
   });
 });
+
+describe("a thread's steps", () => {
+  it("reads an agent's own todo list, as its host writes it, as texts and how many are done", async () => {
+    const { readSteps } = await import("./record.js");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "steps-"));
+    fs.writeFileSync(path.join(dir, "steps.json"), JSON.stringify({ at: "2026-12-03T10:00:00Z", steps: [{ text: "Bygg", status: "completed" }, { text: "Testa", status: "in_progress" }] }));
+    expect(readSteps(dir)).toEqual({ steps: ["Bygg", "Testa"], done: 1, at: "2026-12-03T10:00:00Z" });
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

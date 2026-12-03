@@ -283,8 +283,13 @@ export function writeSteps(dir: string, steps: string[], done: number, now = new
 
 export function readSteps(dir: string): StepList | undefined {
   try {
-    const value = JSON.parse(fs.readFileSync(path.join(dir, STEPS_FILE), "utf8")) as StepList;
-    return Array.isArray(value.steps) ? value : undefined;
+    const value = JSON.parse(fs.readFileSync(path.join(dir, STEPS_FILE), "utf8")) as { steps?: unknown; done?: unknown; at?: unknown };
+    if (!Array.isArray(value.steps)) return undefined;
+    // The same file holds an agent's own todo list as its ACP host writes it (acp-plan.ts: each
+    // step a text and a status): read as texts and how many are done, as the page draws them.
+    const texts = value.steps.map((step) => (typeof step === "string" ? step : typeof (step as { text?: unknown })?.text === "string" ? (step as { text: string }).text : "")).filter(Boolean);
+    const done = typeof value.done === "number" ? value.done : value.steps.filter((step) => (step as { status?: unknown })?.status === "completed").length;
+    return { steps: texts, done: Math.max(0, Math.min(texts.length, done)), at: typeof value.at === "string" ? value.at : "" };
   } catch {
     return undefined;
   }
