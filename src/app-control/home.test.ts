@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEndedWindows, endGoneRuns, ensureHome, liveRuns, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { closeEndedWindows, endGoneRuns, ensureHome, liveRuns, noteTerminalWaits, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { readRecord, readRuns, recordDir } from "./record.js";
 import { deliverToRecord, freshPrompt, runProjectNew } from "./record-send.js";
@@ -95,6 +95,19 @@ describe("the agents' home", () => {
     expect(endGoneRuns(program)).toEqual([kept.run]);
     // tmux that cannot be asked ends nothing.
     expect(endGoneRuns(program, undefined)).toEqual([]);
+  });
+
+  it("says on the page what a subagent waits on in its terminal, and closes it when the wait ends", () => {
+    const dir = recordDir(program, "w");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: "2026-12-03T09:00:00Z" })}\n`);
+    expect(noteTerminalWaits(program, dir, "r1", { status: "attention", detail: "Allow shell: ls?" })).toBe(true);
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "card", ask: "permission", run: "r1", terminal: true, text: "Kiro asks in its terminal: Allow shell: ls?" });
+    // Asked again while it still waits: one card.
+    noteTerminalWaits(program, dir, "r1", { status: "attention" });
+    expect(readRecord(dir).filter((entry) => entry.kind === "card")).toHaveLength(1);
+    expect(noteTerminalWaits(program, dir, "r1", { status: "working" })).toBe(false);
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer" });
   });
 
   it("says a start that failed in the record", () => {

@@ -63,6 +63,9 @@ describe("a thread's record", () => {
   it("names a row by its last post, else its brief", () => {
     const dir = recordDir(program, "a");
     expect(rowLine(readRecord(dir), "# Goal\n\nBuild the parser")).toBe("Build the parser");
+    // A brief its coordinator began with the role line, or with a Goal label, still says what it is for.
+    expect(rowLine(readRecord(dir), "ROLE: worker for the coordinator.\n\nGoal: add the beads rule to AGENTS.md.")).toBe("add the beads rule to AGENTS.md.");
+    expect(rowLine(readRecord(dir), "**Goal**\nVerify the item creation architecture.")).toBe("Verify the item creation architecture.");
     appendEntry(dir, { kind: "post", text: "Parsern är klar. PR:en är uppe." });
     expect(rowLine(readRecord(dir), "# Goal")).toBe("Parsern är klar.");
   });

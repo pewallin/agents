@@ -42,6 +42,17 @@ function briefOf(dir: string): string | undefined {
   try { return fs.readFileSync(path.join(dir, "brief.md"), "utf8").split(/^## Brief[ \t]*$/m)[1]; } catch { return undefined; }
 }
 
+/** A thread's state: resolved while its task.json says so (markResolved writes it with the
+ *  entry; markUnresolved takes it away), else what its record says. */
+function stateOf(dir: string, entries: RecordEntry[], name: string): string {
+  if (name !== "coordinator") {
+    try {
+      if ((JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { resolved?: unknown }).resolved) return "resolved";
+    } catch { /* no task.json */ }
+  }
+  return recordState(entries);
+}
+
 function titleOf(dir: string): string | undefined {
   try {
     const title = (JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { title?: unknown }).title;
@@ -70,7 +81,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       for (const entry of fresh) out.push({ type: "entry", record: name, entry });
       watched.lastID = entries.at(-1)?.id ?? watched.lastID;
       watched.size = now;
-      const state = recordState(entries);
+      const state = stateOf(dir, entries, name);
       const line = name === "coordinator" ? undefined : rowLine(entries, briefOf(dir));
       if (first || state !== watched.state || line !== watched.line) {
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
@@ -130,7 +141,7 @@ export function recordThreads(program: string): Array<{ task: string; title?: st
     const line = rowLine(entries, briefOf(dir));
     const title = titleOf(dir);
     const at = entries.at(-1)?.at;
-    return { task: name, ...(title ? { title } : {}), state: recordState(entries), ...(line ? { line } : {}), ...(at ? { at } : {}) };
+    return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name), ...(line ? { line } : {}), ...(at ? { at } : {}) };
   });
 }
 

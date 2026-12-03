@@ -622,7 +622,7 @@ export async function runSupervisor(command) {
     }
     const offered = followOffers(program, records);
     // The agents' home (threads rework, step 2): rest, reminders, a subagent that died mid-turn.
-    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note" } }), now);
+    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note" } }), now, statuses);
     const watching = processWatches(program);
     // A notify mark waits for its coordinator's turn to end.
     if (dropStaleNotify(program, now)) supervisorLog("a notify mark no turn took is dropped");

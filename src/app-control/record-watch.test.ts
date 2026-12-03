@@ -68,3 +68,12 @@ describe("agents watch --session", () => {
     expect(watchSessionStep("s-1", seen, root)).toEqual([]);
   });
 });
+
+describe("a resolved thread", () => {
+  it("is listed resolved while its task.json says so, also without the entry", () => {
+    const dir = recordDir(program, "old");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ title: "Old", resolved: "2026-11-30T10:00:00.000Z" }));
+    expect(recordThreads(program).find((thread) => thread.task === "old")?.state).toBe("resolved");
+  });
+});

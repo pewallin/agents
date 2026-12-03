@@ -168,7 +168,44 @@ function remindedFile(program) {
  * close. Answers how many subagents run, which keeps the supervisor going. `remind(uuid, text)`
  * queues the reminder line.
  */
-export function homeTick(program, remind, now = Date.now()) {
+/** The waits on the user a subagent's terminal shows (a permission, a question), by run: the card
+ *  each opened, so it closes when the wait ends. */
+function waitsFile(program) {
+  return path.join(program, ".run", "home-waits.json");
+}
+
+/**
+ * A subagent in the home that waits on something in its terminal (its agent's state is attention
+ * or question) is seen by nobody: its thread gets an orange card saying so, with what it asks when
+ * its agent says, and Open Terminal on the page. The card closes by itself when the wait ends.
+ */
+export function noteTerminalWaits(program, dir, run, status, now = Date.now()) {
+  let waits = {};
+  try { waits = JSON.parse(fs.readFileSync(waitsFile(program), "utf8")); } catch { /* none yet */ }
+  const waiting = status?.status === "attention" || status?.status === "question";
+  const open = waits[run];
+  let changed = false;
+  if (waiting && !open && !openCard(readRecord(dir))) {
+    const agent = readRuns(dir).find((entry) => entry.id === run)?.agent || "its agent";
+    const name = `${agent.replace(/-cli$/, "").charAt(0).toUpperCase()}${agent.replace(/-cli$/, "").slice(1)}`;
+    const asks = typeof status.detail === "string" && status.detail.trim() ? `: ${status.detail.trim().slice(0, 300)}` : "";
+    const card = `wait-${run}-${now}`;
+    appendEntry(dir, { kind: "card", card, ask: status.status === "attention" ? "permission" : "question", run, terminal: true, text: `${name} asks in its terminal${asks}` });
+    waits[run] = card;
+    changed = true;
+  } else if (!waiting && open) {
+    if (openCard(readRecord(dir))?.card === open) appendEntry(dir, { kind: "answer", card: open });
+    delete waits[run];
+    changed = true;
+  }
+  if (changed) {
+    fs.mkdirSync(path.dirname(waitsFile(program)), { recursive: true });
+    fs.writeFileSync(waitsFile(program), `${JSON.stringify(waits)}\n`);
+  }
+  return waiting;
+}
+
+export function homeTick(program, remind, now = Date.now(), statuses = undefined) {
   const name = homeSessionName(program);
   const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`]);
   if (!listing) return 0;
@@ -192,6 +229,8 @@ export function homeTick(program, remind, now = Date.now()) {
       continue;
     }
     running += 1;
+    // What it waits on in its terminal, said on its thread's page.
+    if (statuses) noteTerminalWaits(program, dir, run, statuses.get(pane), now);
     const resolved = recordState(entries) === "resolved";
     const lastAt = Date.parse(entries.at(-1)?.at ?? "") || now;
     if (resolved || (last?.phase !== "start" && !openCard(entries) && now - lastAt >= REST_IDLE_MS)) {

@@ -26,6 +26,8 @@ export interface RecordEntry {
   why?: string;
   post?: string;
   who?: string;
+  /** A card for what a subagent asks in its terminal: Open Terminal answers it there. */
+  terminal?: boolean;
 }
 
 export interface RecordRun { id: string; agent: string; start?: string; why?: string; startedAt: string; endedAt?: string; session?: string }
@@ -95,7 +97,7 @@ export type PageItem =
   | { kind: "post"; id: string; at: string; text: string; edited?: string }
   | { kind: "work"; id: string; run?: string; startedAt: string; endedAt?: string; working: boolean }
   | { kind: "event"; id: string; at: string; text: string }
-  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[] }
+  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; why?: string; agent?: string; ms?: number };
 
 /**
@@ -157,7 +159,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
         items.push(lastEvent);
         break;
       case "card":
-        if (!answered.has(entry.card ?? "")) items.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}) });
+        if (!answered.has(entry.card ?? "")) items.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
         break;
       default:
         break;

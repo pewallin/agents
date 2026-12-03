@@ -34,10 +34,10 @@ export type NotifyReason = "waiting" | "done" | "failed";
 interface EntryBase { id: string; at: string }
 
 export type RecordEntry = EntryBase & (
-  | { kind: "message"; from: "user"; text: string; via?: string }
+  | { kind: "message"; from: "user" | "agent"; who?: string; text: string; via?: string }
   | { kind: "post"; run?: string; text: string; notify?: NotifyReason }
   | { kind: "report"; run?: string; text: string; outputs?: string[] }
-  | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string }
+  | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "answer"; card: string; text?: string; choice?: string }
   | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string }
   | { kind: "edit"; post: string; text: string }
@@ -204,8 +204,11 @@ export function rowLine(entries: RecordEntry[], brief?: string): string | undefi
   if (card) return firstSentence(card.text);
   const post = shownPosts(entries).at(-1);
   if (post) return firstSentence(post.text);
-  const first = brief?.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith("#"));
-  return first ? firstSentence(first) : undefined;
+  // The brief's first line that says what the thread is for: never a heading or the role line a
+  // coordinator may start it with ("ROLE: worker …"), and its "Goal:" label left off.
+  const first = brief?.split("\n").map((line) => line.trim())
+    .find((line) => line && !line.startsWith("#") && !/^ROLE:/i.test(line) && !/^\*{0,2}(goal|context|done when|report)\*{0,2}:?\*{0,2}$/i.test(line));
+  return first ? firstSentence(first.replace(/^\*{0,2}goal\*{0,2}:\*{0,2}\s*/i, "")) : undefined;
 }
 
 /** Why the last turn failed, for the failure box and the row: the end's `why`. */

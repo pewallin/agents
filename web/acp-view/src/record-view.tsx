@@ -156,6 +156,11 @@ function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: 
               ))}
             </div>
           )}
+          {item.terminal && item.run && (
+            <div className="record-card-options">
+              <button type="button" className="pbtn" onClick={() => act({ action: "open-terminal", task: data.task, run: item.run })}>Open Terminal</button>
+            </div>
+          )}
         </div>
       );
     case "failure":
