@@ -35,6 +35,9 @@ export function ensureHome(program) {
     const folder = programMeta(program)?.folder || process.env.HOME;
     const session = runTMuxRequired(["new-session", "-d", "-P", "-F", "#{session_id}", "-s", name, "-c", folder], "tmux new-session (the agents' home)");
     runTMux(["set-option", "-t", session, HIDDEN_OPTION, "1"]);
+    // The app's inventory skips internal panes (@agents_internal, read through the session):
+    // the home and its subagents are never listed or shown.
+    runTMux(["set-option", "-t", session, "@agents_internal", "1"]);
     runTMux(["set-option", "-t", session, "@agents_program", program]);
   }
   return name;
