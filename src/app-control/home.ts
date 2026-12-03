@@ -18,9 +18,10 @@ import { appendEntry, appendRun, newRunID, openCard, readRecord, readRuns, recor
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
 
-/** The home's session name: the project's name, then " · agents". tmux takes no "." or ":" in it. */
+/** The home's session name: "_agents_<project> · agents". The "_agents_" start is what the app
+ *  takes for its own sessions, so it never lists or mirrors it; tmux takes no "." or ":" in it. */
 export function homeSessionName(program) {
-  return `${programName(program).replace(/[.:]/g, "-")} · agents`;
+  return `_agents_${programName(program).replace(/[.:]/g, "-")} · agents`;
 }
 
 /** Whether a pane lives in an agents' home (its session is hidden). */

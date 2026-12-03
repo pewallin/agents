@@ -34,11 +34,11 @@ afterEach(() => {
 
 describe("the agents' home", () => {
   it("is one hidden session per project, made once", () => {
-    expect(ensureHome(program)).toBe("Shop · agents");
-    expect(ensureHome(program)).toBe("Shop · agents");
-    expect(tmux("list-sessions", "-F", "#{session_name}").split("\n").sort()).toEqual(["Shop · agents", "work"]);
-    expect(tmux("show-options", "-v", "-t", "Shop · agents", "@agents_hidden")).toBe("1");
-    expect(homeSessionName(program)).toBe("Shop · agents");
+    expect(ensureHome(program)).toBe("_agents_Shop · agents");
+    expect(ensureHome(program)).toBe("_agents_Shop · agents");
+    expect(tmux("list-sessions", "-F", "#{session_name}").split("\n").sort()).toEqual(["_agents_Shop · agents", "work"]);
+    expect(tmux("show-options", "-v", "-t", "_agents_Shop · agents", "@agents_hidden")).toBe("1");
+    expect(homeSessionName(program)).toBe("_agents_Shop · agents");
   });
 
   it("starts a thread's subagent in a window of its own, finds it, and rests it", () => {
