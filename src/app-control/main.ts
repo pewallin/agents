@@ -16,7 +16,7 @@ import { runAgentEdit } from "./answer-edits.js";
 import { writeFeedback } from "./feedback.js";
 import { outputResponse, setCommandArgv, usage } from "./output.js";
 import { runWorkspacePlacement } from "./placement.js";
-import { runAgentAdopt, runAgentPromote, runAgentProtocol, runAgentRespawn } from "./promote.js";
+import { runAgentProtocol, runAgentRespawn } from "./promote.js";
 import { runAgentClose, runAgentReport, runAgentStatus, runAgentWait } from "./report.js";
 import { runAgentDelivery, runAgentSend } from "./send.js";
 import { runAgentSpawn } from "./spawn.js";
@@ -148,15 +148,11 @@ export async function runAppControl(argv) {
   if (command.kind === "agent-delivery") {
     outputResponse(await runAgentDelivery(command));
   }
-  if (command.kind === "agent-promote") {
-    outputResponse(await runAgentPromote(command));
-  }
+
   if (command.kind === "agent-protocol") {
     outputResponse(await runAgentProtocol(command));
   }
-  if (command.kind === "agent-adopt") {
-    outputResponse(await runAgentAdopt(command));
-  }
+
   if (command.kind === "agent-remind") {
     outputResponse(await runAgentRemind(command));
   }

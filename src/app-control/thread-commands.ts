@@ -12,7 +12,7 @@ import { fail } from "./output.js";
 import { localPaneRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
 import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths, writeFileAtomic } from "./program.js";
 import { requireUserAct } from "./send.js";
-import { runAgentPromote, runAgentRespawn } from "./promote.js";
+import { runAgentRespawn } from "./promote.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { runAgentSpawn } from "./spawn.js";
@@ -263,7 +263,7 @@ function reopenParent(program, params, records) {
 // thread open again.
 export async function runAgentReopen(command, currentSocketPath) {
   const params = command.params;
-  if (params.coordinator) return runAgentReopenCoordinator(command, currentSocketPath);
+  if (params.coordinator) fail(64, "usage", "A project opens from the app's picker; its coordinator starts when someone writes to it.");
   const { program, own } = commandProgram(params, "agent reopen");
   const files = knownTask(program, command.task);
   // --title names the thread as it opens again.
@@ -278,104 +278,8 @@ export async function runAgentReopen(command, currentSocketPath) {
     recordReopen(program, command.task, who, why ? `Reopened by ${who}: ${why}` : `Reopened by ${who}.`);
   }
   if (!params["dry-run"]) markUnresolved(program, command.task);
-  if (live) {
-    return { id: requestID("cli"), ok: true, result: { program, task: command.task, step: "pane", pane: localPaneRef(live.paneID) } };
-  }
-  const transcriptOf = transcriptLookup();
-  const sessions = readSessionLines(sessionsFile(program, command.task)).reverse()
-    .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }));
-  const step = reopenStep(meta, sessions, files);
-  if (params["dry-run"] || step.step === "read") {
-    return {
-      id: requestID("cli"),
-      ok: true,
-      result: { program, task: command.task, ...step, brief: fs.existsSync(files.brief) ? files.brief : undefined, report: fs.existsSync(files.report) ? files.report : undefined, dryRun: params["dry-run"] || undefined },
-    };
-  }
-  if (step.step === "respawn") {
-    const parent = reopenParent(program, params, records);
-    const response = await runAgentRespawn({ task: command.task, params: { ...params, program, pane: localPaneRef(parent.paneID) } }, currentSocketPath);
-    return { ...response, result: { ...response.result, step: "respawn" } };
-  }
-  // Resume: the session's own harness, with the flags the task's launch command gave it.
-  const session = sessions.find(candidate => candidate.session === step.session);
-  let profile;
-  const parent = reopenParent(program, params, records);
-  try {
-    if (meta.launchCommand && agentNameFromLaunchCommand(meta.launchCommand) === normalizeAgentName(session.agent)) {
-      // Asking about what its coordinator asks about now (approvals.ts).
-      profile = { command: withApprovals(meta.launchCommand, paneApprovals(parent.paneID)) };
-    }
-  } catch {
-    profile = undefined;
-  }
-  const invocation = agentResumeInvocation(session.agent, resumeTarget(session), { profile });
-  const parentRef = localPaneRef(parent.paneID);
-  const response = await runAgentSpawn({
-    prompt: "",
-    params: { ...params, pane: parentRef, parent: parentRef },
-    respawn: {
-      task: command.task,
-      program,
-      launchCommand: meta.launchCommand,
-      cwd: session.cwd || meta.cwd,
-      model: meta.model,
-      resume: { argv: invocation.argv, agent: normalizeAgentName(session.agent) },
-    },
-  }, currentSocketPath);
-  return { ...response, result: { ...response.result, step: "resume", agent: session.agent, session: session.session } };
+  // A thread's subagent starts in the project's agents' home when someone writes to it next
+  // (threads rework): reopening starts nothing by itself.
+  return { id: requestID("cli"), ok: true, result: { program, task: command.task, step: "reopened", dryRun: params["dry-run"] || undefined } };
 }
 
-// Reopens a program's coordinator as the same conversation (Peter, 2026-11-27: "the coordinator
-// thread must be persistent and closable and reopenable like a worker's"): its latest session
-// whose transcript is on disk, resumed in a new pane and given its role back without a start
-// message. The pane starts in the project's parked session, so nothing on screen changes while the
-// agent starts; the app then brings it to its place, on the left of its project's tab. A live
-// coordinator is shown instead.
-export async function runAgentReopenCoordinator(command, currentSocketPath) {
-  const params = command.params;
-  if (!params.program || params.program === true) fail(64, "usage", "agent reopen --coordinator needs --program <dir>.");
-  const program = path.resolve(String(params.program));
-  const records = coordinationPaneRecords();
-  const live = records.find(record => record.program === program && record.role === "coordinator" && !record.task && !record.dead);
-  if (live) return { id: requestID("cli"), ok: true, result: { program, step: "pane", pane: localPaneRef(live.paneID) } };
-  const transcriptOf = transcriptLookup();
-  const sessions = readSessionLines(coordinatorsFile(program)).reverse()
-    .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }));
-  const session = sessions.find(candidate => candidate.transcript);
-  const folderOfProject = programMeta(program)?.folder;
-  const place = typeof folderOfProject === "string" && folderOfProject ? folderOfProject : undefined;
-  if (!session) {
-    // Open always opens (Projects in the column, B2): a new conversation, on the agent the app says,
-    // which goes on from the project's notes and threads and says so in one line on its page.
-    const launches = [params["launch-command"] || []].flat().map(String);
-    const led = normalizeAgentName(sessions[0]?.agent);
-    const launch = launches.find(line => led && agentOfLaunch(line) === led) || launches[0];
-    if (!launch) fail(2, "noCoordinatorSession", `${program} has no coordinator session to resume; start a new coordinator instead.`, { sessions: sessions.length });
-    if (params["dry-run"]) return { id: requestID("cli"), ok: true, result: { program, step: "new", dryRun: true } };
-    const cwd = place && fs.existsSync(place) ? place : undefined;
-    const started = await runAgentSpawn({
-      prompt: "",
-      params: { ...params, "no-parent": true, "launch-command": launch, cwd },
-      respawn: { cwd, parkedIn: program, resume: { argv: splitShellWords(launch), agent: agentOfLaunch(launch) } },
-    }, currentSocketPath);
-    const pane = started.result?.newPane;
-    if (!pane) return started;
-    const promoted = await runAgentPromote({ params: { pane, program, tell: true, fresh: true, notice: NEW_CONVERSATION_NOTICE } });
-    return { id: requestID("cli"), ok: true, result: { program, step: "new", pane, promoted: promoted.result } };
-  }
-  if (params["dry-run"]) return { id: requestID("cli"), ok: true, result: { program, step: "resume", agent: session.agent, session: session.session, dryRun: true } };
-  const invocation = agentResumeInvocation(session.agent, resumeTarget(session), {});
-  // A coordinator's session line names no folder: its project's is where it works, never the
-  // folder of whichever pane it opens beside.
-  const cwd = session.cwd || place;
-  const spawned = await runAgentSpawn({
-    prompt: "",
-    params: { ...params, "no-parent": true, "launch-command": invocation.argv.map(shellQuote).join(" "), cwd },
-    respawn: { cwd, parkedIn: program, resume: { argv: invocation.argv, agent: normalizeAgentName(session.agent) } },
-  }, currentSocketPath);
-  const newPane = spawned.result?.newPane;
-  if (!newPane) return spawned;
-  const promoted = await runAgentPromote({ params: { pane: newPane, program, restore: true } });
-  return { id: requestID("cli"), ok: true, result: { program, step: "resume", pane: newPane, agent: session.agent, session: session.session, promoted: promoted.result } };
-}

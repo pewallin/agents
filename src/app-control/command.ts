@@ -420,13 +420,7 @@ export function parseCommand(argv) {
     return { kind: "agent-delivery", id: positional[0], params };
   }
 
-  if (command === "agent" && subcommand === "promote") {
-    const { positional, params } = parseOptions(rest, new Set(["tell"]));
-    if (positional.length > 0) {
-      fail(64, "usage", "agent promote does not accept positional arguments.");
-    }
-    return { kind: "agent-promote", params };
-  }
+
 
   if (command === "agent" && subcommand === "protocol") {
     const { positional, params } = parseOptions(rest);
@@ -434,13 +428,7 @@ export function parseCommand(argv) {
     return { kind: "agent-protocol", params };
   }
 
-  if (command === "agent" && subcommand === "adopt") {
-    const { positional, params } = parseOptions(rest, new Set(["approved"]));
-    if (positional.length < 2) {
-      fail(64, "usage", "agent adopt requires a pane and what the agent is to do.");
-    }
-    return { kind: "agent-adopt", pane: positional[0], text: positional.slice(1).join(" "), params };
-  }
+
 
   if (command === "agent" && subcommand === "remind") {
     const { positional, params } = parseOptions(rest);

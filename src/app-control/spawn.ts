@@ -183,9 +183,13 @@ export async function runAgentSpawn(command, currentSocketPath) {
     if (!parentRecord.role) setPaneOption(localPaneRef(parentRecord.paneID), "@agents_role", "coordinator");
     if (!respawn) writeBrief(program, task, command.prompt, parentRecord, language);
     writeTaskMeta(program, task, { launchCommand, cwd, parentUUID, ...(sub ? { parentTask: sub.parentTask } : {}), ...(explicitModel ? { model: explicitModel } : {}), ...(title ? { title } : {}) });
-    // A coordinator that runs in the agents' home starts its threads there too, without the app
-    // (threads rework, step 2, M3/M4): nothing appears on screen.
-    if (!respawn && !params["dry-run"] && inHome(parentRecord.paneID)) {
+    // A thread's subagent runs in the project's agents' home, without the app (threads rework):
+    // nothing appears on screen. Only a project's coordinator, which runs there, starts threads.
+    if (!params["dry-run"] && !inHome(parentRecord.paneID)) {
+      releaseSpawnLock();
+      fail(2, "notInHome", "Threads start only from a project's coordinator, which runs in the project's agents' home. To make a project, run `agents project new --name <name> --goal \"<goal>\"`; to start an agent that is no thread, add --no-parent.");
+    }
+    if (!params["dry-run"]) {
       releaseSpawnLock();
       const started = startSubagent(program, task, { command: launchCommand, agent: launchAgent, start: "fresh", why: "its coordinator started it" });
       setPaneOption(localPaneRef(started.pane), "@agents_parent", parentUUID);
@@ -225,30 +229,10 @@ export async function runAgentSpawn(command, currentSocketPath) {
       await requestAppControl(currentSocketPath, token, "control.list", { context: "focused-pane" }, "cli"),
       "controls list"
     );
-    // A thread's tab goes beside its coordinator, added last and not selected, and a spawn never
-    // splits (Projects and Threads, R3 and step 0): where the app's create-local-tab takes
-    // `beside` and `background`. An older app places it as before.
-    const besideTab = Boolean(task) && requestedPlacement === "auto" && Boolean(parentRecord)
-      && controlHasArgument(descriptors, "workspace.create-local-tab", "beside")
-      && controlHasArgument(descriptors, "workspace.create-local-tab", "background");
-    // A thread is a page of its project (Projects and Threads, one web app): its pane starts in the
-    // project's parked session, and nothing on screen changes. An older app gives it a tab.
-    // A coordinator that opens again starts there too; the app then puts it on its project's left.
-    const parked = (Boolean(task) && requestedPlacement === "auto" && Boolean(parentRecord)
-      && controlHasArgument(descriptors, "workspace.create-local-tab", "parked")) || Boolean(respawn?.parkedIn);
-    const controlID = parked || besideTab || placement === "tab" ? "workspace.create-local-tab" : "workspace.split-active-pane";
-    const invokeParams = parked
-      ? { id: controlID, pane: parentRecord ? localPaneRef(parentRecord.paneID) : sourcePane, parked: true, ...(respawn?.parkedIn ? { program: respawn.parkedIn } : {}) }
-      : besideTab
-      ? { id: controlID, pane: localPaneRef(parentRecord.paneID), beside: true, background: true }
-      : placement === "tab"
-        ? { id: controlID, pane: placementPane }
-        : { id: controlID, pane: sourcePane, axis };
-    if (parked || besideTab) {
-      planned.placement = parked ? "parked" : "beside";
-      delete planned.placementPane;
-      delete planned.axis;
-    }
+    const controlID = placement === "tab" ? "workspace.create-local-tab" : "workspace.split-active-pane";
+    const invokeParams = placement === "tab"
+      ? { id: controlID, pane: placementPane }
+      : { id: controlID, pane: sourcePane, axis };
     // An agent with an ACP view: the app marks its pane when Settings › Agents › Open agents in
     // says ACP View, and the pane shows the view from the start. A Codex shares its session
     // live with the view; another agent starts in the view, its brief the host's first prompt,
