@@ -558,11 +558,29 @@ export function RecordApp({ threads }: { threads?: number }) {
     const scroll = scrollRef.current;
     if (scroll && atEnd.current) scroll.scrollTop = scroll.scrollHeight;
   }, [items, data?.steps]);
+  // The field and the steps above it take the room they need at the bottom: the conversation
+  // ends above them, never under them (Peter, 2026-12-03), as the ACP view measures its dock.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const hasData = Boolean(data);
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    const dock = main?.querySelector<HTMLElement>(".dock");
+    if (!main || !dock) return;
+    const apply = () => {
+      main.style.setProperty("--dock-space", `${Math.round(dock.getBoundingClientRect().height + 18)}px`);
+      const scroll = scrollRef.current;
+      if (scroll && atEnd.current) scroll.scrollTop = scroll.scrollHeight;
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [hasData]);
   // The page opens at once from what the app has: blank only until its first record arrives.
   if (!data) return <Waiting />;
   return (
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
-      <div className="main">
+      <div className="main" ref={mainRef}>
         <TopLine data={data} threads={threads} />
         <div className="scroll-wrap"><div className="scroll" ref={scrollRef} onScroll={onScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
