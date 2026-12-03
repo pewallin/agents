@@ -14,11 +14,19 @@ import { appendEntry } from "./record.js";
 
 export const POST_NOTIFY = ["waiting", "done", "failed"];
 
+/** A post's text as the agent meant it: an agent that escapes its line breaks for the shell
+ *  (Kiro writes `agent post "A\n\nB"`) gets paragraphs, not a literal "\n". Only a text with no
+ *  line break of its own is taken so. */
+export function postText(value) {
+  const text = String(value || "").trim();
+  return !text.includes("\n") && /\\n/.test(text) ? text.replace(/(?:\\r)?\\n/g, "\n").replace(/\\t/g, "\t").trim() : text;
+}
+
 export function runAgentPost(command) {
   const record = ownCoordinationRecord(command.params, "agent post");
   const dir = ownRecordDir(record);
   if (!dir) fail(2, "notInProject", "Only a project's coordinator and its threads post; this agent is neither.");
-  const text = String(command.text || "").trim();
+  const text = postText(command.text);
   if (!text) fail(64, "usage", "agent post needs what the user reads, in their language: agent post \"<text>\" [--notify waiting|done|failed].");
   const notify = command.params.notify === undefined ? undefined : String(command.params.notify).toLowerCase();
   if (notify !== undefined && !POST_NOTIFY.includes(notify)) fail(64, "usage", `agent post --notify is ${POST_NOTIFY.join(", ")}.`);

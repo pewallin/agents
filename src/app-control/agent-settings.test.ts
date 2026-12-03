@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, approvalLevels, approvalsOf, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noEffortReason, workersSettings, writeSettings } from "./agent-settings.js";
+import { agentChoices, approvalLevels, approvalsOf, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noEffortReason, setViewTakesNoEffort, workersSettings, writeSettings } from "./agent-settings.js";
 import { recordDir } from "./record.js";
 
 let program: string;
@@ -26,7 +26,12 @@ describe("an agent's command with a model and an effort", () => {
 });
 
 describe("an agent's effort and approval levels", () => {
+  it("says Kiro takes no effort in its view, where its ACP agent has no effort setting", () => {
+    expect(noEffortReason("kiro-cli chat", "claude-sonnet-4.5", "Kiro")).toMatch(/no effort in its view/);
+  });
+
   it("says why an agent takes no effort: none at all, or Kiro on its Auto model", () => {
+    setViewTakesNoEffort(false);
     expect(noEffortReason("opencode", undefined, "OpenCode")).toBe("OpenCode has no effort setting.");
     const none = () => undefined;
     expect(noEffortReason("kiro-cli chat", undefined, "Kiro", none)).toMatch(/Auto model takes no effort/);
@@ -36,6 +41,7 @@ describe("an agent's effort and approval levels", () => {
     expect(noEffortReason("kiro-cli chat", undefined, "Kiro", (key) => key === "chat.defaultModel" ? "claude-opus-5.5" : undefined)).toBeUndefined();
     expect(noEffortReason("kiro-cli chat", "claude-opus-4.5", "Kiro")).toBeUndefined();
     expect(noEffortReason("claude", undefined, "Claude")).toBeUndefined();
+    setViewTakesNoEffort(true);
   });
 
   it("has each agent's own levels, Auto for Claude and Codex, and none for Pi", () => {

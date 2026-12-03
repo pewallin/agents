@@ -23,7 +23,7 @@ import { requireUserAct } from "./send.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { approvalsOf, effectiveSettings, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
+import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
 import { acpViewHost } from "./spawn-support.js";
 import { spawnSync } from "node:child_process";
 
@@ -277,6 +277,12 @@ export async function runProjectSet(args) {
   // What each record runs before and after: a record whose agent stays gets the model and effort now.
   const affected = thread ? [thread] : workers ? threadTasks(dir).filter((task) => !threadOwnChoice(dir, task)) : [undefined, ...threadTasks(dir).filter((task) => !threadOwnChoice(dir, task) && !workersOwnChoice(dir))];
   const before = new Map(affected.map((task) => [task ?? "coordinator", effectiveSettings(dir, task)]));
+  // An effort the agent would run without is not written as if it applied.
+  if (effort !== undefined && effort !== "default") {
+    const current = effectiveSettings(dir, thread);
+    const why = noEffortReason(agent ?? current.agent, model ?? current.model, "Its agent");
+    if (why) fail(2, "settingsRefused", why);
+  }
   let choice;
   try {
     choice = writeSettings(dir, target, { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(approvals !== undefined ? { approvals } : {}), follow });
