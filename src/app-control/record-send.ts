@@ -61,11 +61,21 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
-  // An open card waits on the user: this is its answer (the card leaves), else a message.
-  const card = task ? openCard(readRecord(dir)) : undefined;
-  const answered = card ? answerUserQuestions(program, { task }, Date.now(), text) : [];
-  if (card && answered.length === 0) appendEntry(dir, { kind: "answer", card: card.card, text });
-  const message = card ? { id: card.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}) });
+  // An open card waits on the user: this is its answer (the card leaves), else a message. A card
+  // for what a subagent asks in its terminal is answered there (Open Terminal), never here.
+  const open = from === "user" ? openCard(readRecord(dir)) : undefined;
+  const card = open && !open.terminal ? open : undefined;
+  // A permission its agent asked for: an option's name is the pick, which its host answers with;
+  // other words answer no option and go to the agent as a message.
+  if (card?.ask === "permission") {
+    const picked = (card.options ?? []).includes(text);
+    appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text } : {}) });
+    if (picked) return { message: card.card, delivered: true, permission: true };
+  }
+  const question = card && card.ask !== "permission" ? card : undefined;
+  const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
+  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text });
+  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}) });
   let running = runningSubagent(program, task);
   let started;
   if (!running) {
@@ -84,7 +94,7 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   }
   if (started) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
   if (from === "user") {
-    enqueueMessage(program, uuid, `From the user${card ? `, answering your question "${card.text}"` : ""}:\n${text}`, card ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
+    enqueueMessage(program, uuid, `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, question ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
   } else {
     // Not the user's words: an agent made the project and gave it this goal (agents project new).
     enqueueMessage(program, uuid, `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, "Goal from an agent", undefined, { lines: true, event: { kind: "message", from: "agent", thread: task || undefined } });

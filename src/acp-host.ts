@@ -27,7 +27,7 @@ import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
-import { appendEntry, appendRun, readRuns, recordDir, updateRun } from "./app-control/record.js";
+import { appendEntry, appendRun, readRecord, readRuns, recordDir, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
@@ -536,6 +536,35 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "interrupted" : quiet ? "quiet" : "ok";
     const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
+  };
+  // A subagent in the agents' home asks for permission where nobody sees its terminal or a view:
+  // its thread gets a card with the agent's options, and the user's pick on its page answers it.
+  const permissionCards = new Map<string, { dir: string; askId: string; options: Array<{ optionId: string; name: string }> }>();
+  let answerPermission: ((askId: string, optionId: string | null) => boolean) | undefined;
+  let permissionTimer: NodeJS.Timeout | undefined;
+  const settlePermissionCards = () => {
+    for (const [card, waiting] of permissionCards) {
+      const answer = readRecord(waiting.dir).find((entry) => entry.kind === "answer" && entry.card === card) as { choice?: string; text?: string } | undefined;
+      if (!answer) continue;
+      const picked = waiting.options.find((option) => option.name === (answer.choice ?? answer.text));
+      answerPermission?.(waiting.askId, picked?.optionId ?? null);
+      log(`the user ${picked ? `picked "${picked.name}"` : "answered no option"} on a permission card`);
+      permissionCards.delete(card);
+    }
+    if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
+  };
+  const permissionCard = (askId: string, params: Record<string, unknown>) => {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
+    runOf(sessionId);
+    const dir = homeRun ? ownRecord() : undefined;
+    if (!dir) return;
+    const options = (Array.isArray(params.options) ? params.options : []).flatMap((option: { optionId?: unknown; name?: unknown }) =>
+      typeof option?.optionId === "string" && typeof option?.name === "string" ? [{ optionId: option.optionId, name: option.name }] : []);
+    const title = (params.toolCall as { title?: unknown } | undefined)?.title;
+    const card = `perm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    appendEntry(dir, { kind: "card", card, ask: "permission", run: runOf(sessionId), text: typeof title === "string" && title.trim() ? `May it: ${title.trim().slice(0, 300)}?` : "It asks for permission.", options: options.map((option) => option.name) });
+    permissionCards.set(card, { dir, askId, options });
+    permissionTimer ??= setInterval(() => { try { settlePermissionCards(); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } }, 1000);
   };
   const sessionLog = options.sessionLog ? new SessionLogTap({
     ...options.sessionLog, cwd: options.cwd, log,
@@ -1201,6 +1230,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     log(`the host starts a session of its own, agent ${child.pid}${child === warm ? " (started ahead)" : ""}`);
     const session = new HostedSession(child, {
       launchSettings,
+      onAsk: (askId, params) => { try { permissionCard(askId, params); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       kiroSteering: options.agent.id === "kiro",
       compaction: compactionWay(options.agent.id),
       sessionUsage: options.sessionUsage,
@@ -1221,6 +1251,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       },
       log,
     });
+    answerPermission = (askId, optionId) => session.answerAsk(askId, optionId);
     child.once("exit", (code, signal) => {
       log(`agent ${child.pid} exited (${code ?? signal})`);
       sessionLog?.streamGone(hostedStream);

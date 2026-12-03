@@ -97,6 +97,23 @@ describe("the agents' home", () => {
     expect(endGoneRuns(program, undefined)).toEqual([]);
   });
 
+  it("answers a permission card with the option the user picks, and other words go on as a message", () => {
+    const dir = recordDir(program, "p");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
+    const started = startSubagent(program, "p", { command: "cat", agent: "test" });
+    appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", run: started.run, text: "May it: ls?", options: ["Yes", "No"] });
+    const picked = deliverToRecord(program, "p", "Yes", { supervise: () => {} });
+    expect(picked).toMatchObject({ permission: true });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "perm-1", choice: "Yes" });
+    appendEntry(dir, { kind: "card", card: "perm-2", ask: "permission", run: started.run, text: "May it: rm?", options: ["Yes", "No"] });
+    deliverToRecord(program, "p", "Gör det inte, visa mig först", { supervise: () => {} });
+    const tail = readRecord(dir).slice(-2);
+    expect(tail[0]).toMatchObject({ kind: "answer", card: "perm-2" });
+    expect(tail[0].choice).toBeUndefined();
+    expect(tail[1]).toMatchObject({ kind: "message", from: "user", text: "Gör det inte, visa mig först" });
+  });
+
   it("says on the page what a subagent waits on in its terminal, and closes it when the wait ends", () => {
     const dir = recordDir(program, "w");
     fs.mkdirSync(dir, { recursive: true });

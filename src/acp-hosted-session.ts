@@ -54,6 +54,8 @@ export interface HostedSessionTaps {
   kiroSteering?: boolean;
   /** The agent's /compact is the host's (acp-compaction.ts). */
   compaction?: CompactionWay;
+  /** A question of the agent's for permission that waits on an answer (answerAsk answers it). */
+  onAsk?: (id: string, params: Record<string, unknown>) => void;
 }
 
 export interface HostedView {
@@ -390,8 +392,10 @@ export class HostedSession {
       }
       return;
     }
-    if (key !== undefined) this.asks.set(key, line);
-    else if (message.method === "session/update" && message.params?.sessionId === this.sessionId) {
+    if (key !== undefined) {
+      this.asks.set(key, line);
+      if (message.method === "session/request_permission" && message.params) this.taps.onAsk?.(key, message.params as Record<string, unknown>);
+    } else if (message.method === "session/update" && message.params?.sessionId === this.sessionId) {
       // The agent's replay of a session its views show from the log: drawn already.
       if (this.quietReplay && (message.params?.update as { sessionUpdate?: unknown } | undefined)?.sessionUpdate !== "available_commands_update") return;
       this.history.push(line);
