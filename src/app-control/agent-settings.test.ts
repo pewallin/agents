@@ -6,13 +6,16 @@ import { agentChoices, approvalLevels, approvalsOf, commandWith, commandWithAppr
 import { recordDir } from "./record.js";
 
 let program: string;
+// The machine's own Kiro settings (its engine, its default model) are not read: HOME is the test's.
+const realHome = process.env.HOME;
 beforeEach(() => {
   program = fs.mkdtempSync(path.join(os.tmpdir(), "agent-settings-"));
+  process.env.HOME = program;
   fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Butik", folder: "/w", agent: "kiro-cli chat --agent agents-reporting" }));
   fs.mkdirSync(recordDir(program, "fix"), { recursive: true });
   fs.writeFileSync(path.join(recordDir(program, "fix"), "task.json"), JSON.stringify({ title: "Fix", launchCommand: "kiro-cli chat" }));
 });
-afterEach(() => { fs.rmSync(program, { recursive: true, force: true }); });
+afterEach(() => { process.env.HOME = realHome; fs.rmSync(program, { recursive: true, force: true }); });
 
 describe("an agent's command with a model and an effort", () => {
   it("uses each agent's own options, in place of those its command names", () => {
@@ -36,7 +39,7 @@ describe("an agent's effort and approval levels", () => {
     expect(noEffortReason("kiro-cli chat", undefined, "Kiro", (key) => key === "chat.defaultModel" ? "claude-opus-5.5" : undefined)).toBeUndefined();
     expect(noEffortReason("kiro-cli chat --v3 --model m", undefined, "Kiro", none)).toMatch(/V3 engine/);
     expect(noEffortReason("kiro-cli chat --model m", undefined, "Kiro", (key) => key === "chat.agentEngine" ? "v3" : undefined)).toMatch(/V3 engine/);
-    expect(noEffortReason("kiro-cli chat", "claude-opus-4.5", "Kiro")).toBeUndefined();
+    expect(noEffortReason("kiro-cli chat", "claude-opus-4.5", "Kiro", none)).toBeUndefined();
     expect(noEffortReason("claude", undefined, "Claude")).toBeUndefined();
   });
 

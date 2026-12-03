@@ -6,8 +6,10 @@ import { appendEntry, recordDir, writeSteps } from "./record.js";
 import { recordThreads, watchSessionStep, watchStep } from "./record-watch.js";
 
 let program: string;
-beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "record-watch-")); });
-afterEach(() => { fs.rmSync(program, { recursive: true, force: true }); });
+// The machine's own Kiro settings (its engine, its default model) are not read: HOME is the test's.
+const realHome = process.env.HOME;
+beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "record-watch-")); process.env.HOME = program; });
+afterEach(() => { process.env.HOME = realHome; fs.rmSync(program, { recursive: true, force: true }); });
 
 describe("agents watch", () => {
   it("starts with each record's state, then streams new entries, states and step lists", () => {
