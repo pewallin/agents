@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentKey, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, runAt, settledSends, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -153,5 +153,15 @@ describe("what the user just sent", () => {
     const pending = [{ id: "p1", text: "och nu?", at: "2026-12-03T12:00:01.000Z" }];
     expect(settledSends(pending, [])).toHaveLength(1);
     expect(settledSends(pending, [sent])).toHaveLength(0);
+  });
+});
+
+describe("a thread page at rest", () => {
+  it("says what the thread is for without the role line, where it stands, and why each subagent started in plain words", () => {
+    expect(briefGoal("\nROLE: worker\n\nGoal: build work item WI-07a.\n")).toBe("build work item WI-07a.");
+    expect(reportWord("blocked")).toBe("Blocked");
+    expect(subagentLine({ id: "r", agent: "kiro-cli", start: "replaced", why: "its coordinator started it again", startedAt: "2026-12-03T10:00:00Z" })).toBe("Started again by the coordinator");
+    expect(subagentLine({ id: "r", agent: "kiro-cli", start: "fresh", why: "the user wrote", startedAt: "2026-12-03T10:00:00Z" })).toBe("Started when you wrote");
+    expect(subagentLine({ id: "r", agent: "kiro-cli", start: "fresh", why: "rested after 30 minutes idle", startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T11:00:00Z" })).toBe("Started · ended: rested after 30 minutes idle");
   });
 });

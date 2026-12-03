@@ -64,6 +64,9 @@ export function freshPrompt(program, task) {
       : `ROLE: coordinator of the project in ${program}. Your protocol: ${protocolFile() || "the agents-coordinator skill's coordinator.md"}; read it first. Run the CLI as ${sharedCLIPath()}.`,
     brief && fs.existsSync(brief) ? `Your brief: ${brief}. Read it first.` : undefined,
     fs.existsSync(memory) ? `The project's memory: ${memory}.` : undefined,
+    // A thread whose page has nothing of its own yet (one from before the threads rework, whose
+    // worker only reported) first says where it stands, where the user reads it.
+    task && !readRecord(dir).some((entry) => entry.kind === "post") ? `Its page shows the user nothing from this thread yet: before anything else, post where it stands in a few plain sentences (what is done, what is left, what it waits on), from your brief${fs.existsSync(path.join(dir, "report.md")) ? ` and ${path.join(dir, "report.md")}` : ""}.` : undefined,
     !task && fs.existsSync(context) ? `What every thread needs to know: ${context}.` : undefined,
     carriedOver ? `This project had a coordinator before the threads rework: its conversation with the user (their messages and its replies) is in ${earlier}, older than the entries below. Read its last 40 lines before you answer, and \`agent status --json\` for every thread, open and closed.` : undefined,
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",

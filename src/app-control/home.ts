@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { shellQuote } from "./launch.js";
 import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
+import { fail } from "./output.js";
 import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
@@ -90,6 +91,27 @@ export function startSubagent(program, task, { command, agent, start = "fresh", 
   runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
   appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window, pane });
   return { run, window, pane, home };
+}
+
+/**
+ * `agents subagent-window --program <dir> --run <id>` (Open Terminal): where a subagent runs now,
+ * found by its run's own id in tmux, never by a window or pane id the record kept (tmux renumbers
+ * them, and a replaced subagent's are gone). A run nobody can find has ended: it is said so, and
+ * its record says so too.
+ */
+export function runSubagentWindow(args) {
+  const words = [...args];
+  const flag = (name) => { const at = words.indexOf(`--${name}`); return at < 0 ? undefined : words[at + 1]; };
+  const program = flag("program");
+  const run = flag("run");
+  if (!program || !run) fail(64, "usage", "agents subagent-window --program <dir> --run <id>");
+  const listing = runTMux(["list-windows", "-a", "-F", `#{window_id}\t#{pane_id}\t#{${RUN_OPTION}}\t#{pane_dead}`]) || "";
+  const found = listing.split("\n").map((line) => line.split("\t")).find(([, , id, dead]) => id === run && dead !== "1");
+  if (!found) {
+    endGoneRuns(program);
+    fail(2, "notRunning", "This subagent is not running any more. Write in the thread to start it again.", { run });
+  }
+  return { id: `cli-${Date.now()}`, ok: true, result: { run, window: found[0], pane: found[1] } };
 }
 
 /** Rests a subagent: its window goes (it never was linked) and its run ends. */

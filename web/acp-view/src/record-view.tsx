@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -88,14 +88,33 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
   );
 }
 
-function Brief({ text }: { text: string }) {
+/** The top of a thread's page at rest: what it is for in a line or two, where it stands as its
+ *  worker last reported, and the whole brief behind one "Brief ›" (Peter, 2026-12-03: a page
+ *  must never be just its brief, and the brief folds away whole). */
+function ThreadHead({ data }: { data: RecordPageData }) {
   const [open, setOpen] = useState(false);
+  const goal = data.brief ? briefGoal(data.brief) : undefined;
+  const report = data.report;
   return (
-    <div className={`record-brief${open ? " open" : ""}`}>
-      <div className="record-brief-text say">
-        <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={text} streaming={false} /></Suspense>
-      </div>
-      <button type="button" className="crumb-link" onClick={() => setOpen(!open)}>{open ? "Brief ‹" : "Brief ›"}</button>
+    <div className={`record-head${open ? " open" : ""}`}>
+      {goal && <div className="record-goal">{goal}</div>}
+      {report && (
+        <div className={`record-status ${report.state}`}>
+          <span className="record-status-word">{reportWord(report.state)}</span>
+          <span className="record-status-line">{report.line}</span>
+          {report.at && <span className="record-status-at">{since(report.at)}</span>}
+        </div>
+      )}
+      {data.brief && (
+        <>
+          <button type="button" className="crumb-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Brief ‹" : "Brief ›"}</button>
+          {open && (
+            <div className="record-brief say">
+              <Suspense fallback={<p className="plain">{data.brief}</p>}><Markdown text={data.brief} streaming={false} /></Suspense>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -471,7 +490,7 @@ export function RecordApp({ threads }: { threads?: number }) {
       <div className="main">
         <TopLine data={data} threads={threads} />
         <div className="scroll-wrap"><div className="scroll"><div className="col">
-          {data.brief && <Brief text={data.brief} />}
+          {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {items.map((item) => <Item key={item.id} item={item} data={data} now={now} />)}
         </div></div></div>
         <Field data={data} busy={busy} />
@@ -492,11 +511,11 @@ function since(at: string, end?: string): string {
  *  newest first: its agent, running in green while live, why it started, and when. */
 export function SubagentsApp() {
   const data = useRecordPage((state) => state.data);
+  const notice = useRecordNotice((state) => state.text);
   useEffect(() => { document.title = "Subagents"; }, []);
   if (!data) return <div className="view record-page" />;
   const runs = [...data.runs].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  const why = (run: RecordPageData["runs"][number]) =>
-    run.start === "replaced" ? `Replaced${run.why ? `: ${run.why}` : ""}` : run.start === "continued" ? "Continued from the one before" : run.why ? `Fresh: ${run.why}` : "Fresh";
+  const why = (run: RecordPageData["runs"][number]) => subagentLine(run);
   return (
     <div className="view record-page subagents-page" data-acp-ready="true">
       <div className="main">
@@ -509,6 +528,7 @@ export function SubagentsApp() {
           </nav>
         </div>
         <div className="scroll-wrap"><div className="scroll"><div className="col">
+          {notice && <div className="note-line" role="status">{notice}</div>}
           {runs.length === 0 && <p className="threads-empty">No subagent has worked here yet. One starts when you write.</p>}
           {runs.map((run) => (
             // A click opens its transcript in the same pane; Open Terminal shows a running one's

@@ -45,8 +45,10 @@ export interface RecordPageData {
   /** A thread's task and title; none on the coordinator's page. */
   task?: string;
   title?: string;
-  /** A thread's brief, folded to three lines on its page. */
+  /** A thread's brief, folded away whole on its page. */
   brief?: string;
+  /** What its worker last reported (report.json), shown at the top of its page. */
+  report?: { state: string; line: string; at?: string };
   entries: RecordEntry[];
   runs: RecordRun[];
   steps?: { steps: string[]; done: number };
@@ -333,6 +335,33 @@ export function working(entries: RecordEntry[], runs: RecordRun[] = []): boolean
 export function agentLabel(agent: string): string {
   const name = agent.replace(/-cli$/, "");
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+}
+
+/** Why a subagent started, and why it ended, in plain words for the subagents page. A run line
+ *  keeps one `why`: its start's while it runs, its end's once it has ended. */
+export function subagentLine(run: RecordRun): string {
+  const started = run.start === "replaced" ? "Started again by the coordinator"
+    : run.start === "continued" ? "Picked up where the one before stopped"
+    : "Started";
+  const why = (run.why ?? "").trim();
+  if (run.endedAt) return why ? `${started} · ended: ${why}` : started;
+  if (!why || why === "its coordinator started it again") return started;
+  if (why === "the user wrote") return "Started when you wrote";
+  if (/ made the project$/.test(why)) return "Started on the project's goal";
+  return `${started}: ${why}`;
+}
+
+/** What a thread is for, from its brief: its first line that says so, without a heading, the
+ *  role line or a "Goal:" label. */
+export function briefGoal(brief: string): string | undefined {
+  const line = brief.split("\n").map((text) => text.trim())
+    .find((text) => text && !text.startsWith("#") && !/^ROLE:/i.test(text) && !/^\*{0,2}(goal|context|done when|report)\*{0,2}:?\*{0,2}$/i.test(text));
+  return line?.replace(/^\*{0,2}goal\*{0,2}:\*{0,2}\s*/i, "");
+}
+
+/** A worker's report state as the top of its page says it. */
+export function reportWord(state: string): string {
+  return ({ done: "Done", blocked: "Blocked", progress: "In progress", "ask-user": "Waits for you", "ask-coordinator": "Asked the coordinator", started: "Started" } as Record<string, string>)[state] ?? state;
 }
 
 /** The subagents icon's count and tooltip: "3 subagents · Claude running". */

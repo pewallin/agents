@@ -5,6 +5,7 @@
 //   {type: "steps", record, steps?}                            a record's live step list, whole
 //   {type: "runs", record, runs}                               its subagents, newest first, whole
 //   {type: "meta", record, title?, brief?}                     a thread's title and brief, at start
+//   {type: "report", record, report: {state, line, at}}         what its worker last reported, when it changes
 //   {type: "settings", record, settings}                       the agent, model and effort it runs,
 //                                                              whole, whenever they change
 // `record` is "coordinator" or a thread's task. It starts with every record's state (and, with
@@ -17,12 +18,12 @@ import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsRe
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report";
   record: string;
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string }
+interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -168,6 +169,20 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
         watched.state = state;
         watched.line = line;
+      }
+    }
+    // What its worker last reported (report.json), for the top of its page: also a thread from
+    // before the threads rework says where it stands.
+    if (name !== "coordinator") {
+      const reportAt = mtime(path.join(dir, "report.json"));
+      if (reportAt !== watched.reportAt) {
+        watched.reportAt = reportAt;
+        try {
+          const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")) as { state?: unknown; line?: unknown; updatedAt?: unknown };
+          if (typeof report.line === "string" && report.line.trim()) {
+            out.push({ type: "report", record: name, report: { state: typeof report.state === "string" ? report.state : "progress", line: report.line.trim(), ...(typeof report.updatedAt === "string" ? { at: report.updatedAt } : {}) } });
+          }
+        } catch { /* no report yet */ }
       }
     }
     // Read again only when what they come from changed, or a minute went (an agent's offer).

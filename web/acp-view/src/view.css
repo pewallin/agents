@@ -994,9 +994,14 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-steps { margin: 0; padding: 6px 12px 6px 30px; font-size: calc(var(--fs) - 1px); color: var(--dim); background: var(--field); border-radius: var(--radius-md); }
 .record-steps li.done { color: var(--faint); text-decoration: line-through; }
 .record-steps li.now { color: var(--fg); }
+.record-head { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.record-goal { color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.record-status { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; color: var(--fg2); }
+.record-status-word { font-weight: 500; color: var(--fg); }
+.record-status.done .record-status-word { color: var(--ok); }
+.record-status.blocked .record-status-word, .record-status.ask-user .record-status-word { color: var(--orange); }
+.record-status-at { color: var(--faint); font-size: calc(var(--fs) - 1.5px); }
 .record-brief { color: var(--fg2); }
-.record-brief-text { white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.record-brief.open .record-brief-text { display: block; }
 .record-page .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .thread-section { margin: 10px 0 2px; font-size: calc(var(--fs) - 1.5px); font-weight: 500; color: var(--dim); }
 .thread-mark.failed { color: var(--red); }
