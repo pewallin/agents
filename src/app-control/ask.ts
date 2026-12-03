@@ -214,6 +214,16 @@ export function deliveryView(record) {
   return view;
 }
 
+/** The line with the text of the message file it names under it, for a host's prompt. */
+export function withMessageText(line) {
+  const file = /· read (\S+\.md)<\/agents-event>/.exec(line)?.[1];
+  if (!file) return line;
+  let text;
+  try { text = fs.readFileSync(file, "utf8").trim(); } catch { return line; }
+  if (!text || text.length > 12000) return line;
+  return `${line}\n\nThe file's text, so you need not open it:\n\n${text}`;
+}
+
 // Types queued lines (file names in the pane's queue directory) into the agent's prompt as one
 // line. Each is claimed first by renaming it to .sending, so a supervisor and a promote that run
 // at once never type the same line, and its record says `typing` before a key is sent: a CLI that
@@ -256,7 +266,9 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
   const hosted = hostsSession(record.paneID);
   // Whether it has shown itself: what is typed before that may go to a TUI that only starts.
   const fresh = !hosted && !readAgentStateForPane(record.paneID)?.ts;
-  const prompted = hosted ? promptHosted(record.paneID, line) : undefined;
+  // A host takes a prompt of many lines: the messages go with their line, so the agent need not
+  // read a file outside its folder (Kiro asks leave for each new file it reads there).
+  const prompted = hosted ? promptHosted(record.paneID, withMessageText(line)) : undefined;
   const typed = hosted ? Boolean(prompted) : runTMux(["send-keys", "-t", record.paneID, "-l", line]) !== undefined;
   if (typed && !hosted) {
     // The pane's ACP view (a Codex sharing its session live) shows the line with the turn it

@@ -129,7 +129,10 @@ function stateOf(dir: string, entries: RecordEntry[], name: string): string {
     try {
       const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")) as { state?: unknown; updatedAt?: unknown };
       const lastTurn = entries.filter((entry) => entry.kind === "turn").at(-1)?.at ?? "";
-      if (report.state === "done" && (typeof report.updatedAt !== "string" || report.updatedAt >= lastTurn)) return "done";
+      const since = typeof report.updatedAt !== "string" || report.updatedAt >= lastTurn;
+      if (report.state === "done" && since) return "done";
+      // Blocked, or asking the user, as its worker last said: its chip is orange, not idle.
+      if ((report.state === "blocked" || report.state === "ask-user") && since) return report.state === "blocked" ? "blocked" : "needs-you";
     } catch { /* no report */ }
   }
   return state;

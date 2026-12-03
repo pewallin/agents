@@ -86,7 +86,7 @@ export type WorkerState = "needs-you" | "blocked" | "done" | "working" | "idle" 
 
 /** A thread's state mark from the state the app gives every view. */
 export function threadMark(state: string | undefined): WorkerState | "resolved" {
-  return state === "needs-you" ? "needs-you" : state === "done" ? "done" : state === "working" ? "working" : state === "resolved" ? "resolved" : state === "dead" ? "dead" : state === "watches" ? "watches" : "idle";
+  return state === "needs-you" ? "needs-you" : state === "blocked" ? "blocked" : state === "done" ? "done" : state === "working" ? "working" : state === "resolved" ? "resolved" : state === "dead" ? "dead" : state === "watches" ? "watches" : "idle";
 }
 
 export function workerState(worker: CoordinationPane): WorkerState {

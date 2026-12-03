@@ -165,3 +165,10 @@ describe("a thread page at rest", () => {
     expect(subagentLine({ id: "r", agent: "kiro-cli", start: "fresh", why: "rested after 30 minutes idle", startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T11:00:00Z" })).toBe("Started · ended: rested after 30 minutes idle");
   });
 });
+
+describe("an answered permission", () => {
+  it("stays as one quiet line saying what the user chose", () => {
+    const items = pageItems([e("card", { card: "p1", ask: "permission", text: "May it: Read File?", options: ["Allow"] }), e("answer", { card: "p1", choice: "Always allow" })]);
+    expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Always allow: Read File" })]);
+  });
+});

@@ -229,6 +229,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
     if (entry.kind === "answer" && entry.card) answered.set(entry.card, entry);
   }
   const cardText = new Map(entries.filter((entry) => entry.kind === "card" && entry.card).map((entry) => [entry.card!, entry.text ?? ""]));
+  // What each permission card asked, as a trace says it ("Read File" of "May it: Read File?").
+  const permissionOf = new Map(entries.filter((entry) => entry.kind === "card" && entry.ask === "permission" && entry.card)
+    .map((entry) => [entry.card!, (entry.text ?? "").replace(/^May it: /, "").replace(/\?$/, "")]));
   const work = new Map<string, Extract<PageItem, { kind: "work" }>>();
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
   let lastEvent: PageItem | undefined;
@@ -241,6 +244,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
         break;
       case "answer":
         if (entry.text) items.push({ kind: "you", id: entry.id, at: entry.at, text: entry.text, answers: cardText.get(entry.card ?? "") });
+        // A permission the user answered stays as one quiet line where its card was: what they
+        // allowed is on record, and what came after hardly moves.
+        else if (entry.choice && permissionOf.has(entry.card ?? "")) {
+          items.push({ kind: "event", id: entry.id, at: entry.at, text: `${entry.choice}: ${permissionOf.get(entry.card ?? "")}` });
+        }
         break;
       case "post": {
         const edit = edits.get(entry.id);
