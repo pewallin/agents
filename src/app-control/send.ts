@@ -3,6 +3,7 @@
 
 import { appControlCommandText } from "./self.js";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
 import { cancelMessage, deliveryView, typeQueuedLines } from "./ask.js";
@@ -28,8 +29,33 @@ import { appendEntry, recordDir } from "./record.js";
 // over its control socket; anything else that claims to be the user is refused.
 export async function requireUserAct() {
   const act = process.env.AGENTS_USER_ACT || "";
-  const answer = act ? await appRequestIfRunning("user.act.verify", { act }) : undefined;
+  // On a remote host the app forwards a socket of its own over the command's ssh
+  // (AGENTS_USER_ACT_SOCKET), which answers only whether the act is one it gave.
+  const forwarded = process.env.AGENTS_USER_ACT_SOCKET;
+  const answer = !act ? undefined
+    : forwarded ? await verifyOverSocket(forwarded, act).finally(() => { try { fs.unlinkSync(forwarded); } catch { /* sshd's to clean */ } })
+      : await appRequestIfRunning("user.act.verify", { act });
   if (answer?.verified !== true) fail(2, "userActRefused", "Only Agents Next sends a message as the user's; nothing was sent.");
+}
+
+/** Asks the app's act socket (one JSON line each way) whether `act` is one it gave. */
+export function verifyOverSocket(socketPath, act, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let text = "";
+    const done = (value) => { if (!settled) { settled = true; clearTimeout(timer); socket.destroy(); resolve(value); } };
+    const socket = net.createConnection(socketPath);
+    const timer = setTimeout(() => done(undefined), timeoutMs);
+    socket.on("connect", () => socket.write(`${JSON.stringify({ act })}\n`));
+    socket.on("data", (chunk) => {
+      text += chunk.toString("utf8");
+      const end = text.indexOf("\n");
+      if (end < 0) return;
+      try { done(JSON.parse(text.slice(0, end))); } catch { done(undefined); }
+    });
+    socket.on("error", () => done(undefined));
+    socket.on("end", () => done(undefined));
+  });
 }
 import { closerOf, recordReopen } from "./report.js";
 
