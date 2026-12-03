@@ -124,7 +124,7 @@ export async function waitForSpawnedRecord(spawnID) {
   fail(1, "spawnTimedOut", `No pane with spawn id '${spawnID}' appeared.`);
 }
 
-// The program directories under ~/.agents/programs, for a coordinator whose pane is gone.
+// The program directories under ~/.agents/projects, for a coordinator whose pane is gone.
 export function programDirectories() {
   const dir = programsRoot();
   try {

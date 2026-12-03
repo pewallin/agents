@@ -61,18 +61,18 @@ describe("names", () => {
     const previous = process.env.HOME;
     process.env.HOME = home;
     try {
-      const program = join(home, ".agents/programs/app");
+      const program = join(home, ".agents/projects/app");
       mkdirSync(join(program, "tasks/ui"), { recursive: true });
       writeFileSync(join(program, "OVERVIEW.md"), "# Overview\n");
       writeFileSync(join(program, "tasks/ui/report.md"), "done\n");
       const resolved = await resolveNames(
-        ["OVERVIEW.md", "tasks/ui/report.md", "~/.agents/programs/app/", "~/.agents/programs/app/OVERVIEW.md", "~/nothing.md"],
+        ["OVERVIEW.md", "tasks/ui/report.md", "~/.agents/projects/app/", "~/.agents/projects/app/OVERVIEW.md", "~/nothing.md"],
         { cwd: root, files: async () => [], bases: async () => [program] },
       );
-      expect(resolved["OVERVIEW.md"]).toMatchObject({ kind: "file", path: join(program, "OVERVIEW.md"), rel: "~/.agents/programs/app/OVERVIEW.md" });
+      expect(resolved["OVERVIEW.md"]).toMatchObject({ kind: "file", path: join(program, "OVERVIEW.md"), rel: "~/.agents/projects/app/OVERVIEW.md" });
       expect(resolved["tasks/ui/report.md"]).toMatchObject({ kind: "file", path: join(program, "tasks/ui/report.md") });
-      expect(resolved["~/.agents/programs/app/"]).toMatchObject({ kind: "dir", path: program });
-      expect(resolved["~/.agents/programs/app/OVERVIEW.md"]).toMatchObject({ kind: "file" });
+      expect(resolved["~/.agents/projects/app/"]).toMatchObject({ kind: "dir", path: program });
+      expect(resolved["~/.agents/projects/app/OVERVIEW.md"]).toMatchObject({ kind: "file" });
       expect(resolved["~/nothing.md"]).toBeNull();
     } finally {
       process.env.HOME = previous;
@@ -224,10 +224,10 @@ describe("the coordination's files", () => {
     process.env.HOME = home;
     process.env.AGENTS_SHARED_HOME = join(home, ".agents");
     try {
-      mkdirSync(join(home, ".agents/programs/app/tasks/ui"), { recursive: true });
-      writeFileSync(join(home, ".agents/programs/app/tasks/ui/brief.md"), "# Task: ui\n\n## Brief\n\nFix it.\n");
+      mkdirSync(join(home, ".agents/projects/app/tasks/ui"), { recursive: true });
+      writeFileSync(join(home, ".agents/projects/app/tasks/ui/brief.md"), "# Task: ui\n\n## Brief\n\nFix it.\n");
       writeFileSync(join(home, "secret.txt"), "no");
-      expect(readText(root, join(home, ".agents/programs/app/tasks/ui/brief.md"))).toContain("Fix it.");
+      expect(readText(root, join(home, ".agents/projects/app/tasks/ui/brief.md"))).toContain("Fix it.");
       expect(readText(root, join(home, "secret.txt"))).toBeNull();
       expect(readText(root, "README.md")).toBe("# Hello\n");
     } finally {

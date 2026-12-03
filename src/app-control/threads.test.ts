@@ -314,7 +314,7 @@ test("a folder lists only the programs made for it, never one whose workers ran 
   const previous = process.env.AGENTS_SHARED_HOME;
   process.env.AGENTS_SHARED_HOME = home;
   try {
-    const programs = path.join(home, "programs");
+    const programs = path.join(home, "projects");
     const made = (name: string, folder?: string) => {
       const program = path.join(programs, name);
       fs.mkdirSync(program, { recursive: true });

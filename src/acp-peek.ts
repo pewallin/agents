@@ -29,7 +29,7 @@ function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv, maxBuffer?: n
   return run("git", ["-c", "core.quotepath=off", ...args], cwd, env, maxBuffer);
 }
 
-/** Where coordinators keep their programs (briefs, reports, messages): the view reads those too. */
+/** Where projects keep their records, briefs and memory: the view reads those too. */
 export function programsRoot(): string {
   return getProgramsDir();
 }
