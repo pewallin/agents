@@ -520,9 +520,27 @@ function uninstallCodex(): SetupResult {
   return { agent: "codex", action: "uninstalled", detail: "removed hooks from ~/.codex/hooks.json" };
 }
 
+/** What sits where an extension of ours goes: nothing, ours (a link, even one whose target is
+ *  gone, or a file that runs `agents report`), or the user's own. */
+function ownedInstall(target: string): "none" | "ours" | "foreign" {
+  let stat;
+  try {
+    stat = lstatSync(target);
+  } catch {
+    return "none";
+  }
+  try {
+    const content = readFileSync(stat.isDirectory() ? join(target, "index.mjs") : target, "utf-8");
+    return content.includes("agents report") ? "ours" : "foreign";
+  } catch {
+    // A link whose target is gone (a removed checkout) is ours to replace; anything else unreadable is not.
+    return stat.isSymbolicLink() ? "ours" : "foreign";
+  }
+}
+
 // ── Copilot CLI ─────────────────────────────────────────────────────
 
-function setupCopilot(): SetupResult {
+export function setupCopilot(): SetupResult {
   const copilotDir = join(homedir(), ".copilot");
   if (!existsSync(copilotDir)) {
     return { agent: "copilot", action: "skipped", detail: "~/.copilot/ not found" };
@@ -536,34 +554,25 @@ function setupCopilot(): SetupResult {
     return { agent: "copilot", action: "skipped", detail: "extension source not found in repo" };
   }
 
-  if (existsSync(target)) {
-    // Check if it's our symlink
-    try {
-      const stat = lstatSync(target);
-      if (stat.isSymbolicLink()) {
-        return { agent: "copilot", action: "installed", detail: "symlinked" };
-      }
-    } catch {}
-    // File exists but isn't our symlink — check content
-    try {
-      const content = readFileSync(target, "utf-8");
-      if (content.includes("agents report")) {
-        return { agent: "copilot", action: "installed", detail: "extension present" };
-      }
-    } catch {}
+  // Current: a link to this CLI's extension, or a copy of it. A link to another checkout or an older
+  // install is moved here, so a fixed extension reaches Copilot with the CLI that carries it.
+  if (installedFileVersion(target, source).status === "current") {
+    return { agent: "copilot", action: "installed", detail: "symlinked" };
+  }
+  const present = ownedInstall(target);
+  if (present === "foreign") {
+    return { agent: "copilot", action: "skipped", detail: "~/.copilot/extensions/agents-reporting/extension.mjs is not managed by agents" };
   }
 
   mkdirSync(extDir, { recursive: true });
-  // Symlink so updates to the repo propagate
+  if (present === "ours") unlinkSync(target);
   try {
-    if (existsSync(target)) unlinkSync(target);
     symlinkSync(source, target);
   } catch {
-    // Fallback: copy the file
     writeFileSync(target, readFileSync(source, "utf-8"));
   }
 
-  return { agent: "copilot", action: "installed", detail: "symlinked" };
+  return { agent: "copilot", action: "installed", detail: present === "ours" ? "relinked to this CLI's extension" : "symlinked" };
 }
 
 function uninstallCopilot(): SetupResult {
@@ -667,21 +676,25 @@ export function setupOpencode(): SetupResult {
   mkdirSync(nmDir, { recursive: true });
   const target = join(nmDir, OPENCODE_PLUGIN_NAME);
 
-  if (existsSync(target)) {
-    try {
-      const stat = lstatSync(target);
-      if (stat.isSymbolicLink()) {
-        // Already symlinked — check if it points to the right place
-        const linkTarget = readFileSync(target + "/index.mjs", "utf-8");
-        if (!linkTarget.includes("agents report")) {
-          // Wrong symlink, replace it
-          unlinkSync(target);
-        }
+  // A link of ours to another checkout or an older install (or one whose target is gone) is moved
+  // to this CLI's plugin, so a fixed plugin reaches OpenCode with the CLI that carries it. A copy of
+  // ours is brought up to date; what is not ours stays.
+  const present = ownedInstall(target);
+  if (present === "ours") {
+    if (lstatSync(target).isSymbolicLink()) {
+      let current = false;
+      try {
+        current = realpathSync(target) === realpathSync(source);
+      } catch {}
+      if (!current) unlinkSync(target);
+    } else {
+      for (const f of ["index.mjs", "package.json"]) {
+        writeFileSync(join(target, f), readFileSync(join(source, f), "utf-8"));
       }
-    } catch {}
+    }
   }
 
-  if (!existsSync(target)) {
+  if (present !== "foreign" && !existsSync(target)) {
     try {
       symlinkSync(source, target);
     } catch {
@@ -1880,6 +1893,8 @@ function computeSetupHash(): string {
   h.update(JSON.stringify(kiroV3HookConfig()));
   h.update(JSON.stringify(hermesHooksBlock()));
   h.update("kiro-default-agent-v1");
+  // Extension links to another checkout are moved to this CLI's since v1: a CLI with it sets up again.
+  h.update("extension-links-v1");
   for (const ext of ["lib/agents-hook.sh", "lib/coordinator-reminder.sh", "claude/state-hook.sh", "claude/stop-hook.sh", "claude/prompt-hook.sh", "claude/compact-hook.sh", "codex/report-state.sh", "codex/stop-hook.sh", "copilot/extension.mjs", "pi/dustbot-reporting.ts", "opencode/index.mjs", "kiro/report-state.sh", "hermes/report-state.sh"]) {
     const p = join(EXTENSIONS_DIR, ext);
     try { h.update(readFileSync(p)); } catch {}
