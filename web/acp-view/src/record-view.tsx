@@ -613,6 +613,16 @@ function SettingsRow({ data, settings }: { data: RecordPageData; settings: Recor
 function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  // The field fits its text as the ACP view's does: up to 40% of the page, then it scrolls inside;
+  // empty, it is one line again (Peter, 2026-12-04: it stayed one line).
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    element.style.height = "auto";
+    const limit = Math.max(80, Math.round(window.innerHeight * 0.4));
+    element.style.height = `${Math.min(element.scrollHeight, limit)}px`;
+    element.style.overflowY = element.scrollHeight > limit ? "auto" : "hidden";
+  }, [text]);
   const notice = useRecordNotice((state) => state.text);
   // Voice, as in the ACP view: the app records and writes it down, the words land in the field.
   const dictation = useAppDictation((spoken) => {
