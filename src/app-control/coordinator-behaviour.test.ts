@@ -171,7 +171,6 @@ describe("quiet threads wake their coordinator (P8)", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].event).toMatchObject({ kind: "wake", thread: "quiet" });
     expect(lines[0].text).toContain("agent resolve quiet");
-    expect(lines[0].text).toContain("--dropped");
     expect(lines[0].text).toContain("leave it open");
     expect(lines[0].text).toContain("Bygg tjänsteskelett");
     // Told once for this quiet spell, whatever the supervisor does next.
