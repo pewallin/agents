@@ -888,20 +888,16 @@ export function SubagentsApp() {
   const earlier = sessions.filter((session) => !session.running);
   const why = (session: { run: RecordPageData["runs"][number]; runs: number }) => `${subagentLine(session.run)}${session.runs > 1 ? ` · went on ${session.runs - 1} time${session.runs === 2 ? "" : "s"} after a rest` : ""}`;
   const row = ({ run, ...session }: { run: RecordPageData["runs"][number]; runs: number; running: boolean }) => (
-    // A click opens its transcript in the same pane; Open shows a running one's session as a tab
-    // beside you (its window stays in the agents' home).
+    // A click opens the agent itself as a tab beside you, writable, the view it runs in (Peter,
+    // 2026-12-04); one that ended goes on in its session. Closing the tab leaves it working.
     <div key={run.id} className="subagent-row" role="link" tabIndex={0}
-      onClick={() => act({ action: "transcript", task: data.task, run: run.id })}
-      onKeyDown={(event) => { if (event.key === "Enter") act({ action: "transcript", task: data.task, run: run.id }); }}>
+      title="The agent itself, as a tab beside you; closing the tab leaves it working."
+      onClick={() => act({ action: "open-agent", task: data.task, run: run.id })}
+      onKeyDown={(event) => { if (event.key === "Enter") act({ action: "open-agent", task: data.task, run: run.id }); }}>
       <span className="subagent-agent">{agentLabel(run.agent)}</span>
       {!run.endedAt && <span className="subagent-running">running</span>}
       <span className="subagent-why">{why({ run, ...session })}</span>
       <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
-      {!run.endedAt && (
-        <button type="button" className="pbtn quiet subagent-terminal"
-          title="Its session as a tab beside you, in the view it runs in; closing the tab leaves it working."
-          onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open</button>
-      )}
     </div>
   );
   return (

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COORDINATOR_ADDRESS, closeEndedWindows, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
-import { coordinatorFor, deliverToRecord, freshPrompt, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
+import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
 import { writeSettings } from "./agent-settings.js";
 
 let root: string;
@@ -258,6 +258,25 @@ describe("the agents' home", () => {
     expect(endGoneRuns(program)).toEqual([kept.run]);
     // tmux that cannot be asked ends nothing.
     expect(endGoneRuns(program, undefined)).toEqual([]);
+  });
+
+  it("opens a thread's agent itself: where it runs, else on in its session, else the one that runs now", () => {
+    const dir = recordDir(program, "oa");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
+    const first = startSubagent(program, "oa", { command: "cat", agent: "cat" });
+    expect(openAgent(program, "oa", first.run)).toMatchObject({ run: first.run, pane: first.pane });
+    // Ended, with its session: it goes on in it, as a new run that says why.
+    restSubagent(program, "oa");
+    const runs = fs.readFileSync(path.join(dir, "runs.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    fs.appendFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ ...runs.at(-1), session: "s-1" })}\n`);
+    const asked: unknown[] = [];
+    const opened = openAgent(program, "oa", first.run, { resume: (_p, _t, command, options) => { asked.push(options); return { command, session: "s-1" }; } });
+    expect(asked).toEqual([{ session: "s-1" }]);
+    expect(opened).toMatchObject({ resumed: "s-1" });
+    expect(readRuns(dir)[0]).toMatchObject({ id: opened.run, start: "continued", why: "you opened it" });
+    // Another agent runs the thread now: that one.
+    expect(openAgent(program, "oa", first.run)).toMatchObject({ run: opened.run, instead: true });
   });
 
   it("answers a permission card with the option the user picks; words into the turn refuse it, words for later leave it open", () => {

@@ -11,9 +11,10 @@ import { transcriptLookup } from "./threads.js";
 
 /** The command a new run resumes its last session with, and that session; undefined to start
  *  fresh. `command` is what the record's agent settings say it runs now. */
-export function resumeLaunch(program, task, command, { transcriptOf = transcriptLookup() } = {}) {
-  // readRuns lists the newest first.
-  const last = readRuns(recordDir(program, task || undefined)).find((run) => run.session);
+export function resumeLaunch(program, task, command, { transcriptOf = transcriptLookup(), session = undefined } = {}) {
+  // readRuns lists the newest first; a session asked for by name (an agent opened from its row) is
+  // that one.
+  const last = readRuns(recordDir(program, task || undefined)).find((run) => run.session && (!session || run.session === session));
   if (!last) return undefined;
   const argv = String(command).trim().split(/\s+/);
   // Another agent than the session's cannot open it.

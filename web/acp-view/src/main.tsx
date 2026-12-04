@@ -3508,7 +3508,8 @@ function TranscriptApp() {
               <span className="crumb-sep" aria-hidden="true">›</span>
               <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); recordAct({ action: "subagents" }); }}>Agents</a>
               <span className="crumb-sep" aria-hidden="true">›</span>
-              <span className="crumb-here">{agent}{when ? ` · ${when}` : ""}</span>
+              {/* Its name opens the agent itself beside you, writable; this page is its record. */}
+              <a className="crumb-link" href="#" title="The agent itself, as a tab beside you" onClick={(event) => { event.preventDefault(); if (run) recordAct({ action: "open-agent", run: run.id }); }}>{agent}{when ? ` · ${when}` : ""}</a>
               {live && <span className="subagent-running">running</span>}
             </nav>
           </div>

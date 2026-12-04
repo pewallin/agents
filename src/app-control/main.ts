@@ -44,6 +44,11 @@ export async function runAppControl(argv) {
     await runWatchSession(argv[argv.indexOf("--session") + 1], { once: argv.includes("--once") });
     return;
   }
+  if (argv[0] === "subagent-window" && argv.includes("--wake")) {
+    const { runOpenAgent } = await import("./record-send.js");
+    outputResponse(await runOpenAgent(argv.slice(1)));
+    return;
+  }
   if (argv[0] === "subagent-window") {
     const { runSubagentWindow } = await import("./home.js");
     outputResponse(runSubagentWindow(argv.slice(1)));

@@ -238,6 +238,42 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   return { message: message.id, delivered: true, run: running.run, started: Boolean(started), ...(resumed ? { resumed: resumed.session } : {}) };
 }
 
+/**
+ * `agents subagent-window --program <dir> [--task <task>] --run <id> --wake` (a row in Agents, the
+ * agent's name over its transcript): the agent itself, writable, as a pane the app links beside
+ * the user (Peter, 2026-12-04: the row opened a read-only transcript). A run that runs is where it
+ * runs; one that ended goes on in its session when no other agent runs the thread now; else the
+ * one that runs the thread now.
+ */
+export function openAgent(program, task, runID, { start = startSubagent, resume = resumeLaunch } = {}) {
+  const listing = runTMux(["list-windows", "-a", "-F", "#{window_id}\t#{pane_id}\t#{@agents_run}\t#{pane_dead}"]) || "";
+  const live = (id) => listing.split("\n").map((line) => line.split("\t")).find(([, , run, dead]) => run === id && dead !== "1");
+  const found = live(runID);
+  if (found) return { run: runID, window: found[0], pane: found[1] };
+  const dir = recordDir(program, task || undefined);
+  const running = runningSubagent(program, task);
+  if (running) return { run: running.run, window: running.window, pane: running.pane, instead: true };
+  const ended = readRuns(dir).find((run) => run.id === runID);
+  if (!ended) fail(2, "unknownRun", `No agent '${runID}' in this thread.`);
+  const command = recordAgent(program, task);
+  const resumed = ended.session ? resume(program, task, command, { session: ended.session }) : undefined;
+  if (!resumed) fail(2, "notResumable", "This agent's session cannot be opened again. Write in the thread to start one.", { run: runID });
+  const started = start(program, task, { command: resumed.command, agent: command.split(/\s+/)[0], start: "continued", why: "you opened it" });
+  if (task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
+  ensureSupervisor(program);
+  return { run: started.run, window: started.window, pane: started.pane, resumed: resumed.session };
+}
+
+export async function runOpenAgent(args) {
+  const words = [...args];
+  const flag = (name) => { const at = words.indexOf(`--${name}`); return at < 0 ? undefined : words[at + 1]; };
+  const program = flag("program");
+  const run = flag("run");
+  if (!program || !run) fail(64, "usage", "agents subagent-window --program <dir> [--task <task>] --run <id> --wake");
+  await requireUserAct();
+  return { id: `cli-${Date.now()}`, ok: true, result: openAgent(path.resolve(program), flag("task"), run) };
+}
+
 export async function runRecordSend(args) {
   const words = [...args];
   const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
