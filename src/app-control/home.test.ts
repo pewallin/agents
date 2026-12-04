@@ -260,7 +260,7 @@ describe("the agents' home", () => {
     expect(endGoneRuns(program, undefined)).toEqual([]);
   });
 
-  it("answers a permission card with the option the user picks, and other words go on as a message", () => {
+  it("answers a permission card with the option the user picks; words into the turn refuse it, words for later leave it open", () => {
     const dir = recordDir(program, "p");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
@@ -270,11 +270,16 @@ describe("the agents' home", () => {
     expect(picked).toMatchObject({ permission: true });
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "perm-1", choice: "Yes" });
     appendEntry(dir, { kind: "card", card: "perm-2", ask: "permission", run: started.run, text: "May it: rm?", options: ["Yes", "No"] });
-    deliverToRecord(program, "p", "Gör det inte, visa mig först", { supervise: () => {} });
+    deliverToRecord(program, "p", "Gör det inte, visa mig först", { supervise: () => {}, steer: true, steerHosted: () => "steered" });
     const tail = readRecord(dir).slice(-2);
     expect(tail[0]).toMatchObject({ kind: "answer", card: "perm-2" });
     expect(tail[0].choice).toBeUndefined();
     expect(tail[1]).toMatchObject({ kind: "message", from: "user", text: "Gör det inte, visa mig först" });
+    // Written on to wait for the turn's end: the card stays open, the message waits.
+    appendEntry(dir, { kind: "card", card: "perm-3", ask: "permission", run: started.run, text: "May it: cat?", options: ["Yes", "No"] });
+    deliverToRecord(program, "p", "En sak till sedan", { supervise: () => {} });
+    expect(readRecord(dir).some((entry) => entry.kind === "answer" && entry.card === "perm-3")).toBe(false);
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "message", text: "En sak till sedan" });
   });
 
   it("starts a thread with no subagent on its coordinator's message, marked as the coordinator's", () => {

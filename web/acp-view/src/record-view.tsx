@@ -181,7 +181,10 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   // The step its host last said, of this turn only: one said before the turn began is the last
   // turn's.
   const said = useRecordPage((state) => state.data?.now);
-  const step = item.working && said && (!said.at || Date.parse(said.at) >= started - 2000) && (!item.run || !said.run || said.run === item.run) ? said.step : undefined;
+  // A row whose turn has not started (its message waits) has no step; one that has, only steps
+  // said since its turn began (its row may count from earlier, from when its message was taken up).
+  const turnAt = item.turnAt ? Date.parse(item.turnAt) : undefined;
+  const step = item.working && item.run && turnAt !== undefined && said && (!said.at || Date.parse(said.at) >= turnAt - 2000) && (!said.run || said.run === item.run) ? said.step : undefined;
   const text = item.working
     ? `Working ${minutes(now - started)}`
     : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
@@ -189,18 +192,18 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
     return <div className={`work-line${item.working ? " shim live" : ""}`}><span className="txt">{text}</span>{step && <span className="work-step"> · {step}</span>}</div>;
   }
   // The line itself folds the steps out, as the ACP view's Working does (Peter, 2026-12-04). It
-  // opens downwards: what is above it, the line among it, stays where it is (keepPlace).
+  // opens downwards: the page starts at the top, so what is above it stays where it is.
   // What the agent writes to the user meanwhile shows under the line, never only in the fold.
   return (
     <>
       <details className="quiet record-work" open={open} onToggle={(event) => {
         const opened = (event.target as HTMLDetailsElement).open;
-        if (opened !== open) { keepPlace(event.currentTarget, opened); setOpen(opened); }
+        if (opened !== open) setOpen(opened);
       }}>
         <summary><span className="shim"><span className="txt">{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
         {open && <live.Panel />}
       </details>
-      {live.Said && <live.Said since={item.startedAt} />}
+      {live.Said && <live.Said since={item.turnAt ?? item.startedAt} />}
     </>
   );
 }
@@ -209,17 +212,7 @@ function Chev() {
   return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
-/** A page that sits on the field grows upwards: opening something would lift what is above it.
- *  While it is open the page's column keeps the top it had, so it grows downwards instead. */
-function keepPlace(element: HTMLElement, opening: boolean) {
-  const col = element.closest<HTMLElement>(".col");
-  const scroll = col?.parentElement;
-  if (!col || !scroll) return;
-  if (opening) col.style.marginTop = `${Math.max(0, col.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop)}px`;
-  else col.style.marginTop = "";
-}
-
-/** A post's footer: ✓ time, "edited"; right-click › Show in Subagent opens the transcript there. */
+/** A post's footer: ✓ time, "edited"; right-click › Show Session opens the transcript there. */
 function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData }) {
   const [menu, setMenu] = useState(false);
   const run = runAt(data.runs, item.at);
@@ -235,7 +228,7 @@ function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; d
       ✓ {clock(item.at)}{item.edited ? " · edited" : ""}
       {menu && run && (
         <div className="post-menu" role="menu">
-          <button type="button" role="menuitem" onClick={() => { setMenu(false); act({ action: "transcript", task: data.task, run, at: item.at }); }}>Show in Subagent</button>
+          <button type="button" role="menuitem" onClick={() => { setMenu(false); act({ action: "transcript", task: data.task, run, at: item.at }); }}>Show Session</button>
         </div>
       )}
     </div>
@@ -325,7 +318,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
       return (
         <div className="record-notice" role="status">
           <span className="record-notice-text">{noticeText(item, now)}</span>
-          {item.run && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Subagent</button>}
+          {item.run && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Session</button>}
         </div>
       );
     case "failure":
@@ -337,7 +330,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
         <div className="record-failure" role="alert">
           <span className="record-failure-text">{failureText(item)}</span>
           <div className="record-failure-actions">
-            <button type="button" className="crumb-link" onClick={() => act({ action: "subagents", task: data.task })}>Show Subagent</button>
+            <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}>Show Session</button>
           </div>
         </div>
       );

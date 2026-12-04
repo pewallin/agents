@@ -29,7 +29,7 @@ import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
 import { appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
-import { parseEnvelopeLine } from "./agent-envelope.js";
+import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
@@ -526,6 +526,11 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  it works on after (a tool, thinking) wakes its coordinator once (enqueueWorkerWrote). Text that
    *  ends its turn is its answer, which it posts. */
   let writing = "";
+  /** What the agent wrote to the user in this turn (by saysToUser), when: what it did not post by
+   *  the turn's end it is asked to post (askToPost). */
+  let saidInTurn: Array<{ at: number; text: string }> = [];
+  /** The turn under way is the host's own ask to post: it is not asked again after it. */
+  let askedToPost = false;
   const noteWriting = (line: string) => {
     if (!homeRun) return;
     const message = parseJson(line) as { method?: unknown; params?: { update?: Record<string, unknown> } } | undefined;
@@ -542,6 +547,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     writing = "";
     const own = options.ownThread?.();
     if (!own || !saysToUser(text)) return;
+    saidInTurn.push({ at: Date.now(), text });
     let parent = "";
     try {
       parent = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_parent"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -555,6 +561,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   };
   const recordTurnStart = (sessionId: string) => {
     writing = "";
+    saidInTurn = [];
     const dir = ownRecord();
     if (!dir) return;
     const known = readRuns(dir).find((run) => run.id === runOf(sessionId));
@@ -565,7 +572,13 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start" });
   };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
+    // The text that ended the turn is its answer: to the user when it says something to them.
+    if (homeRun && options.ownThread?.() && saysToUser(writing)) saidInTurn.push({ at: Date.now(), text: writing });
     writing = "";
+    const said = saidInTurn;
+    saidInTurn = [];
+    const asked = askedToPost;
+    askedToPost = false;
     const dir = ownRecord();
     if (!dir) return;
     // An agent that sends no usage of its own (Kiro): what its state says after the turn.
@@ -591,6 +604,36 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
+    if (outcome === "ok" || outcome === "quiet") askToPost(dir, said, asked);
+  };
+  /** What the agent wrote to the user in its turn and posted nothing after (Peter, 2026-12-04: a
+   *  Kiro turn ended on its plan and a question, the page said only "Worked 1m"): the agent is asked
+   *  once, in a wake the page does not show, to post it in its own words or ask; a turn that was
+   *  that ask and still posted nothing tells its coordinator what it wrote instead. */
+  const askToPost = (dir: string, said: Array<{ at: number; text: string }>, asked: boolean) => {
+    const own = options.ownThread?.();
+    if (!own || said.length === 0) return;
+    const after = readRecord(dir).filter((entry) => entry.kind === "post" || entry.kind === "card").map((entry) => Date.parse(entry.at));
+    const unposted = said.filter((piece) => !after.some((at) => at >= piece.at - 500));
+    if (unposted.length === 0) return;
+    if (asked) {
+      let parent = "";
+      try { parent = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_parent"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { parent = ""; }
+      void Promise.all([import("./app-control/messages.js"), import("./app-control/supervisor-control.js")]).then(([messages, supervisor]) => {
+        messages.enqueueWorkerWrote(own.program, parent || "coordinator", own.task, unposted.map((piece) => piece.text.trim()).join("\n\n"));
+        supervisor.ensureSupervisor(own.program);
+        log(`${own.task} posted nothing when asked; told its coordinator what it wrote`);
+      }).catch((error) => log(`telling the coordinator what the agent wrote: ${error instanceof Error ? error.message : String(error)}`));
+      return;
+    }
+    askedToPost = true;
+    const quoted = unposted.map((piece) => `> ${piece.text.trim().split("\n")[0].slice(0, 160)}`).join("\n");
+    trackedPrompt(`${envelopeOpening({ kind: "note", from: "agents" })}
+The user does not see what you write in a turn, only what you post. In the turn that just ended you wrote this to them and did not post it:
+${quoted}
+Post it now in your own words with \`agent post\` (add \`--notify waiting\` when you wait on them, and say what you wait for), or ask with \`agent ask --user\`. The post stands on its own: when they are to decide, include what the decision rests on (the plan, the options and your pick) or link the file or PR that holds it; never point at "above" or your session, which they cannot see. Post nothing else; if it is said already, end this turn without a word.
+${ENVELOPE_CLOSE}`);
+    log(`asked ${own.task} to post what it wrote to the user (${unposted.length} piece${unposted.length === 1 ? "" : "s"})`);
   };
   /** The agent went in its turn (it crashed or was killed): the turn ends interrupted on its page,
    *  with how it ended, so the page never shows it working on. */

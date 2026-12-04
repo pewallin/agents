@@ -4,6 +4,7 @@
 // coordinator and thread. A coordinator's workers are its threads, listed in the app.
 import { lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { Chip, ChipHostContext, NamedChip, StateMark } from "./chips";
+import { useRecordPage } from "./record-page";
 import { type AgentEvent, briefBody, describeAgentEvent, messageFileText, threadMark, threadNamed, threadsIn, useCoordination, userWordsIn, workerNamed, workerTitle } from "./coordination";
 
 const Markdown = lazy(() => import("./markdown"));
@@ -90,6 +91,34 @@ export function DeliveryRow({ summary, file, at, line = false }: { summary: stri
         </div>
       )}
       {open && text === null && <p className="plain brief-body dim">The message is no longer there.</p>}
+    </div>
+  );
+}
+
+/** What started a thread's session: its brief, folded (Peter, 2026-12-04: "Your start  message"
+ *  read broken and opened on nothing). The brief from its page's record where there is one, else
+ *  the start's message file; a row with nothing to open is only its line. */
+export function StartRow({ file, at }: { file?: string; at?: number }) {
+  const recordBrief = useRecordPage((state) => state.data?.brief);
+  const [open, setOpen] = useState(false);
+  const raw = useProgramText(!recordBrief && open && file ? file : null);
+  const text = recordBrief ?? (typeof raw === "string" ? messageFileText(raw) : undefined);
+  const title = at ? new Date(at).toLocaleString() : undefined;
+  const canOpen = Boolean(recordBrief || file);
+  return (
+    <div className={`brief${open ? " open" : ""}`}>
+      <div className={`event${canOpen ? " can-open" : ""}`} title={title} role={canOpen ? "button" : undefined} tabIndex={canOpen ? 0 : undefined} aria-expanded={canOpen ? open : undefined}
+        onClick={() => canOpen && setOpen(!open)} onKeyDown={(event) => { if (canOpen && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setOpen(!open); } }}>
+        <Spark />
+        <span className="what">Started on its brief</span>
+        {canOpen && <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>}
+      </div>
+      {open && text && (
+        <div className="brief-body">
+          <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={text} streaming={false} /></Suspense>
+        </div>
+      )}
+      {open && !text && raw === null && <p className="plain brief-body dim">The brief is no longer there.</p>}
     </div>
   );
 }

@@ -251,11 +251,11 @@ if (typeof window !== "undefined") {
 export type PageItem =
   | { kind: "you"; id: string; at: string; text: string; answers?: string }
   | { kind: "post"; id: string; at: string; text: string; edited?: string }
-  | { kind: "work"; id: string; run?: string; startedAt: string; endedAt?: string; working: boolean; woken?: boolean }
+  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean }
-  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; why?: string; agent?: string; ms?: number }
+  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number }
   | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
 
 /**
@@ -295,6 +295,14 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   const open = (id: string): Group => { const group: Group = { id: `g-${id}`, openers: [], content: [], cards: [] }; groups.push(group); return group; };
   const current = () => running ?? pending ?? groups.at(-1) ?? open("start");
   let lastResolve: PageItem | undefined;
+  // When the turn before ended: a message that waited for it is worked on from then, not from
+  // when it was sent (its row would count the wait, then jump back when its turn starts).
+  let lastEndAt: string | undefined;
+  const waitedFrom = (group: Group): string | undefined => {
+    const sent = group.openers[0]?.at;
+    if (!sent) return undefined;
+    return lastEndAt && Date.parse(lastEndAt) > Date.parse(sent) ? lastEndAt : sent;
+  };
 
   for (const entry of entries) {
     const said = (item: PageItem) => {
@@ -332,10 +340,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
           const group = pending ?? open(entry.id);
           pending = undefined;
           // The group's row: the one its opener showed already, taken over in place.
-          group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: group.work?.startedAt ?? entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
+          // It counts from when its message was taken up, as its row did before the turn started.
+          group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: waitedFrom(group) ?? entry.at, turnAt: entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
           group.run = entry.run;
           running = group;
         } else {
+          lastEndAt = entry.at;
           const group = running && (running.run ?? "") === (entry.run ?? "") ? running : undefined;
           if (group?.work) {
             group.work.working = false;
@@ -354,7 +364,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
           if (entry.outcome === "compacted") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: "Compacted the conversation" });
           if (entry.outcome === "compact-failed") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: `Could not compact${entry.why ? `: ${entry.why}` : ""}` });
           if (entry.outcome === "interrupted" || entry.outcome === "failed") {
-            into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.why ? { why: entry.why } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
+            into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.run ? { run: entry.run } : {}), ...(entry.why ? { why: entry.why } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
           }
         }
         break;
@@ -373,7 +383,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   // A message no turn has started on yet shows its group's row at once, working from when it was
   // sent, unless another turn runs (it waits its turn) or its start failed.
   if (pending && !running && !pending.failed && !pending.work) {
-    pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: pending.openers[0]?.at ?? new Date().toISOString(), working: true };
+    pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
   // A turn whose subagent has ended is not under way, whether or not its end was written.
   for (const group of groups) {

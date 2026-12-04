@@ -23,6 +23,19 @@ describe("a page from the record", () => {
     expect(items[1]).toMatchObject({ text: "Rätt.", edited: expect.any(String) });
   });
 
+  it("counts a message that waited for a turn from that turn's end, before and after its own starts", () => {
+    const entries = [
+      e("message", { text: "Bygg det" }, "2026-12-02T10:00:00.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:00:01.000Z"),
+      e("message", { text: "En sak till" }, "2026-12-02T10:01:00.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-02T10:05:00.000Z"),
+    ];
+    const waiting = pageItems(entries).filter((item) => item.kind === "work").at(-1);
+    expect(waiting).toMatchObject({ working: true, startedAt: "2026-12-02T10:05:00.000Z" });
+    const started = pageItems([...entries, e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:05:06.000Z")]).filter((item) => item.kind === "work").at(-1);
+    expect(started).toMatchObject({ id: waiting!.id, working: true, startedAt: "2026-12-02T10:05:00.000Z", turnAt: "2026-12-02T10:05:06.000Z" });
+  });
+
   it("shows the one open card, and the answer as the user's words", () => {
     const entries = [
       e("card", { card: "q1", ask: "question", text: "Postgres?" }),

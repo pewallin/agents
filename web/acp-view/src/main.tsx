@@ -26,7 +26,7 @@ import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
 import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
-import { AgentEventLine, BriefRow, DeliveryRow, threadHref, useUserWords } from "./coordination-view";
+import { AgentEventLine, BriefRow, DeliveryRow, StartRow, threadHref, useUserWords } from "./coordination-view";
 import { besideContext, isTurnLine, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
 import { makePageSize } from "./fold";
 import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, optionTarget, slashDraft, viewCommandPicks, viewCommands, type Choice, type SlashCommand, type ViewCommandId } from "./slash";
@@ -852,8 +852,10 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   if (delivery && PAGE_OPTIONS.threadPresentation) {
     // A project's page (C1, C4): what started the turn is one event line, a chip and a plain verb,
     // never the message file behind it; a session starting ("Coordinator of …") never shows.
-    return delivery.kind === "start" && delivery.summary.startsWith("Coordinator of ") ? null : <DeliveryRow summary={delivery.summary} at={user.at} line />;
+    if (delivery.kind === "start") return delivery.summary.startsWith("Coordinator of ") ? null : <StartRow file={delivery.file} at={user.at} />;
+    return <DeliveryRow summary={delivery.summary} at={user.at} line />;
   }
+  if (delivery?.kind === "start") return <StartRow file={delivery.file} at={user.at} />;
   if (delivery) return <DeliveryRow summary={delivery.summary} file={delivery.file} at={user.at} />;
   const brief = parseWorkerPrompt(user.text);
   // Its page has the brief on top, also while it is still read.
@@ -3460,7 +3462,7 @@ function SpecimenPage() {
 }
 
 /** A subagent's transcript: the ACP view's own drawing of its session, read-only, every step shown
- *  (a coordinator's quiet turns and wakes too), streaming while it runs. `at` (Show in Subagent)
+ *  (a coordinator's quiet turns and wakes too), streaming while it runs. `at` (Show Session)
  *  scrolls to the turn that time falls in. Back: ⌘[ or the top line. */
 function TranscriptApp() {
   const params = useMemo(() => new URLSearchParams(location.search), []);
@@ -3485,7 +3487,7 @@ function TranscriptApp() {
   const agent = run ? agentLabel(run.agent) : "Subagent";
   const when = run ? new Date(run.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
   useEffect(() => { document.title = `${agent}${when ? ` ${when}` : ""}`; }, [agent, when]);
-  // Show in Subagent: the turn the post was written in, once it is drawn.
+  // Show Session: the turn the post was written in, once it is drawn.
   const scrolled = useRef(false);
   useEffect(() => {
     if (scrolled.current || !at || turns.length === 0) return;

@@ -162,10 +162,13 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   // for what a subagent asks in its terminal is answered there (Open Terminal), never here.
   const open = from === "user" ? openCard(readRecord(dir)) : undefined;
   const card = open && !open.terminal ? open : undefined;
-  // A permission its agent asked for: an option's name is the pick, which its host answers with;
-  // other words answer no option and go to the agent as a message.
-  if (card?.ask === "permission") {
-    const picked = (card.options ?? []).includes(text);
+  // A permission its agent asked for: an option's name is the pick, which its host answers with.
+  // Words sent into the turn (⌥⏎) answer no option and go to the agent: the user redirects it.
+  // Words sent to wait for the turn's end (⏎) leave the card open: writing on while the agent
+  // works never refuses what it asked (Peter's flow, 2026-12-04: its command was refused and the
+  // card went from under him).
+  const picked = card?.ask === "permission" && (card.options ?? []).includes(text);
+  if (card?.ask === "permission" && (picked || steer)) {
     appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
   }
@@ -173,14 +176,20 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   if (task && fs.existsSync(path.join(program, "tasks", task, "task.json")) && readJSON(path.join(program, "tasks", task, "task.json"), {})?.resolved) {
     threadsModule.markUnresolved(program, task, from === "user" ? "user" : from);
   }
-  const question = card && card.ask !== "permission" ? card : undefined;
-  const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
-  // The page's own id for what it sent (its bubble's), and whether it goes into the turn under way:
+  // The page's own id for what it sent (its bubble's), and whether it went into the turn under way:
   // the page draws the recorded entry where and as it drew the sent one.
-  const mark = { ...(cid ? { cid } : {}), ...(steer && from === "user" ? { steer: true } : {}) };
+  // ⌥⏎ to a subagent at work: into its turn first, and marked steered only when it went there. A
+  // steer its agent took as its next prompt (it cannot steer, or its turn had just ended) opens the
+  // next turn on the page like any message, so that turn has its opener and its Working row
+  // (Peter, 2026-12-04: a turn with no opener showed no Working row until it posted).
+  let running = runningSubagent(program, task);
+  const question = card && card.ask !== "permission" ? card : undefined;
+  const said = `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`;
+  const steered = from === "user" && steer && running ? steerHosted(program, running.pane, said, userSummary(text), task) : undefined;
+  const mark = { ...(cid ? { cid } : {}), ...(steered === "steered" ? { steer: true } : {}) };
+  const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark });
   const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark });
-  let running = runningSubagent(program, task);
   let started;
   let resumed;
   if (!running) {
@@ -206,8 +215,6 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   if (started && !resumed) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
   // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
-  const said = `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`;
-  const steered = from === "user" && steer && !started ? steerHosted(program, running.pane, said, userSummary(text), task) : undefined;
   if (steered) {
     if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
     supervise(program);

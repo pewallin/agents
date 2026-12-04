@@ -1001,10 +1001,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-page .record-work > summary { color: var(--dim); font-size: calc(var(--fs) - .5px); gap: 4px; max-width: 100%; }
 .record-page .record-work > summary .shim { display: inline; }
 .record-page .record-work[open] > summary .chev { transform: rotate(90deg); }
-/* A short page sits on the field, as a conversation does: the newest stays where it is when
-   something above it changes (Peter, 2026-12-03). */
-.record-page:not(.subagents-page):not(.transcript-page) .scroll { display: flex; flex-direction: column; }
-.record-page:not(.subagents-page):not(.transcript-page) .scroll > .col { margin-top: auto; width: 100%; box-sizing: border-box; }
+/* A short page starts at the top, as a chat does (Peter, 2026-12-04: "why does the text sit at
+   the bottom?"); a long one follows its end. */
 .record-item { display: flex; flex-direction: column; }
 .record-item.arrive { animation: arrive .22s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .record-item.arrive { animation: none; } }
