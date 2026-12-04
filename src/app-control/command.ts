@@ -326,12 +326,12 @@ export function parseCommand(argv) {
   }
 
   if (command === "agent" && subcommand === "post") {
-    const { positional, params } = parseOptions(rest);
+    const { positional, params } = parseOptions(rest, new Set(), new Set(["attach"]));
     let text = positional.join(" ");
     if (params.file !== undefined) {
       try { text = fs.readFileSync(String(params.file), "utf8"); } catch { fail(2, "fileUnavailable", `Could not read ${params.file}.`); }
     }
-    if (!text.trim()) fail(64, "usage", "agent post needs what the user reads: agent post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed], or --file <file>.");
+    if (!text.trim()) fail(64, "usage", "agent post needs what the user reads: agent post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed] [--attach <file>]..., or --file <file>.");
     return { kind: "agent-post", text, params };
   }
 

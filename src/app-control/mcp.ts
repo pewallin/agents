@@ -122,6 +122,7 @@ export const MCP_TOOLS = [
         text: { type: "string", description: "What the user reads." },
         status: { type: "string", description: "A thread's status after this post, a few plain words (no links), e.g. \"Waiting for your OK to deploy\" or \"PR open, CI running\". Its row in the app shows it under the title." },
         notify: { type: "string", enum: ["waiting", "done", "failed"] },
+        attach: { type: "array", items: { type: "string" }, description: "Files to attach (a plan, a report): each shows as a card under the post that opens it beside the user's page. Paths to files you wrote, Markdown best." },
         as: MCP_AS,
       },
       required: ["text"],
@@ -242,7 +243,7 @@ export function mcpArguments(name, input) {
   const text = value => (value === undefined || value === null ? undefined : String(value));
   switch (name) {
   case "post":
-    return { argv: ["agent", "post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : [])] };
+    return { argv: ["agent", "post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : []), ...[].concat(args.attach || []).flatMap((file) => ["--attach", String(file)])] };
   case "report": {
     const argv = ["agent", "report", text(args.status) || ""];
     const state = args.state || "progress";

@@ -43,7 +43,7 @@ interface EntryBase { id: string; at: string }
 
 export type RecordEntry = EntryBase & (
   | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean }
-  | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string }
+  | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string; files?: string[] }
   | { kind: "report"; run?: string; text: string; outputs?: string[] }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean }

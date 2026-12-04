@@ -4,7 +4,7 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { PlanMark, StateMark } from "./chips";
+import { ChipHostContext, PlanMark, StateMark } from "./chips";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
@@ -212,6 +212,37 @@ function Chev() {
   return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
+/** A file a post carries (a plan, a report): a card with its title (its first heading) and name
+ *  that opens it beside the page, in the app's preview for Markdown (Peter, 2026-12-04: what a
+ *  decision rests on is with the post, never "above"). */
+function Attachment({ path }: { path: string }) {
+  const host = useContext(ChipHostContext);
+  const name = path.split("/").pop() ?? path;
+  const [title, setTitle] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!host || !/\.(md|markdown|txt)$/i.test(name)) return;
+    let live = true;
+    host.hostJson<{ text: string }>(`/api/text?path=${encodeURIComponent(path)}`).then((value) => {
+      const heading = /^#{1,3}\s+(.+)$/m.exec(value.text)?.[1]?.trim();
+      if (live && heading) setTitle(heading.replace(/[*_`]/g, ""));
+    }, () => {});
+    return () => { live = false; };
+  }, [host, path, name]);
+  const open = (event: React.MouseEvent | React.KeyboardEvent) => {
+    event.preventDefault();
+    host?.open({ kind: "file", path, rel: name }, { alternate: event.altKey, command: event.metaKey });
+  };
+  return (
+    <button type="button" className="post-file" title={`Open ${name} beside the page`} onClick={open}>
+      <svg className="post-file-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /><path d="M9.5 1.5V5H13M6 8h5M6 10.5h5M6 13h3" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>
+      <span className="post-file-text">
+        <span className="post-file-title">{title ?? name}</span>
+        {title && <span className="post-file-name">{name}</span>}
+      </span>
+    </button>
+  );
+}
+
 /** A post's footer: ✓ time, "edited"; right-click › Show Agent opens the transcript there. */
 function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData }) {
   const [menu, setMenu] = useState(false);
@@ -276,6 +307,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
       return (
         <div className="say record-post">
           {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
+          {item.files?.length ? <div className="post-files">{item.files.map((path) => <Attachment key={path} path={path} />)}</div> : null}
           <PostFoot item={item} data={data} />
         </div>
       );

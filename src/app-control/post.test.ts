@@ -1,9 +1,40 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { postText } from "./post.js";
+import { attachFiles, postText } from "./post.js";
+import { mcpArguments } from "./mcp.js";
 
 describe("a post's text", () => {
   it("turns line breaks an agent escaped for the shell into paragraphs, and leaves a text with its own alone", () => {
     expect(postText("Två trådar:\\n\\n**A** väntar.\\r\\nVill du?")).toBe("Två trådar:\n\n**A** väntar.\nVill du?");
     expect(postText("rad ett\nkod: \\n")).toBe("rad ett\nkod: \\n");
+  });
+});
+
+describe("a post's files", () => {
+  it("copies what it attaches into the record as it is now, and refuses folders and what is not there", () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "attach-"));
+    const record = path.join(work, "record");
+    fs.mkdirSync(record);
+    fs.writeFileSync(path.join(work, "plan.md"), "# The plan\n\nStep one.\n");
+    fs.mkdirSync(path.join(work, "other"));
+    fs.writeFileSync(path.join(work, "other", "plan.md"), "# Another plan\n");
+    const [first, second] = attachFiles(record, [path.join(work, "plan.md"), path.join(work, "other", "plan.md")]);
+    expect(first.startsWith(path.join(record, "files"))).toBe(true);
+    expect(path.basename(first)).toBe("plan.md");
+    expect(path.basename(second)).toBe("plan-2.md");
+    // The agent edits its plan later: the post keeps what the user was shown.
+    fs.writeFileSync(path.join(work, "plan.md"), "# Changed\n");
+    expect(fs.readFileSync(first, "utf8")).toBe("# The plan\n\nStep one.\n");
+    expect(attachFiles(record, undefined)).toEqual([]);
+    expect(() => attachFiles(record, [path.join(work, "other")])).toThrow();
+    expect(() => attachFiles(record, [path.join(work, "missing.md")])).toThrow();
+    fs.rmSync(work, { recursive: true, force: true });
+  });
+
+  it("takes the MCP tool's attach as one --attach each", () => {
+    expect(mcpArguments("post", { text: "Planen", attach: ["/w/plan.md", "/w/risks.md"] }).argv)
+      .toEqual(["agent", "post", "Planen", "--attach", "/w/plan.md", "--attach", "/w/risks.md"]);
   });
 });

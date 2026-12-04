@@ -8,6 +8,9 @@
 //
 // Anything the user must decide on, or that changes what they get, goes in a post, never only in a
 // report (`agents report`, for the coordinator).
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
 import { requestID } from "./app-socket.js";
 import { fail } from "./output.js";
 import { ownCoordinationRecord } from "./program.js";
@@ -24,6 +27,36 @@ export function postText(value) {
   return !text.includes("\n") && /\\n/.test(text) ? text.replace(/(?:\\r)?\\n/g, "\n").replace(/\\t/g, "\t").trim() : text;
 }
 
+/** The most an attachment may be: a plan or report, not a build artifact. */
+export const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Files a post carries (a plan, a report the user decides on, Peter 2026-12-04): copied into the
+ *  record as they are now, so the post keeps what the user was shown when the agent edits them
+ *  later. Answers their paths in the record. */
+export function attachFiles(dir, files) {
+  const list = [].concat(files || []).filter((file) => file !== undefined && file !== true).map(String);
+  if (list.length === 0) return [];
+  const sources = list.map((file) => {
+    const source = path.resolve(file);
+    let stat;
+    try { stat = fs.statSync(source); } catch { fail(2, "fileUnavailable", `Could not read ${file}: attach a file you wrote.`); }
+    if (!stat.isFile()) fail(64, "usage", `${file} is not a file: attach a file (a plan, a report), not a folder.`);
+    if (stat.size > ATTACHMENT_MAX_BYTES) fail(64, "usage", `${file} is too large to attach (${Math.round(stat.size / 1024)} KB, at most ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB): attach the plan or report, and link the rest.`);
+    return source;
+  });
+  const folder = path.join(dir, "files", `${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`);
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const used = new Set();
+  return sources.map((source) => {
+    let name = path.basename(source);
+    for (let n = 2; used.has(name); n += 1) name = `${path.parse(path.basename(source)).name}-${n}${path.extname(source)}`;
+    used.add(name);
+    const copy = path.join(folder, name);
+    fs.copyFileSync(source, copy);
+    return copy;
+  });
+}
+
 export function runAgentPost(command) {
   const record = ownCoordinationRecord(command.params, "agent post");
   const dir = ownRecordDir(record);
@@ -34,6 +67,7 @@ export function runAgentPost(command) {
   if (notify !== undefined && !POST_NOTIFY.includes(notify)) fail(64, "usage", `agent post --notify is ${POST_NOTIFY.join(", ")}.`);
   if (command.params.status === true) fail(64, "usage", "agent post --status needs the status: --status \"<where the thread stands, a few words>\".");
   const status = command.params.status === undefined ? "" : plainLine(postText(command.params.status));
-  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify } : {}), ...(status ? { status } : {}) });
-  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}) } };
+  const files = attachFiles(dir, command.params.attach);
+  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) });
+  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) } };
 }

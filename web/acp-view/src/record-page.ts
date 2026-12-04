@@ -33,6 +33,8 @@ export interface RecordEntry {
    *  was sent into the turn under way (⌥⏎). */
   cid?: string;
   steer?: boolean;
+  /** Files a post carries (copies in the record), each a card under it. */
+  files?: string[];
   /** A turn its host's own note or a wake began, not a message (turn starts). */
   woke?: boolean;
   /** A notice about a subagent (no output for long, a message that cannot reach it): its id, why,
@@ -252,7 +254,7 @@ if (typeof window !== "undefined") {
 
 export type PageItem =
   | { kind: "you"; id: string; at: string; text: string; answers?: string }
-  | { kind: "post"; id: string; at: string; text: string; edited?: string }
+  | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
@@ -331,7 +333,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
         break;
       case "post": {
         const edit = edits.get(entry.id);
-        current().content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}) });
+        current().content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...(entry.files?.length ? { files: entry.files } : {}) });
         break;
       }
       case "turn":
