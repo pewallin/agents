@@ -13,7 +13,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { getBuildInfo, getSelfArgv, getStateDir } from "./paths.js";
+import { getBuildInfo, getSelfArgv, getSharedAppControlPath, getStateDir } from "./paths.js";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HostedSession, type HostedView } from "./acp-hosted-session.js";
 import { AcpLaunchSettingsApplier, type AcpLaunchSettings } from "./acp-launch-settings.js";
@@ -30,6 +30,8 @@ import { replayTimed } from "./replay-times.js";
 import { appendEntry, appendRun, readRecord, readRuns, recordDir, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
+import { isPlumbingAsk } from "./plumbing-asks.js";
+import { appControlSkillDirectory } from "./app-control/self.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
 import { markSessionLogInTui, sessionLogChain, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
@@ -594,6 +596,12 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     }
     if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
   };
+  /** Where a subagent's own plumbing lives: its CLI, its project, the skills it reads. */
+  const plumbingPlaces = (dir: string) => {
+    const program = dir.includes(`${sep}tasks${sep}`) ? resolve(dir, "..", "..") : dir;
+    const skills = appControlSkillDirectory();
+    return { cli: getSharedAppControlPath(), program, readable: skills ? [resolve(skills, "..")] : [] };
+  };
   const permissionCard = (askId: string, params: Record<string, unknown>) => {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
     runOf(sessionId);
@@ -601,6 +609,18 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!dir) return;
     const options = (Array.isArray(params.options) ? params.options : []).flatMap((option: { optionId?: unknown; name?: unknown }) =>
       typeof option?.optionId === "string" && typeof option?.name === "string" ? [{ optionId: option.optionId, name: option.name }] : []);
+    // The project's own plumbing (its agents CLI, the agents MCP tools, its own files) is allowed
+    // once without the user, who is asked only about the agent's work.
+    const allowOnce = options.find((option) => /^allow/i.test(option.optionId) || /^allow$|^yes$|allow once/i.test(option.name))
+      ?? (Array.isArray(params.options) ? (params.options as Array<{ optionId?: string; kind?: string }>).find((option) => option?.kind === "allow_once") : undefined);
+    if (allowOnce?.optionId && isPlumbingAsk(params.toolCall as never, plumbingPlaces(dir))) {
+      const title = (params.toolCall as { title?: unknown } | undefined)?.title;
+      setImmediate(() => {
+        if (answerPermission?.(askId, allowOnce.optionId!)) log(`allowed the project's own plumbing: ${String(title ?? "").slice(0, 120)}`);
+        else log(`could not allow the project's own plumbing: ${String(title ?? "").slice(0, 120)}`);
+      });
+      return;
+    }
     const title = (params.toolCall as { title?: unknown } | undefined)?.title;
     const card = `perm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     appendEntry(dir, { kind: "card", card, ask: "permission", run: runOf(sessionId), text: typeof title === "string" && title.trim() ? `May it: ${title.trim().slice(0, 300)}?` : "It asks for permission.", options: options.map((option) => option.name) });
