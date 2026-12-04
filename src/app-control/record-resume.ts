@@ -12,7 +12,8 @@ import { transcriptLookup } from "./threads.js";
 /** The command a new run resumes its last session with, and that session; undefined to start
  *  fresh. `command` is what the record's agent settings say it runs now. */
 export function resumeLaunch(program, task, command, { transcriptOf = transcriptLookup() } = {}) {
-  const last = [...readRuns(recordDir(program, task || undefined))].reverse().find((run) => run.session);
+  // readRuns lists the newest first.
+  const last = readRuns(recordDir(program, task || undefined)).find((run) => run.session);
   if (!last) return undefined;
   const argv = String(command).trim().split(/\s+/);
   // Another agent than the session's cannot open it.

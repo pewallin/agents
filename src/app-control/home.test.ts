@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COORDINATOR_ADDRESS, closeEndedWindows, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
-import { coordinatorFor, deliverToRecord, freshPrompt, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
+import { coordinatorFor, deliverToRecord, freshPrompt, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
 import { writeSettings } from "./agent-settings.js";
 
 let root: string;
@@ -304,6 +304,19 @@ describe("the agents' home", () => {
     expect(answerCard(program, "q", "perm-8", "Yes")).toMatchObject({ permission: true });
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "perm-8", choice: "Yes" });
     expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
+  });
+
+  it("starts a thread afresh once when Start fresh is pressed twice", () => {
+    const dir = recordDir(program, "f");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
+    let starts = 0;
+    const start = () => { starts += 1; return { run: `r${starts}`, window: "@1", pane: "%1" }; };
+    const now = Date.parse("2026-12-04T12:00:00Z");
+    expect(startAfresh(program, "f", { start, supervise: () => {}, now })).toEqual({ started: "r1" });
+    expect(startAfresh(program, "f", { start, supervise: () => {}, now: now + 2_000 })).toMatchObject({ already: true });
+    expect(starts).toBe(1);
+    expect(startAfresh(program, "f", { start, supervise: () => {}, now: now + 40_000 })).toEqual({ started: "r2" });
   });
 
   it("opens a resolved thread again by itself when it is written to", async () => {

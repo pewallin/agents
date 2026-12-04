@@ -16,7 +16,7 @@ import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, openCard, readRecord, recordDir, shownPosts, updateRun } from "./record.js";
+import { appendEntry, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
@@ -264,15 +264,30 @@ export function compactSubagent(program, task) {
   return { compacting: running.run };
 }
 
+const AFRESH = "you started it afresh";
+
 /** The page's Start fresh: the running subagent rests and a new one starts in a new session, told
  *  where the thread stands (its brief, its record's end, the memory), as a fresh run is. */
-export function startAfresh(program, task, { start = startSubagent } = {}) {
+export function startAfresh(program, task, { start = startSubagent, supervise = ensureSupervisor, now = Date.now() } = {}) {
+  // Pressed twice, at once or from two pages: one start in 30 seconds (the mark is taken with
+  // O_EXCL, so two at the same moment cannot both have it).
+  const dir = recordDir(program, task || undefined);
+  const mark = path.join(dir, ".afresh");
+  let taken = false;
+  try { fs.writeFileSync(mark, String(now), { flag: "wx" }); taken = true; } catch {
+    const at = Number(fs.readFileSync(mark, "utf8")) || 0;
+    if (now - at >= 30_000) { fs.writeFileSync(mark, String(now)); taken = true; }
+  }
+  if (!taken) {
+    const just = readRuns(dir).find((run) => !run.endedAt && run.why === AFRESH);
+    return { ...(just ? { started: just.id } : {}), already: true };
+  }
   restSubagent(program, task, "the user started it afresh");
   const command = recordAgent(program, task);
-  const started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: "you started it afresh" });
+  const started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: AFRESH });
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
   if (uuid) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
-  ensureSupervisor(program);
+  supervise(program);
   return { started: started.run };
 }
 
