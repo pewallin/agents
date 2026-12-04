@@ -630,7 +630,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main" ref={mainRef}>
         <TopLine data={data} threads={threads} />
-        <div className="scroll-wrap"><div className="scroll" ref={scrollRef} onScroll={onScroll}><div className="col">
+        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {items.map((item) => (
             <div key={item.id} className={`record-item${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} /></div>
