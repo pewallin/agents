@@ -332,9 +332,13 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
       // One quiet line where it stopped, with its session a click away; nothing to press: the
       // next message picks the work up in the same session (Peter, 2026-12-04).
       return (
-        <div className="record-notice record-stopped" role="status">
-          <span className="record-notice-text">{failureText(item)}</span>
-          <button type="button" className="crumb-link" onClick={() => act({ action: "subagents", task: data.task })}>Show Subagent</button>
+        // An agent that failed is said plainly, in red, where it happened (Peter, 2026-12-04: the user
+        // must learn of it); nothing to press, the next message goes on in the same session.
+        <div className="record-failure" role="alert">
+          <span className="record-failure-text">{failureText(item)}</span>
+          <div className="record-failure-actions">
+            <button type="button" className="crumb-link" onClick={() => act({ action: "subagents", task: data.task })}>Show Subagent</button>
+          </div>
         </div>
       );
   }

@@ -500,13 +500,13 @@ export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: num
   return item.text;
 }
 
-/** What the failure box says: "Stopped unexpectedly after 4m (Claude ended)". */
-/** Why a turn stopped, as one line: "<Agent> stopped: <why>". Writing goes on from there. */
+/** What the failure box says: "Claude failed after 4m: <why>. Write to go on." A turn the user
+ *  stopped is no failure: it is the quiet "Stopped" line. */
 export function failureText(item: Extract<PageItem, { kind: "failure" }>): string {
   const who = item.agent ? agentLabel(item.agent) : "The agent";
   const took = item.ms !== undefined && item.ms >= 60_000 ? ` after ${Math.round(item.ms / 60_000)}m` : "";
   const why = item.why ?? (item.outcome === "interrupted" ? "it ended unexpectedly" : "it could not go on");
-  return `${who} stopped${took}: ${why}. Write to go on.`;
+  return `${who} failed${took}: ${why}. Write to go on.`;
 }
 
 /** The app's rule for a large context (InventoryContextPill.largeContextTokens): past it every

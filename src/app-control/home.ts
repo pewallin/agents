@@ -344,7 +344,7 @@ function toldFile(program) {
 
 /** What a thread's coordinator is told when its subagent stopped unexpectedly in a turn. */
 export function failureLine(task, why) {
-  return `Worker ${task} stopped unexpectedly in its turn: ${why || "its agent ended"}. Its page says so, with Continue. Tell the user if it matters to them; to have it go on, agent send --to ${task} "<what to do>".`;
+  return `Worker ${task} stopped unexpectedly in its turn: ${why || "its agent ended"}. Its page says so in red, and the thread shows as failed until something comes after. Tell the user, naming the thread by its task name; their next message in the thread goes on in the same session, or agent send --to ${task} "<what to do>".`;
 }
 
 /**
