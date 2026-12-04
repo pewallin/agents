@@ -218,7 +218,10 @@ export function withPendingSends(items: PageItem[], sends: PendingSend[]): PageI
     const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text };
     const at = runningWork();
     // Steered, or the answer to the question that waits (the open card): in the turn under way.
-    const joins = send.steer || shown.some((item) => item.kind === "card" && item.ask === "question");
+    // So is any message while no turn has started on the last one yet (its row waits): both go to
+    // the turn that takes them up.
+    const waiting = at >= 0 && !(shown[at] as Extract<PageItem, { kind: "work" }>).run;
+    const joins = waiting || send.steer || shown.some((item) => item.kind === "card" && item.ask === "question");
     if (joins && at >= 0) { shown.splice(at, 0, bubble); continue; }
     shown.push(bubble);
     if (at < 0) shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });

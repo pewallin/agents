@@ -304,6 +304,20 @@ describe("the order of a page as things arrive in any order", () => {
     expect(steps.at(-1)!.find((item) => item.id === "g-c2-work")).toMatchObject({ working: true });
   });
 
+  it("adds a second message sent before any turn started on the first to the same group", () => {
+    const m1 = id(e("message", { from: "user", text: "Skriv texten", cid: "c1" }, at(0)), "m1");
+    const m2 = id(e("message", { from: "user", text: "Och formatet?", cid: "c2" }, at(1)), "m2");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(2)), "t1");
+    const steps = [
+      draw([m1]),
+      draw([m1], [{ id: "c2", text: "Och formatet?", at: at(1) }]),
+      draw([m1, m2]),
+      draw([m1, m2, t1]),
+    ];
+    keepsOrder(steps);
+    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c2", "g-c1-work"]);
+  });
+
   it("puts a steered message, and an answer to the turn's question, in the turn under way above its row", () => {
     const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
     const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
