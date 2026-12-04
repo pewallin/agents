@@ -342,10 +342,12 @@ th, td { overflow-wrap: break-word; }
 .pl-item.completed .pl-text { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--faint); }
 .pl-mark { flex: none; width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; }
 .pl-mark.todo { border: 1.3px solid var(--faint); }
-.pl-mark.now { border: 1.5px solid var(--acc); background: radial-gradient(circle, var(--acc) 0 2px, transparent 2.5px); }
+/* Neutral, by the design system: acc means "you can act here", and a step under way is no
+   control; done steps are quiet. (Peter, 2026-12-04: green ticks and a blue dot.) */
+.pl-mark.now { border: 1.5px solid var(--fg2); background: radial-gradient(circle, var(--fg2) 0 2px, transparent 2.5px); }
 .pl-mark.now.spin { background: none; border-right-color: transparent; animation: spin var(--duration-spin) linear infinite; }
-.pl-mark.done { border-radius: 0; width: 12px; height: 12px; margin: 0 -0.5px; color: var(--ok); }
-@media (prefers-reduced-motion: reduce) { .pl-mark.now.spin { animation: none; border-right-color: var(--acc); } }
+.pl-mark.done { border-radius: 0; width: 12px; height: 12px; margin: 0 -0.5px; color: var(--faint); }
+@media (prefers-reduced-motion: reduce) { .pl-mark.now.spin { animation: none; border-right-color: var(--fg2); } }
 
 /* the field: floating */
 /* The field floats over the end of the conversation, which scrolls on under it. */
