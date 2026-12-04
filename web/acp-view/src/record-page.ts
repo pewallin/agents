@@ -33,6 +33,8 @@ export interface RecordEntry {
    *  was sent into the turn under way (⌥⏎). */
   cid?: string;
   steer?: boolean;
+  /** A turn its host's own note or a wake began, not a message (turn starts). */
+  woke?: boolean;
   /** A notice about a subagent (no output for long, a message that cannot reach it): its id, why,
    *  since when, and whether this entry ends it. */
   notice?: string;
@@ -337,8 +339,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
           // A turn that never said it ended (it hung, its subagent went without a word) is over
           // once a later one starts: one works at a time.
           if (running?.work) running.work.working = false;
-          const group = pending ?? open(entry.id);
-          pending = undefined;
+          // A turn a note or wake began is not the one a waiting message's group waits for.
+          const group = (!entry.woke && pending) || open(entry.id);
+          if (!entry.woke) pending = undefined;
           // The group's row: the one its opener showed already, taken over in place.
           // It counts from when its message was taken up, as its row did before the turn started.
           group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: waitedFrom(group) ?? entry.at, turnAt: entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
@@ -382,7 +385,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   }
   // A message no turn has started on yet shows its group's row at once, working from when it was
   // sent, unless another turn runs (it waits its turn) or its start failed.
-  if (pending && !running && !pending.failed && !pending.work) {
+  // A turn a note or wake began does not make it wait: its row would go and come back.
+  if (pending && !(running && !running.work?.woken) && !pending.failed && !pending.work) {
     pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
   // A turn whose subagent has ended is not under way, whether or not its end was written.

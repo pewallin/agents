@@ -47,7 +47,7 @@ export type RecordEntry = EntryBase & (
   | { kind: "report"; run?: string; text: string; outputs?: string[] }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean }
-  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string }
+  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean }
   | { kind: "edit"; post: string; text: string }
   | { kind: "resolved"; who: string }
   | { kind: "reopened"; who: string }

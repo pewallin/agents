@@ -531,6 +531,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   let saidInTurn: Array<{ at: number; text: string }> = [];
   /** The turn under way is the host's own ask to post: it is not asked again after it. */
   let askedToPost = false;
+  /** When the agent last began a tool in this turn: text that ends a turn right after a post or a
+   *  question (Claude sums up what it posted) is said already. */
+  let lastToolAt = 0;
   const noteWriting = (line: string) => {
     if (!homeRun) return;
     const message = parseJson(line) as { method?: unknown; params?: { update?: Record<string, unknown> } } | undefined;
@@ -543,6 +546,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       return;
     }
     if (kind !== "tool_call" && kind !== "agent_thought_chunk") return;
+    if (kind === "tool_call") lastToolAt = Date.now();
     const text = writing;
     writing = "";
     const own = options.ownThread?.();
@@ -559,9 +563,10 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       log(`told the coordinator that ${own.task} wrote to the user while still working`);
     }).catch((error) => log(`telling the coordinator what the agent wrote: ${error instanceof Error ? error.message : String(error)}`));
   };
-  const recordTurnStart = (sessionId: string) => {
+  const recordTurnStart = (sessionId: string, prompt = "") => {
     writing = "";
     saidInTurn = [];
+    lastToolAt = 0;
     const dir = ownRecord();
     if (!dir) return;
     const known = readRuns(dir).find((run) => run.id === runOf(sessionId));
@@ -569,11 +574,17 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!known) {
       appendRun(dir, { id: runOf(sessionId), agent: options.historyAgent ?? options.agent.id, session: sessionId, start: "fresh", startedAt: new Date().toISOString() });
     }
-    appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start" });
+    // A turn the CLI's own note or a wake began answers no message of the user's: its page does not
+    // give it the one that waits (that one's turn is still to come).
+    const opened = parseEnvelopeLine(prompt);
+    const woke = opened?.from === "agents" && (opened.kind === "note" || opened.kind === "wake");
+    appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start", ...(woke ? { woke: true } : {}) });
   };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
     // The text that ended the turn is its answer: to the user when it says something to them.
-    if (homeRun && options.ownThread?.() && saysToUser(writing)) saidInTurn.push({ at: Date.now(), text: writing });
+    // Its time is its last tool's: a post or question that tool made covers it.
+    if (homeRun && options.ownThread?.() && saysToUser(writing)) saidInTurn.push({ at: lastToolAt || Date.now(), text: writing });
+    lastToolAt = 0;
     writing = "";
     const said = saidInTurn;
     saidInTurn = [];
@@ -739,7 +750,7 @@ ${ENVELOPE_CLOSE}`);
   };
   const sessionLog = options.sessionLog ? new SessionLogTap({
     ...options.sessionLog, cwd: options.cwd, log,
-    onTurnStart: (sessionId) => { try { recordTurnStart(sessionId); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); } },
+    onTurnStart: (sessionId, prompt) => { try { recordTurnStart(sessionId, prompt); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); } },
     onTurn: (turn) => {
       let quiet = false;
       try { quiet = coordinatorTurn(turn); } catch (error) { log(`the coordinator's conversation: ${error instanceof Error ? error.message : String(error)}`); }

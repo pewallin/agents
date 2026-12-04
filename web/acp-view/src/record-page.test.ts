@@ -36,6 +36,27 @@ describe("a page from the record", () => {
     expect(started).toMatchObject({ id: waiting!.id, working: true, startedAt: "2026-12-02T10:05:00.000Z", turnAt: "2026-12-02T10:05:06.000Z" });
   });
 
+  it("keeps a waiting message's group and row for its own turn when a note's turn comes first", () => {
+    const entries = [
+      e("message", { text: "Bygg det" }, "2026-12-02T10:00:00.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:00:01.000Z"),
+      e("message", { text: "En sak till" }, "2026-12-02T10:01:00.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-02T10:05:00.000Z"),
+      e("turn", { run: "r1", phase: "start", woke: true }, "2026-12-02T10:05:00.002Z"),
+    ];
+    const kinds = (items: PageItem[]) => items.map((item) => `${item.kind}${item.kind === "work" && item.working ? "*" : ""}`);
+    const waiting = pageItems(entries);
+    expect(kinds(waiting)).toEqual(["you", "work", "you", "work*"]);
+    const later = pageItems([...entries,
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-02T10:05:03.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:05:08.000Z"),
+      e("post", { text: "Svar" }, "2026-12-02T10:05:20.000Z"),
+    ]);
+    // The same row, in the same place, working all along; the answer above it.
+    expect(kinds(later)).toEqual(["you", "work", "you", "post", "work*"]);
+    expect(later.at(-1)!.id).toBe(waiting.at(-1)!.id);
+  });
+
   it("shows the one open card, and the answer as the user's words", () => {
     const entries = [
       e("card", { card: "q1", ask: "question", text: "Postgres?" }),
