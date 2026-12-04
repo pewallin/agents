@@ -40,7 +40,7 @@ import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from
 import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
 import { type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
-import { editFor, followAnswerEdits, followOwnThread, PAGE_OPTIONS, proposalKey, showsEdits, shownProposal, useAnswerEdits, useOwnThread, workLine, type AnswerEdit, type OwnThread } from "./thread-page";
+import { editFor, followAnswerEdits, followOwnThread, PAGE_OPTIONS, showsEdits, useAnswerEdits, useOwnThread, workLine, type AnswerEdit, type OwnThread } from "./thread-page";
 import "./view.css";
 
 announceBridge();
@@ -2437,7 +2437,6 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
             {working && permissions.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
             <Asks requests={permissions} agentName={info.agent.name} session={session} cwd={info.cwd} working={working} scroller={scroller} holding={asksHold} />
             {PAGE_OPTIONS.inlineQuestions && <TerminalQuestionCard agentName={info.agent.name} />}
-            <ProposedCloseCard />
           </div>
         </div>
         </div>
@@ -2953,39 +2952,6 @@ function CoordinatorIntro({ cwd }: { cwd: string }) {
   );
 }
 
-/** The coordinator proposed to close the thread (P4, P8): the last row of the thread's own page,
- *  with why, Close as done (or Close as dropped) and Keep open. The app does either (agent resolve)
- *  for the thread its pane is, as the Needs you list does. */
-function ProposedCloseCard() {
-  const thread = useOwnThread((state) => state.thread);
-  const settled = useOwnThread((state) => state.settled);
-  const [pending, setPending] = useState(false);
-  // At most one card asks something of you (C1): a question waiting, its own or its terminal's,
-  // goes before a proposed close, which shows once it is answered.
-  const asked = useSession((state) => state.permissions.length > 0);
-  const terminalAsks = useTerminalAsk((state) => state.question !== null && state.shown > 0);
-  const proposed = PAGE_OPTIONS.threadPresentation ? shownProposal(thread, settled) : null;
-  if (!proposed || asked || terminalAsks) return null;
-  const act = (action: "close" | "keep-open") => {
-    const app = appHandler(APP_HANDLERS.threadAction);
-    if (!app) return;
-    setPending(true);
-    // A thread's own page names no thread: its pane is the thread.
-    void Promise.resolve(app.postMessage({ action }) as Promise<{ ok?: boolean } | undefined>)
-      .then((reply) => { if (reply?.ok) useOwnThread.setState({ settled: proposalKey(proposed) }); })
-      .finally(() => setPending(false));
-  };
-  return (
-    <div className="close-card" role="group" aria-label="Proposed close">
-      <div className="close-why"><span className="dim">The coordinator suggests closing this thread:</span> {proposed.why}</div>
-      <div className="close-actions">
-        <button type="button" className="pbtn" disabled={pending} onClick={() => act("close")}>{proposed.as === "dropped" ? "Close as dropped" : "Close as done"}</button>
-        <button type="button" className="pbtn quiet" disabled={pending} onClick={() => act("keep-open")}>Keep open</button>
-      </div>
-    </div>
-  );
-}
-
 /** A thread page's brief, under its top line (C3): folded to three lines, "Brief ›" opens it. */
 function ThreadBrief() {
   const brief = useOwnThread((state) => (PAGE_OPTIONS.threadPresentation ? state.thread?.brief : undefined));
@@ -3434,9 +3400,7 @@ function SpecimenFrame({ frame }: { frame: string }) {
         thread: {
           task: "wi-03", program: "/p/product", title: "Build WI-03 service skeleton",
           brief: "Build the item-creation service skeleton for WI-03.\n\nIt deploys to TEST and PROD with the pipeline in `deploy.yml`, and its README says how to run it.\n\nReport when the PROD job is approved.",
-          proposedClose: { why: "The skeleton is merged and the PROD job ran.", at: "2026-11-28T15:40:00Z" },
         },
-        settled: null,
       });
     } else if (frame === "threads") {
       useThreadsList.setState({ fromApp: true, list: { program: "/p/product", name: "Product domain", threads: [
@@ -3456,13 +3420,12 @@ function SpecimenFrame({ frame }: { frame: string }) {
       specimenTurn("t1", null, "The skeleton builds and its tests pass. I opened [item-creation-service #3](https://example.com/mr/3) and started the TEST deploy.", { from: SPECIMEN_AT - 300_000, to: SPECIMEN_AT - 120_000 }, [specimenChange("deploy.yml", 12, 2), specimenChange("src/main.ts", 48, 0)]),
       specimenTurn("t2", "Also add a health check.", "Writing the health check now, then the README", { from: Date.now() - 20_000 }),
     ];
-    // One card at a time (C1): the narrow frame shows its terminal's question, the wide one a
-    // proposed close.
+    // The narrow frame shows its terminal's question.
     return (
       <SpecimenConversation turns={turns} working>
         {params.get("card") === "terminal"
           ? <TerminalQuestion agentName="Claude" lines={["Do you trust the files in this folder?", "❯ 1. Yes, proceed", "  2. No, exit"]} />
-          : <ProposedCloseCard />}
+          : null}
       </SpecimenConversation>
     );
   }
@@ -3680,7 +3643,7 @@ function TranscriptTurn({ index, turn, last, working, cwd }: { index: number; tu
 function App() {
   const [info, setInfo] = useState<HostInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // A thread's page follows what its host says of the thread: its title, brief and a proposed close.
+  // A thread's page follows what its host says of the thread: its title and brief.
   useEffect(() => {
     if (!token || !PAGE_OPTIONS.threadPresentation) return;
     return followOwnThread(() => hostJson<{ thread: OwnThread | null }>("/api/thread"));

@@ -64,10 +64,10 @@ describe("the ACP host's session log", () => {
     expect(kinds()).toEqual([["start", null], ["user", "Hi"], ["agent", "Hello"], ["turnEnd", null]]);
   });
 
-  it("tells a thread's own page its title, brief and a proposed close, and nothing on another pane", async () => {
+  it("tells a thread's own page its title and brief, and nothing on another pane", async () => {
     const program = join(dir, "program");
     mkdirSync(join(program, "tasks", "fix"), { recursive: true });
-    writeFileSync(join(program, "tasks", "fix", "task.json"), JSON.stringify({ title: "Fixa inloggningen", proposedClose: { why: "Klar och mergad", at: "2026-11-27T12:00:00.000Z", as: "done" } }));
+    writeFileSync(join(program, "tasks", "fix", "task.json"), JSON.stringify({ title: "Fixa inloggningen" }));
     writeFileSync(join(program, "tasks", "fix", "brief.md"), "# Task: fix\n\n## Brief\n\nROLE: worker\n\n## Goal\n\nThe login works again.\n\n## How to work here\n\nRead WORKER.md.\n");
     let own: { program: string; task: string } | undefined = { program, task: "fix" };
     host = await startAcpHost({
@@ -77,7 +77,7 @@ describe("the ACP host's session log", () => {
     });
     const auth = { headers: { Authorization: `Bearer ${host.token}` } };
     const read = async () => (await (await fetch(`${host!.url}/api/thread`, auth)).json()) as { thread: unknown };
-    expect(await read()).toEqual({ thread: { task: "fix", program, title: "Fixa inloggningen", brief: "## Goal\n\nThe login works again.", proposedClose: { why: "Klar och mergad", at: "2026-11-27T12:00:00.000Z" } } });
+    expect(await read()).toEqual({ thread: { task: "fix", program, title: "Fixa inloggningen", brief: "## Goal\n\nThe login works again." } });
     // The answers the thread edited, for its view (and none, with follows false, for no project's pane).
     writeFileSync(join(program, "tasks", "fix", "edits.jsonl"), `${JSON.stringify({ kind: "edit", id: "e-1", at: "2026-11-28T11:00:00.000Z", by: "worker", original: "Klart.", text: "Klart, utom SSO." })}\n`);
     const edits = async () => (await (await fetch(`${host!.url}/api/edits`, auth)).json()) as unknown;

@@ -12,7 +12,7 @@ import { coordinatorReminder, workerReminder } from "./messages.js";
 import { programLanguage, setProgramLanguage } from "./program.js";
 import { slug, taskPaths, uniqueTaskName } from "./program.js";
 import { quietThreadLine, quietThreadMs, threadActivityAt, wakeForQuietThreads } from "./quiet-threads.js";
-import { proposeClose, titleSeed } from "./threads.js";
+import { titleSeed } from "./threads.js";
 import { resolveOutcome } from "./thread-commands.js";
 
 let program: string;
@@ -144,7 +144,7 @@ describe("a thread's task name is a hidden slug of its title (C7)", () => {
   });
 });
 
-describe("quiet threads get a close proposal (P8)", () => {
+describe("quiet threads wake their coordinator (P8)", () => {
   const coordinator = { paneID: "%1", uuid: "c-1", program: "", role: "coordinator", task: "", reportAt: 0 };
   const day = 24 * 60 * 60 * 1000;
   const now = Date.parse("2026-11-27T12:00:00.000Z");
@@ -158,13 +158,11 @@ describe("quiet threads get a close proposal (P8)", () => {
     expect(threadActivityAt(program, row, { live, deliveredAt: () => Date.parse("2026-11-27T08:00:00.000Z") })).toBe(Date.parse("2026-11-27T08:00:00.000Z"));
   });
 
-  it("wake the coordinator once per quiet spell, never for a resolved, proposed or working thread", () => {
+  it("wake the coordinator once per quiet spell, never for a resolved or working thread", () => {
     const records = [{ ...coordinator, program }, { paneID: "%5", uuid: "w-busy", program, role: "worker", task: "busy", reportAt: 0 }];
     newTask("quiet", { title: "Bygg tjänsteskelett" }, { state: "progress", line: "Halfway", updatedAt: "2026-11-24T10:00:00.000Z" });
     newTask("recent", {}, { state: "progress", updatedAt: "2026-11-26T10:00:00.000Z" });
     newTask("resolved", { resolved: "2026-11-25T10:00:00.000Z" }, { state: "done", updatedAt: "2026-11-20T10:00:00.000Z" });
-    newTask("proposed", {}, { state: "done", updatedAt: "2026-11-20T10:00:00.000Z" });
-    proposeClose(program, "proposed", "Merged");
     newTask("busy", {}, { state: "progress", updatedAt: "2026-11-20T10:00:00.000Z" });
     const notified: Record<string, unknown> = {};
     const options = { now, notified, leads: (record: { role: string }) => record.role === "coordinator", isWorker: (record: { role: string }) => record.role === "worker", statusOf: (pane: string) => (pane === "%5" ? "working" : undefined) };
@@ -172,8 +170,9 @@ describe("quiet threads get a close proposal (P8)", () => {
     const lines = queued("c-1");
     expect(lines).toHaveLength(1);
     expect(lines[0].event).toMatchObject({ kind: "wake", thread: "quiet" });
-    expect(lines[0].text).toContain("agent resolve quiet --propose");
-    expect(lines[0].text).toContain("--as dropped");
+    expect(lines[0].text).toContain("agent resolve quiet");
+    expect(lines[0].text).toContain("--dropped");
+    expect(lines[0].text).toContain("leave it open");
     expect(lines[0].text).toContain("Bygg tjänsteskelett");
     // Told once for this quiet spell, whatever the supervisor does next.
     expect(wakeForQuietThreads(program, records, options)).toEqual([]);
@@ -181,27 +180,11 @@ describe("quiet threads get a close proposal (P8)", () => {
     expect(wakeForQuietThreads(program, [], { ...options, notified: {} })).toEqual([]);
   });
 
-  it("say how to propose it as done or as dropped", () => {
+  it("say how to resolve it, or to leave it open", () => {
     const line = quietThreadLine(program, "quiet", "Bygg tjänsteskelett", 3, "Halfway there");
     expect(line).toMatch(/^Thread quiet \("Bygg tjänsteskelett"\) has had no activity for 3 days\. Its last report: "Halfway there"\./);
     expect(line).toContain("end your turn with ");
     expect(line).toContain("agent quiet");
-  });
-
-  it("are proposed with how they close", () => {
-    newTask("x");
-    proposeClose(program, "x", "Ingen rörelse på två dagar", "2026-11-27T12:00:00.000Z", "dropped");
-    expect(JSON.parse(fs.readFileSync(taskPaths(program, "x").meta, "utf8")).proposedClose).toEqual({ why: "Ingen rörelse på två dagar", at: "2026-11-27T12:00:00.000Z", as: "dropped" });
-  });
-
-  it("close as the proposal says when the user accepts it on the close card", () => {
-    newTask("x", {}, { state: "progress" });
-    proposeClose(program, "x", "Inte längre önskad", "2026-11-27T12:00:00.000Z", "dropped");
-    // The card's Close is a plain agent resolve: an unfinished thread proposed for dropping drops.
-    expect(resolveOutcome(program, "x", {}, "user")).toEqual({ kind: "dropped", why: "Inte längre önskad", who: "user" });
-    newTask("y", {}, { state: "done", history: [{ at: "2026-11-27T11:00:00.000Z", state: "done", line: "PR merged" }] });
-    proposeClose(program, "y", "Mergad", "2026-11-27T12:00:00.000Z");
-    expect(resolveOutcome(program, "y", {}, "user")).toEqual({ kind: "done", who: "user" });
   });
 });
 

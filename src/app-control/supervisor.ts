@@ -499,7 +499,7 @@ export async function runSupervisor(command) {
       const closedByCoordinator = tracked.uuid && readJSON(files.meta, {}).closedPane === tracked.uuid;
       if (resolvesOnClose(report) && !unfinished && !closedByCoordinator) markResolved(program, tracked.task, undefined, { kind: "done", who: "user" });
     }
-    // Threads quiet for two days: their coordinator is woken once to propose closing them (P8).
+    // Threads quiet for two days: their coordinator is woken once to resolve those that are over (P8).
     if (now - quietCheckedAt >= QUIET_CHECK_MS) {
       quietCheckedAt = now;
       const told = wakeForQuietThreads(program, records, {
@@ -516,7 +516,7 @@ export async function runSupervisor(command) {
       });
       if (told.length > 0) {
         notifiedChanged = true;
-        supervisorLog(`quiet for ${told.length === 1 ? "two days or more" : "days"}: ${told.join(", ")}; its coordinator may propose closing`);
+        supervisorLog(`quiet for ${told.length === 1 ? "two days or more" : "days"}: ${told.join(", ")}; its coordinator may resolve them`);
       }
     }
     if (notifiedChanged) writeFileAtomic(notifiedFile, `${JSON.stringify(notified, null, 2)}\n`);

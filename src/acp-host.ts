@@ -128,7 +128,7 @@ export interface AcpHostOptions {
   /** Tells the app of a coordinator's turn that notifies the user (session-log-pane paneNotify). */
   onNotify?: (value: string) => void;
   /** The thread the pane is, if it is a worker of a project (its task in its program): its own
-   *  page (presentation=thread) shows its brief and a close its coordinator proposed. */
+   *  page (presentation=thread) shows its brief. */
   ownThread?: () => { program: string; task: string } | undefined;
   /** The pane's conversations; defaults to `agents history` for the pane (paneHistory). */
   history?: (limit: number) => Promise<PaneHistory>;
@@ -1624,21 +1624,17 @@ function projectFiles(cwd: string): Promise<string[]> {
 }
 
 /** Files whose name starts with the query first, then those whose path holds it. */
-/** What a thread's own page shows of it (GET /api/thread): its title, its brief (what its brief
- *  file says under "## Brief") and a close its coordinator proposed and nobody settled. */
-export function ownThreadPage(program: string, task: string): { task: string; program: string; title?: string; brief?: string; proposedClose?: { why: string; at?: string; as?: string }; steps?: PlanStep[] } {
+/** What a thread's own page shows of it (GET /api/thread): its title and its brief (what its
+ *  brief file says under "## Brief"). */
+export function ownThreadPage(program: string, task: string): { task: string; program: string; title?: string; brief?: string; steps?: PlanStep[] } {
   const page: ReturnType<typeof ownThreadPage> = { task, program };
   if (!/^[\w.-]{1,120}$/.test(task)) return page;
   const steps = readPlanFile(threadStepsPath(program, task))?.steps;
   if (steps?.length) page.steps = steps;
   const dir = join(program, "tasks", task);
   try {
-    const meta = JSON.parse(readFileSync(join(dir, "task.json"), "utf8")) as { title?: unknown; proposedClose?: { why?: unknown; at?: unknown; as?: unknown }; resolved?: unknown };
+    const meta = JSON.parse(readFileSync(join(dir, "task.json"), "utf8")) as { title?: unknown };
     if (typeof meta.title === "string" && meta.title.trim()) page.title = meta.title.trim();
-    const proposed = meta.proposedClose;
-    if (!meta.resolved && proposed && typeof proposed.why === "string") {
-      page.proposedClose = { why: proposed.why, ...(typeof proposed.at === "string" ? { at: proposed.at } : {}), ...(proposed.as === "dropped" ? { as: "dropped" } : {}) };
-    }
   } catch { /* a thread without its task file yet */ }
   try {
     const text = readFileSync(join(dir, "brief.md"), "utf8");
@@ -1820,7 +1816,7 @@ function handleBridge(
     return true;
   }
   // The thread the pane is (a worker of a project), for its own page (presentation=thread): its
-  // title, its brief and a close its coordinator proposed, from its task's files.
+  // title and its brief, from its task's files.
   // The answers the pane's agent edited (a coordinator's or a thread's, answer-edits.ts): per answer
   // its original text, its new text and when. `follows` is false for a pane of no project, whose
   // view then stops asking.

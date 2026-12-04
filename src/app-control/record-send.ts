@@ -160,23 +160,11 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
   }
-  // A proposal to close the thread: its first option resolves it, Keep open takes it back; other
-  // words keep the proposal and go to the agent.
-  if (card?.ask === "resolve" && task) {
-    const { DROP_OPTION, KEEP_OPEN_OPTION, RESOLVE_OPTION, keepOpen, markResolved } = threadsModule;
-    if (text === RESOLVE_OPTION || text === DROP_OPTION) {
-      const proposed = readJSON(path.join(dir, "task.json"), {})?.proposedClose;
-      appendEntry(dir, { kind: "answer", card: card.card, choice: text });
-      markResolved(program, task, undefined, text === DROP_OPTION ? { kind: "dropped", why: proposed?.why, by: "user" } : { kind: "done", by: "user" });
-      restSubagent(program, task, "its thread was resolved");
-      return { message: card.card, delivered: true, resolved: true };
-    }
-    if (text === KEEP_OPEN_OPTION) {
-      keepOpen(program, task, text);
-      return { message: card.card, delivered: true, keptOpen: true };
-    }
+  // A resolved thread that is written to is open again (it reopens by itself).
+  if (task && fs.existsSync(path.join(program, "tasks", task, "task.json")) && readJSON(path.join(program, "tasks", task, "task.json"), {})?.resolved) {
+    threadsModule.markUnresolved(program, task, from === "user" ? "user" : from);
   }
-  const question = card && card.ask !== "permission" && card.ask !== "resolve" ? card : undefined;
+  const question = card && card.ask !== "permission" ? card : undefined;
   const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text });
   const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}) });

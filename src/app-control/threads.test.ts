@@ -11,7 +11,7 @@ import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
   appendSessionLine, derivedTitle, folderPrograms, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
-  isFinished, proposeClose, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
+  isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
 } from "./threads.js";
 import { appendEntry, recordDir, writeSteps } from "./record.js";
 
@@ -351,15 +351,12 @@ test("a folder lists only the programs made for it, never one whose workers ran 
   }
 });
 
-test("a resolved thread keeps how it ended; reopening takes the outcome and any proposal away", () => {
+test("a resolved thread keeps how it ended; reopening takes the outcome away", () => {
   const program = newProgram();
   newTask(program, "a");
-  proposeClose(program, "a", "The PR is merged");
   const meta = () => JSON.parse(fs.readFileSync(taskPaths(program, "a").meta, "utf8"));
-  assert.equal(meta().proposedClose.why, "The PR is merged");
   markResolved(program, "a", "2026-11-22T10:00:00.000Z", { kind: "dropped", why: "  Not needed\n any more ", who: "user" });
   assert.deepEqual(meta().outcome, { kind: "dropped", at: "2026-11-22T10:00:00.000Z", why: "Not needed any more", who: "user" });
-  assert.equal(meta().proposedClose, undefined);
   // Resolving again keeps the first outcome.
   markResolved(program, "a", "2026-11-23T10:00:00.000Z", { kind: "done", who: "coordinator" });
   assert.equal(meta().outcome.kind, "dropped");
@@ -386,14 +383,12 @@ test("work after done is a visible reopen, and the done before it an earlier rou
   assert.equal(threadRounds(again), 2);
 });
 
-test("a thread lists its outcome, a proposal to close it, its rounds and its reopen", () => {
+test("a thread lists its outcome, its rounds and its reopen", () => {
   const program = newProgram();
   const files = newTask(program, "a");
   fs.writeFileSync(files.reportJSON, JSON.stringify({ task: "a", state: "done", line: "Done", history: [{ at: "2026-11-22T10:00:00.000Z", state: "done", line: "Done" }] }));
-  proposeClose(program, "a", "Merged and released");
   let entry = programThreads(program, [], new Map(), () => null).threads[0];
   assert.equal(entry.state, "done");
-  assert.equal(entry.proposedClose.why, "Merged and released");
   assert.equal(entry.rounds, 1);
   assert.equal(entry.outcome, undefined);
   fs.writeFileSync(files.reportJSON, JSON.stringify({ task: "a", state: "done", line: "Done", history: [
@@ -408,7 +403,6 @@ test("a thread lists its outcome, a proposal to close it, its rounds and its reo
   entry = programThreads(program, [], new Map(), () => null).threads[0];
   assert.equal(entry.state, "resolved");
   assert.equal(entry.outcome.kind, "done");
-  assert.equal(entry.proposedClose, undefined);
 });
 
 test("a thread lists the messages that wait for its worker's prompt, the oldest first", () => {

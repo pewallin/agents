@@ -306,20 +306,16 @@ describe("the agents' home", () => {
     expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
   });
 
-  it("proposes closing a thread as a card on its page, with no pane: Resolve resolves it, Keep open takes it back", async () => {
-    const { proposeClose } = await import("./threads.js");
+  it("opens a resolved thread again by itself when it is written to", async () => {
+    const { markResolved } = await import("./threads.js");
     const dir = recordDir(program, "c");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
-    proposeClose(program, "c", "PR #354 är mergad och DTS kör i TEST.");
-    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "card", ask: "resolve", text: "PR #354 är mergad och DTS kör i TEST.", options: ["Resolve", "Keep open"] });
-    expect(deliverToRecord(program, "c", "Keep open", { supervise: () => {} })).toMatchObject({ keptOpen: true });
-    expect(JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")).proposedClose).toBeUndefined();
-    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", choice: "Keep open" });
-    proposeClose(program, "c", "Ingen vill ha den längre.", undefined, "dropped");
-    expect(deliverToRecord(program, "c", "Close as dropped", { supervise: () => {} })).toMatchObject({ resolved: true });
-    expect(JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8"))).toMatchObject({ resolved: expect.any(String), outcome: { kind: "dropped", why: "Ingen vill ha den längre." } });
-    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "resolved" });
+    markResolved(program, "c", undefined, { kind: "done", who: "coordinator" });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "resolved", who: "coordinator" });
+    deliverToRecord(program, "c", "En sak till", { supervise: () => {}, start: () => { throw new Error("no agent here"); } });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")).resolved).toBeUndefined();
+    expect(readRecord(dir).map((entry) => entry.kind)).toEqual(["resolved", "reopened", "message", "turn"]);
   });
 
   it("says on the page what a subagent waits on in its terminal, and closes it when the wait ends", () => {

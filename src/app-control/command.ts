@@ -312,11 +312,10 @@ export function parseCommand(argv) {
   }
 
   if (command === "agent" && subcommand === "resolve") {
-    const { positional, params } = parseOptions(rest, new Set(["keep-open"]));
+    const { positional, params } = parseOptions(rest);
     if (positional.length === 0) fail(64, "usage", "agent resolve requires task names.");
-    const ways = ["dropped", "replaced-by", "propose", "keep-open"].filter(name => params[name] !== undefined);
-    if (ways.length > 1) fail(64, "usage", "agent resolve takes one of --dropped, --replaced-by, --propose or --keep-open.");
-    if (params.as !== undefined && params.propose === undefined) fail(64, "usage", "agent resolve --as goes with --propose: --propose \"<why>\" --as done|dropped.");
+    const ways = ["dropped", "replaced-by"].filter(name => params[name] !== undefined);
+    if (ways.length > 1) fail(64, "usage", "agent resolve takes one of --dropped or --replaced-by.");
     return { kind: "agent-resolve", tasks: positional, params };
   }
 

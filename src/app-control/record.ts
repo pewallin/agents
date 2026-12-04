@@ -32,7 +32,7 @@ export const STEPS_FILE = "steps.json";
 
 /** stopped: someone stopped the turn (Stop, Esc in its view); interrupted: its agent went. */
 export type TurnOutcome = "ok" | "quiet" | "stopped" | "interrupted" | "failed";
-export type CardKind = "question" | "permission" | "resolve";
+export type CardKind = "question" | "permission";
 export type NotifyReason = "waiting" | "done" | "failed";
 
 interface EntryBase { id: string; at: string }

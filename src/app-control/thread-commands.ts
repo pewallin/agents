@@ -17,7 +17,7 @@ import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { runAgentSpawn } from "./spawn.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { coordinatorsFile, isFinished, keepOpen, markResolved, markUnresolved, proposeClose, readSessionLines, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
+import { coordinatorsFile, isFinished, markResolved, markUnresolved, readSessionLines, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
 import { agentResumeInvocation } from "../resume.js";
 import { oneLine } from "./processes.js";
 
@@ -48,9 +48,6 @@ export function resolveOutcome(program, task, params, who) {
   }
   if (params.dropped !== undefined) return { kind: "dropped", why: params.dropped === true ? undefined : String(params.dropped), who };
   if (isFinished(report)) return { kind: "done", who };
-  // The user accepting a proposal to drop it (the close card's Close as dropped, P8).
-  const proposed = readJSON(taskPaths(program, task).meta, {})?.proposedClose;
-  if (proposed?.as === "dropped") return { kind: "dropped", why: typeof proposed.why === "string" ? proposed.why : undefined, who };
   fail(2, "outcomeRequired", `${task} is not done. Say how it ends: agent resolve ${task} --dropped "<why>", or --replaced-by <task>. Closing its pane (agent close) keeps it open instead.`, { task });
 }
 
@@ -60,37 +57,14 @@ function subWorkerOutcome(outcome, task) {
 }
 
 // Marks threads resolved, each with its outcome; a thread that still has a pane is closed with it
-// (and its sub-workers). --propose only proposes closing, with why: a done thread as done, or with
-// --as dropped any open one (P8); the user closes it.
+// (and its sub-workers). The coordinator resolves a thread itself when nothing is left for anyone;
+// the page shows it quietly, and a message or event for it opens it again (Peter, 2026-12-04: no
+// card asking the user to close it).
 export async function runAgentResolve(command) {
   const params = command.params;
-  // Its --as is how a proposed thread closes (done, dropped), not who runs the command.
-  const { program, own } = commandProgram({ ...params, as: undefined }, "agent resolve");
+  const { program, own } = commandProgram(params, "agent resolve");
   for (const task of command.tasks) knownTask(program, task);
   const who = closerOf(own);
-  // The user keeps a thread its coordinator proposed to close (T8): the proposal goes.
-  if (params["keep-open"]) {
-    for (const task of command.tasks) keepOpen(program, task);
-    return { id: requestID("cli"), ok: true, result: { program, keptOpen: command.tasks } };
-  }
-  if (params.propose !== undefined) {
-    const why = oneLine(params.propose === true ? "" : params.propose, 300);
-    if (!why) fail(64, "usage", "agent resolve --propose needs why, e.g. --propose \"The PR is merged and the build is out\".");
-    // Closing as done, or (a thread quiet for days whose goal is no longer wanted, P8) as dropped.
-    const as = params.as === undefined ? "done" : String(params.as).toLowerCase();
-    if (!["done", "dropped"].includes(as)) fail(64, "usage", "agent resolve --propose --as is done or dropped.");
-    if (as === "done") {
-      for (const task of command.tasks) {
-        if (!isFinished(readJSON(taskPaths(program, task).reportJSON, undefined))) {
-          fail(2, "notDone", `${task} is not done, so it cannot be proposed for closing as done. If it is no longer wanted, propose dropping it: agent resolve ${task} --propose "<why>" --as dropped.`, { task });
-        }
-      }
-    }
-    for (const task of command.tasks) proposeClose(program, task, why, undefined, as);
-    writeStatusFile(program);
-    for (const record of coordinationPaneRecords().filter(candidate => candidate.program === program)) notifyApp(record.sessionName);
-    return { id: requestID("cli"), ok: true, result: { program, proposed: command.tasks, as, why, next: `The user sees a card on the thread's page proposing to close it as ${as}, and closes it or keeps it open. Nothing is resolved yet; you hear when they choose.` } };
-  }
   const outcomes = new Map(command.tasks.map(task => [task, resolveOutcome(program, task, params, who)]));
   const records = coordinationPaneRecords().filter(record => record.program === program && isWorkerRecord(record));
   const closed = [];

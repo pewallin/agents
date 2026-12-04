@@ -58,23 +58,11 @@ export interface OwnThread {
   program: string;
   title?: string;
   brief?: string;
-  proposedClose?: { why: string; at?: string; as?: string };
   /** Its list of steps as the thread keeps it, for a page whose session has sent none. */
   steps?: Array<{ text: string; status: "completed" | "in_progress" | "pending" }>;
 }
 
-export const useOwnThread = create<{ thread: OwnThread | null; settled: string | null }>(() => ({ thread: null, settled: null }));
-
-/** The proposed close the page shows: none once the user settled that one here. */
-export function shownProposal(thread: OwnThread | null, settled: string | null): OwnThread["proposedClose"] | null {
-  const proposed = thread?.proposedClose;
-  if (!proposed) return null;
-  return settled !== null && settled === proposalKey(proposed) ? null : proposed;
-}
-
-export function proposalKey(proposed: { why: string; at?: string }): string {
-  return `${proposed.at ?? ""}|${proposed.why}`;
-}
+export const useOwnThread = create<{ thread: OwnThread | null }>(() => ({ thread: null }));
 
 /** How often the page reads its thread again while it is seen. */
 export const OWN_THREAD_POLL_MS = 5_000;

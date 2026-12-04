@@ -454,12 +454,9 @@ The app loads a thread's own view with two more query items:
   while the agent works, the gist being its plan's current item or else what its current tool
   call does, and "Worked 2m" after. The row over the field, which says "Working 2m 5s" in a session,
   has only its key hints there. There is no Steps or Results control and no ⌃O; the brief is
-  not shown again as the first turn's row. A close the coordinator proposed is the last card,
-  with why, Close as done (Close as dropped for `as: "dropped"`) and Keep open; it sends
-  `agentsNextThreadAction` `{action: "close" | "keep-open"}` without a task, since the pane is
-  the thread. `GET /api/thread` gives the page the thread its pane is (`@agents_role worker`,
+  not shown again as the first turn's row. `GET /api/thread` gives the page the thread its pane is (`@agents_role worker`,
   `@agents_task`, `@agents_program`): its task, program, title, brief (what the brief file says
-  under "## Brief") and an unsettled `proposedClose`, or `{thread: null}`. The page reads it
+  under "## Brief"), or `{thread: null}`. The page reads it
   every 5 s while it is seen. Show Session drops `presentation=thread`: the same view is then
   the session as any agent pane has it.
 - `questions=inline`: a question the pane's terminal asks never makes the view ask the app to
@@ -502,7 +499,7 @@ Threads list "<project> › Threads", a coordinator's "<project> · 8 threads ·
 `http://127.0.0.1:<any view host's port>/specimen` draws a project's pages from data of its own,
 with the components the pages use: the coordinator's page (an event line, a turn with its changes
 row and footer, your message, a working turn, a permission card), a thread's page (top line, brief,
-a proposed close or its terminal's question) and the Threads list, each light and dark, wide and
+its terminal's question) and the Threads list, each light and dark, wide and
 narrow, whole and low. It needs no token. `/specimen?frame=coordinator|thread|threads&theme=…`
 draws one frame; the page itself frames them (the host lets only `/specimen` be framed, by itself).
 Change a block and look here before a release.

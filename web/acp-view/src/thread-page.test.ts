@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { APP_ACTIONS, APP_HANDLERS } from "./bridge";
-import { editFor, followAnswerEdits, followOwnThread, OWN_THREAD_POLL_MS, pageOptions, proposalKey, roundDuration, showsEdits, shownProposal, useAnswerEdits, useOwnThread, workLine } from "./thread-page";
+import { editFor, followAnswerEdits, followOwnThread, OWN_THREAD_POLL_MS, pageOptions, roundDuration, showsEdits, useAnswerEdits, useOwnThread, workLine } from "./thread-page";
 
 describe("a thread's own view (Projects and Threads, R1, P5)", () => {
   it("is the thread page with presentation=thread, and shows terminal questions with questions=inline", () => {
@@ -41,21 +41,10 @@ describe("a thread's work line (P9)", () => {
   });
 });
 
-describe("a thread page's close card (P4, P8)", () => {
+describe("a thread page's own thread", () => {
   afterEach(() => {
     vi.useRealTimers();
-    useOwnThread.setState({ thread: null, settled: null });
-  });
-
-  it("shows the coordinator's proposal until the user settles that one", () => {
-    const proposed = { why: "Klar och mergad", at: "2026-11-27T12:00:00.000Z" };
-    const thread = { task: "fix", program: "/p", proposedClose: proposed };
-    expect(shownProposal(thread, null)).toEqual(proposed);
-    expect(shownProposal(thread, proposalKey(proposed))).toBeNull();
-    // A new proposal after that one shows again.
-    expect(shownProposal({ ...thread, proposedClose: { why: "Inte längre önskad", at: "2026-11-29T12:00:00.000Z", as: "dropped" } }, proposalKey(proposed))).toMatchObject({ as: "dropped" });
-    expect(shownProposal({ task: "fix", program: "/p" }, null)).toBeNull();
-    expect(shownProposal(null, null)).toBeNull();
+    useOwnThread.setState({ thread: null });
   });
 
   it("follows what its host says of the thread", async () => {

@@ -48,7 +48,6 @@ export function usage() {
     "  agents app agent delivery <message-id> [--cancel | --deliver-now] --json   (--deliver-now types a held message in now, unless the user is writing there)",
     "  agents app agent close <task>... | --done --json   (a done thread you close stays ready for review; an unfinished one stays open, stopped)",
     "  agents app agent resolve <task>... [--dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, an unfinished one only dropped or replaced; closes its pane if it has one)",
-    "  agents app agent resolve <task>... --propose <why> [--as done|dropped] --json   (proposes closing a thread: a done one as done, a quiet one as dropped; the user closes it)",
     "  agents app agent notify <line> [--why waiting|done|failed] --json   (coordinator: this turn notifies the user with the line; every other turn is quiet)",
     "  agents app agent quiet --json   (coordinator, also `agents quiet`: this turn ends without a word to the user; it never shows or notifies)",
     "  agents app agent language <name> --json   (coordinator, also `agents program language <name>`: the language the user writes in, kept by the project)",

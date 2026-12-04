@@ -1,8 +1,8 @@
 // @ts-nocheck
 // Quiet threads (P8): an open thread with no activity for two days gets its coordinator woken
-// once, to propose closing it, as done or as dropped with a reason (`agent resolve <task> --propose
-// "<why>" [--as dropped]`). The proposal shows as a close card in the thread and the user closes
-// it, or keeps it open; nothing closes by itself.
+// once: it resolves the thread when nothing is left for it or the user (`agent resolve <task>`,
+// `--dropped "<why>"` when its goal is no longer wanted), and leaves it open when it waits on
+// anything.
 
 import { enqueueMessage } from "./messages.js";
 import { shellQuote } from "./launch.js";
@@ -13,7 +13,7 @@ import { readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./thr
 
 export const QUIET_THREAD_DAYS = 2;
 
-// How long a thread is quiet before its coordinator proposes closing it (AGENTS_APP_QUIET_THREAD_MS
+// How long a thread is quiet before its coordinator is asked whether it is over (AGENTS_APP_QUIET_THREAD_MS
 // in tests).
 export function quietThreadMs() {
   const ms = Number(process.env.AGENTS_APP_QUIET_THREAD_MS);
@@ -41,7 +41,7 @@ export function threadActivityAt(program, row, { live, deliveredAt = () => 0 } =
 export function quietThreadLine(program, task, title, days, line) {
   const cli = shellQuote(sharedCLIPath());
   const last = line ? ` Its last report: "${oneLine(line, 200)}".` : "";
-  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If its goal is done, propose closing it: ${cli} agent resolve ${task} --propose "<why, in the user's language>". If it is no longer wanted, propose dropping it: add --as dropped. The user sees a close card in the thread and closes it, or keeps it open. If it should stay open, end your turn with ${cli} agent quiet.`;
+  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), resolve it: ${cli} agent resolve ${task}, or ${cli} agent resolve ${task} --dropped "<why, in the user's language>" when its goal is no longer wanted. If it waits on anything, or you are unsure, leave it open and end your turn with ${cli} agent quiet.`;
 }
 
 /**
@@ -55,7 +55,7 @@ export function wakeForQuietThreads(program, records, { now = Date.now(), notifi
   if (!coordinator) return [];
   const told = [];
   for (const row of threadRows(program)) {
-    if (row.meta.resolved || row.meta.proposedClose) continue;
+    if (row.meta.resolved) continue;
     const live = records.find(record => record.program === program && record.task === row.task && isWorker(record));
     // A worker at work is no quiet thread, whatever its files say.
     if (live && statusOf(live.paneID) === "working") continue;
