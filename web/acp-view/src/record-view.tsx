@@ -4,7 +4,8 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { useCoordination } from "./coordination";
+import { StateMark } from "./chips";
+import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
 import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
@@ -69,6 +70,10 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
             <a className="crumb-link" href="agents-thread:" title="Click: open Threads · ⌥-click: as a tab">Threads</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
             <span className="crumb-here" title={data.task}>{data.title ?? data.task}</span>
+            {/* Where the thread stands, as its row in Threads shows it: working, waits on you, failed. */}
+            {["working", "needs-you", "failed"].includes(data.state) && (
+              <span className="crumb-mark"><StateMark state={threadMark(data.state === "failed" ? "dead" : data.state)} /></span>
+            )}
           </>
         ) : (
           <>

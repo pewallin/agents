@@ -1006,6 +1006,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-item { display: flex; flex-direction: column; }
 .record-item.arrive { animation: arrive .22s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .record-item.arrive { animation: none; } }
+.record-top .crumb-mark { display: inline-flex; align-items: center; margin-left: 6px; vertical-align: -1px; }
 .record-head { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .record-goal { color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .record-status { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; color: var(--fg2); }
