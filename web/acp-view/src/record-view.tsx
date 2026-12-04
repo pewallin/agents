@@ -283,6 +283,17 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
     case "relay":
       return <Relay item={item} />;
     case "card":
+      // A question with nothing to press is answered in the field: it reads as what the agent
+      // wrote, whole, with a quiet line under it; a card only holds what can be answered on it
+      // (Peter, 2026-12-04: a boxed, cut-off question with no buttons).
+      if (!item.options?.length && !item.terminal) {
+        return (
+          <div className="say record-post" role="group" aria-label="Waits for your answer">
+            <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+            <div className="post-foot">Waits for your answer</div>
+          </div>
+        );
+      }
       return (
         <div className="record-card" role="group" aria-label="Waits for you">
           <div className="record-card-text">{item.text}</div>

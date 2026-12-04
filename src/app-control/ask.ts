@@ -20,6 +20,7 @@ import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
 import { supervisorLog } from "./supervisor.js";
 import { ensureSupervisor, writeOwnReport } from "./supervisor-control.js";
 import { parseDuration } from "./watch.js";
+import { postText } from "./post.js";
 import { isCoordinatorAddress } from "./home.js";
 
 // Exit status of an `agent ask` whose answer did not come in time: not a failure, the answer comes
@@ -32,7 +33,8 @@ export async function runAgentAsk(command) {
   const params = command.params;
   const line = oneLine(command.text);
   if (!line) fail(64, "usage", "agent ask requires the question.");
-  if (params.user) return askUser(params, line);
+  // The user reads the whole question on the thread's page; the report keeps its one line.
+  if (params.user) return askUser(params, line, postText(command.text));
   const timeoutMs = params.timeout === undefined ? ASK_DEFAULT_TIMEOUT_MS : parseDuration(params.timeout, "agent ask --timeout");
   if (timeoutMs > ASK_MAX_TIMEOUT_MS) fail(64, "usage", "agent ask --timeout is at most 10m: wait longer by ending your turn; the answer comes in your prompt.");
   const record = ownCoordinationRecord(params, "agent ask");
@@ -115,13 +117,13 @@ export async function runAgentAsk(command) {
 // `agent ask --user`: a question for the person the worker works for. The app shows it on the
 // worker's row and in Needs you; the worker ends its turn, and the question closes with the user's
 // next prompt in its pane or view.
-export function askUser(params, line) {
+export function askUser(params, line, text = line) {
   const record = ownCoordinationRecord(params, "agent ask --user");
   if (!record.task || !record.program) {
     fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agent spawn' ask with agent ask --user; ask the user in your reply.`);
   }
   writeOwnReport(record, "ask-user", line);
-  const id = recordUserQuestion(record.program, record, line);
+  const id = recordUserQuestion(record.program, record, line, text);
   ensureSupervisor(record.program);
   return {
     id: requestID("cli"),

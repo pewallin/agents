@@ -78,12 +78,12 @@ export function recordQuestion(program, record, line, blocking) {
 
 // A question for the user: the worker's report says `ask-user` (writeOwnReport), and the record
 // keeps the question until they answer. Nobody is woken: the app shows it to the user.
-export function recordUserQuestion(program, record, line) {
+export function recordUserQuestion(program, record, line, text = line) {
   const id = newMessageID();
   record.uuid = ensurePaneUUID(record);
   writeQuestion(program, { id, task: record.task, from: record.uuid, to: "user", text: line, askedAt: new Date().toISOString(), blocking: false, state: "open" });
   // The thread's record: the one orange card (threads rework, step 2).
-  if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: line });
+  if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: String(text || line).trim() });
   return id;
 }
 
