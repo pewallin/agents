@@ -23,7 +23,7 @@ export interface RecordEntry {
   options?: string[];
   choice?: string;
   phase?: "start" | "end";
-  outcome?: "ok" | "quiet" | "stopped" | "interrupted" | "failed";
+  outcome?: "ok" | "quiet" | "stopped" | "interrupted" | "failed" | "compacted" | "compact-failed";
   why?: string;
   post?: string;
   who?: string;
@@ -339,14 +339,17 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
             group.work.endedAt = entry.at;
             // A quiet turn leaves no trace at all, nor a wake's that posted nothing.
             const posted = group.content.some((item) => item.kind === "post");
-            if (entry.outcome === "quiet" || (group.work.woken && !posted && entry.outcome === "ok")) group.work = undefined;
+            if (entry.outcome === "quiet" || entry.outcome === "compacted" || entry.outcome === "compact-failed" || (group.work.woken && !posted && entry.outcome === "ok")) group.work = undefined;
           }
           if (group) running = undefined;
           const into = group ?? pending ?? current();
           // A start that failed belongs to the message that was to start it.
           if (!group && pending) pending.failed = true;
-          // A turn someone stopped says so in a quiet line, not as a failure.
+          // A turn someone stopped says so in a quiet line, not as a failure; so does a compaction
+          // the user asked for, whichever way it went (it is housekeeping, not work).
           if (entry.outcome === "stopped") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: "Stopped" });
+          if (entry.outcome === "compacted") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: "Compacted the conversation" });
+          if (entry.outcome === "compact-failed") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: `Could not compact${entry.why ? `: ${entry.why}` : ""}` });
           if (entry.outcome === "interrupted" || entry.outcome === "failed") {
             into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.why ? { why: entry.why } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
           }
@@ -528,4 +531,16 @@ export function contextWarning(data: Pick<RecordPageData, "usage" | "runs">): st
   const run = usage.run ? data.runs.find((entry) => entry.id === usage.run) : undefined;
   if (!run || run.endedAt) return undefined;
   return `${Math.round(usage.tokens / 1000)}k context`;
+}
+
+/** What the page says while the context warning's action runs: from the press until the record
+ *  shows it done (the compaction's turn ended, or a new run started), at most two minutes. */
+export function contextActionLine(action: { kind: "compact" | "fresh"; at: string } | null, data: Pick<RecordPageData, "entries" | "runs">, now = Date.now()): string | undefined {
+  if (!action || now - Date.parse(action.at) > 120_000) return undefined;
+  if (action.kind === "compact") {
+    const done = data.entries.some((entry) => entry.kind === "turn" && (entry.outcome === "compacted" || entry.outcome === "compact-failed") && entry.at >= action.at);
+    return done ? undefined : "Compacting the conversation…";
+  }
+  const started = data.runs.some((run) => run.startedAt >= action.at);
+  return started ? undefined : "Starting a fresh session…";
 }

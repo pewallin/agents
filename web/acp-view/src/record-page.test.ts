@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
-import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, takeTranscript, working, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -335,5 +335,22 @@ describe("the order of a page as things arrive in any order", () => {
     keepsOrder(steps);
     expect(steps[2].map((item) => item.id)).toEqual(["c1", "g-c1-work"]);
     expect(steps[3].map((item) => item.id)).toEqual(["c1", "g-c1-work", "p1", "g-w1-work"]);
+  });
+});
+
+describe("a compaction the user asked for", () => {
+  it("is a quiet line, never a failure, and the page says it runs until it is done", () => {
+    const start = e("turn", { run: "r1", phase: "start" }, "2026-12-04T10:00:00.000Z");
+    const failed = pageItems([start, e("turn", { run: "r1", phase: "end", outcome: "compact-failed", why: "Conversation too short" }, "2026-12-04T10:00:05.000Z")]);
+    expect(failed.map((item) => [item.kind, (item as { text?: string }).text])).toEqual([["event", "Could not compact: Conversation too short"]]);
+    const done = pageItems([start, e("turn", { run: "r1", phase: "end", outcome: "compacted" }, "2026-12-04T10:00:05.000Z")]);
+    expect(done.map((item) => item.kind)).toEqual(["event"]);
+    const pressed = { kind: "compact" as const, at: "2026-12-04T10:00:00.000Z" };
+    const now = Date.parse("2026-12-04T10:00:03.000Z");
+    expect(contextActionLine(pressed, { entries: [start], runs: [] }, now)).toBe("Compacting the conversation…");
+    expect(contextActionLine(pressed, { entries: [start, e("turn", { run: "r1", phase: "end", outcome: "compacted" }, "2026-12-04T10:00:05.000Z")], runs: [] }, now)).toBeUndefined();
+    const fresh = { kind: "fresh" as const, at: "2026-12-04T10:00:00.000Z" };
+    expect(contextActionLine(fresh, { entries: [], runs: [] }, now)).toBe("Starting a fresh session…");
+    expect(contextActionLine(fresh, { entries: [], runs: [{ id: "r2", agent: "kiro", startedAt: "2026-12-04T10:00:02.000Z" }] }, now)).toBeUndefined();
   });
 });

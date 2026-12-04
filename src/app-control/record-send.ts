@@ -16,7 +16,7 @@ import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun } from "./record.js";
+import { appendEntry, COMPACTING_FILE, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
@@ -271,7 +271,12 @@ export async function runRecordSend(args) {
 export function compactSubagent(program, task) {
   const running = runningSubagent(program, task);
   if (!running) fail(2, "notRunning", "No subagent runs for it now: its next run starts with what it knew.");
-  if (!promptHosted(running.pane, "/compact", false)) fail(3, "notTaken", "Its agent did not take the request to compact.");
+  const mark = path.join(recordDir(program, task || undefined), COMPACTING_FILE);
+  fs.writeFileSync(mark, `${JSON.stringify({ run: running.run, at: new Date().toISOString() })}\n`);
+  if (!promptHosted(running.pane, "/compact", false)) {
+    fs.rmSync(mark, { force: true });
+    fail(3, "notTaken", "Its agent did not take the request to compact.");
+  }
   return { compacting: running.run };
 }
 

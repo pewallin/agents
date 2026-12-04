@@ -31,7 +31,11 @@ export const RUNS_FILE = "runs.jsonl";
 export const STEPS_FILE = "steps.json";
 
 /** stopped: someone stopped the turn (Stop, Esc in its view); interrupted: its agent went. */
-export type TurnOutcome = "ok" | "quiet" | "stopped" | "interrupted" | "failed";
+export type TurnOutcome = "ok" | "quiet" | "stopped" | "interrupted" | "failed" | "compacted" | "compact-failed";
+
+/** A compaction the user asked for (the page's Compact) is housekeeping, not work: its turn ends
+ *  "compacted" (or "compact-failed"), never as a failed or interrupted turn. */
+export const COMPACTING_FILE = "compacting.json";
 export type CardKind = "question" | "permission";
 export type NotifyReason = "waiting" | "done" | "failed";
 

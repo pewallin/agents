@@ -204,7 +204,10 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
         const usage = JSON.parse(fs.readFileSync(path.join(dir, "usage.json"), "utf8")) as { run?: unknown; tokens?: unknown; size?: unknown; cost?: { amount?: unknown; currency?: unknown }; at?: unknown };
         const cost = typeof usage.cost?.amount === "number" && typeof usage.cost.currency === "string" ? { amount: usage.cost.amount, currency: usage.cost.currency } : undefined;
         if (typeof usage.tokens === "number") out.push({ type: "usage", record: name, usage: { tokens: usage.tokens, ...(typeof usage.size === "number" ? { size: usage.size } : {}), ...(cost ? { cost } : {}), ...(typeof usage.run === "string" ? { run: usage.run } : {}), ...(typeof usage.at === "string" ? { at: usage.at } : {}) } });
-      } catch { /* none yet */ }
+      } catch {
+        // Gone (a compaction took it away): the page shows no size until the agent gives one.
+        if (usageAt === 0 && !first) out.push({ type: "usage", record: name, usage: null });
+      }
     }
     // What its worker last reported (report.json), for the top of its page: also a thread from
     // before the threads rework says where it stands.

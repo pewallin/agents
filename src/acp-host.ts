@@ -27,7 +27,7 @@ import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
-import { appendEntry, appendRun, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
+import { appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
@@ -573,6 +573,21 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       const usage = options.sessionUsage?.(turn.sessionId);
       if (usage?.contextTokens || usage?.spend !== undefined) noteUsage(turn.sessionId, usage.contextTokens ?? 0, usage.contextMax, usage.spend !== undefined ? { amount: usage.spend, currency: usage.spendUnit ?? "" } : undefined);
     } catch { /* the page's warning only */ }
+    // The page's Compact: housekeeping, said quietly whichever way it went, never a failed turn.
+    let compacting: { at?: string } | undefined;
+    try { compacting = JSON.parse(readFileSync(join(dir, COMPACTING_FILE), "utf8")) as { at?: string }; } catch { compacting = undefined; }
+    if (compacting) {
+      rmSync(join(dir, COMPACTING_FILE), { force: true });
+      const failed = Boolean(turn.error) || turn.stopReason === "refusal" || turn.stopReason === "cancelled";
+      // What the gauge and the warning read is from before the compaction unless the agent said
+      // its size since: they go until it says it again.
+      try {
+        const usage = JSON.parse(readFileSync(join(dir, "usage.json"), "utf8")) as { at?: string };
+        if (!failed && (!usage.at || !compacting.at || usage.at <= compacting.at)) rmSync(join(dir, "usage.json"), { force: true });
+      } catch { /* none */ }
+      appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome: failed ? "compact-failed" : "compacted", ...(failed && (turn.error ?? turn.stopReason) ? { why: String(turn.error ?? turn.stopReason).slice(0, 300) } : {}) });
+      return;
+    }
     const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
