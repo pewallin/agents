@@ -4,7 +4,8 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { StateMark } from "./chips";
+import { PlanMark, StateMark } from "./chips";
+import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
 import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
@@ -249,13 +250,39 @@ function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: 
   }
 }
 
-function Steps({ steps }: { steps: { steps: string[]; done: number } }) {
+/** The thread's steps as the ACP view's plan line draws them (Peter, 2026-12-04: collapsible, and
+ *  never over the conversation): folded to the step under way with its count, open to the list;
+ *  open or folded as the view's plan was last left. */
+function Steps({ steps, working }: { steps: { steps: string[]; done: number }; working: boolean }) {
+  const [open, setOpen] = useState(storedPlanOpen);
+  const plan = steps.steps.map((step, index) => ({
+    content: typeof step === "string" ? step : String((step as { text?: unknown })?.text ?? ""),
+    status: index < steps.done ? "completed" : index === steps.done ? "in_progress" : "pending",
+  }));
+  const summary = planSummary(plan as Parameters<typeof planSummary>[0]);
+  const toggle = () => setOpen((value) => { storePlanOpen(!value); return !value; });
+  const { current, done, total } = summary;
   return (
-    <ol className="record-steps">
-      {steps.steps.map((step, index) => (
-        <li key={index} className={index < steps.done ? "done" : index === steps.done ? "now" : ""}>{typeof step === "string" ? step : String((step as { text?: unknown })?.text ?? "")}</li>
-      ))}
-    </ol>
+    <div className={`plan-line${open ? " open" : ""}`} aria-label="Plan">
+      <button type="button" className="pl-head" onClick={toggle} aria-expanded={open} title={open ? "Hide the plan" : "Show the plan"}>
+        {open ? <span className="pl-now">Plan</span> : <>
+          <PlanMark status={current?.status ?? "completed"} working={working} />
+          <span className="pl-now">{current?.content ?? "All done"}</span>
+        </>}
+        <span className="pl-count">{done}/{total}</span>
+        <Chev />
+      </button>
+      {open && (
+        <ol className="pl-list">
+          {plan.map((entry, index) => (
+            <li key={index} className={`pl-item ${entry.status}`}>
+              <PlanMark status={entry.status} working={working} />
+              <span className="pl-text">{entry.content}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
 
@@ -435,7 +462,8 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const switching = settings && switchLine(settings, agentTitle(data.agents, settings));
   return (
     <div className="dock"><div className="inner">
-      {data.steps && data.steps.steps.length > 0 && <Steps steps={data.steps} />}
+      {/* A resolved thread's steps are over: no list (its page says what it did). */}
+      {data.steps && data.steps.steps.length > 0 && data.state !== "resolved" && <Steps steps={data.steps} working={busy} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
         : switching && (
