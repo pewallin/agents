@@ -28,7 +28,7 @@ import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
 import { appendEntry, appendRun, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
-import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
+import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
@@ -439,7 +439,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       ...(options.historyAgent ? { agent: options.historyAgent } : {}),
       ...(turn.config.model ? { model: turn.config.model } : {}),
       session: turn.sessionId,
-      how: takeNextRun(program) ?? { start: "continue" },
+      how: { start: "continue" },
       ...(woke ? { wokeBy: woke.summary } : {}),
       ms: turn.ms,
       steps: turn.steps,

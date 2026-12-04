@@ -20,7 +20,7 @@ import { acpHostMetadataPath, readAcpHostMetadata, startAcpHost, type AcpHost } 
 import { paneUsageReader, reportViewActivity, restIdleMs, type AcpAgentEntry } from "./acp-host-cli.js";
 import type { AcpLaunchSettings } from "./acp-launch-settings.js";
 import { getStateDir } from "./paths.js";
-import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneProgram, paneSessionLog, paneThread } from "./session-log-pane.js";
+import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneOption, paneProgram, paneSessionLog, paneThread } from "./session-log-pane.js";
 import { reportState, type ReportedState } from "./state.js";
 
 export interface HandoffSessionInput {
@@ -559,6 +559,26 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     return { status: 200, session: sessionId };
   };
 
+  /** A home run's new session where its last one would not open, seeded from its record
+   *  (freshPrompt), and its run marked as a fresh start with why. */
+  const freshInstead = async (failed: string): Promise<string | undefined> => {
+    log(`session ${failed} did not open (${lastHostError ?? "no reason"}): a new session starts, seeded from the record`);
+    const id = await hostSession(undefined);
+    const program = paneOption(paneId, "@agents_program");
+    const task = paneOption(paneId, "@agents_task") || undefined;
+    const run = paneOption(paneId, "@agents_run");
+    if (!id || !program || !host) return id;
+    try {
+      const [{ freshPrompt }, { recordDir, updateRun }] = await Promise.all([import("./app-control/record-send.js"), import("./app-control/record.js")]);
+      const thread = task && task !== "coordinator" ? task : undefined;
+      if (run) updateRun(recordDir(program, thread), run, { start: "fresh", why: "its last session could not be opened" });
+      void host.hostedPrompt(freshPrompt(program, thread)).catch((error: unknown) => log(`the seed did not reach ${agent.name}: ${error instanceof Error ? error.message : String(error)}`));
+    } catch (error) {
+      log(`seeding the new session: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return id;
+  };
+
   /** Starts the host's own session on `existing`, or a new one; undefined when it cannot. */
   const hostSession = async (existing: string | undefined): Promise<string | undefined> => {
     if (!host) return undefined;
@@ -725,6 +745,9 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     // where a question of the agent's (Kiro's workspace trust) waits where nobody looks.
     setHosted(true);
     sessionId = await hostSession(continued(tuiSession));
+    // A run of the project's agents' home that was to go on in its last session, which the agent
+    // could not open: it starts afresh, told where its thread stands as a fresh run is.
+    if (!sessionId && tuiSession && paneOption(paneId, "@agents_run")) sessionId = await freshInstead(tuiSession);
     inView();
     if (sessionId && input.firstPrompt) {
       // The app shows the view while the agent waits: a hand-off agent at work cannot be

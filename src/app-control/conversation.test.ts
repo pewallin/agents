@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendThreadMessage, appendThreadTurn, conversationFromLogs, nextRunStart, readThread, REPLY_INLINE_BYTES, seedMarker, seedThread, showsAtLeast, threadFile } from "./conversation.js";
+import { appendThreadMessage, appendThreadTurn, conversationFromLogs, readThread, REPLY_INLINE_BYTES, seedMarker, seedThread, showsAtLeast, threadFile } from "./conversation.js";
 
 describe("a coordinator's conversation", () => {
   let program: string;
@@ -32,16 +32,6 @@ describe("a coordinator's conversation", () => {
     appendThreadMessage(program, { text: "one" });
     fs.appendFileSync(threadFile(program), '{"kind":"turn","id":');
     expect(readThread(program).map((entry) => entry.kind)).toEqual(["message"]);
-  });
-
-  it("goes on in a warm session and starts fresh from a cold or full one", () => {
-    const now = Date.now();
-    expect(nextRunStart(program, undefined, now)).toMatchObject({ start: "fresh" });
-    appendThreadTurn(program, { startedAt: new Date(now - 70 * 60_000).toISOString(), how: { start: "fresh" } }, new Date(now - 61 * 60_000));
-    expect(nextRunStart(program, { session: "s" }, now)).toEqual({ start: "fresh", why: "its last turn was 61 minutes ago" });
-    appendThreadTurn(program, { startedAt: new Date(now - 60_000).toISOString(), how: { start: "continue" } }, new Date(now - 30_000));
-    expect(nextRunStart(program, { session: "s", context: 0.2 }, now)).toEqual({ start: "continue", why: "its session is warm" });
-    expect(nextRunStart(program, { session: "s", context: 0.6 }, now)).toEqual({ start: "fresh", why: "its context was 60 % full" });
   });
 
   const logs = [[

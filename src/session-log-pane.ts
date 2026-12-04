@@ -12,7 +12,7 @@ import type { SessionLogOrigin } from "./session-log.js";
 export const SESSION_LOG_OPTION = "@agents_session_log";
 export const SESSION_HOW_OPTION = "@agents_session_how";
 
-function paneOption(paneId: string, name: string): string | undefined {
+export function paneOption(paneId: string, name: string): string | undefined {
   try {
     const value = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", paneId, name], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
     return value || undefined;

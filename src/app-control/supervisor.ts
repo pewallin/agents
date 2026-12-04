@@ -24,7 +24,6 @@ import { hostEnded } from "./alive.js";
 import { markResolved, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, resolvesOnClose, threadsEpoch } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
 import { processWatches, readWatches } from "./watch.js";
-import { startFreshRunIfCold } from "./fresh-run.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
 import { homeTick, inHome, isCoordinatorAddress } from "./home.js";
@@ -646,11 +645,6 @@ export async function runSupervisor(command) {
       }
       if (waiting) {
         noteDelivery(program, uuid, record.paneID, { queued: messages.length, waiting }, now);
-        continue;
-      }
-      // A coordinator whose session went cold starts this run fresh; the lines wait for it.
-      if (record.role === "coordinator" && startFreshRunIfCold(program, record, statuses.get(record.paneID), supervisorLog)) {
-        noteDelivery(program, uuid, record.paneID, { queued: messages.length + 1, waiting: "the coordinator starts a fresh session" }, now);
         continue;
       }
       // Whether only the user's own words go in (a thread's reply field): the turn they start is

@@ -25,6 +25,7 @@ import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
 import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted } from "./spawn-support.js";
+import { resumeLaunch } from "./record-resume.js";
 import { spawnSync } from "node:child_process";
 
 /** How many of the record's latest entries a fresh subagent is given. */
@@ -113,18 +114,20 @@ export function answerCard(program, task, card, choice) {
 
 /**
  * The project's coordinator to tell something (a thread's report, question, failure): the agent
- * address of the one that runs in the home, or, with `start`, of one it starts for it (fresh, from
- * the record and the memory, as a message to it would). Undefined when none runs and none starts.
+ * address of the one that runs in the home, or, with `start`, of one it starts for it (in its last
+ * session, else fresh from the record and the memory, as a message to it would). Undefined when none runs and none starts.
  */
-export function coordinatorFor(program, { start = false, starter = startSubagent } = {}) {
+export function coordinatorFor(program, { start = false, starter = startSubagent, resume = resumeLaunch } = {}) {
   const running = runningSubagent(program, undefined);
   if (running) return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
   if (!start) return undefined;
   try {
     const command = recordAgent(program, undefined);
-    const started = starter(program, undefined, { command, agent: command.split(/\s+/)[0], start: "fresh", why: "a thread had something for it" });
+    // It goes on in its last session when it can, as a message to it would start it.
+    const resumed = resume(program, undefined, command);
+    const started = starter(program, undefined, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: "a thread had something for it" });
     const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
-    if (uuid) enqueueMessage(program, uuid, freshPrompt(program, undefined), "Your start", undefined, { lines: true, event: { kind: "start" } });
+    if (uuid && !resumed) enqueueMessage(program, uuid, freshPrompt(program, undefined), "Your start", undefined, { lines: true, event: { kind: "start" } });
     return uuid || undefined;
   } catch (error) {
     recordStartFailure(program, undefined, undefined, error instanceof Error ? error.message : String(error));
@@ -145,7 +148,7 @@ export function steerIntoTurn(program, pane, text, summary, task) {
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
-export function deliverToRecord(program, task, text, { via = "app", from = "user", who, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn } = {}) {
+export function deliverToRecord(program, task, text, { via = "app", from = "user", who, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -170,10 +173,13 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}) });
   let running = runningSubagent(program, task);
   let started;
+  let resumed;
   if (!running) {
     try {
       const command = recordAgent(program, task);
-      started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
+      // It goes on in its last session when it can (record-resume.ts); else a fresh one, seeded.
+      resumed = resume(program, task, command);
+      started = start(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
       running = { window: started.window, pane: started.pane, run: started.run };
     } catch (error) {
       recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
@@ -185,7 +191,10 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     recordStartFailure(program, task, running.run, "its window has no agent to deliver to");
     return { message: message.id, delivered: false, failed: true };
   }
-  if (started) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
+  // A resumed session knows its thread: only a fresh one is told where it stands. A worker's guide
+  // is written again either way (how workers work here may have changed since).
+  if (started && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
+  if (started && !resumed) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
   // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
   const said = `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`;
@@ -210,7 +219,7 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     enqueueMessage(program, uuid, `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, "Goal from an agent", undefined, { lines: true, event: { kind: "message", from: "agent", thread: task || undefined } });
   }
   supervise(program);
-  return { message: message.id, delivered: true, run: running.run, started: Boolean(started) };
+  return { message: message.id, delivered: true, run: running.run, started: Boolean(started), ...(resumed ? { resumed: resumed.session } : {}) };
 }
 
 export async function runRecordSend(args) {

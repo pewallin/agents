@@ -20,11 +20,6 @@ import crypto from "node:crypto";
 export const THREAD_FILE = "thread.jsonl";
 export const REPLY_INLINE_BYTES = 16 * 1024;
 export const TURN_STEPS = 30;
-/** A coordinator's live session goes on while it is warm: its last turn under an hour ago and
- *  its context under half full. Otherwise its next run starts fresh from its conversation. */
-export const WARM_TURN_MS = 60 * 60 * 1000;
-export const WARM_CONTEXT = 0.5;
-
 export interface ThreadMessage {
   kind: "message";
   id: string;
@@ -194,43 +189,6 @@ export function readThread(program: string, options: { after?: string; withRepli
   });
 }
 
-/**
- * How a coordinator's next run starts: it goes on in its live session while that is warm (its last
- * turn under an hour ago, its context under half full), else it starts fresh from its conversation
- * and the program's memory. `context` is the share of the context window used, if known.
- */
-export function nextRunStart(program: string, live: { session?: string; context?: number } | undefined, now = Date.now()): { start: "fresh" | "continue"; why: string } {
-  if (!live?.session) return { start: "fresh", why: "no live session" };
-  const last = [...readThread(program)].reverse().find((entry): entry is ThreadTurn => entry.kind === "turn");
-  if (typeof live.context === "number" && live.context >= WARM_CONTEXT) {
-    return { start: "fresh", why: `its context was ${Math.round(live.context * 100)} % full` };
-  }
-  const lastAt = last ? Date.parse(last.at) : NaN;
-  if (Number.isFinite(lastAt) && now - lastAt >= WARM_TURN_MS) {
-    return { start: "fresh", why: `its last turn was ${Math.round((now - lastAt) / 60_000)} minutes ago` };
-  }
-  return { start: "continue", why: "its session is warm" };
-}
-
-/** How the coordinator's next run started, as the supervisor set it when it started the run
- *  fresh (<program>/.run/next-run.json); taken once, by the turn that ends that run. */
-export function noteNextRun(program: string, how: { start: "fresh" | "continue"; why?: string }): void {
-  const dir = path.join(program, ".run");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "next-run.json"), `${JSON.stringify({ ...how, at: new Date().toISOString() })}\n`, { mode: 0o600 });
-}
-
-export function takeNextRun(program: string): { start: "fresh" | "continue"; why?: string } | undefined {
-  const file = path.join(program, ".run", "next-run.json");
-  try {
-    const value = JSON.parse(fs.readFileSync(file, "utf8")) as { start?: unknown; why?: unknown };
-    fs.rmSync(file, { force: true });
-    if (value.start !== "fresh" && value.start !== "continue") return undefined;
-    return { start: value.start, ...(typeof value.why === "string" ? { why: value.why } : {}) };
-  } catch {
-    return undefined;
-  }
-}
 
 function notifyFile(program: string): string {
   return path.join(program, ".run", "notify.json");
