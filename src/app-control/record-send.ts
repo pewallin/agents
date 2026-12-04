@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { languageReminder, enqueueMessage, enqueueThreadEvent } from "./messages.js";
+import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent } from "./messages.js";
 import { fail } from "./output.js";
 import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
@@ -24,7 +24,7 @@ import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } fro
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
 import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
-import { acpViewHost } from "./spawn-support.js";
+import { acpViewHost, hostsSession, promptHosted } from "./spawn-support.js";
 import { spawnSync } from "node:child_process";
 
 /** How many of the record's latest entries a fresh subagent is given. */
@@ -132,8 +132,20 @@ export function coordinatorFor(program, { start = false, starter = startSubagent
   }
 }
 
+/** Steers the user's words into the turn of a subagent whose ACP host holds its session: the
+ *  host's state ("steered", "offered", "queued", "prompted"), or undefined when it took nothing. */
+export function steerIntoTurn(program, pane, text, summary, task) {
+  if (!hostsSession(pane)) return undefined;
+  const line = deliveryLine(program, [{ summary, text, event: { kind: "message", from: "user", thread: task || undefined } }]);
+  const file = /· read (\S+\.md)<\/agents-event>/.exec(line)?.[1];
+  let body = "";
+  try { body = file ? fs.readFileSync(file, "utf8").trim() : ""; } catch { /* the line alone */ }
+  const result = promptHosted(pane, body ? `${line}\n\nThe file's text, so you need not open it:\n\n${body}` : line, true);
+  return result ? result.state : undefined;
+}
+
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
-export function deliverToRecord(program, task, text, { via = "app", from = "user", who, start = startSubagent, supervise = ensureSupervisor } = {}) {
+export function deliverToRecord(program, task, text, { via = "app", from = "user", who, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -186,8 +198,17 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     return { message: message.id, delivered: false, failed: true };
   }
   if (started) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
+  // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
+  // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
+  const said = `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`;
+  const steered = from === "user" && steer && !started ? steerHosted(program, running.pane, said, question ? "Answer from the user" : "Message from the user", task) : undefined;
+  if (steered) {
+    if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
+    supervise(program);
+    return { message: message.id, delivered: true, run: running.run, started: false, steered };
+  }
   if (from === "user") {
-    enqueueMessage(program, uuid, `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, question ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
+    enqueueMessage(program, uuid, said, question ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
     // The coordinator hears of what the user tells a thread (it may change what another thread
     // builds on); it is told so that it knows, and starts for it only with its next real wake.
     if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
@@ -211,8 +232,9 @@ export async function runRecordSend(args) {
   const from = flag("from");
   const card = flag("card");
   const json = words.includes("--json") ? (words.splice(words.indexOf("--json"), 1), true) : false;
-  // ⌥⏎ (a steer) is queued like ⏎ until steering through the home lands (the CLI's steer path).
-  if (words.includes("--steer")) words.splice(words.indexOf("--steer"), 1);
+  // ⌥⏎: into the running turn where the subagent's host can steer it.
+  const steer = words.includes("--steer");
+  if (steer) words.splice(words.indexOf("--steer"), 1);
   if (from !== "user") fail(64, "usage", "agents send takes --from user: the user's message, from the app.");
   // Only the app sends as the user (AGENTS_USER_ACT, checked over its socket).
   await requireUserAct();
@@ -222,7 +244,7 @@ export async function runRecordSend(args) {
   if (!text) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\"");
   const result = card
     ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
-    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text);
+    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer });
   void json;
   return { id: requestID("cli"), ok: true, result };
 }
