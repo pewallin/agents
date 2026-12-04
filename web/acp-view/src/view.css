@@ -1083,3 +1083,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 @container field (max-width: 520px) {
   .record-page .box .row .queued-hint { display: none; }
 }
+/* The conversation ends at a clean edge above the plan line and the field, in the ACP view and on
+   a project's pages alike, instead of fading under them (Peter, 2026-12-04): nothing scrolls under
+   the dock, and no line marks the edge. */
+.scroll.under-dock, :root:has(.dock .plan-line, .dock .outdated-host) .scroll.under-dock { -webkit-mask-image: none; mask-image: none; }
+.main:has(> .dock) > .scroll-wrap:has(> .scroll.under-dock) { margin-bottom: calc(var(--dock-space, 150px) - 6px); }
+.scroll.under-dock > .col { padding-bottom: 18px; }
