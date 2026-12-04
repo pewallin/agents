@@ -103,7 +103,12 @@ export const SUMMARY_LIMIT = 80;
 export const THREAD_SUMMARY_LIMIT = 280;
 export const THREAD_PREVIEW_LIMIT = 200;
 
+/** The user's own words name their line in full up to this many characters (a view draws them as
+ *  the user's bubble; the file has them all). */
+export const USER_SUMMARY_LIMIT = 2000;
+
 export function summaryLimit(event) {
+  if (event?.from === "user" && (event?.kind === "message" || event?.kind === "answer")) return USER_SUMMARY_LIMIT;
   return event?.kind === "thread" ? THREAD_SUMMARY_LIMIT : SUMMARY_LIMIT;
 }
 

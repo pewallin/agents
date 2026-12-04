@@ -147,6 +147,12 @@ export function steerIntoTurn(program, pane, text, summary, task) {
   return result ? result.state : undefined;
 }
 
+/** A message of the user's as its line names it: their own words (a view of the subagent draws
+ *  the line as their bubble, so never "Message from the user"). */
+function userSummary(text) {
+  return String(text || "").replace(/\s+/g, " ").trim() || "Message from the user";
+}
+
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
 export function deliverToRecord(program, task, text, { via = "app", from = "user", who, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
   const dir = recordDir(program, task || undefined);
@@ -198,14 +204,14 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
   // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
   const said = `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`;
-  const steered = from === "user" && steer && !started ? steerHosted(program, running.pane, said, question ? "Answer from the user" : "Message from the user", task) : undefined;
+  const steered = from === "user" && steer && !started ? steerHosted(program, running.pane, said, userSummary(text), task) : undefined;
   if (steered) {
     if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
     supervise(program);
     return { message: message.id, delivered: true, run: running.run, started: false, steered };
   }
   if (from === "user") {
-    enqueueMessage(program, uuid, said, question ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
+    enqueueMessage(program, uuid, said, userSummary(text), undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
     // The coordinator hears of what the user tells a thread (it may change what another thread
     // builds on); it is told so that it knows, and starts for it only with its next real wake.
     if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);

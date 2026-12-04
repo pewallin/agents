@@ -81,7 +81,7 @@ export function DeliveryRow({ summary, file, at, line = false }: { summary: stri
         onClick={toggle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(event); } }}>
         <Spark />
         <span className="what"><SummaryWithWorkers summary={summary} /></span>
-        <NamedChip name={file} label="message" fallback={<span className="dim">{file.split("/").pop()}</span>} />
+        <NamedChip name={file} label="message" fallback={<span className="dim">message</span>} />
         <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
       </div>
       {open && text && (
