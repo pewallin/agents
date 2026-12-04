@@ -49,6 +49,8 @@ export interface RecordPageData {
   brief?: string;
   /** What its subagent does right now, as its host says (now.json): the work line's step. */
   now?: { step: string; run?: string; at?: string };
+  /** How full its subagent's context is, as its host last saw it. */
+  usage?: { tokens: number; size?: number; run?: string; at?: string };
   /** The page host beside the record stream (page-host.ts): the chips resolve and peek through it. */
   host?: { url: string; token: string; cwd: string };
   /** What its worker last reported (report.json), shown at the top of its page. */
@@ -464,4 +466,18 @@ export function failureText(item: Extract<PageItem, { kind: "failure" }>): strin
   const took = item.ms !== undefined && item.ms >= 60_000 ? ` after ${Math.round(item.ms / 60_000)}m` : "";
   if (item.outcome === "interrupted") return `Stopped unexpectedly${took}${item.why ? ` (${item.why})` : ""}`;
   return `Could not go on${item.why ? `: ${item.why}` : ""}`;
+}
+
+/** The app's rule for a large context (InventoryContextPill.largeContextTokens): past it every
+ *  request costs more, and the page offers to compact or start afresh; nothing happens by itself. */
+export const LARGE_CONTEXT_TOKENS = 150_000;
+
+/** The context warning a page shows over its field: the running subagent's context past the
+ *  rule, "152k context"; nothing for an ended run or a small context. */
+export function contextWarning(data: Pick<RecordPageData, "usage" | "runs">): string | undefined {
+  const usage = data.usage;
+  if (!usage || usage.tokens < LARGE_CONTEXT_TOKENS) return undefined;
+  const run = usage.run ? data.runs.find((entry) => entry.id === usage.run) : undefined;
+  if (!run || run.endedAt) return undefined;
+  return `${Math.round(usage.tokens / 1000)}k context`;
 }

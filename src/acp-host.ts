@@ -568,6 +568,11 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     writing = "";
     const dir = ownRecord();
     if (!dir) return;
+    // An agent that sends no usage of its own (Kiro): what its state says after the turn.
+    try {
+      const usage = options.sessionUsage?.(turn.sessionId);
+      if (usage?.contextTokens) noteUsage(turn.sessionId, usage.contextTokens, usage.contextMax);
+    } catch { /* the page's warning only */ }
     const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
@@ -586,12 +591,23 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  Peter 2026-12-03): the tool it runs, or that it thinks or writes, in <record>/now.json. The
    *  session's log has a tool only once it is done; this has it while it runs. */
   let nowStep: string | undefined;
+  /** How full a home subagent's context is, for its page's warning (the app's rule: past 150k
+   *  tokens every request costs more): <record>/usage.json. */
+  const noteUsage = (sessionId: string, tokens: number, size?: number) => {
+    const dir = ownRecord();
+    if (!dir || !homeRun || !(tokens > 0)) return;
+    writeFileSync(join(dir, "usage.json"), `${JSON.stringify({ run: runOf(sessionId), tokens, ...(size && size > 0 ? { size } : {}), at: new Date().toISOString() })}\n`);
+  };
   const noteNow = (line: string) => {
     if (!homeRun) return;
     const message = parseJson(line) as { method?: unknown; params?: { sessionId?: unknown; update?: Record<string, unknown> } } | undefined;
     const update = message?.method === "session/update" ? message.params?.update : undefined;
     if (!update) return;
     const kind = update.sessionUpdate;
+    if (kind === "usage_update") {
+      if (typeof update.used === "number") noteUsage(typeof message?.params?.sessionId === "string" ? message.params.sessionId : "", update.used, typeof update.size === "number" ? update.size : undefined);
+      return;
+    }
     let step: string | undefined;
     if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.title === "string" && update.status !== "completed" && update.status !== "failed") step = update.title;
     else if (kind === "agent_thought_chunk") step = "Thinking";

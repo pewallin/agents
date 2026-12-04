@@ -8,7 +8,7 @@ import { PlanMark, StateMark } from "./chips";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -542,6 +542,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const settings = data.settings;
   // Above the box, so the chip under the pointer never moves.
   const switching = settings && switchLine(settings, agentTitle(data.agents, settings));
+  const large = contextWarning(data);
   return (
     <div className="dock"><div className="inner">
       {/* A resolved thread's steps are over: no list (its page says what it did). */}
@@ -549,6 +550,14 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
       {data.task && data.state === "resolved" && <ResolvedBar task={data.task} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
+        : large ? (
+          // The app's large-context note, with what can be done about it (Peter, 2026-12-04).
+          <div className="note-line context-line" role="status" title="Every request costs more past 150k tokens. Compact keeps the session and shortens it; Start fresh gives a new session the brief, the thread's end and the memory.">
+            <span className="context-dot" aria-hidden="true" />{large} · every request costs more
+            {" · "}<button type="button" className="link-button" onClick={() => act({ action: "compact", task: data.task })}>Compact</button>
+            {" · "}<button type="button" className="link-button" onClick={() => act({ action: "fresh", task: data.task })}>Start fresh</button>
+          </div>
+        )
         : switching && (
           <div className="note-line switch-line" role="status">
             {switching}

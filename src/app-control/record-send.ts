@@ -232,11 +232,20 @@ export async function runRecordSend(args) {
   // ⌥⏎: into the running turn where the subagent's host can steer it.
   const steer = words.includes("--steer");
   if (steer) words.splice(words.indexOf("--steer"), 1);
+  // The page's context warning: compact the running subagent's session, or start it afresh.
+  const compact = words.includes("--compact");
+  if (compact) words.splice(words.indexOf("--compact"), 1);
+  const fresh = words.includes("--fresh");
+  if (fresh) words.splice(words.indexOf("--fresh"), 1);
   if (from !== "user") fail(64, "usage", "agents send takes --from user: the user's message, from the app.");
   // Only the app sends as the user (AGENTS_USER_ACT, checked over its socket).
   await requireUserAct();
   if (!program) fail(64, "usage", "agents send needs --program <dir>.");
   const [task, ...rest] = words;
+  if (compact || fresh) {
+    const result = (compact ? compactSubagent : startAfresh)(path.resolve(program), task === "coordinator" ? undefined : task);
+    return { id: requestID("cli"), ok: true, result };
+  }
   const text = rest.join(" ").trim();
   if (!text) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\"");
   const result = card
@@ -244,6 +253,27 @@ export async function runRecordSend(args) {
     : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer });
   void json;
   return { id: requestID("cli"), ok: true, result };
+}
+
+/** The page's Compact: the running subagent compacts its session (its host turns "/compact" into
+ *  what its agent does for it, acp-compaction.ts). Nothing is said on the page: its turn shows. */
+export function compactSubagent(program, task) {
+  const running = runningSubagent(program, task);
+  if (!running) fail(2, "notRunning", "No subagent runs for it now: its next run starts with what it knew.");
+  if (!promptHosted(running.pane, "/compact", false)) fail(3, "notTaken", "Its agent did not take the request to compact.");
+  return { compacting: running.run };
+}
+
+/** The page's Start fresh: the running subagent rests and a new one starts in a new session, told
+ *  where the thread stands (its brief, its record's end, the memory), as a fresh run is. */
+export function startAfresh(program, task, { start = startSubagent } = {}) {
+  restSubagent(program, task, "the user started it afresh");
+  const command = recordAgent(program, task);
+  const started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: "you started it afresh" });
+  const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+  if (uuid) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
+  ensureSupervisor(program);
+  return { started: started.run };
 }
 
 export { programLanguage, shownPosts };

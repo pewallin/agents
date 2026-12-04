@@ -1071,3 +1071,4 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .resolved-sub { color: var(--dim); font-size: calc(var(--fs) - 1px); }
 .resolved-bar .pbtn { flex: none; height: 26px; }
 .subagents-earlier { align-self: flex-start; margin: 8px 10px 0; }
+.context-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); margin-right: 6px; vertical-align: middle; }

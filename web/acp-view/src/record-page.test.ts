@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -229,5 +229,14 @@ describe("a turn nothing on the page began (a wake)", () => {
     // One the user's words began keeps its line from the start.
     const asked = [e("message", { from: "user", text: "Hur går det?" }, "2026-12-04T09:59:59.000Z"), start];
     expect(pageItems(asked).map((item) => item.kind)).toEqual(["you", "work"]);
+  });
+});
+
+describe("a page's context warning", () => {
+  it("shows past 150k for the run that works now, never for an ended one", () => {
+    const runs = [{ id: "r1", agent: "claude", startedAt: "2026-12-04T10:00:00Z" }, { id: "r0", agent: "claude", startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T11:00:00Z" }];
+    expect(contextWarning({ runs, usage: { tokens: 152_400, run: "r1" } })).toBe("152k context");
+    expect(contextWarning({ runs, usage: { tokens: 90_000, run: "r1" } })).toBeUndefined();
+    expect(contextWarning({ runs, usage: { tokens: 180_000, run: "r0" } })).toBeUndefined();
   });
 });

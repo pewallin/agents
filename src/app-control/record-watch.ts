@@ -18,12 +18,12 @@ import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsRe
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage";
   record: string;
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number }
+interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -194,6 +194,15 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       try {
         const now = JSON.parse(fs.readFileSync(path.join(dir, "now.json"), "utf8")) as { run?: unknown; step?: unknown; at?: unknown };
         if (typeof now.step === "string") out.push({ type: "now", record: name, now: { step: now.step, ...(typeof now.run === "string" ? { run: now.run } : {}), ...(typeof now.at === "string" ? { at: now.at } : {}) } });
+      } catch { /* none yet */ }
+    }
+    // How full its subagent's context is (usage.json, its host's), for the page's warning.
+    const usageAt = mtime(path.join(dir, "usage.json"));
+    if (usageAt !== watched.usageAt) {
+      watched.usageAt = usageAt;
+      try {
+        const usage = JSON.parse(fs.readFileSync(path.join(dir, "usage.json"), "utf8")) as { run?: unknown; tokens?: unknown; size?: unknown; at?: unknown };
+        if (typeof usage.tokens === "number") out.push({ type: "usage", record: name, usage: { tokens: usage.tokens, ...(typeof usage.size === "number" ? { size: usage.size } : {}), ...(typeof usage.run === "string" ? { run: usage.run } : {}), ...(typeof usage.at === "string" ? { at: usage.at } : {}) } });
       } catch { /* none yet */ }
     }
     // What its worker last reported (report.json), for the top of its page: also a thread from
