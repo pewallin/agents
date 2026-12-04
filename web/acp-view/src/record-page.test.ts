@@ -76,7 +76,9 @@ describe("transcripts", () => {
 describe("an agent's words", () => {
   it("show as an event line, never as the user's bubble", () => {
     const items = pageItems([e("message", { from: "agent", who: "claude", text: "Bygg en butik" })]);
-    expect(items).toEqual([expect.objectContaining({ kind: "event", text: "claude: Bygg en butik" })]);
+    expect(items[0]).toEqual(expect.objectContaining({ kind: "event", text: "claude: Bygg en butik" }));
+    // And the work it starts shows at once.
+    expect(items[1]).toMatchObject({ kind: "work", working: true });
   });
 });
 

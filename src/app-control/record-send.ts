@@ -173,7 +173,7 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   if (!running) {
     try {
       const command = recordAgent(program, task);
-      started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: from === "user" ? "the user wrote" : `${who || "an agent"} made the project` });
+      started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
       running = { window: started.window, pane: started.pane, run: started.run };
     } catch (error) {
       recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
@@ -191,6 +191,11 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     // The coordinator hears of what the user tells a thread (it may change what another thread
     // builds on); it is told so that it knows, and starts for it only with its next real wake.
     if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
+  } else if (from === "coordinator") {
+    // The coordinator's message to a thread that has no subagent running (it rested, it was
+    // resolved): the thread starts on it, as on the user's (Peter, 2026-12-04: a reopened thread
+    // never started, and the coordinator's message to it was refused).
+    enqueueMessage(program, uuid, `From your coordinator:\n${text}`, "Message from the coordinator", undefined, { lines: true, event: { kind: "message", from: "coordinator", thread: task || undefined } });
   } else {
     // Not the user's words: an agent made the project and gave it this goal (agents project new).
     enqueueMessage(program, uuid, `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, "Goal from an agent", undefined, { lines: true, event: { kind: "message", from: "agent", thread: task || undefined } });

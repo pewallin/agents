@@ -311,7 +311,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   }
   // The user's last message no turn has started on yet: its work line shows at once, working
   // from when it was sent, and the turn's own line takes its place when it starts.
-  const lastMessage = [...entries].reverse().find((entry) => entry.kind === "message" && (entry.from ?? "user") === "user");
+  // The user's or its coordinator's: either starts the thread's work.
+  const lastMessage = [...entries].reverse().find((entry) => entry.kind === "message");
   const lastStart = [...entries].reverse().find((entry) => entry.kind === "turn" && entry.phase === "start");
   if (lastMessage && (!lastStart || Date.parse(lastStart.at) < Date.parse(lastMessage.at)) && ![...work.values()].some((line) => line.working)
     && !entries.some((entry) => entry.kind === "turn" && entry.phase === "end" && Date.parse(entry.at) > Date.parse(lastMessage.at))) {

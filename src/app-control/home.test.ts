@@ -260,6 +260,20 @@ describe("the agents' home", () => {
     expect(tail[1]).toMatchObject({ kind: "message", from: "user", text: "Gör det inte, visa mig först" });
   });
 
+  it("starts a thread with no subagent on its coordinator's message, marked as the coordinator's", () => {
+    const dir = recordDir(program, "r1");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat", resolved: "2026-12-01T00:00:00Z" }));
+    const result = deliverToRecord(program, "r1", "Byt versionen och pusha", { from: "coordinator", who: "coordinator", supervise: () => {} });
+    expect(result).toMatchObject({ delivered: true, started: true });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "message", from: "coordinator", text: "Byt versionen och pusha" });
+    expect(readRuns(dir)[0]).toMatchObject({ why: "its coordinator wrote" });
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "r1")!.pane, "@agents_uuid");
+    const queued = fs.readdirSync(path.join(program, ".queue", uuid)).map((name) => fs.readFileSync(path.join(program, ".queue", uuid, name), "utf8")).join("\n");
+    expect(queued).toContain("From your coordinator:");
+    expect(queued).toContain("Byt versionen och pusha");
+  });
+
   it("answers a card's option only on that card, and never as a message once the card is gone", async () => {
     const { answerCard } = await import("./record-send.js");
     const dir = recordDir(program, "q");

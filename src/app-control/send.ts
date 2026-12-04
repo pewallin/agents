@@ -120,6 +120,17 @@ export async function runAgentSend(command) {
     target = records.find(record => record.uuid === params.to.toLowerCase());
     if (!target) fail(2, "identityUnavailable", `No tmux pane carries @agents_uuid ${params.to}; nothing was sent.`);
   } else {
+    // A thread of the project with no subagent running (it rested, or was resolved and is wanted
+    // again) starts on the message in the agents' home: the record takes it, and it is never lost
+    // for want of a pane.
+    const program = own.program;
+    const live = records.some((record) => record.task === params.to && !record.dead && record.program === program);
+    if (!fromUser && program && !live && !params["dry-run"] && fs.existsSync(path.join(program, "tasks", String(params.to), "task.json"))) {
+      const { deliverToRecord } = await import("./record-send.js");
+      markUnresolved(program, String(params.to));
+      const delivered = deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own) });
+      return { id: requestID("cli"), ok: true, result: { to: params.to, ...delivered, next: delivered.started ? `${params.to} starts on your message; it answers when its turn ends.` : undefined } };
+    }
     ({ target, resolvedTo } = taskTarget(records, own.program, params.to));
   }
   const program = own.program || target.program;

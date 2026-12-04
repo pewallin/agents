@@ -280,6 +280,6 @@ export async function runAgentReopen(command, currentSocketPath) {
   if (!params["dry-run"]) markUnresolved(program, command.task);
   // A thread's subagent starts in the project's agents' home when someone writes to it next
   // (threads rework): reopening starts nothing by itself.
-  return { id: requestID("cli"), ok: true, result: { program, task: command.task, step: "reopened", dryRun: params["dry-run"] || undefined } };
+  return { id: requestID("cli"), ok: true, result: { program, task: command.task, step: "reopened", dryRun: params["dry-run"] || undefined, next: `It starts when you send it the work: agent send --to ${command.task} "<what to do>".` } };
 }
 
