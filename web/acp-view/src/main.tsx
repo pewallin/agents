@@ -3534,7 +3534,9 @@ function useLiveTurn(): { turn?: Turn; cwd: string } {
     applied.current = { count: transcript.updates.length, state };
     return state;
   }, [transcript.updates]);
-  const turns = useMemo(() => buildTurns(session), [session]);
+  // With the times its session log keeps: a replayed turn has none of its own, so an ended one
+  // would read as still under way (and its answer as the text being written).
+  const turns = useMemo(() => withTurnTimes(buildTurns(session), (transcript.times ?? []) as TurnTimes), [session, transcript.times]);
   return { turn: turns.at(-1), cwd: transcript.cwd ?? "" };
 }
 
