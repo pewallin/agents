@@ -134,12 +134,13 @@ describe("a turn someone stopped", () => {
 describe("a turn that never said it ended", () => {
   it("is over once a later turn starts or its subagent has ended", () => {
     const runs = [{ id: "r1", agent: "kiro-cli", startedAt: "2026-12-03T07:00:00Z", endedAt: "2026-12-03T09:00:00Z" }, { id: "r2", agent: "kiro-cli", startedAt: "2026-12-03T09:50:00Z" }];
-    const entries = [e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "end", outcome: "ok" })];
+    const said = () => e("message", { from: "user", text: "Gör det" });
+    const entries = [said(), e("turn", { run: "r1", phase: "start" }), said(), e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "end", outcome: "ok" })];
     expect(pageItems(entries, runs).filter((item) => item.kind === "work").map((item) => (item as { working: boolean }).working)).toEqual([false, false]);
-    expect(pageItems([e("turn", { run: "r1", phase: "start" })], runs).map((item) => (item as { working: boolean }).working)).toEqual([false]);
+    expect(pageItems([said(), e("turn", { run: "r1", phase: "start" })], runs).filter((item) => item.kind === "work").map((item) => (item as { working: boolean }).working)).toEqual([false]);
     expect(working([e("turn", { run: "r1", phase: "start" })], runs)).toBe(false);
     // The same subagent starting again.
-    const again = pageItems([e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "end", outcome: "ok" })], runs);
+    const again = pageItems([said(), e("turn", { run: "r2", phase: "start" }), said(), e("turn", { run: "r2", phase: "start" }), e("turn", { run: "r2", phase: "end", outcome: "ok" })], runs);
     expect(again.filter((item) => item.kind === "work").map((item) => (item as { working: boolean }).working)).toEqual([false, false]);
   });
 });
@@ -205,5 +206,19 @@ describe("a resolved thread", () => {
     expect(pageItems([post, resolved]).map((item) => item.kind)).toEqual(["post"]);
     const reopened = e("reopened", { who: "user" }, "2026-12-04T10:02:00.000Z");
     expect(pageItems([post, resolved, reopened]).filter((item) => item.kind === "event").map((item) => (item as { text: string }).text)).toEqual(["Resolved", "Reopened"]);
+  });
+});
+
+describe("a turn nothing on the page began (a wake)", () => {
+  it("shows no Working line, and leaves none unless it posts", () => {
+    const start = e("turn", { run: "r1", phase: "start" }, "2026-12-04T10:00:00.000Z");
+    expect(pageItems([start])).toEqual([]);
+    expect(pageItems([start, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-04T10:00:05.000Z")])).toEqual([]);
+    const post = e("post", { text: "Tråden är klar." }, "2026-12-04T10:00:04.000Z");
+    expect(pageItems([start, post]).map((item) => item.kind)).toEqual(["post", "work"]);
+    expect(pageItems([start, post, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-04T10:00:05.000Z")]).map((item) => item.kind)).toEqual(["work", "post"]);
+    // One the user's words began keeps its line from the start.
+    const asked = [e("message", { from: "user", text: "Hur går det?" }, "2026-12-04T09:59:59.000Z"), start];
+    expect(pageItems(asked).map((item) => item.kind)).toEqual(["you", "work"]);
   });
 });

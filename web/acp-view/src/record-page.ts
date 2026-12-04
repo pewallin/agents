@@ -215,7 +215,7 @@ if (typeof window !== "undefined") {
 export type PageItem =
   | { kind: "you"; id: string; at: string; text: string; answers?: string }
   | { kind: "post"; id: string; at: string; text: string; edited?: string }
-  | { kind: "work"; id: string; run?: string; startedAt: string; endedAt?: string; working: boolean }
+  | { kind: "work"; id: string; run?: string; startedAt: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean }
@@ -242,7 +242,13 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   const work = new Map<string, Extract<PageItem, { kind: "work" }>>();
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
   let lastEvent: PageItem | undefined;
+  // Whether the page shows what the next turn answers (the user's words, a coordinator's message):
+  // a turn nothing on the page began (a wake: a thread's news, a reminder) shows no Working line,
+  // and stays without one unless it posts (Peter, 2026-12-04: a row came and went on every quiet
+  // wake of the coordinator).
+  let asked = false;
   for (const entry of entries) {
+    if ((entry.kind === "message") || (entry.kind === "answer" && entry.text)) asked = true;
     switch (entry.kind) {
       case "message":
         // An agent's words (it made the project with this goal) are never shown as the user's.
@@ -273,7 +279,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
             open.working = false;
             work.delete(other);
           }
-          const line = { kind: "work" as const, id: entry.id, run: entry.run, startedAt: entry.at, working: true };
+          const line = { kind: "work" as const, id: entry.id, run: entry.run, startedAt: entry.at, working: true, ...(asked ? {} : { woken: true }) };
+          asked = false;
           work.set(key, line);
           items.push(line);
         } else {
@@ -282,8 +289,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
           if (line) {
             line.working = false;
             line.endedAt = entry.at;
-            // A quiet turn leaves no trace at all.
-            if (entry.outcome === "quiet") items.splice(items.indexOf(line), 1);
+            // A quiet turn leaves no trace at all, nor a wake's that posted nothing.
+            const posted = items.slice(items.indexOf(line) + 1).some((item) => item.kind === "post");
+            if (entry.outcome === "quiet" || (line.woken && !posted && entry.outcome === "ok")) items.splice(items.indexOf(line), 1);
           }
           // A turn someone stopped says so in a quiet line, not as a failure.
           if (entry.outcome === "stopped") items.push({ kind: "event", id: entry.id, at: entry.at, text: "Stopped" });
@@ -334,6 +342,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   const working = items.filter((item) => item.kind === "work" && item.working);
   if (working.length) {
     for (const line of working) items.splice(items.indexOf(line), 1);
+    // A wake's turn shows nothing while it works (the title's mark says it works): a row only
+    // once it has something to show.
+    for (const line of [...working]) if (line.kind === "work" && line.woken && !items.some((item) => item.kind === "post" && Date.parse(item.at) >= Date.parse(line.startedAt))) working.splice(working.indexOf(line), 1);
     let at = items.length;
     while (at > 0 && items[at - 1].kind === "card") at -= 1;
     items.splice(at, 0, ...working);

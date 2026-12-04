@@ -83,6 +83,11 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
             <a className="crumb-link" href="agents-thread:" title="Click: open Threads · ⌥-click: as a tab">Threads{threads ? ` ${threads}` : ""}</a>
             <span className="crumb-sep" aria-hidden="true">·</span>
             <a className="crumb-link" href="agents-notes:" title="Click: open the notes beside · ⌥-click: as a tab">Notes</a>
+            {/* Last on the line, so it moves nothing as it comes and goes: the coordinator works
+                (a wake's turn shows no row of its own until it posts). */}
+            {["working", "needs-you", "failed"].includes(data.state) && (
+              <span className="crumb-mark"><StateMark state={threadMark(data.state === "failed" ? "dead" : data.state)} /></span>
+            )}
           </>
         )}
         {data.stale && <span className="crumb-stale">{data.stale.host} does not answer · {clock(data.stale.since)}</span>}
