@@ -97,6 +97,23 @@ describe("the agents' home", () => {
     expect(woken).toEqual([[COORDINATOR_ADDRESS, expect.stringContaining("stopped unexpectedly in its turn: Kiro exited")]]);
   });
 
+  it("steers the user's ⌥⏎ into a running subagent's turn through its host, and queues it when the host takes nothing", () => {
+    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    deliverToRecord(program, "wi-03", "Bygg det", { supervise: () => {} });
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "wi-03")!.pane, "@agents_uuid");
+    const queued = () => fs.readdirSync(path.join(program, ".queue", uuid)).filter((name) => name.endsWith(".txt")).length;
+    const before = queued();
+    const steered: string[] = [];
+    const into = (_program: string, _pane: string, text: string) => { steered.push(text); return "steered"; };
+    expect(deliverToRecord(program, "wi-03", "Inga nya beroenden", { supervise: () => {}, steer: true, steerHosted: into })).toMatchObject({ delivered: true, steered: "steered" });
+    expect(steered).toEqual([expect.stringContaining("Inga nya beroenden")]);
+    expect(queued()).toBe(before);
+    expect(readRecord(recordDir(program, "wi-03")).at(-1)).toMatchObject({ kind: "message", from: "user", text: "Inga nya beroenden" });
+    expect(deliverToRecord(program, "wi-03", "Och testerna", { supervise: () => {}, steer: true, steerHosted: () => undefined })).not.toHaveProperty("steered");
+    expect(queued()).toBe(before + 1);
+  });
+
   it("tells the coordinator what the user writes in a thread", () => {
     fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
@@ -316,6 +333,17 @@ describe("the agents' home", () => {
     expect(readRecord(dir).filter((entry) => entry.kind === "card")).toHaveLength(1);
     expect(noteTerminalWaits(program, dir, "r1", { status: "working" })).toBe(false);
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer" });
+  });
+
+  it("says a rate limit on the page with when it tries again, instead of no output, and takes it back when the wait is over", () => {
+    const dir = recordDir(program, "n");
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.parse("2026-12-03T10:30:00Z");
+    const retry = { until: now + 4 * 60_000, status: 429 };
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: now - SILENT_MS - 1000, retry }, now)).toEqual(["limited"]);
+    expect(rowLine(readRecord(dir))).toMatch(/^Kiro is rate limited \(HTTP 429\) and tries again at \d\d:\d\d$/);
+    noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: now + 1000 }, now + 2000);
+    expect(openNotice(readRecord(dir))).toBeUndefined();
   });
 
   it("says on the page when a subagent in its turn shows nothing for long, or a message cannot reach it, and takes it back when that ends", () => {

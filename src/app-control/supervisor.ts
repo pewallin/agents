@@ -28,6 +28,7 @@ import { startFreshRunIfCold } from "./fresh-run.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
 import { homeTick, inHome, isCoordinatorAddress } from "./home.js";
+import { paneRetry } from "./rate-limit.js";
 import { readRecord, recordDir } from "./record.js";
 import { coordinatorFor } from "./record-send.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
@@ -322,7 +323,14 @@ export async function runSupervisor(command) {
           if (record.parent) dropQueued(program, record.parent, tracked.stalledMessage);
           delete tracked.stalledMessage;
         }
-        if (record.parent && now - activeAt >= stalledMs()) {
+        // An agent its provider makes wait (a rate limit) is not hung: its page says so, and its
+        // coordinator is not told to steer or respawn it.
+        const waitsOut = record.parent && now - activeAt >= stalledMs() ? paneRetry(record.panePid, { now }) : undefined;
+        if (waitsOut && !tracked.waitsOut) supervisorLog(`${record.task} waits out a rate limit until ${new Date(waitsOut.until).toISOString()}`);
+        tracked.waitsOut = Boolean(waitsOut);
+        // Its silence is counted from the end of the wait, not from before it.
+        if (waitsOut) tracked.activityAt = now;
+        if (record.parent && now - activeAt >= stalledMs() && !waitsOut) {
           const key = `${record.task}#stalled`;
           // A supervisor that started anew has that time only to the half minute, so never later.
           const silence = { worker: record.uuid || record.paneID, since: activeAt };

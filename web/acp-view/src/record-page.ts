@@ -217,7 +217,7 @@ export type PageItem =
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; why?: string; agent?: string; ms?: number }
-  | { kind: "notice"; id: string; at: string; reason: "silent" | "held"; text: string; since?: string; agent?: string; run?: string };
+  | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
 
 /**
  * The conversation as the page draws it. A quiet turn leaves nothing; a turn that posts nothing

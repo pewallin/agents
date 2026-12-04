@@ -14,6 +14,7 @@ import { fail } from "./output.js";
 import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
+import { paneRetry, retryText } from "./rate-limit.js";
 import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
@@ -283,14 +284,17 @@ function clock(ms) {
  * and ends by itself when that stops being so. `activityAt` is its window's last output (ms);
  * `delivery` the supervisor's note of the lines queued for it.
  */
-export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery }, now = Date.now()) {
+export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry }, now = Date.now()) {
   let notices = {};
   try { notices = JSON.parse(fs.readFileSync(noticesFile(program), "utf8")); } catch { /* none yet */ }
   const mine = notices[run] || {};
   const name = agentName(agent);
   const card = openCard(readRecord(dir));
   const wanted = {};
-  if (turnOpen && !card && activityAt && now - activityAt >= SILENT_MS) {
+  // Its provider makes it wait (a rate limit): said with when it tries again, and no "no output".
+  if (turnOpen && retry) {
+    wanted.limited = { text: retryText(retry, name), since: new Date(now).toISOString() };
+  } else if (turnOpen && !card && activityAt && now - activityAt >= SILENT_MS) {
     wanted.silent = { text: `No output from ${name} since ${clock(activityAt)}`, since: new Date(activityAt).toISOString() };
   }
   const heldSince = Date.parse(delivery?.waitingSince ?? "");
@@ -298,7 +302,7 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
     wanted.held = { text: `A message waits for ${name}: it has not said whether it is at its prompt since ${clock(heldSince)}`, since: new Date(heldSince).toISOString() };
   }
   let changed = false;
-  for (const reason of ["silent", "held"]) {
+  for (const reason of ["silent", "held", "limited"]) {
     const open = mine[reason];
     if (wanted[reason] && !open) {
       const notice = `${reason}-${run}-${now}`;
@@ -363,15 +367,20 @@ export function tellFailures(program, task, pane, entries, wake, now = Date.now(
   return true;
 }
 
+/** The retry delay a pane's agent waits out now (rate-limit.ts); never fails a tick. */
+function retryOf(panePid, now) {
+  try { return paneRetry(panePid, { now }); } catch { return undefined; }
+}
+
 export function homeTick(program, remind, now = Date.now(), statuses = undefined, wake = undefined) {
   const name = homeSessionName(program);
-  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}`]);
+  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`]);
   if (!listing) return 0;
   let reminded = {};
   try { reminded = JSON.parse(fs.readFileSync(remindedFile(program), "utf8")); } catch { /* none yet */ }
   let running = 0;
   for (const line of listing.split("\n")) {
-    const [window, pane, windowTask, run, dead, deadStatus, activity, uuid, hosted] = line.split("\t");
+    const [window, pane, windowTask, run, dead, deadStatus, activity, uuid, hosted, panePid] = line.split("\t");
     if (!run) continue;
     const task = windowTask && windowTask !== "coordinator" ? windowTask : undefined;
     const dir = recordDir(program, task);
@@ -404,7 +413,8 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     const asked = question ? { status: "attention", detail: question.kind === "menu" ? question.text[0] : question.text.join(" ") } : hosted === "1" ? undefined : statuses?.get(pane);
     noteTerminalWaits(program, dir, run, asked, now);
     // No output for long in its turn, or a message it cannot be given: said on its page.
-    noteNotices(program, dir, run, { agent, turnOpen: last?.phase === "start", activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid) }, now);
+    const turnOpen = last?.phase === "start";
+    noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined }, now);
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
     // agent the settings name now.
     if (last?.phase !== "start" && readRuns(dir).find((entry) => entry.id === run)?.switchAfterTurn) {
