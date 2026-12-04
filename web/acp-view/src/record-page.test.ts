@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
-import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, takeTranscript, working, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -17,9 +17,10 @@ describe("a page from the record", () => {
       e("report", { text: "for the coordinator" }),
       e("turn", { run: "r1", phase: "end", outcome: "quiet" }),
     ]);
-    expect(items.map((item) => item.kind)).toEqual(["you", "work", "post"]);
-    expect(items[1]).toMatchObject({ working: false, endedAt: "2026-12-02T10:03:01.000Z" });
-    expect(items[2]).toMatchObject({ text: "Rätt.", edited: expect.any(String) });
+    // A turn's row is last in its turn, working or worked: it never moves.
+    expect(items.map((item) => item.kind)).toEqual(["you", "post", "work"]);
+    expect(items[2]).toMatchObject({ working: false, endedAt: "2026-12-02T10:03:01.000Z" });
+    expect(items[1]).toMatchObject({ text: "Rätt.", edited: expect.any(String) });
   });
 
   it("shows the one open card, and the answer as the user's words", () => {
@@ -29,9 +30,10 @@ describe("a page from the record", () => {
       e("card", { card: "q2", ask: "question", text: "Och index?" }),
     ];
     const items = pageItems(entries);
-    expect(items.map((item) => item.kind)).toEqual(["you", "card"]);
+    // The answer opens the turn it starts (its row working), and the open card waits under it.
+    expect(items.map((item) => item.kind)).toEqual(["you", "work", "card"]);
     expect(items[0]).toMatchObject({ text: "Ja", answers: "Postgres?" });
-    expect(items[1]).toMatchObject({ card: "q2" });
+    expect(items[2]).toMatchObject({ card: "q2" });
   });
 
   it("says a failure in place until anything new happens", () => {
@@ -135,8 +137,9 @@ describe("a notice about a subagent", () => {
 
 describe("a turn someone stopped", () => {
   it("says Stopped in a quiet line and no failure", () => {
-    const items = pageItems([e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "stopped" })]);
-    expect(items.map((item) => item.kind)).toEqual(["work", "event"]);
+    const said = e("message", { from: "user", text: "Gör det" });
+    const items = pageItems([said, e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "stopped" })]);
+    expect(items.map((item) => item.kind)).toEqual(["you", "event", "work"]);
     expect(items[1]).toMatchObject({ text: "Stopped" });
   });
 });
@@ -226,7 +229,7 @@ describe("a turn nothing on the page began (a wake)", () => {
     expect(pageItems([start, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-04T10:00:05.000Z")])).toEqual([]);
     const post = e("post", { text: "Tråden är klar." }, "2026-12-04T10:00:04.000Z");
     expect(pageItems([start, post]).map((item) => item.kind)).toEqual(["post", "work"]);
-    expect(pageItems([start, post, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-04T10:00:05.000Z")]).map((item) => item.kind)).toEqual(["work", "post"]);
+    expect(pageItems([start, post, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-04T10:00:05.000Z")]).map((item) => item.kind)).toEqual(["post", "work"]);
     // One the user's words began keeps its line from the start.
     const asked = [e("message", { from: "user", text: "Hur går det?" }, "2026-12-04T09:59:59.000Z"), start];
     expect(pageItems(asked).map((item) => item.kind)).toEqual(["you", "work"]);
@@ -254,5 +257,83 @@ describe("a page's context gauge", () => {
     expect(pageUsage({ runs, usage: { tokens: 52_000, size: 200_000, run: "r0" } })).toBeUndefined();
     expect(pageUsage({ runs, usage: { tokens: 0, run: "r1" } })).toBeUndefined();
     expect(pageUsage({ runs })).toBeUndefined();
+  });
+});
+
+describe("the order of a page as things arrive in any order", () => {
+  // Each step: what the record has, what the page sent that the record has not. Rows once drawn
+  // keep their order to each other, and one work row at most is working.
+  const at = (second: number) => `2026-12-04T10:00:${String(second).padStart(2, "0")}.000Z`;
+  const id = (entry: RecordEntry, name: string) => ({ ...entry, id: name });
+  const draw = (entries: RecordEntry[], sends: Parameters<typeof withPendingSends>[1] = []) =>
+    withPendingSends(pageItems(entries, []), settledSends(sends, entries));
+  const keepsOrder = (steps: PageItem[][]) => {
+    for (let step = 1; step < steps.length; step += 1) {
+      const before = steps[step - 1].map((item) => item.id);
+      const after = steps[step].map((item) => item.id).filter((name) => before.includes(name));
+      const kept = before.filter((name) => after.includes(name));
+      expect(after, `step ${step}`).toEqual(kept);
+      expect(steps[step].filter((item) => item.kind === "work" && item.working).length, `step ${step} working rows`).toBeLessThanOrEqual(1);
+    }
+  };
+
+  it("keeps a turn's Working above a message written during it, and the message's row once its turn comes", () => {
+    const m1 = id(e("message", { from: "user", text: "Bygg exporten", cid: "c1" }, at(0)), "m1");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
+    const p1 = id(e("post", { text: "Jag börjar." }, at(2)), "p1");
+    const c2 = { id: "c2", text: "Och testerna?", at: at(3) };
+    const m2 = id(e("message", { from: "user", text: "Och testerna?", cid: "c2" }, at(4)), "m2");
+    const p2 = id(e("post", { text: "Exporten är klar." }, at(5)), "p2");
+    const end1 = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(6)), "e1");
+    const t2 = id(e("turn", { run: "r1", phase: "start" }, at(7)), "t2");
+    const steps = [
+      draw([], [{ id: "c1", text: "Bygg exporten", at: at(0) }]),
+      draw([m1]),
+      draw([m1, t1]),
+      draw([m1, t1, p1]),
+      draw([m1, t1, p1], [c2]),
+      draw([m1, t1, p1, m2]),
+      draw([m1, t1, p1, m2, p2]),
+      draw([m1, t1, p1, m2, p2, end1]),
+      draw([m1, t1, p1, m2, p2, end1, t2]),
+    ];
+    keepsOrder(steps);
+    // The sent bubble is the recorded one, and each group's row keeps its id from first shown.
+    expect(steps[0].map((item) => item.id)).toEqual(["c1", "g-c1-work"]);
+    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "p1", "p2", "g-c1-work", "c2", "g-c2-work"]);
+    expect(steps.at(-1)!.find((item) => item.id === "g-c2-work")).toMatchObject({ working: true });
+  });
+
+  it("puts a steered message, and an answer to the turn's question, in the turn under way above its row", () => {
+    const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
+    const steer = { id: "c3", text: "Hoppa över iOS", at: at(2), steer: true };
+    const m3 = id(e("message", { from: "user", text: "Hoppa över iOS", cid: "c3", steer: true }, at(3)), "m3");
+    const card = id(e("card", { card: "q1", ask: "question", text: "Vilken branch?" }, at(4)), "k1");
+    const answer = id(e("answer", { card: "q1", text: "main", cid: "c4" }, at(5)), "a1");
+    const steps = [
+      draw([m1, t1]),
+      draw([m1, t1], [steer]),
+      draw([m1, t1, m3]),
+      draw([m1, t1, m3, card]),
+      draw([m1, t1, m3, card], [{ id: "c4", text: "main", at: at(5) }]),
+      draw([m1, t1, m3, card, answer]),
+    ];
+    keepsOrder(steps);
+    expect(steps[2].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work"]);
+    expect(steps[3].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1"]);
+    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "c4", "g-c1-work"]);
+  });
+
+  it("gives a wake during a turn a group of its own that shows only once it posts", () => {
+    const m1 = id(e("message", { from: "user", text: "Status?", cid: "c1" }, at(0)), "m1");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
+    const end1 = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(2)), "e1");
+    const wake = id(e("turn", { run: "r1", phase: "start" }, at(3)), "w1");
+    const post = id(e("post", { text: "Tråden är klar." }, at(4)), "p1");
+    const steps = [draw([m1, t1]), draw([m1, t1, end1]), draw([m1, t1, end1, wake]), draw([m1, t1, end1, wake, post])];
+    keepsOrder(steps);
+    expect(steps[2].map((item) => item.id)).toEqual(["c1", "g-c1-work"]);
+    expect(steps[3].map((item) => item.id)).toEqual(["c1", "g-c1-work", "p1", "g-w1-work"]);
   });
 });

@@ -38,11 +38,11 @@ export type NotifyReason = "waiting" | "done" | "failed";
 interface EntryBase { id: string; at: string }
 
 export type RecordEntry = EntryBase & (
-  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string }
+  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean }
   | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string }
   | { kind: "report"; run?: string; text: string; outputs?: string[] }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean }
-  | { kind: "answer"; card: string; text?: string; choice?: string }
+  | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean }
   | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string }
   | { kind: "edit"; post: string; text: string }
   | { kind: "resolved"; who: string }

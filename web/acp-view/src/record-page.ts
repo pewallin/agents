@@ -29,6 +29,10 @@ export interface RecordEntry {
   who?: string;
   /** A card for what a subagent asks in its terminal: Open Terminal answers it there. */
   terminal?: boolean;
+  /** The page's own id for a message or answer it sent (its optimistic bubble's), and whether it
+   *  was sent into the turn under way (⌥⏎). */
+  cid?: string;
+  steer?: boolean;
   /** A notice about a subagent (no output for long, a message that cannot reach it): its id, why,
    *  since when, and whether this entry ends it. */
   notice?: string;
@@ -185,15 +189,41 @@ export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[]
 /** What the user just sent from this page and the record does not have yet: shown at once as
  *  their bubble with a working line under it, so nothing waits on the app (Peter, 2026-12-03:
  *  silent for seconds before "Working"). The record's own message takes its place. */
-export interface PendingSend { id: string; text: string; at: string; task?: string }
+export interface PendingSend { id: string; text: string; at: string; task?: string; steer?: boolean }
 export const usePendingSends = create<{ sends: PendingSend[] }>(() => ({ sends: [] }));
 
-/** Sends the record has by now leave: its message with the same words, or its answer to the open
- *  question (what the user writes while a question waits answers it), at most a minute earlier.
- *  An answer missed here drew the user's words twice, Working between (Peter, 2026-12-04). */
+/** A send's own id, which the app hands the CLI (`--cid`) and its record entry keeps. */
+export function sendID(now = Date.now()): string {
+  return `c-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Sends the record has by now leave: the entry that carries their id (its message, or its answer
+ *  to the open question). By identity, never by words or time (Peter, 2026-12-04). */
 export function settledSends(sends: PendingSend[], entries: RecordEntry[]): PendingSend[] {
-  return sends.filter((send) => !entries.some((entry) => (entry.kind === "message" ? (entry.from ?? "user") === "user" : entry.kind === "answer")
-    && (entry.text ?? "").trim() === send.text.trim() && Date.parse(entry.at) >= Date.parse(send.at) - 60_000));
+  const recorded = new Set(entries.flatMap((entry) => (entry.cid ? [entry.cid] : [])));
+  // A host whose CLI keeps no ids (an older one on a remote host): the same words, recorded since.
+  const unnamed = entries.filter((entry) => !entry.cid && (entry.kind === "message" ? (entry.from ?? "user") === "user" : entry.kind === "answer"));
+  return sends.filter((send) => !recorded.has(send.id)
+    && !unnamed.some((entry) => (entry.text ?? "").trim() === send.text.trim() && Date.parse(entry.at) >= Date.parse(send.at) - 60_000));
+}
+
+/** The page with what it sent and the record does not have yet: a steered one in the turn under
+ *  way, above its work row, as is an answer to its open question; any other at the end, as the group it opens, with that group's row
+ *  (the ids its recorded entry will have, so nothing is drawn again when it lands). */
+export function withPendingSends(items: PageItem[], sends: PendingSend[]): PageItem[] {
+  if (!sends.length) return items;
+  const shown = [...items];
+  const runningWork = () => shown.findLastIndex((item) => item.kind === "work" && item.working);
+  for (const send of sends) {
+    const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text };
+    const at = runningWork();
+    // Steered, or the answer to the question that waits (the open card): in the turn under way.
+    const joins = send.steer || shown.some((item) => item.kind === "card" && item.ask === "question");
+    if (joins && at >= 0) { shown.splice(at, 0, bubble); continue; }
+    shown.push(bubble);
+    if (at < 0) shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
+  }
+  return shown;
 }
 
 /** What the app could not do for the page, said above its field until something else is. */
@@ -230,8 +260,18 @@ export type PageItem =
  * shows only its work line. The one card shown is the open one; a failure shows only while it is
  * the last thing that happened (the red goes as soon as anything new happens).
  */
+/**
+ * The conversation as the page draws it: a list of TURN GROUPS in the order they were first drawn
+ * (Peter, 2026-12-04: the Working row jumped above and below his message as its state changed).
+ * A group is [what opened it] [what happened in it] [its one work row]; an open card waits under
+ * its work row. A message of the user's (an answer, a coordinator's message) written while a turn
+ * runs joins that turn only when it was steered into it (⌥⏎); otherwise it opens the next group,
+ * after the running one, whose work row shows from then on and the turn that takes it up keeps.
+ * Live state changes a row (working, its text), never where it is. Every row's id stays the same
+ * for its life: a group's work row is `<group>-work`, a bubble the page sent keeps its `cid`.
+ * A quiet turn leaves nothing; a turn nothing began (a wake) shows its row only once it posted.
+ */
 export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageItem[] {
-  const items: PageItem[] = [];
   const edits = new Map<string, RecordEntry>();
   const answered = new Map<string, RecordEntry>();
   for (const entry of entries) {
@@ -242,121 +282,117 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   // What each permission card asked, as a trace says it ("Read File" of "May it: Read File?").
   const permissionOf = new Map(entries.filter((entry) => entry.kind === "card" && entry.ask === "permission" && entry.card)
     .map((entry) => [entry.card!, shortAsk((entry.text ?? "").replace(/^May it: /, "").replace(/\?$/, ""))]));
-  const work = new Map<string, Extract<PageItem, { kind: "work" }>>();
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
-  let lastEvent: PageItem | undefined;
-  // Whether the page shows what the next turn answers (the user's words, a coordinator's message):
-  // a turn nothing on the page began (a wake: a thread's news, a reminder) shows no Working line,
-  // and stays without one unless it posts (Peter, 2026-12-04: a row came and went on every quiet
-  // wake of the coordinator).
-  let asked = false;
+
+  type Work = Extract<PageItem, { kind: "work" }>;
+  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; failed?: boolean }
+  const groups: Group[] = [];
+  let running: Group | undefined;
+  let pending: Group | undefined;
+  const open = (id: string): Group => { const group: Group = { id: `g-${id}`, openers: [], content: [], cards: [] }; groups.push(group); return group; };
+  const current = () => running ?? pending ?? groups.at(-1) ?? open("start");
+  let lastResolve: PageItem | undefined;
+
   for (const entry of entries) {
-    if ((entry.kind === "message") || (entry.kind === "answer" && entry.text)) asked = true;
+    const said = (item: PageItem) => {
+      // Into the turn under way only when steered there; else it opens (or joins) the next group.
+      if (running && entry.steer) running.content.push(item);
+      else (pending ??= open(entry.cid ?? entry.id)).openers.push(item);
+    };
     switch (entry.kind) {
       case "message":
-        // An agent's words (it made the project with this goal) are never shown as the user's.
-        // Another agent's words to it (its coordinator's, or the goal of the agent that made the
-        // project) fold to one quiet row the user opens to debug (Peter, 2026-12-04).
-        if (entry.from && entry.from !== "user") items.push({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "" });
-        else items.push({ kind: "you", id: entry.id, at: entry.at, text: entry.text ?? "" });
+        // Another agent's words (its coordinator's, or the goal of the agent that made the project)
+        // fold to one quiet row the user opens to debug; never the user's bubble.
+        if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "" });
+        else said({ kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text ?? "" });
         break;
       case "answer":
-        if (entry.text) items.push({ kind: "you", id: entry.id, at: entry.at, text: entry.text, answers: cardText.get(entry.card ?? "") });
-        // A permission the user answered stays as one quiet line where its card was: what they
-        // allowed is on record, and what came after hardly moves.
-        else if (entry.choice && permissionOf.has(entry.card ?? "")) {
-          items.push({ kind: "event", id: entry.id, at: entry.at, text: `${entry.choice}: ${permissionOf.get(entry.card ?? "")}` });
+        if (entry.text) {
+          // An answer to an open question goes on the turn that asked it.
+          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text, answers: cardText.get(entry.card ?? "") };
+          if (running) running.content.push(item); else said(item);
+        } else if (entry.choice && permissionOf.has(entry.card ?? "")) {
+          // A permission the user answered stays as one quiet line where its card was.
+          current().content.push({ kind: "event", id: entry.id, at: entry.at, text: `${entry.choice}: ${permissionOf.get(entry.card ?? "")}` });
         }
         break;
       case "post": {
         const edit = edits.get(entry.id);
-        items.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}) });
+        current().content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}) });
         break;
       }
-      case "turn": {
-        const key = entry.run ?? "";
+      case "turn":
         if (entry.phase === "start") {
-          // A turn that never said it ended (it hung, or its subagent went without a word) is
-          // over once a later turn starts, of the same subagent or another: one works at a time.
-          for (const [other, open] of work) {
-            open.working = false;
-            work.delete(other);
-          }
-          const line = { kind: "work" as const, id: entry.id, run: entry.run, startedAt: entry.at, working: true, ...(asked ? {} : { woken: true }) };
-          asked = false;
-          work.set(key, line);
-          items.push(line);
+          // A turn that never said it ended (it hung, its subagent went without a word) is over
+          // once a later one starts: one works at a time.
+          if (running?.work) running.work.working = false;
+          const group = pending ?? open(entry.id);
+          pending = undefined;
+          // The group's row: the one its opener showed already, taken over in place.
+          group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: group.work?.startedAt ?? entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
+          group.run = entry.run;
+          running = group;
         } else {
-          const line = work.get(key);
-          work.delete(key);
-          if (line) {
-            line.working = false;
-            line.endedAt = entry.at;
+          const group = running && (running.run ?? "") === (entry.run ?? "") ? running : undefined;
+          if (group?.work) {
+            group.work.working = false;
+            group.work.endedAt = entry.at;
             // A quiet turn leaves no trace at all, nor a wake's that posted nothing.
-            const posted = items.slice(items.indexOf(line) + 1).some((item) => item.kind === "post");
-            if (entry.outcome === "quiet" || (line.woken && !posted && entry.outcome === "ok")) items.splice(items.indexOf(line), 1);
+            const posted = group.content.some((item) => item.kind === "post");
+            if (entry.outcome === "quiet" || (group.work.woken && !posted && entry.outcome === "ok")) group.work = undefined;
           }
+          if (group) running = undefined;
+          const into = group ?? pending ?? current();
+          // A start that failed belongs to the message that was to start it.
+          if (!group && pending) pending.failed = true;
           // A turn someone stopped says so in a quiet line, not as a failure.
-          if (entry.outcome === "stopped") items.push({ kind: "event", id: entry.id, at: entry.at, text: "Stopped" });
+          if (entry.outcome === "stopped") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: "Stopped" });
           if (entry.outcome === "interrupted" || entry.outcome === "failed") {
-            items.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.why ? { why: entry.why } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(line ? { ms: Date.parse(entry.at) - Date.parse(line.startedAt) } : {}) });
+            into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.why ? { why: entry.why } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
           }
         }
         break;
-      }
       case "resolved":
       case "reopened":
-        lastEvent = { kind: "event", id: entry.id, at: entry.at, text: entry.kind === "resolved" ? "Resolved" : "Reopened" };
-        items.push(lastEvent);
+        lastResolve = { kind: "event", id: entry.id, at: entry.at, text: entry.kind === "resolved" ? "Resolved" : "Reopened" };
+        current().content.push(lastResolve);
         break;
       case "card":
-        if (!answered.has(entry.card ?? "")) items.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
+        if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
         break;
       default:
         break;
     }
   }
+  // A message no turn has started on yet shows its group's row at once, working from when it was
+  // sent, unless another turn runs (it waits its turn) or its start failed.
+  if (pending && !running && !pending.failed && !pending.work) {
+    pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: pending.openers[0]?.at ?? new Date().toISOString(), working: true };
+  }
+  // A turn whose subagent has ended is not under way, whether or not its end was written.
+  for (const group of groups) {
+    if (group.work?.working && group.work.run && runs.find((run) => run.id === group.work!.run)?.endedAt) group.work.working = false;
+  }
+  const items: PageItem[] = [];
+  for (const group of groups) {
+    items.push(...group.openers, ...group.content);
+    // A wake's turn shows its row only once it has something to show (the title's mark says it works).
+    if (group.work && !(group.work.woken && !group.content.some((item) => item.kind === "post"))) items.push(group.work);
+    items.push(...group.cards);
+  }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
-  if (lastEvent?.kind === "event" && lastEvent.text === "Resolved") items.splice(items.indexOf(lastEvent), 1);
+  if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
   // At most one orange card: the latest open one.
   const cards = items.filter((item) => item.kind === "card");
   for (const card of cards.slice(0, -1)) items.splice(items.indexOf(card), 1);
   // A failure shows while nothing came after it.
-  const failures = items.filter((item) => item.kind === "failure");
-  for (const failure of failures) {
+  for (const failure of items.filter((item) => item.kind === "failure")) {
     if (items.indexOf(failure) !== items.length - 1) items.splice(items.indexOf(failure), 1);
-  }
-  // The user's last message no turn has started on yet: its work line shows at once, working
-  // from when it was sent, and the turn's own line takes its place when it starts.
-  // The user's or its coordinator's: either starts the thread's work.
-  const lastMessage = [...entries].reverse().find((entry) => entry.kind === "message");
-  const lastStart = [...entries].reverse().find((entry) => entry.kind === "turn" && entry.phase === "start");
-  if (lastMessage && (!lastStart || Date.parse(lastStart.at) < Date.parse(lastMessage.at)) && ![...work.values()].some((line) => line.working)
-    && !entries.some((entry) => entry.kind === "turn" && entry.phase === "end" && Date.parse(entry.at) > Date.parse(lastMessage.at))) {
-    items.push({ kind: "work", id: `waiting-${lastMessage.id}`, startedAt: lastMessage.at, working: true });
-  }
-  // A turn whose subagent has ended is not under way, whether or not its end was written.
-  for (const open of work.values()) {
-    const run = runs.find((entry) => entry.id === open.run);
-    if (run?.endedAt) open.working = false;
-  }
-  // The turn under way is last, under what its agent has posted in it, by the field (Peter,
-  // 2026-12-04), as the ACP view's Working is; only the open card waits below it.
-  const working = items.filter((item) => item.kind === "work" && item.working);
-  if (working.length) {
-    for (const line of working) items.splice(items.indexOf(line), 1);
-    // A wake's turn shows nothing while it works (the title's mark says it works): a row only
-    // once it has something to show.
-    for (const line of [...working]) if (line.kind === "work" && line.woken && !items.some((item) => item.kind === "post" && Date.parse(item.at) >= Date.parse(line.startedAt))) working.splice(working.indexOf(line), 1);
-    let at = items.length;
-    while (at > 0 && items[at - 1].kind === "card") at -= 1;
-    items.splice(at, 0, ...working);
   }
   // The notice that stands about a subagent, last: what keeps the work from going on.
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
   const notice = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));
   if (notice) items.push({ kind: "notice", id: notice.id, at: notice.at, reason: notice.reason ?? "silent", text: notice.text ?? "", ...(notice.since ? { since: notice.since } : {}), ...(agentOf(notice.run) ? { agent: agentOf(notice.run) } : {}), ...(notice.run ? { run: notice.run } : {}) });
-  // A work line whose turn ended without anything shown after it stays: it says the turn happened.
   return items;
 }
 

@@ -154,7 +154,7 @@ function userSummary(text) {
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
-export function deliverToRecord(program, task, text, { via = "app", from = "user", who, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
+export function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -175,8 +175,11 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   }
   const question = card && card.ask !== "permission" ? card : undefined;
   const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
-  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text });
-  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}) });
+  // The page's own id for what it sent (its bubble's), and whether it goes into the turn under way:
+  // the page draws the recorded entry where and as it drew the sent one.
+  const mark = { ...(cid ? { cid } : {}), ...(steer && from === "user" ? { steer: true } : {}) };
+  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark });
+  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark });
   let running = runningSubagent(program, task);
   let started;
   let resumed;
@@ -234,6 +237,8 @@ export async function runRecordSend(args) {
   const program = flag("program");
   const from = flag("from");
   const card = flag("card");
+  // The page's id for this send (its bubble's), kept on the entry it records.
+  const cid = flag("cid");
   const json = words.includes("--json") ? (words.splice(words.indexOf("--json"), 1), true) : false;
   // ⌥⏎: into the running turn where the subagent's host can steer it.
   const steer = words.includes("--steer");
@@ -256,7 +261,7 @@ export async function runRecordSend(args) {
   if (!text) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\"");
   const result = card
     ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
-    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer });
+    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, ...(cid ? { cid } : {}) });
   void json;
   return { id: requestID("cli"), ok: true, result };
 }

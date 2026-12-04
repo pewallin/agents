@@ -9,7 +9,7 @@ import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
 import { Usage } from "./usage-ring";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -652,8 +652,9 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     if (!value) return;
     useRecordNotice.setState({ text: null });
     // Shown at once as the user's bubble, working; the record's own message takes its place.
-    usePendingSends.setState((state) => ({ sends: [...state.sends, { id: `pending-${Date.now()}`, text: value, at: new Date().toISOString(), task: data.task }] }));
-    act({ action: "send", task: data.task, text: value, ...(steer ? { steer: true } : {}) });
+    const cid = sendID();
+    usePendingSends.setState((state) => ({ sends: [...state.sends, { id: cid, text: value, at: new Date().toISOString(), task: data.task, ...(steer ? { steer: true } : {}) }] }));
+    act({ action: "send", task: data.task, text: value, cid, ...(steer ? { steer: true } : {}) });
     setText("");
   };
   const settings = data.settings;
@@ -771,13 +772,8 @@ export function RecordApp({ threads }: { threads?: number }) {
   }, [data, sends]);
   const items = useMemo(() => {
     if (!data) return [];
-    const drawn = pageItems(data.entries, data.runs);
-    const mine = settledSends(sends.filter((send) => send.task === data.task), data.entries);
-    if (!mine.length) return drawn;
-    const shown: PageItem[] = mine.map((send) => ({ kind: "you", id: send.id, at: send.at, text: send.text }));
-    // Working from the moment it was sent, unless a turn already shows it working.
-    if (!drawn.some((item) => item.kind === "work" && item.working)) shown.push({ kind: "work", id: `${mine[0].id}-work`, startedAt: mine[0].at, working: true });
-    return [...drawn, ...shown];
+    // What it sent and the record has not yet, where the record will draw it (withPendingSends).
+    return withPendingSends(pageItems(data.entries, data.runs), settledSends(sends.filter((send) => send.task === data.task), data.entries));
   }, [data, sends]);
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
   useEffect(() => {
