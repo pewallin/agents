@@ -242,13 +242,26 @@ function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; d
   );
 }
 
+/** Whether the page follows its end as things arrive: on until the user scrolls up by any amount
+ *  (a wheel, a key, a drag), on again once they are back at the very end. One flag for every part
+ *  that grows the page (rows, a post coming in, the agent's text under Working), so nothing pulls
+ *  the page back down while the user scrolls away from the bottom (Peter, 2026-12-04: it
+ *  stuttered when he scrolled up from the end while an agent wrote). */
+export const pageFollow = { atEnd: true };
+
+/** Keeps the page at its end after this render when it follows it. */
+export function followEnd(): void {
+  if (!pageFollow.atEnd) return;
+  const scroll = document.querySelector<HTMLElement>(".record-page .scroll");
+  if (scroll) scroll.scrollTop = scroll.scrollHeight;
+}
+
 /** A post that arrives while the page is open comes in word by word with the ACP view's fade, in
  *  under a second, as if written then (Peter, 2026-12-04: posts are authored, and arrive whole; a
  *  block flying in felt jumpy). A page the user reads at its end stays there as it grows. */
 function RevealedPost({ text }: { text: string }) {
   const words = useMemo(() => text.split(/(?<=\s)/), [text]);
   const [shown, setShown] = useState(0);
-  const height = useRef(0);
   useEffect(() => {
     if (shown >= words.length) return;
     // At most about 0.8 s whatever its length, and never slower than 25 ms a word.
@@ -256,12 +269,7 @@ function RevealedPost({ text }: { text: string }) {
     const timer = setTimeout(() => setShown((count) => Math.min(words.length, count + step)), 25);
     return () => clearTimeout(timer);
   }, [shown, words.length]);
-  useLayoutEffect(() => {
-    const scroll = document.querySelector<HTMLElement>(".record-page .scroll");
-    if (!scroll) return;
-    if (height.current && height.current - scroll.scrollTop - scroll.clientHeight < 48) scroll.scrollTop = scroll.scrollHeight;
-    height.current = scroll.scrollHeight;
-  });
+  useLayoutEffect(followEnd);
   const writing = shown < words.length;
   // Straight in the post, as a whole post's text is (its paragraphs are spaced by `.say > div`).
   return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={writing ? words.slice(0, shown).join("") : text} streaming={writing} fade={writing} /></Suspense>;
@@ -797,7 +805,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   // A conversation's scroll: at the newest when it opens, and kept there as things arrive while the
   // user is there; where they scrolled to, it stays. What arrives after the page opened eases in.
   const scrollRef = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
+  const atEnd = pageFollow;
   const seen = useRef<Set<string> | null>(null);
   const arrived = useMemo(() => {
     const fresh = new Set<string>();
@@ -805,14 +813,22 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (items.length) seen.current = new Set([...(seen.current ?? []), ...items.map((item) => item.id)]);
     return fresh;
   }, [items]);
+  // Following stops the moment the user moves up (not after some distance, which let growth pull
+  // the page back while they scrolled), and starts again at the very end.
+  const lastTop = useRef(0);
   const onScroll = () => {
     const scroll = scrollRef.current;
-    if (scroll) atEnd.current = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48;
+    if (!scroll) return;
+    const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+    if (scroll.scrollTop < lastTop.current - 1 && distance > 2) atEnd.atEnd = false;
+    else if (distance <= 2) atEnd.atEnd = true;
+    lastTop.current = scroll.scrollTop;
   };
-  useLayoutEffect(() => {
-    const scroll = scrollRef.current;
-    if (scroll && atEnd.current) scroll.scrollTop = scroll.scrollHeight;
-  }, [items, data?.steps]);
+  const onUserScroll = (event: React.WheelEvent | React.KeyboardEvent | React.TouchEvent) => {
+    if ("deltaY" in event && event.deltaY < 0) atEnd.atEnd = false;
+    if ("key" in event && ["ArrowUp", "PageUp", "Home"].includes(event.key)) atEnd.atEnd = false;
+  };
+  useLayoutEffect(followEnd, [items, data?.steps]);
   // The field and the steps above it take the room they need at the bottom: the conversation
   // ends above them, never under them (Peter, 2026-12-03), as the ACP view measures its dock.
   const mainRef = useRef<HTMLDivElement>(null);
@@ -823,8 +839,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!main || !dock) return;
     const apply = () => {
       main.style.setProperty("--dock-space", `${Math.round(dock.getBoundingClientRect().height + 18)}px`);
-      const scroll = scrollRef.current;
-      if (scroll && atEnd.current) scroll.scrollTop = scroll.scrollHeight;
+      followEnd();
     };
     apply();
     const observer = new ResizeObserver(apply);
@@ -837,7 +852,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main" ref={mainRef}>
         <TopLine data={data} threads={threads} />
-        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll}><div className="col">
+        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {items.map((item) => (
             <div key={item.id} className={`record-item${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} /></div>

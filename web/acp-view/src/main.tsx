@@ -10,7 +10,7 @@ import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type Comp
 import { useAppDictation, withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
-import { act as recordAct, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
+import { act as recordAct, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
@@ -3559,15 +3559,10 @@ function LivePanel() {
 function LiveSaid() {
   const { turn } = useLiveTurn();
   const said = turn && turn.endedAt === undefined ? turnSaid(turn) : undefined;
-  // As it writes, a page the user reads at its end stays at its end.
+  // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
+  // they scroll away from it).
   const ref = useRef<HTMLDivElement>(null);
-  const height = useRef(0);
-  useLayoutEffect(() => {
-    const scroll = ref.current?.closest<HTMLElement>(".scroll") ?? document.querySelector<HTMLElement>(".record-page .scroll");
-    if (!scroll) return;
-    if (height.current && height.current - scroll.scrollTop - scroll.clientHeight < 48) scroll.scrollTop = scroll.scrollHeight;
-    height.current = scroll.scrollHeight;
-  });
+  useLayoutEffect(followEnd);
   if (!said) return null;
   return (
     <div className="say record-post live-said" ref={ref}>
