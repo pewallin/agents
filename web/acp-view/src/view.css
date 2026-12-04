@@ -1050,7 +1050,6 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .pop.settings-card .it select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .settings-note { font-size: calc(var(--fs) - 2.5px); color: var(--faint); padding: 6px 9px 3px; white-space: normal; }
 /* The workers' chip keeps its word in a narrow field: "Kiro" alone would read as the coordinator's. */
-.box .row > .opt.workers { flex: none; }
 @container field (max-width: 600px) {
   .record-page .box .row .opt.workers .lb, .record-page .box .row .opt.workers .v { display: inline; }
   .record-page .box .row .opt.workers { padding: 2px 7px; }
@@ -1072,3 +1071,13 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .resolved-bar .pbtn { flex: none; height: 26px; }
 .subagents-earlier { align-self: flex-start; margin: 8px 10px 0; }
 .context-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); margin-right: 6px; vertical-align: middle; }
+/* A project page's settings chips (record-view.tsx useRowFold): never cut short. A chip the field
+   has no room for goes under ⋯, measured where it stands but out of the layout, so the row changes
+   only at the width where a whole chip no longer fits. */
+.record-page .box .row .settings-chips { position: relative; display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; }
+.record-page .box .row .settings-chips .opt { flex: none; min-width: auto; }
+.record-page .box .row .settings-chips .more { flex: none; }
+.record-page .box .row .folded-chip { position: absolute; right: 0; top: 0; visibility: hidden; pointer-events: none; }
+@container field (max-width: 520px) {
+  .record-page .box .row .queued-hint { display: none; }
+}

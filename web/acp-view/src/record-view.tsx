@@ -382,35 +382,45 @@ function choose(data: RecordPageData, target: Target, change: { agent?: string; 
   act({ action: "settings", target, ...(target === "thread" ? { task: data.task } : {}), ...change });
 }
 
+/** Where a chip of the row stands in a narrow field (useRowFold): measured always, laid out only
+ *  when it fits; one that does not is under the row's ⋯ card, never cut short. */
+interface Slot { ref: (element: HTMLElement | null) => void; folded: boolean }
+type SlotOf = (key: string) => Slot | undefined;
+
 /** One setting as a chip with a standard menu: its label, its value, and a hidden select. */
-function Chip({ label, value, title, model, allow, on, children, onChange, current }: {
-  label?: string; value: string; title: string; model?: boolean; allow?: boolean; on?: boolean; inherit?: boolean; current: string; children: ReactNode; onChange: (value: string) => void;
+function Chip({ label, value, title, model, allow, on, slot, children, onChange, current }: {
+  label?: string; value: string; title: string; model?: boolean; allow?: boolean; on?: boolean; inherit?: boolean; slot?: Slot; current: string; children: ReactNode; onChange: (value: string) => void;
 }) {
   return (
-    <label className={`opt${model ? " model" : ""}${allow ? " allow" : ""}${on ? " on" : ""}`} title={title}>
+    <label ref={slot?.ref} className={`opt${model ? " model" : ""}${allow ? " allow" : ""}${on ? " on" : ""}${slot?.folded ? " folded-chip" : ""}`} title={title} aria-hidden={slot?.folded || undefined}>
       {label && <span className="lb">{label}</span>} <span className="v">{value}</span> <Down />
-      <select value={current} aria-label={label ?? "Agent"} onChange={(event) => onChange(event.target.value)}>{children}</select>
+      <select value={current} aria-label={label ?? "Agent"} tabIndex={slot?.folded ? -1 : undefined} onChange={(event) => onChange(event.target.value)}>{children}</select>
     </label>
   );
 }
 
-/** The model and effort of one agent setting, as chips or as rows of the settings card. */
-function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting: AgentSetting, target: Target, Row: typeof Chip, inherit = false) {
+/** A setting the agent does not offer, dimmed, with why on hover: a chip, or a row of the card. */
+function Off({ label, why, value, card, slot }: { label: string; why: string; value: string; card: boolean; slot?: Slot }) {
+  return card
+    ? <div className="it off" title={why} aria-disabled="true"><span>{label}</span><span className="mv">{value}</span></div>
+    : <span ref={slot?.ref} className={`opt off${slot?.folded ? " folded-chip" : ""}`} title={why} aria-disabled="true" aria-hidden={slot?.folded || undefined}><span className="v">{label}</span></span>;
+}
+
+/** The model, effort and approvals of one agent setting, as chips or as rows of the settings card. */
+function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting: AgentSetting, target: Target, Row: typeof Chip, inherit = false, slotOf: SlotOf = () => undefined) {
   const offered = settings.choices[agentKey(setting.agent)] ?? {};
   const card = Row === CardRow;
   return (
     <>
       {setting.takes.model && (
-        <Row label="Model" model inherit={inherit} value={choiceName(offered.model, setting.model)} current={setting.model ?? "default"}
+        <Row label="Model" model inherit={inherit} slot={slotOf("model")} value={choiceName(offered.model, setting.model)} current={setting.model ?? "default"}
           title={`Model: ${choiceName(offered.model, setting.model)}`} onChange={(value) => choose(data, target, { model: value })}>
           {settingChoices(offered.model, setting.model).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
         </Row>
       )}
-      {!setting.takes.effort && setting.effortWhy && (card
-        ? <div className="it off" title={setting.effortWhy} aria-disabled="true"><span>Effort</span><span className="mv">Not offered</span></div>
-        : <span className="opt off" title={setting.effortWhy} aria-disabled="true"><span className="v">Effort</span></span>)}
+      {!setting.takes.effort && setting.effortWhy && <Off label="Effort" why={setting.effortWhy} value="Not offered" card={card} slot={slotOf("effort")} />}
       {setting.takes.effort && (
-        <Row label="Effort" inherit={inherit} value={choiceName(offered.effort, setting.effort)} current={setting.effort ?? "default"}
+        <Row label="Effort" inherit={inherit} slot={slotOf("effort")} value={choiceName(offered.effort, setting.effort)} current={setting.effort ?? "default"}
           title={`Effort: ${choiceName(offered.effort, setting.effort)}`} onChange={(value) => choose(data, target, { effort: value })}>
           {settingChoices(offered.effort, setting.effort).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
         </Row>
@@ -421,15 +431,13 @@ function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting:
         // The level that asks about nothing is marked, as the ACP view marks Allow all.
         const loosest = levels.length > 1 && value === levels[levels.length - 1].value;
         return (
-          <Row label="Approvals" inherit={inherit} allow on={loosest} value={name} current={value}
+          <Row label="Approvals" inherit={inherit} allow on={loosest} slot={slotOf("approvals")} value={name} current={value}
             title={`Approvals: ${name}`} onChange={(next) => choose(data, target, { approvals: next })}>
             {levels.map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
           </Row>
         );
       })()}
-      {!setting.approvals && setting.approvalsWhy && (card
-        ? <div className="it off" title={setting.approvalsWhy} aria-disabled="true"><span>Approvals</span><span className="mv">None</span></div>
-        : <span className="opt off" title={setting.approvalsWhy} aria-disabled="true"><span className="v">Approvals</span></span>)}
+      {!setting.approvals && setting.approvalsWhy && <Off label="Approvals" why={setting.approvalsWhy} value="None" card={card} slot={slotOf("approvals")} />}
     </>
   );
 }
@@ -445,9 +453,75 @@ function CardRow({ label, value, title, current, inherit, children, onChange }: 
   );
 }
 
-/** The project's settings as a card above the field (coordinator's page): the coordinator's agent,
- *  model and effort, and the workers', which start as the coordinator's. */
-function SettingsCard({ data, settings }: { data: RecordPageData; settings: RecordSettings }) {
+/** The order a narrow row keeps its chips in: the agent longest, then approvals (what it may do
+ *  without asking), the model, and the effort first to go under ⋯. */
+const KEEP = ["agent", "approvals", "model", "effort"];
+const GAP = 4;
+
+/** Which chips of the row fit the field, measured (chips are never cut short): all, with the
+ *  coordinator's Workers chip whole; else as many as fit in KEEP's order beside ⋯, the rest under
+ *  it. Chips that do not fit stay measurable, out of the layout. */
+function useRowFold(keys: string[], hasWorkers: boolean) {
+  const elements = useRef(new Map<string, HTMLElement>());
+  const box = useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = useState<{ chips: string[]; compact: boolean }>({ chips: [], compact: false });
+  const refs = useRef(new Map<string, (element: HTMLElement | null) => void>());
+  const refOf = (key: string) => {
+    let ref = refs.current.get(key);
+    if (!ref) {
+      ref = (element) => { if (element) elements.current.set(key, element); else elements.current.delete(key); };
+      refs.current.set(key, ref);
+    }
+    return ref;
+  };
+  const keysKey = keys.join(" ");
+  useLayoutEffect(() => {
+    const container = box.current;
+    const row = container?.parentElement;
+    if (!container || !row) return;
+    const measure = () => {
+      // The row's room for the chips: its width less what always stands at its end (the mic,
+      // Send or Stop), never less for a hint that comes and goes while typing.
+      let fixed = 0;
+      let count = 0;
+      for (const child of Array.from(row.children) as HTMLElement[]) {
+        if (child === container || child.classList.contains("sp") || child.classList.contains("queued-hint")) continue;
+        fixed += child.offsetWidth;
+        count += 1;
+      }
+      const room = row.clientWidth - fixed - count * GAP - GAP;
+      const width = (key: string) => elements.current.get(key)?.offsetWidth ?? 0;
+      const present = KEEP.filter((key) => keys.includes(key) && elements.current.has(key));
+      const all = present.reduce((sum, key) => sum + width(key) + GAP, 0);
+      const workers = hasWorkers ? width("workers") + GAP : 0;
+      let next: { chips: string[]; compact: boolean };
+      if (all + workers <= room) next = { chips: [], compact: false };
+      else {
+        let used = width("more") + GAP;
+        const kept: string[] = [];
+        for (const key of present) {
+          if (kept.length !== present.indexOf(key) || used + width(key) + GAP > room) break;
+          used += width(key) + GAP;
+          kept.push(key);
+        }
+        next = { chips: present.filter((key) => !kept.includes(key)), compact: true };
+      }
+      setFolded((have) => have.compact === next.compact && have.chips.join() === next.chips.join() ? have : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    for (const element of elements.current.values()) observer.observe(element);
+    return () => observer.disconnect();
+  }, [keysKey, hasWorkers]);
+  const slotOf: SlotOf = (key) => ({ ref: refOf(key), folded: folded.chips.includes(key) });
+  return { box, slotOf, compact: folded.compact, refOf };
+}
+
+/** The row's settings card: on the coordinator's page the project's (the coordinator's and the
+ *  workers'), opened from the Workers chip, or from ⋯ once the row is too narrow for it; on a
+ *  thread's page this thread's, from ⋯ only when a chip does not fit. Both buttons are measured. */
+function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData; settings: RecordSettings; compact: boolean; refOf: (key: string) => (element: HTMLElement | null) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -459,19 +533,41 @@ function SettingsCard({ data, settings }: { data: RecordPageData; settings: Reco
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
   }, [open]);
   const workers = settings.workers;
+  const thread = Boolean(data.task);
   // Workers that follow run as the coordinator: their row says what that is, dimmed.
   const workersTitle = agentTitle(data.agents, workers);
+  const title = agentTitle(data.agents, settings);
+  const follows = thread && settings.follows !== false;
+  const target: Target = thread ? "thread" : "coordinator";
   return (
     <div className="more" ref={box}>
-      <button className={`opt level workers${open ? " open" : ""}`} type="button" aria-expanded={open}
-        title={`Workers: ${workersTitle}${workers.follows ? ", as the coordinator" : ""}. Threads start with this unless their own page says otherwise.`}
+      {!thread && (
+        <button ref={refOf("workers")} className={`opt level workers${open && !compact ? " open" : ""}${compact ? " folded-chip" : ""}`} type="button" aria-expanded={open}
+          aria-hidden={compact || undefined} tabIndex={compact ? -1 : undefined}
+          title={`Workers: ${workersTitle}${workers.follows ? ", as the coordinator" : ""}. Threads start with this unless their own page says otherwise.`}
+          onClick={() => setOpen((value) => !value)}>
+          <span className="lb">Workers</span> <span className={`v${workers.follows ? " inherit" : ""}`}>{workersTitle}</span> <Down />
+        </button>
+      )}
+      <button ref={refOf("more")} className={`opt level${open && compact ? " open" : ""}${compact ? "" : " folded-chip"}`} type="button"
+        aria-label={thread ? "Thread settings" : "Project settings"} aria-expanded={open} aria-hidden={!compact || undefined} tabIndex={compact ? undefined : -1}
+        title={thread ? "This thread's agent, model, effort and approvals" : "The coordinator's and the workers' agent, model, effort and approvals"}
         onClick={() => setOpen((value) => !value)}>
-        <span className="lb">Workers</span> <span className={`v${workers.follows ? " inherit" : ""}`}>{workersTitle}</span> <Down />
+        <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="2.5" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="9.5" cy="6" r="1.1" fill="currentColor" /></svg>
       </button>
-      {open && (
+      {open && (thread ? (
+        <div className="pop more-pop settings-card" role="group" aria-label="Thread settings">
+          <CardRow value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)} title={follows ? `Agent: ${title}, as the workers` : `Agent: ${title}`}
+            onChange={(value) => choose(data, "thread", value === FOLLOW ? { follow: true } : { agent: value })}>
+            <option value={FOLLOW}>{`Workers' default (${workersTitle})`}</option>
+            {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
+          </CardRow>
+          {modelAndEffort(data, settings, settings, target, CardRow)}
+        </div>
+      ) : (
         <div className="pop more-pop settings-card" role="group" aria-label="Project settings">
           <div className="gh">Coordinator</div>
-          <CardRow value={agentTitle(data.agents, settings)} current={agentValue(data.agents, settings)} title="The coordinator's agent"
+          <CardRow value={title} current={agentValue(data.agents, settings)} title="The coordinator's agent"
             onChange={(value) => choose(data, "coordinator", { agent: value })}>
             {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
           </CardRow>
@@ -485,28 +581,32 @@ function SettingsCard({ data, settings }: { data: RecordPageData; settings: Reco
           {modelAndEffort(data, settings, workers, "workers", CardRow, workers.follows)}
           <div className="settings-note">A thread can differ on its own page.</div>
         </div>
-      )}
+      ))}
     </div>
   );
 }
 
-/** The agent, model and effort the page's record runs (Project Agent Settings): chips under the
- *  field, each a standard menu. A thread's agent menu starts with the workers' default. */
+/** The agent, model, effort and approvals the page's record runs (Project Agent Settings): chips
+ *  under the field, each a standard menu, in one row that folds what does not fit under ⋯. A
+ *  thread's agent menu starts with the workers' default. */
 function SettingsRow({ data, settings }: { data: RecordPageData; settings: RecordSettings }) {
   const target: Target = data.task ? "thread" : "coordinator";
   const title = agentTitle(data.agents, settings);
   const follows = Boolean(data.task) && settings.follows !== false;
+  const keys = ["agent", ...(settings.takes.model ? ["model"] : []), ...(settings.takes.effort || settings.effortWhy ? ["effort"] : []),
+    ...(settings.approvals || settings.approvalsWhy ? ["approvals"] : [])];
+  const { box, slotOf, compact, refOf } = useRowFold(keys, !data.task);
   return (
-    <>
-      <Chip value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)}
+    <div className="settings-chips" ref={box}>
+      <Chip value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)} slot={slotOf("agent")}
         title={follows ? `Agent: ${title}, as the workers` : `Agent: ${title}`}
         onChange={(value) => choose(data, target, value === FOLLOW ? { follow: true } : { agent: value })}>
         {data.task && <option value={FOLLOW}>{`Workers' default (${agentTitle(data.agents, settings.workers)})`}</option>}
         {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
       </Chip>
-      {modelAndEffort(data, settings, settings, target, Chip)}
-      {!data.task && <SettingsCard data={data} settings={settings} />}
-    </>
+      {modelAndEffort(data, settings, settings, target, Chip, false, slotOf)}
+      <SettingsCard data={data} settings={settings} compact={compact} refOf={refOf} />
+    </div>
   );
 }
 
