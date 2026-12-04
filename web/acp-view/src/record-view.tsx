@@ -235,14 +235,39 @@ function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; d
   );
 }
 
-function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: number }) {
+/** A post that arrives while the page is open comes in word by word with the ACP view's fade, in
+ *  under a second, as if written then (Peter, 2026-12-04: posts are authored, and arrive whole; a
+ *  block flying in felt jumpy). A page the user reads at its end stays there as it grows. */
+function RevealedPost({ text }: { text: string }) {
+  const words = useMemo(() => text.split(/(?<=\s)/), [text]);
+  const [shown, setShown] = useState(0);
+  const height = useRef(0);
+  useEffect(() => {
+    if (shown >= words.length) return;
+    // At most about 0.8 s whatever its length, and never slower than 25 ms a word.
+    const step = Math.max(1, Math.ceil(words.length / 32));
+    const timer = setTimeout(() => setShown((count) => Math.min(words.length, count + step)), 25);
+    return () => clearTimeout(timer);
+  }, [shown, words.length]);
+  useLayoutEffect(() => {
+    const scroll = document.querySelector<HTMLElement>(".record-page .scroll");
+    if (!scroll) return;
+    if (height.current && height.current - scroll.scrollTop - scroll.clientHeight < 48) scroll.scrollTop = scroll.scrollHeight;
+    height.current = scroll.scrollHeight;
+  });
+  const writing = shown < words.length;
+  // Straight in the post, as a whole post's text is (its paragraphs are spaced by `.say > div`).
+  return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={writing ? words.slice(0, shown).join("") : text} streaming={writing} fade={writing} /></Suspense>;
+}
+
+function Item({ item, data, now, fresh = false }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean }) {
   switch (item.kind) {
     case "you":
       return <div className="you" title={clock(item.at)}>{item.text}</div>;
     case "post":
       return (
         <div className="say record-post">
-          <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+          {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
           <PostFoot item={item} data={data} />
         </div>
       );
@@ -674,7 +699,7 @@ export function RecordApp({ threads }: { threads?: number }) {
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {items.map((item) => (
-            <div key={item.id} className={`record-item${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} /></div>
+            <div key={item.id} className={`record-item${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} /></div>
           ))}
         </div></div></div>
         <Field data={data} busy={busy} />
