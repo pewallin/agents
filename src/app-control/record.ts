@@ -39,7 +39,7 @@ interface EntryBase { id: string; at: string }
 
 export type RecordEntry = EntryBase & (
   | { kind: "message"; from: "user" | "agent"; who?: string; text: string; via?: string }
-  | { kind: "post"; run?: string; text: string; notify?: NotifyReason }
+  | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string }
   | { kind: "report"; run?: string; text: string; outputs?: string[] }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "answer"; card: string; text?: string; choice?: string }
@@ -214,27 +214,55 @@ export function recordState(entries: RecordEntry[]): RecordState {
   return "idle";
 }
 
-function firstSentence(text: string, limit = 160): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  const end = line.search(/[.!?](\s|$)/);
-  const sentence = end > 0 ? line.slice(0, end + 1) : line;
-  return sentence.length > limit ? `${sentence.slice(0, limit - 1)}…` : sentence;
+/** A text as one plain line: Markdown links left as their label, URLs, emphasis, code marks,
+ *  headings, quotes and list bullets dropped. A row shows it, never the Markdown. */
+export function plainLine(text: string): string {
+  return text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<https?:\/\/[^>\s]*>/g, "")
+    .replace(/\bhttps?:\/\/[^\s)]*[^\s).,;:!?]/g, "")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/(\*\*|__|`+)/g, "")
+    .replace(/(^|\s)[*_]([^*_\s][^*_]*?)[*_](?=\s|[.,;:!?)]|$)/g, "$1$2")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s+([.,;:!?)])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-/** A row's one line: the open question while it waits on the user, else the first sentence of the
- *  last post, else the brief's first line. */
-export function rowLine(entries: RecordEntry[], brief?: string): string | undefined {
+function firstSentence(text: string, limit = 120): string {
+  const line = plainLine(text);
+  const end = line.search(/[.!?](\s|$)/);
+  const sentence = end > 0 ? line.slice(0, end + 1) : line;
+  return sentence.length > limit ? `${sentence.slice(0, limit - 1).trimEnd()}…` : sentence;
+}
+
+/** The thread's latest status, as its agent gave it: a post's `status`, or a report's line (a
+ *  report is one short line that stands on its own). With when it was given. */
+export function latestStatus(entries: RecordEntry[]): { text: string; at: string } | undefined {
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    const text = entry.kind === "post" ? entry.status : entry.kind === "report" ? entry.text.split("\n")[0] : undefined;
+    const line = text ? plainLine(text) : "";
+    if (line) return { text: line.length > 120 ? `${line.slice(0, 119).trimEnd()}…` : line, at: entry.at };
+  }
+  return undefined;
+}
+
+/** A row's one line, where the thread stands now, as plain text: the open question while it waits
+ *  on the user; a notice about its subagent; else the status its agent last gave (`agent post
+ *  --status`, or a report); else the first sentence of its last post. Nothing for a thread that
+ *  has said nothing yet: its title says what it is for, its brief is not a status. */
+export function rowLine(entries: RecordEntry[]): string | undefined {
   const card = openCard(entries);
   if (card) return firstSentence(card.text);
   const notice = openNotice(entries);
   if (notice) return firstSentence(notice.text);
+  // A status stands until a post that gives none comes after it: that post is newer news.
+  const status = latestStatus(entries);
   const post = shownPosts(entries).at(-1);
-  if (post) return firstSentence(post.text);
-  // The brief's first line that says what the thread is for: never a heading or the role line a
-  // coordinator may start it with ("ROLE: worker …"), and its "Goal:" label left off.
-  const first = brief?.split("\n").map((line) => line.trim())
-    .find((line) => line && !line.startsWith("#") && !/^ROLE:/i.test(line) && !/^\*{0,2}(goal|context|done when|report)\*{0,2}:?\*{0,2}$/i.test(line));
-  return first ? firstSentence(first.replace(/^\*{0,2}goal\*{0,2}:\*{0,2}\s*/i, "")) : undefined;
+  if (status && !(post && !post.status && post.at > status.at)) return status.text;
+  return post ? firstSentence(post.text) : undefined;
 }
 
 /** Why the last turn failed, for the failure box and the row: the end's `why`. */

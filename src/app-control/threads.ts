@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { appendEntry, failure as recordFailure, openCard, readRecord, readSteps, recordDir, recordState, rowLine } from "./record.js";
+import { appendEntry, failure as recordFailure, openCard, readRecord, plainLine, readSteps, recordDir, recordState, rowLine } from "./record.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -467,7 +467,7 @@ export function threadEntry(program, row, record, status, transcriptOf, question
     resolvedAt: meta.resolved || undefined,
     createdAt: meta.createdAt,
     updatedAt: report?.updatedAt || meta.createdAt || folderTime(files.dir),
-    line: report?.line || undefined,
+    line: report?.line ? plainLine(report.line) || undefined : undefined,
     waitingOn,
     // How a resolved thread ended; a coordinator's proposal to close a done one; how many times
     // it was reported done; the reopen after its last done, with who and why.
@@ -522,13 +522,11 @@ export function withRecordState(entry, program, task, files = taskPaths(program,
     current: stepList.done < stepList.steps.length ? stepList.done : undefined,
     steps: stepList.steps.map((text, index) => ({ text: String(text), status: index < stepList.done ? "completed" : index === stepList.done ? "in_progress" : "pending" })),
   } : undefined;
-  let brief;
-  try { brief = fs.readFileSync(files.brief, "utf8").split(/^## Brief[ \t]*$/m)[1]?.split(/^## How to work here[ \t]*$/m)[0]; } catch { brief = undefined; }
   return {
     ...entry,
     record: true,
     state: state === "idle" ? "stopped" : state,
-    line: rowLine(entries, brief) ?? entry.line,
+    line: rowLine(entries) ?? entry.line,
     waitingOn: card ? { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card } : undefined,
     failure: failed ? { outcome: failed.outcome, why: failed.why, at: failed.at } : undefined,
     plan,

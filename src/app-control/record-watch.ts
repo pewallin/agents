@@ -167,7 +167,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       watched.lastID = entries.at(-1)?.id ?? watched.lastID;
       watched.size = now;
       const state = stateOf(dir, entries, name);
-      const line = name === "coordinator" ? undefined : rowLine(entries, briefOf(dir));
+      const line = name === "coordinator" ? undefined : rowLine(entries);
       if (first || state !== watched.state || line !== watched.line) {
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
         watched.state = state;
@@ -266,7 +266,7 @@ export async function runWatch(program: string, options: { entries?: boolean; on
 export function recordThreads(program: string): Array<{ task: string; title?: string; state: string; line?: string; at?: string }> {
   return records(program).filter((record) => record.name !== "coordinator").map(({ name, dir }) => {
     const entries = readRecord(dir);
-    const line = rowLine(entries, briefOf(dir));
+    const line = rowLine(entries);
     const title = titleOf(dir);
     const at = entries.at(-1)?.at;
     return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name), ...(line ? { line } : {}), ...(at ? { at } : {}) };

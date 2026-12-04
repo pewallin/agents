@@ -120,6 +120,7 @@ export const MCP_TOOLS = [
       type: "object",
       properties: {
         text: { type: "string", description: "What the user reads." },
+        status: { type: "string", description: "A thread's status after this post, a few plain words (no links), e.g. \"Waiting for your OK to deploy\" or \"PR open, CI running\". Its row in the app shows it under the title." },
         notify: { type: "string", enum: ["waiting", "done", "failed"] },
         as: MCP_AS,
       },
@@ -241,7 +242,7 @@ export function mcpArguments(name, input) {
   const text = value => (value === undefined || value === null ? undefined : String(value));
   switch (name) {
   case "post":
-    return { argv: ["agent", "post", text(args.text) || "", ...(args.notify !== undefined ? ["--notify", String(args.notify)] : [])] };
+    return { argv: ["agent", "post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : [])] };
   case "report": {
     const argv = ["agent", "report", text(args.status) || ""];
     const state = args.state || "progress";

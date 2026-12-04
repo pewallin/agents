@@ -332,7 +332,7 @@ export function parseCommand(argv) {
     if (params.file !== undefined) {
       try { text = fs.readFileSync(String(params.file), "utf8"); } catch { fail(2, "fileUnavailable", `Could not read ${params.file}.`); }
     }
-    if (!text.trim()) fail(64, "usage", "agent post needs what the user reads: agent post \"<text>\" [--notify waiting|done|failed], or --file <file>.");
+    if (!text.trim()) fail(64, "usage", "agent post needs what the user reads: agent post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed], or --file <file>.");
     return { kind: "agent-post", text, params };
   }
 

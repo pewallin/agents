@@ -13,7 +13,7 @@ export interface ThreadRow {
   task: string;
   title: string;
   mark: RowMark;
-  /** The open question while it waits on you; else what its agent last said; else its brief's first line. */
+  /** Where it stands now, in plain words: the open question while it waits on you, the step under way while it works, else the status its agent last gave. */
   line?: string;
   /** What its age counts from (ISO). */
   at?: string;

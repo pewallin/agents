@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendEntry, appendRun, failure, newRunID, openCard, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, shownPosts, updateRun, writeSteps } from "./record.js";
+import { appendEntry, appendRun, failure, newRunID, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, shownPosts, updateRun, writeSteps } from "./record.js";
 
 let program: string;
 beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "record-")); });
@@ -60,14 +60,24 @@ describe("a thread's record", () => {
     expect(state()).toBe("idle");
   });
 
-  it("names a row by its last post, else its brief", () => {
+  it("says where a thread stands in plain words: its status, else its last post", () => {
     const dir = recordDir(program, "a");
-    expect(rowLine(readRecord(dir), "# Goal\n\nBuild the parser")).toBe("Build the parser");
-    // A brief its coordinator began with the role line, or with a Goal label, still says what it is for.
-    expect(rowLine(readRecord(dir), "ROLE: worker for the coordinator.\n\nGoal: add the beads rule to AGENTS.md.")).toBe("add the beads rule to AGENTS.md.");
-    expect(rowLine(readRecord(dir), "**Goal**\nVerify the item creation architecture.")).toBe("Verify the item creation architecture.");
-    appendEntry(dir, { kind: "post", text: "Parsern är klar. PR:en är uppe." });
-    expect(rowLine(readRecord(dir), "# Goal")).toBe("Parsern är klar.");
+    // A thread that has said nothing has no line: its brief is not a status.
+    expect(rowLine(readRecord(dir))).toBeUndefined();
+    appendEntry(dir, { kind: "post", text: "Läget: [api #14](https://example.com/pull/14) är **mergad**, se https://example.com/x. Mer sen." });
+    expect(rowLine(readRecord(dir))).toBe("Läget: api #14 är mergad, se.");
+    appendEntry(dir, { kind: "post", text: "Parsern är klar. PR:en är uppe.", status: "PR uppe, CI kör" });
+    expect(rowLine(readRecord(dir))).toBe("PR uppe, CI kör");
+    // A report's line is a status too; the newest status stands.
+    appendEntry(dir, { kind: "report", text: "Väntar på ditt ja till deploy\n\nDetaljer här." });
+    expect(rowLine(readRecord(dir))).toBe("Väntar på ditt ja till deploy");
+    // A later post that gives no status is newer news than the status before it.
+    appendEntry(dir, { kind: "post", text: "Deployen är klar. Allt grönt.", at: new Date(Date.now() + 1000).toISOString() });
+    expect(rowLine(readRecord(dir))).toBe("Deployen är klar.");
+  });
+
+  it("strips Markdown and links to plain text", () => {
+    expect(plainLine("## Rubrik\n- [PI-758](https://x.atlassian.net/browse/PI-758) `code` _kursiv_ (https://x.y)")).toBe("Rubrik PI-758 code kursiv");
   });
 });
 
