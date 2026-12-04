@@ -571,7 +571,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // An agent that sends no usage of its own (Kiro): what its state says after the turn.
     try {
       const usage = options.sessionUsage?.(turn.sessionId);
-      if (usage?.contextTokens) noteUsage(turn.sessionId, usage.contextTokens, usage.contextMax);
+      if (usage?.contextTokens || usage?.spend !== undefined) noteUsage(turn.sessionId, usage.contextTokens ?? 0, usage.contextMax, usage.spend !== undefined ? { amount: usage.spend, currency: usage.spendUnit ?? "" } : undefined);
     } catch { /* the page's warning only */ }
     const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
@@ -591,12 +591,13 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  Peter 2026-12-03): the tool it runs, or that it thinks or writes, in <record>/now.json. The
    *  session's log has a tool only once it is done; this has it while it runs. */
   let nowStep: string | undefined;
-  /** How full a home subagent's context is, for its page's warning (the app's rule: past 150k
-   *  tokens every request costs more): <record>/usage.json. */
-  const noteUsage = (sessionId: string, tokens: number, size?: number) => {
+  /** How full a home subagent's context is, and what its session has cost, for its page's warning
+   *  (the app's rule: past 150k tokens every request costs more) and its field's gauge, as the
+   *  ACP view shows them: <record>/usage.json. */
+  const noteUsage = (sessionId: string, tokens: number, size?: number, cost?: { amount: number; currency: string }) => {
     const dir = ownRecord();
-    if (!dir || !homeRun || !(tokens > 0)) return;
-    writeFileSync(join(dir, "usage.json"), `${JSON.stringify({ run: runOf(sessionId), tokens, ...(size && size > 0 ? { size } : {}), at: new Date().toISOString() })}\n`);
+    if (!dir || !homeRun || (!(tokens > 0) && !cost)) return;
+    writeFileSync(join(dir, "usage.json"), `${JSON.stringify({ run: runOf(sessionId), tokens, ...(size && size > 0 ? { size } : {}), ...(cost ? { cost } : {}), at: new Date().toISOString() })}\n`);
   };
   const noteNow = (line: string) => {
     if (!homeRun) return;
@@ -605,7 +606,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!update) return;
     const kind = update.sessionUpdate;
     if (kind === "usage_update") {
-      if (typeof update.used === "number") noteUsage(typeof message?.params?.sessionId === "string" ? message.params.sessionId : "", update.used, typeof update.size === "number" ? update.size : undefined);
+      const cost = update.cost as { amount?: unknown; currency?: unknown } | null | undefined;
+      if (typeof update.used === "number") noteUsage(typeof message?.params?.sessionId === "string" ? message.params.sessionId : "", update.used, typeof update.size === "number" ? update.size : undefined,
+        cost && typeof cost.amount === "number" && typeof cost.currency === "string" ? { amount: cost.amount, currency: cost.currency } : undefined);
       return;
     }
     let step: string | undefined;

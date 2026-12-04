@@ -6,6 +6,7 @@
 // step list above the field. No tool calls, thoughts, model picker or context meter.
 import { create } from "zustand";
 import { PAGE_ENTRIES, definePageEntry } from "./bridge";
+import type { SessionUsage } from "./usage";
 
 export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "notice";
 
@@ -50,7 +51,7 @@ export interface RecordPageData {
   /** What its subagent does right now, as its host says (now.json): the work line's step. */
   now?: { step: string; run?: string; at?: string };
   /** How full its subagent's context is, as its host last saw it. */
-  usage?: { tokens: number; size?: number; run?: string; at?: string };
+  usage?: { tokens: number; size?: number; cost?: { amount: number; currency: string }; run?: string; at?: string };
   /** The page host beside the record stream (page-host.ts): the chips resolve and peek through it. */
   host?: { url: string; token: string; cwd: string };
   /** What its worker last reported (report.json), shown at the top of its page. */
@@ -471,6 +472,17 @@ export function failureText(item: Extract<PageItem, { kind: "failure" }>): strin
 /** The app's rule for a large context (InventoryContextPill.largeContextTokens): past it every
  *  request costs more, and the page offers to compact or start afresh; nothing happens by itself. */
 export const LARGE_CONTEXT_TOKENS = 150_000;
+
+/** The field's gauge and spend (the ACP view's ring): the newest run's usage as its agent last
+ *  gave it; nothing from an earlier run, or when the agent gave none, never a figure of another
+ *  session's. */
+export function pageUsage(data: Pick<RecordPageData, "usage" | "runs">): SessionUsage | undefined {
+  const usage = data.usage;
+  const newest = data.runs.reduce<RecordRun | undefined>((best, run) => (!best || run.startedAt > best.startedAt ? run : best), undefined);
+  if (!usage || !usage.run || !newest || usage.run !== newest.id) return undefined;
+  if (!(usage.tokens > 0) && !usage.cost) return undefined;
+  return { used: usage.tokens, size: usage.tokens > 0 && usage.size && usage.size > 0 ? usage.size : 0, ...(usage.cost ? { cost: usage.cost } : {}) };
+}
 
 /** The context warning a page shows over its field: the running subagent's context past the
  *  rule, "152k context"; nothing for an ended run or a small context. */

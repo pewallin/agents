@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pageUsage } from "./record-page";
 import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
@@ -238,5 +239,20 @@ describe("a page's context warning", () => {
     expect(contextWarning({ runs, usage: { tokens: 152_400, run: "r1" } })).toBe("152k context");
     expect(contextWarning({ runs, usage: { tokens: 90_000, run: "r1" } })).toBeUndefined();
     expect(contextWarning({ runs, usage: { tokens: 180_000, run: "r0" } })).toBeUndefined();
+  });
+});
+
+describe("a page's context gauge", () => {
+  const runs = [{ id: "r1", agent: "kiro", startedAt: "2026-12-04T10:00:00Z", endedAt: "2026-12-04T10:30:00Z" }, { id: "r0", agent: "kiro", startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T11:00:00Z" }];
+  it("shows the newest run's context and spend as the ACP view's ring has them", () => {
+    expect(pageUsage({ runs, usage: { tokens: 52_000, size: 200_000, cost: { amount: 3.2, currency: "credits" }, run: "r1" } }))
+      .toEqual({ used: 52_000, size: 200_000, cost: { amount: 3.2, currency: "credits" } });
+    // The spend alone, when the agent gives no context.
+    expect(pageUsage({ runs, usage: { tokens: 0, cost: { amount: 1, currency: "credits" }, run: "r1" } })).toEqual({ used: 0, size: 0, cost: { amount: 1, currency: "credits" } });
+  });
+  it("shows nothing from an earlier run, or when the agent gave nothing", () => {
+    expect(pageUsage({ runs, usage: { tokens: 52_000, size: 200_000, run: "r0" } })).toBeUndefined();
+    expect(pageUsage({ runs, usage: { tokens: 0, run: "r1" } })).toBeUndefined();
+    expect(pageUsage({ runs })).toBeUndefined();
   });
 });

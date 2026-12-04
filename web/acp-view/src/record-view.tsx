@@ -8,7 +8,8 @@ import { PlanMark, StateMark } from "./chips";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { Usage } from "./usage-ring";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -475,6 +476,9 @@ function useRowFold(keys: string[], hasWorkers: boolean) {
     return ref;
   };
   const keysKey = keys.join(" ");
+  const remeasure = useRef<() => void>(() => {});
+  // What stands beside the chips (the gauge, whose figures change, the mic) changes with any render.
+  useLayoutEffect(() => { remeasure.current(); });
   useLayoutEffect(() => {
     const container = box.current;
     const row = container?.parentElement;
@@ -509,8 +513,10 @@ function useRowFold(keys: string[], hasWorkers: boolean) {
       setFolded((have) => have.compact === next.compact && have.chips.join() === next.chips.join() ? have : next);
     };
     measure();
+    remeasure.current = measure;
     const observer = new ResizeObserver(measure);
     observer.observe(row);
+    for (const child of Array.from(row.children)) if (child !== container) observer.observe(child);
     for (const element of elements.current.values()) observer.observe(element);
     return () => observer.disconnect();
   }, [keysKey, hasWorkers]);
@@ -612,6 +618,7 @@ function SettingsRow({ data, settings }: { data: RecordPageData; settings: Recor
 
 function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const [text, setText] = useState("");
+  const usage = pageUsage(data);
   const ref = useRef<HTMLTextAreaElement>(null);
   // The field fits its text as the ACP view's does: up to 40% of the page, then it scrolls inside;
   // empty, it is one line again (Peter, 2026-12-04: it stayed one line).
@@ -700,6 +707,8 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
                 : <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="5" y="1.6" width="4" height="7" rx="2" fill={dictation.state === "recording" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" /><path d="M3 6.8a4 4 0 0 0 8 0M7 10.8v1.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
             </button>
           )}
+          {/* As in the ACP view: how full its context is, and its spend, beside Send. */}
+          {usage && <Usage usage={usage} />}
           {/* As in the ACP view: Stop while the agent works and nothing is typed, else Send. */}
           {busy && !text.trim()
             ? <button className="go stop" type="button" aria-label="Stop" title="Stop the turn"

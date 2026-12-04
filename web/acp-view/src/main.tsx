@@ -35,7 +35,7 @@ import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpe
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
-import { contextPercent, usageText, usageTitle, type SessionUsage } from "./usage";
+import { Usage } from "./usage-ring";
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
@@ -1291,27 +1291,6 @@ function useSteerWay(session: AcpSession): "acp" | "inbox" | "none" | undefined 
 }
 
 /** The session's context, a ring of how full it is and its tokens, and what it has cost so far. */
-function Usage({ usage }: { usage: SessionUsage }) {
-  const percent = contextPercent(usage);
-  const text = usageText(usage);
-  if (!text) return null;
-  const angle = Math.min(0.999, (percent ?? 0) / 100) * 2 * Math.PI;
-  const x = 7 + 5.4 * Math.sin(angle);
-  const y = 7 - 5.4 * Math.cos(angle);
-  return (
-    <span className="ring" title={usageTitle(usage)}>
-      {percent !== undefined && (
-        <svg viewBox="0 0 14 14" aria-hidden="true">
-          <circle cx="7" cy="7" r="5.4" fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="1.6" />
-          {percent > 0 && <path d={`M7 1.6A5.4 5.4 0 ${angle > Math.PI ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)}`} fill="none" stroke="currentColor" strokeWidth="1.6" />}
-        </svg>
-      )}
-      <span className="rt">{text}</span>
-    </span>
-  );
-}
-
-
 function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, opening, placeholder }: {
   session: AcpSession; info: HostInfo; now: number; onHeight: (height: number) => void; onSend: () => void; level: DetailLevel; onCycleLevel: () => void;
   /** The agent still opens the session: what the row says meanwhile. */

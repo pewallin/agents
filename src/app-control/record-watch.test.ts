@@ -59,6 +59,13 @@ describe("agents watch", () => {
     expect(next.a.approvals.value).toBe("agent");
   });
 
+  it("says a record's context and spend, as its host last wrote them", () => {
+    fs.mkdirSync(recordDir(program), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program), "usage.json"), JSON.stringify({ run: "r1", tokens: 52000, size: 200000, cost: { amount: 3.2, currency: "credits" }, at: "2026-12-04T10:00:00Z" }));
+    const usage = watchStep(program, new Map()).find((line) => line.type === "usage");
+    expect(usage).toEqual({ type: "usage", record: "coordinator", usage: { tokens: 52000, size: 200000, cost: { amount: 3.2, currency: "credits" }, run: "r1", at: "2026-12-04T10:00:00Z" } });
+  });
+
   it("lists a project's threads from their records", () => {
     fs.mkdirSync(recordDir(program, "a"), { recursive: true });
     appendEntry(recordDir(program, "a"), { kind: "turn", run: "r1", phase: "start" });
