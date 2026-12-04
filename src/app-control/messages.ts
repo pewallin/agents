@@ -127,6 +127,17 @@ export function threadEvent(program, task, by, text) {
   };
 }
 
+/** A worker wrote to the user in its turn and works on, without posting it (Peter, 2026-12-04: a
+ *  result and what he must do sat in a closed fold while it watched a deploy). Its page shows the
+ *  text under Working; the coordinator decides whether the user is needed and tells them. */
+export function enqueueWorkerWrote(program, coordinatorUUID, task, text) {
+  const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
+  const summary = `Worker ${task} wrote to the user while still working: "${preview}"`;
+  const whole = `Its whole turn: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
+  const body = `${summary}. It is not a post: its page shows it only while the worker works. If it needs the user (an answer, a decision, something they must do), tell them in your own words with agent post; otherwise end your turn with ${shellQuote(sharedCLIPath())} agent quiet. ${whole}.`;
+  return enqueueMessage(program, coordinatorUUID, body, summary, undefined, { event: { kind: "thread", thread: task, from: `worker:${task}` } });
+}
+
 export function enqueueThreadEvent(program, coordinatorUUID, task, by, text) {
   const event = threadEvent(program, task, by, text);
   return enqueueMessage(program, coordinatorUUID, event.text, event.summary, undefined, { event: event.event });

@@ -27,7 +27,7 @@ import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
-import { appendEntry, appendRun, readRecord, readRuns, recordDir, updateRun } from "./app-control/record.js";
+import { appendEntry, appendRun, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
@@ -522,7 +522,39 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     }
     return homeRun ?? `run-${sessionId}`;
   };
+  /** What a thread's agent writes in its turn, until it does something else: text to the user that
+   *  it works on after (a tool, thinking) wakes its coordinator once (enqueueWorkerWrote). Text that
+   *  ends its turn is its answer, which it posts. */
+  let writing = "";
+  const noteWriting = (line: string) => {
+    if (!homeRun) return;
+    const message = parseJson(line) as { method?: unknown; params?: { update?: Record<string, unknown> } } | undefined;
+    const update = message?.method === "session/update" ? message.params?.update : undefined;
+    if (!update) return;
+    const kind = update.sessionUpdate;
+    if (kind === "agent_message_chunk") {
+      const content = update.content as { type?: unknown; text?: unknown } | undefined;
+      if (content?.type === "text" && typeof content.text === "string") writing += content.text;
+      return;
+    }
+    if (kind !== "tool_call" && kind !== "agent_thought_chunk") return;
+    const text = writing;
+    writing = "";
+    const own = options.ownThread?.();
+    if (!own || !saysToUser(text)) return;
+    let parent = "";
+    try {
+      parent = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_parent"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch { parent = ""; }
+    // Loaded when needed: the supervisor's modules import much of the CLI, which the host does not.
+    void Promise.all([import("./app-control/messages.js"), import("./app-control/supervisor-control.js")]).then(([messages, supervisor]) => {
+      messages.enqueueWorkerWrote(own.program, parent || "coordinator", own.task, text);
+      supervisor.ensureSupervisor(own.program);
+      log(`told the coordinator that ${own.task} wrote to the user while still working`);
+    }).catch((error) => log(`telling the coordinator what the agent wrote: ${error instanceof Error ? error.message : String(error)}`));
+  };
   const recordTurnStart = (sessionId: string) => {
+    writing = "";
     const dir = ownRecord();
     if (!dir) return;
     const known = readRuns(dir).find((run) => run.id === runOf(sessionId));
@@ -533,6 +565,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start" });
   };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
+    writing = "";
     const dir = ownRecord();
     if (!dir) return;
     const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
@@ -1339,6 +1372,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         diagnostics.message(0, "agent→host", line);
         sessionLog?.agentLine(hostedStream, line);
         try { noteNow(line); } catch { /* the page's live line only */ }
+        try { noteWriting(line); } catch (error) { log(`telling the coordinator what the agent wrote: ${error instanceof Error ? error.message : String(error)}`); }
         plan.agentLine(line);
         activity.agentLine(0, line);
         activityChanged();

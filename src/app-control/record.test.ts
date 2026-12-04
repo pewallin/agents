@@ -110,3 +110,13 @@ describe("a thread's steps", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe("what an agent writes to the user", () => {
+  it("is more than a remark: a paragraph, a list, or some length", async () => {
+    const { saysToUser } = await import("./record.js");
+    expect(saysToUser("Let me check the logs.")).toBe(false);
+    expect(saysToUser("Klart i TEST.\n\nNu kan du starta PROD.")).toBe(true);
+    expect(saysToUser("Nu kan du:\n1. Avbryta\n2. Starta")).toBe(true);
+    expect(saysToUser("x".repeat(160))).toBe(true);
+  });
+});

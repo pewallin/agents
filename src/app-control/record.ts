@@ -335,3 +335,11 @@ export function readSteps(dir: string): StepList | undefined {
     return undefined;
   }
 }
+
+/** Whether text an agent wrote is more than a remark along the way: a paragraph, a list, or some
+ *  length. A thread page shows such text under Working while it works (turnSaid in the view), and
+ *  its coordinator hears of it when the agent then works on (the ACP host). */
+export function saysToUser(text: string): boolean {
+  const said = text.trim();
+  return said.length >= 160 || /\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s/.test(said);
+}
