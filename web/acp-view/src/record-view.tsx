@@ -126,6 +126,22 @@ function ThreadHead({ data }: { data: RecordPageData }) {
   );
 }
 
+/** Another agent's message to this one (its coordinator's): one quiet row, closed, that opens to
+ *  the whole message, like the brief (Peter, 2026-12-04: there to debug, not to read). */
+function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`record-relay${open ? " open" : ""}`} title={clock(item.at)}>
+      <button type="button" className="crumb-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? `${item.who} ‹` : `${item.who} ›`}</button>
+      {open && (
+        <div className="record-brief say">
+          <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** What a record page shows of the turn under way (variant B, Peter 2026-12-03): the step its
  *  subagent is on, in a word or two, and its steps live when the user unfolds them. The page is
  *  the authored layer; this is only a sign of life, and the session itself one click away. The
@@ -212,6 +228,8 @@ function Item({ item, data, now }: { item: PageItem; data: RecordPageData; now: 
       return <WorkLine item={item} now={now} />;
     case "event":
       return <div className="event"><span className="what">{item.text}</span></div>;
+    case "relay":
+      return <Relay item={item} />;
     case "card":
       return (
         <div className="record-card" role="group" aria-label="Waits for you">

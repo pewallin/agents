@@ -74,9 +74,10 @@ describe("transcripts", () => {
 });
 
 describe("an agent's words", () => {
-  it("show as an event line, never as the user's bubble", () => {
+  it("fold to one row, never the user's bubble", () => {
     const items = pageItems([e("message", { from: "agent", who: "claude", text: "Bygg en butik" })]);
-    expect(items[0]).toEqual(expect.objectContaining({ kind: "event", text: "claude: Bygg en butik" }));
+    expect(items[0]).toEqual(expect.objectContaining({ kind: "relay", who: "claude", text: "Bygg en butik" }));
+    expect(pageItems([e("message", { from: "coordinator", who: "coordinator-1", text: "Ta PR:en" })])[0]).toEqual(expect.objectContaining({ kind: "relay", who: "Coordinator", text: "Ta PR:en" }));
     // And the work it starts shows at once.
     expect(items[1]).toMatchObject({ kind: "work", working: true });
   });
@@ -155,6 +156,10 @@ describe("what the user just sent", () => {
     const pending = [{ id: "p1", text: "och nu?", at: "2026-12-03T12:00:01.000Z" }];
     expect(settledSends(pending, [])).toHaveLength(1);
     expect(settledSends(pending, [sent])).toHaveLength(0);
+    // Written while the agent's question waited, it is the question's answer: drawn once.
+    const answer = e("answer", { card: "q1", text: "och nu?" }, "2026-12-03T12:00:02.000Z");
+    expect(settledSends(pending, [answer])).toHaveLength(0);
+    expect(settledSends(pending, [e("answer", { card: "p1", choice: "Yes" }, "2026-12-03T12:00:02.000Z")])).toHaveLength(1);
   });
 });
 

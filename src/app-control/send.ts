@@ -237,6 +237,12 @@ export async function runAgentSend(command) {
       wake: wake ? undefined : false,
     };
     const record = { ...base, ...threading, mode, line, file, pane: localPaneRef(target.paneID) };
+    // An agent's message to a thread of the record model is on the thread's page too, folded (Peter,
+    // 2026-12-04: what the coordinator told a worker, for debugging). Once per message: a retry of
+    // the same --id is in already.
+    if (!fromUser && !existing && target.task && String(raw || "").trim() && fs.existsSync(path.join(recordDir(program, target.task), "runs.jsonl"))) {
+      appendEntry(recordDir(program, target.task), { kind: "message", from: own.role === "coordinator" ? "coordinator" : "agent", who: senderName(own), text: String(raw).trim(), via: "agent send" });
+    }
     // What the result says of the threading.
     const threaded = result => ({
       ...result,

@@ -185,9 +185,11 @@ export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[]
 export interface PendingSend { id: string; text: string; at: string; task?: string }
 export const usePendingSends = create<{ sends: PendingSend[] }>(() => ({ sends: [] }));
 
-/** Sends the record has by now (its message with the same words, at most a minute earlier) leave. */
+/** Sends the record has by now leave: its message with the same words, or its answer to the open
+ *  question (what the user writes while a question waits answers it), at most a minute earlier.
+ *  An answer missed here drew the user's words twice, Working between (Peter, 2026-12-04). */
 export function settledSends(sends: PendingSend[], entries: RecordEntry[]): PendingSend[] {
-  return sends.filter((send) => !entries.some((entry) => entry.kind === "message" && (entry.from ?? "user") === "user"
+  return sends.filter((send) => !entries.some((entry) => (entry.kind === "message" ? (entry.from ?? "user") === "user" : entry.kind === "answer")
     && (entry.text ?? "").trim() === send.text.trim() && Date.parse(entry.at) >= Date.parse(send.at) - 60_000));
 }
 
@@ -215,6 +217,7 @@ export type PageItem =
   | { kind: "post"; id: string; at: string; text: string; edited?: string }
   | { kind: "work"; id: string; run?: string; startedAt: string; endedAt?: string; working: boolean }
   | { kind: "event"; id: string; at: string; text: string }
+  | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; why?: string; agent?: string; ms?: number }
   | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
@@ -243,7 +246,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
     switch (entry.kind) {
       case "message":
         // An agent's words (it made the project with this goal) are never shown as the user's.
-        if (entry.from && entry.from !== "user") items.push({ kind: "event", id: entry.id, at: entry.at, text: `${entry.who ?? "An agent"}: ${entry.text ?? ""}` });
+        // Another agent's words to it (its coordinator's, or the goal of the agent that made the
+        // project) fold to one quiet row the user opens to debug (Peter, 2026-12-04).
+        if (entry.from && entry.from !== "user") items.push({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "" });
         else items.push({ kind: "you", id: entry.id, at: entry.at, text: entry.text ?? "" });
         break;
       case "answer":

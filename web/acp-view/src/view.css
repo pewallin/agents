@@ -1015,6 +1015,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-status.blocked .record-status-word, .record-status.ask-user .record-status-word { color: var(--orange); }
 .record-status-at { color: var(--faint); font-size: calc(var(--fs) - 1.5px); }
 .record-brief { color: var(--fg2); }
+.record-relay { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .record-page .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .thread-section { margin: 10px 0 2px; font-size: calc(var(--fs) - 1.5px); font-weight: 500; color: var(--dim); }
 .thread-mark.failed { color: var(--red); }
