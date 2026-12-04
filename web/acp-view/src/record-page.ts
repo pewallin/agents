@@ -305,7 +305,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
         break;
     }
   }
-  void lastEvent;
+  // A thread resolved now says so in the bar over its field, not also as a line at its end.
+  if (lastEvent?.kind === "event" && lastEvent.text === "Resolved") items.splice(items.indexOf(lastEvent), 1);
   // At most one orange card: the latest open one.
   const cards = items.filter((item) => item.kind === "card");
   for (const card of cards.slice(0, -1)) items.splice(items.indexOf(card), 1);

@@ -197,3 +197,13 @@ describe("the turn under way", () => {
     expect(items.map((item) => item.kind)).toEqual(["you", "post", "work", "card"]);
   });
 });
+
+describe("a resolved thread", () => {
+  it("says it in the bar over its field, not also as its last line; a reopen stays a line", () => {
+    const post = e("post", { text: "Klart." }, "2026-12-04T10:00:00.000Z");
+    const resolved = e("resolved", { who: "coordinator" }, "2026-12-04T10:01:00.000Z");
+    expect(pageItems([post, resolved]).map((item) => item.kind)).toEqual(["post"]);
+    const reopened = e("reopened", { who: "user" }, "2026-12-04T10:02:00.000Z");
+    expect(pageItems([post, resolved, reopened]).filter((item) => item.kind === "event").map((item) => (item as { text: string }).text)).toEqual(["Resolved", "Reopened"]);
+  });
+});

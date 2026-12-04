@@ -95,33 +95,51 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
   );
 }
 
-/** The top of a thread's page at rest: what it is for in a line or two, where it stands as its
- *  worker last reported, and the whole brief behind one "Brief ›" (Peter, 2026-12-03: a page
- *  must never be just its brief, and the brief folds away whole). */
+/** The top of a thread's page: its brief and its worker's last report to the coordinator, each
+ *  one quiet row closed until opened (Peter, 2026-12-04: the report read as a stray block above
+ *  the posts that say the same for him; its state is the mark beside the title). Both are agent
+ *  to agent, there to debug. */
 function ThreadHead({ data }: { data: RecordPageData }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"brief" | "report" | null>(null);
   const report = data.report;
-  // The brief is the coordinator's message to the agent: closed, with no lines of it shown, until
-  // the user opens it (Peter, 2026-12-03).
+  const toggle = (which: "brief" | "report") => setOpen(open === which ? null : which);
   return (
     <div className={`record-head${open ? " open" : ""}`}>
-      {report && (
+      <div className="record-head-rows">
+        {data.brief && <button type="button" className="crumb-link" aria-expanded={open === "brief"} onClick={() => toggle("brief")}>{open === "brief" ? "Brief ‹" : "Brief ›"}</button>}
+        {report && <button type="button" className="crumb-link" aria-expanded={open === "report"} onClick={() => toggle("report")}>{open === "report" ? "Report ‹" : "Report ›"}</button>}
+      </div>
+      {open === "brief" && data.brief && (
+        <div className="record-brief say">
+          <Suspense fallback={<p className="plain">{data.brief}</p>}><Markdown text={data.brief} streaming={false} /></Suspense>
+        </div>
+      )}
+      {open === "report" && report && (
         <div className={`record-status ${report.state}`}>
           <span className="record-status-word">{reportWord(report.state)}</span>
           <span className="record-status-line">{report.line}</span>
           {report.at && <span className="record-status-at">{since(report.at)}</span>}
         </div>
       )}
-      {data.brief && (
-        <>
-          <button type="button" className="crumb-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Brief ‹" : "Brief ›"}</button>
-          {open && (
-            <div className="record-brief say">
-              <Suspense fallback={<p className="plain">{data.brief}</p>}><Markdown text={data.brief} streaming={false} /></Suspense>
-            </div>
-          )}
-        </>
-      )}
+    </div>
+  );
+}
+
+/** A resolved thread's foot, over its field (Peter, 2026-12-04, as Claude's projects show it):
+ *  that it is resolved, that writing opens it again, and Reopen. The field stays under it: a
+ *  message reopens the thread by itself. */
+function ResolvedBar({ task }: { task: string }) {
+  return (
+    <div className="resolved-bar" role="status">
+      <svg className="resolved-mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        <path d="M5.3 8.2l1.9 1.9 3.6-3.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <div className="resolved-text">
+        <div>This thread is resolved.</div>
+        <div className="resolved-sub">Send a message to reopen it.</div>
+      </div>
+      <button type="button" className="pbtn" onClick={() => act({ action: "reopen", task })}>Reopen</button>
     </div>
   );
 }
@@ -486,6 +504,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     <div className="dock"><div className="inner">
       {/* A resolved thread's steps are over: no list (its page says what it did). */}
       {data.steps && data.steps.steps.length > 0 && data.state !== "resolved" && <Steps steps={data.steps} working={busy} />}
+      {data.task && data.state === "resolved" && <ResolvedBar task={data.task} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
         : switching && (
