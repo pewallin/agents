@@ -15,7 +15,7 @@ import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
   type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now";
@@ -116,6 +116,19 @@ export function briefOf(dir: string): string | undefined {
 /** A thread's state: resolved while its task.json says so (markResolved writes it with the
  *  entry; markUnresolved takes it away), done when its worker's report says so and nothing ran
  *  since, else what its record says. */
+/** A thread's row line: where its record says it stands, else the line its worker last reported
+ *  (a thread from before the threads rework has only that), in plain words. */
+function lineOf(dir: string, entries: RecordEntry[]): string | undefined {
+  const line = rowLine(entries);
+  if (line) return line;
+  try {
+    const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")) as { line?: unknown };
+    return typeof report.line === "string" ? plainLine(report.line) || undefined : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function stateOf(dir: string, entries: RecordEntry[], name: string): string {
   if (name !== "coordinator") {
     try {
@@ -167,7 +180,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       watched.lastID = entries.at(-1)?.id ?? watched.lastID;
       watched.size = now;
       const state = stateOf(dir, entries, name);
-      const line = name === "coordinator" ? undefined : rowLine(entries);
+      const line = name === "coordinator" ? undefined : lineOf(dir, entries);
       if (first || state !== watched.state || line !== watched.line) {
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
         watched.state = state;
@@ -266,7 +279,7 @@ export async function runWatch(program: string, options: { entries?: boolean; on
 export function recordThreads(program: string): Array<{ task: string; title?: string; state: string; line?: string; at?: string }> {
   return records(program).filter((record) => record.name !== "coordinator").map(({ name, dir }) => {
     const entries = readRecord(dir);
-    const line = rowLine(entries);
+    const line = lineOf(dir, entries);
     const title = titleOf(dir);
     const at = entries.at(-1)?.at;
     return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name), ...(line ? { line } : {}), ...(at ? { at } : {}) };

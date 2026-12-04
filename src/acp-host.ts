@@ -30,7 +30,7 @@ import { replayTimed } from "./replay-times.js";
 import { appendEntry, appendRun, readRecord, readRuns, recordDir, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeNextRun, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { parseEnvelopeLine } from "./agent-envelope.js";
-import { isPlumbingAsk } from "./plumbing-asks.js";
+import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
 import { markSessionLogInTui, sessionLogChain, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
@@ -599,8 +599,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   /** Where a subagent's own plumbing lives: its CLI, its project, the skills it reads. */
   const plumbingPlaces = (dir: string) => {
     const program = dir.includes(`${sep}tasks${sep}`) ? resolve(dir, "..", "..") : dir;
-    const skills = appControlSkillDirectory();
-    return { cli: getSharedAppControlPath(), program, readable: skills ? [resolve(skills, "..")] : [] };
+    const cli = getSharedAppControlPath();
+    return { cli, program, readable: skillFolders(cli, appControlSkillDirectory()) };
   };
   const permissionCard = (askId: string, params: Record<string, unknown>) => {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";

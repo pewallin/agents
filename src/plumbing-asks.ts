@@ -4,7 +4,8 @@
 // hands it). In Ask mode a Kiro coordinator otherwise asks the user for each of these: nine cards
 // before its first word, about six per wake (coordinator test, 2026-12-04). The ACP host allows
 // them once and asks the user only about the rest.
-import { resolve, sep } from "node:path";
+import fs from "node:fs";
+import { dirname, resolve, sep } from "node:path";
 
 export interface PlumbingPlaces {
   /** The agents CLI the subagent was told to run (the shared agents-app-control). */
@@ -60,6 +61,28 @@ export function shellCommands(line: string): string[] | undefined {
   return commands;
 }
 
+/** A command's words, split at whitespace outside quotes: a quoted path with a space (the app's
+ *  own skills sit in "Agents Next.app") stays one word, its quotes kept for `unquote`. */
+export function shellWords(command: string): string[] {
+  const words: string[] = [];
+  let current = "";
+  let quote: string | undefined;
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index];
+    if (quote) {
+      if (char === quote) quote = undefined;
+      current += char;
+      continue;
+    }
+    if (char === "'" || char === '"') { quote = char; current += char; continue; }
+    if (char === "\\") { current += char + (command[index + 1] ?? ""); index++; continue; }
+    if (/\s/.test(char)) { if (current) words.push(current); current = ""; continue; }
+    current += char;
+  }
+  if (current) words.push(current);
+  return words;
+}
+
 /** Where a line's `cd` into the project went, kept with its variables. */
 const CWD = "\u0000cwd";
 
@@ -82,7 +105,7 @@ function plumbingCommand(command: string, places: PlumbingPlaces, names: Map<str
     if (value === places.cli || inside(value, places.program)) { names.set(assignment[1], value); return true; }
     return false;
   }
-  const words = command.split(/\s+/);
+  const words = shellWords(command);
   const expand = (word: string) => {
     const bare = unquote(word);
     const variable = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(.*)$/.exec(bare);
@@ -101,7 +124,9 @@ function plumbingCommand(command: string, places: PlumbingPlaces, names: Map<str
     const cwd = names.get(CWD);
     const files = words.slice(1).map(expand).filter((word) => !word.startsWith("-") && !/^\d+$/.test(word))
       .map((file) => (file.startsWith("/") ? file : cwd ? resolve(cwd, file) : ""));
-    return files.length > 0 && files.every((file) => inside(file, places.program) || (places.readable ?? []).some((folder) => inside(file, folder)));
+    // With no file it reads only what is piped into it (`… | head -150`); ls would list a folder.
+    if (files.length === 0) return program !== "ls";
+    return files.every((file) => inside(file, places.program) || (places.readable ?? []).some((folder) => inside(file, folder)));
   }
   return false;
 }
@@ -131,4 +156,23 @@ export function isPlumbingAsk(toolCall: AskedToolCall | undefined, places: Plumb
   if (!commands || commands.length === 0) return false;
   const names = new Map<string, string>();
   return commands.every((command) => plumbingCommand(command, places, names));
+}
+
+/** The folders of the skills a subagent is pointed at, which it may read without asking: the
+ *  app's skills as the shared CLI pins them (AGENTS_APP_CONTROL_SKILL_DIR, the app bundle's, which
+ *  a coordinator's start names), and where this host finds them itself, each also through its links
+ *  (~/.agents/skills/agents-app-control links into the bundle). */
+export function skillFolders(cli: string, found: string | undefined = undefined, env: NodeJS.ProcessEnv = process.env): string[] {
+  let pinned: string | undefined;
+  try {
+    const line = /^export AGENTS_APP_CONTROL_SKILL_DIR=(.+)$/m.exec(fs.readFileSync(cli, "utf8"))?.[1]?.trim();
+    pinned = line ? line.replace(/^'(.*)'$/s, "$1").replace(/'\\''/g, "'") : undefined;
+  } catch { pinned = undefined; }
+  const skills = [pinned, env.AGENTS_APP_CONTROL_SKILL_DIR, found].filter((folder): folder is string => Boolean(folder));
+  const folders = skills.flatMap((folder) => {
+    let real: string | undefined;
+    try { real = fs.realpathSync(folder); } catch { real = undefined; }
+    return [dirname(resolve(folder)), ...(real ? [dirname(real)] : [])];
+  });
+  return [...new Set(folders)];
 }

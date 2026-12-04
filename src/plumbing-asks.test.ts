@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { isPlumbingAsk, shellCommands } from "./plumbing-asks.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { isPlumbingAsk, shellCommands, skillFolders } from "./plumbing-asks.js";
 
 const places = { cli: "/home/p/.agents/agents-app/bin/agents-app-control", program: "/home/p/.agents/projects/shop", readable: ["/app/skills"] };
 const shell = (command: string, title = command) => ({ title, kind: "execute", rawInput: { command } });
@@ -25,6 +28,12 @@ describe("a project's own plumbing", () => {
     expect(isPlumbingAsk({ title: "mcp__agents__report" }, places)).toBe(true);
     expect(isPlumbingAsk({ title: "Read WORKER.md", kind: "read", locations: [{ path: `${places.program}/WORKER.md` }] }, places)).toBe(true);
     expect(isPlumbingAsk({ title: "Read File", kind: "read", rawInput: { ops: [{ path: "/app/skills/agents-coordinator/coordinator.md" }] } }, places)).toBe(true);
+    // A skill in the app's bundle, its path quoted for its space (a Claude coordinator's first read).
+    const bundled = { ...places, readable: ["/Apps/Agents Next.app/Contents/Resources/skills"] };
+    expect(isPlumbingAsk(shell(`cat "/Apps/Agents Next.app/Contents/Resources/skills/agents-coordinator/coordinator.md" | head -150; echo ----; cat ${places.program}/MEMORY.md; echo ----; tail -40 ${places.program}/thread.jsonl; echo ----; ${places.cli} agent status --json`), bundled)).toBe(true);
+    expect(isPlumbingAsk(shell(`cat "/Apps/Agents Next.app/Contents/Resources/other file"`), bundled)).toBe(false);
+    expect(isPlumbingAsk(shell(`cat /home/p/code/shop/.env | head -5`), places)).toBe(false);
+    expect(isPlumbingAsk(shell(`cd ${places.program}; ls`), places)).toBe(false);
   });
 
   it("asks the user about everything else", () => {
@@ -38,5 +47,20 @@ describe("a project's own plumbing", () => {
     expect(isPlumbingAsk(shell("cd /home/p/code/shop && cat calc.py"), places)).toBe(false);
     expect(isPlumbingAsk(shell("cat WORKER.md"), places)).toBe(false);
     expect(isPlumbingAsk({ title: "@agents/post; rm" }, places)).toBe(false);
+  });
+});
+
+describe("the skills a subagent may read", () => {
+  it("are the ones the shared CLI pins and where they link to", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "skills-")));
+    const bundle = path.join(root, "Agents Next.app", "skills");
+    fs.mkdirSync(path.join(bundle, "agents-app-control"), { recursive: true });
+    fs.mkdirSync(path.join(root, "home"));
+    fs.symlinkSync(path.join(bundle, "agents-app-control"), path.join(root, "home", "agents-app-control"));
+    const cli = path.join(root, "agents-app-control");
+    fs.writeFileSync(cli, `#!/bin/sh\nexport AGENTS_APP_CONTROL_SKILL_DIR='${path.join(bundle, "agents-app-control")}'\nexec node cli.js "$@"\n`);
+    expect(skillFolders(cli, undefined, {})).toEqual([bundle]);
+    expect(skillFolders(path.join(root, "missing"), path.join(root, "home", "agents-app-control"), {})).toEqual([path.join(root, "home"), bundle]);
+    fs.rmSync(root, { recursive: true, force: true });
   });
 });
