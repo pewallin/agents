@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEndedWindows, endGoneRuns, ensureHome, HELD_MS, liveRuns, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { COORDINATOR_ADDRESS, closeEndedWindows, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
-import { openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
-import { deliverToRecord, freshPrompt, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
+import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
+import { coordinatorFor, deliverToRecord, freshPrompt, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
 import { writeSettings } from "./agent-settings.js";
 
 let root: string;
@@ -53,6 +53,58 @@ describe("the agents' home", () => {
     expect(readRuns(recordDir(program, "wi-03"))[0].endedAt).toEqual(expect.any(String));
   });
 
+  it("closes what a subagent asked when it ends, so its thread no longer waits on the user", () => {
+    const started = startSubagent(program, "wi-03", { command: "cat", agent: "test" });
+    const dir = recordDir(program, "wi-03");
+    appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", run: started.run, options: ["Allow"], text: "May it: ls?" } as never);
+    expect(openCard(readRecord(dir))?.card).toBe("perm-1");
+    restSubagent(program, "wi-03");
+    expect(openCard(readRecord(dir))).toBeUndefined();
+  });
+
+  it("has a thread's subagent tell the coordinator that runs, else the project's coordinator address", () => {
+    const alone = startSubagent(program, "wi-03", { command: "cat", agent: "test" });
+    expect(tmux("show-options", "-p", "-v", "-t", alone.pane, "@agents_parent")).toBe(COORDINATOR_ADDRESS);
+    const lead = startSubagent(program, undefined, { command: "cat", agent: "test" });
+    const leadUUID = tmux("show-options", "-p", "-v", "-t", lead.pane, "@agents_uuid");
+    expect(readRuns(recordDir(program))[0].uuid).toBe(leadUUID);
+    const next = startSubagent(program, "wi-04", { command: "cat", agent: "test" });
+    expect(tmux("show-options", "-p", "-v", "-t", next.pane, "@agents_parent")).toBe(leadUUID);
+    // A coordinator's subagent that rested is still the coordinator: what is sent to it finds the next.
+    restSubagent(program, undefined);
+    expect(isCoordinatorAddress(program, leadUUID)).toBe(true);
+    expect(isCoordinatorAddress(program, COORDINATOR_ADDRESS)).toBe(true);
+    expect(isCoordinatorAddress(program, tmux("show-options", "-p", "-v", "-t", next.pane, "@agents_uuid"))).toBe(false);
+    fs.writeFileSync(path.join(recordDir(program, "wi-04"), "task.json"), JSON.stringify({ parentUUID: "e7273378-6fa2-4dcb-8479-576931b7b60d" }));
+    expect(isCoordinatorAddress(program, "e7273378-6fa2-4dcb-8479-576931b7b60d")).toBe(true);
+    expect(coordinatorFor(program)).toBeUndefined();
+    const started = coordinatorFor(program, { start: true });
+    expect(started).toBe(tmux("show-options", "-p", "-v", "-t", runningSubagent(program, undefined)!.pane, "@agents_uuid"));
+    expect(fs.readdirSync(path.join(program, ".queue", started!)).some((name) => name.endsWith(".txt"))).toBe(true);
+    expect(coordinatorFor(program, { start: true })).toBe(started);
+  });
+
+  it("wakes a thread's coordinator once when its turn ended interrupted or failed", () => {
+    const started = startSubagent(program, "wi-03", { command: "cat", agent: "test" });
+    const dir = recordDir(program, "wi-03");
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start" } as never);
+    const woken: string[][] = [];
+    const wake = (uuid: string, text: string) => { woken.push([uuid, text]); };
+    expect(tellFailures(program, "wi-03", started.pane, readRecord(dir), wake)).toBe(false);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "interrupted", why: "Kiro exited in its turn (SIGKILL)" } as never);
+    expect(tellFailures(program, "wi-03", started.pane, readRecord(dir), wake)).toBe(true);
+    expect(tellFailures(program, "wi-03", started.pane, readRecord(dir), wake)).toBe(false);
+    expect(woken).toEqual([[COORDINATOR_ADDRESS, expect.stringContaining("stopped unexpectedly in its turn: Kiro exited")]]);
+  });
+
+  it("tells the coordinator what the user writes in a thread", () => {
+    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    deliverToRecord(program, "wi-03", "Inga nya beroenden", { supervise: () => {} });
+    const queued = fs.readdirSync(path.join(program, ".queue", COORDINATOR_ADDRESS)).map((name) => fs.readFileSync(path.join(program, ".queue", COORDINATOR_ADDRESS, name), "utf8")).join("\n");
+    expect(queued).toMatch(/Worker wi-03 got a message from the user: \\"Inga nya beroenden/);
+  });
+
   it("delivers the user's message to a thread: starts its subagent in the home, then queues to it", () => {
     fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
@@ -77,6 +129,26 @@ describe("the agents' home", () => {
     expect(prompt).toContain(`${path.join(program, "CONTEXT.md")}`);
     expect(prompt).toMatch(/before the threads rework[\s\S]*thread\.jsonl/);
     expect(freshPrompt(program, "wi-03")).not.toMatch(/threads rework/);
+  });
+
+  it("does not take a project whose host wrote thread.jsonl after its record began for a carried-over one", () => {
+    appendEntry(recordDir(program), { kind: "message", from: "user", text: "Bygg butiken" });
+    fs.writeFileSync(path.join(program, "thread.jsonl"), `${JSON.stringify({ kind: "turn", at: new Date(Date.now() + 1000).toISOString() })}\n`);
+    expect(freshPrompt(program, undefined)).not.toMatch(/threads rework/);
+  });
+
+  it("gives a fresh coordinator the user's words, not its agent's permission asks, and always the goal", () => {
+    const dir = recordDir(program);
+    appendEntry(dir, { kind: "message", from: "user", text: "Rabatter dras alltid före moms" });
+    for (let index = 0; index < 30; index++) {
+      appendEntry(dir, { kind: "card", card: `perm-${index}`, ask: "permission", options: ["Allow", "Always allow"], text: `May it: ls ${index}?` });
+      appendEntry(dir, { kind: "answer", card: `perm-${index}`, choice: "Always allow" });
+      appendEntry(dir, { kind: "post", text: `Svar ${index}` });
+    }
+    const prompt = freshPrompt(program, undefined);
+    expect(prompt).toMatch(/the user \([^)]*\): Rabatter dras alltid före moms/);
+    expect(prompt).toContain("Svar 29");
+    expect(prompt).not.toMatch(/May it|Always allow/);
   });
 
   it("lets an agent make a project whose coordinator starts on its goal, marked as the agent's words", async () => {

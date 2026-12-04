@@ -10,11 +10,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { languageReminder, enqueueMessage } from "./messages.js";
+import { languageReminder, enqueueMessage, enqueueThreadEvent } from "./messages.js";
 import { fail } from "./output.js";
 import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
-import { recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { COORDINATOR_ADDRESS, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
 import { appendEntry, openCard, readRecord, recordDir, shownPosts, updateRun } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
@@ -39,14 +39,21 @@ export function recordAgent(program, task) {
 /** What a fresh subagent starts from: its brief, the record's recent entries and the memory. */
 export function freshPrompt(program, task) {
   const dir = recordDir(program, task || undefined);
-  const recent = readRecord(dir).slice(-FRESH_ENTRIES).flatMap((entry) => {
+  const entries = readRecord(dir);
+  // Permission asks and what the user picked on them are its agent's own tool asks, not something
+  // said: in a project whose agents ask for each tool they would crowd out the user's words.
+  const asks = new Set(entries.flatMap((entry) => (entry.kind === "card" && (entry.ask === "permission" || entry.terminal) ? [entry.card] : [])));
+  const said = entries.flatMap((entry) => {
     if (entry.kind === "message") return [entry.from === "user" ? `- the user (${entry.at}): ${entry.text}` : `- ${entry.who || "an agent"}, not the user (${entry.at}): ${entry.text}`];
     if (entry.kind === "post") return [`- you posted (${entry.at}): ${entry.text}`];
     if (entry.kind === "report") return [`- you reported (${entry.at}): ${entry.text.split("\n")[0]}`];
-    if (entry.kind === "card") return [`- you asked the user (${entry.at}): ${entry.text}`];
-    if (entry.kind === "answer") return [`- the user answered: ${entry.text ?? entry.choice ?? ""}`];
+    if (entry.kind === "card" && !asks.has(entry.card)) return [`- you asked the user (${entry.at}): ${entry.text}`];
+    if (entry.kind === "answer" && !asks.has(entry.card)) return [`- the user answered: ${entry.text ?? entry.choice ?? ""}`];
     return [];
   });
+  // The user's first message is the goal everything since builds on: it stays, however long ago.
+  const first = said.findIndex((line) => line.startsWith("- the user ("));
+  const recent = first >= 0 && first < said.length - FRESH_ENTRIES ? [said[first], ...said.slice(-FRESH_ENTRIES)] : said.slice(-FRESH_ENTRIES);
   const brief = task ? path.join(dir, "brief.md") : undefined;
   // How workers work here as this CLI says it: a project from before the threads rework keeps the
   // guide of its time, which told workers to report instead of posting what the user reads.
@@ -57,7 +64,9 @@ export function freshPrompt(program, task) {
   // messages and the coordinator's replies) in thread.jsonl, which no page shows: a coordinator
   // whose record has little of its own reads its end, so it knows what was going on.
   const earlier = path.join(program, "thread.jsonl");
-  const carriedOver = !task && fs.existsSync(earlier) && readRecord(dir).filter((entry) => entry.kind === "message" || entry.kind === "post").length < FRESH_ENTRIES;
+  // The ACP host still writes its turns there in every project: only one whose thread.jsonl began
+  // before its record did had a conversation there that the record does not have.
+  const carriedOver = !task && startedBefore(earlier, entries[0]?.at) && entries.filter((entry) => entry.kind === "message" || entry.kind === "post").length < FRESH_ENTRIES;
   return [
     task
       ? `ROLE: worker. You work on thread "${task}" of the project in ${program}. Read ${workerGuidePath(program)} once: how workers work here. Run the CLI as ${sharedCLIPath()}.`
@@ -74,6 +83,20 @@ export function freshPrompt(program, task) {
   ].filter(Boolean).join("\n\n");
 }
 
+/** Whether a JSONL file's first entry is older than `at` (or `at` is none and the file has one). */
+function startedBefore(file, at) {
+  let line;
+  try {
+    line = fs.readFileSync(file, "utf8").split("\n").find((text) => text.trim());
+  } catch {
+    return false;
+  }
+  if (!line) return false;
+  let first;
+  try { first = JSON.parse(line).at; } catch { /* an old line without a time */ }
+  return !at || typeof first !== "string" || first < at;
+}
+
 /**
  * The user picked an option on a card (its button on the page): that card's answer and nothing
  * else. A card no longer open (answered elsewhere, or its question went with its turn) takes no
@@ -86,6 +109,27 @@ export function answerCard(program, task, card, choice) {
     fail(2, "cardClosed", "That question is no longer open.", { card });
   }
   return deliverToRecord(program, task, choice);
+}
+
+/**
+ * The project's coordinator to tell something (a thread's report, question, failure): the agent
+ * address of the one that runs in the home, or, with `start`, of one it starts for it (fresh, from
+ * the record and the memory, as a message to it would). Undefined when none runs and none starts.
+ */
+export function coordinatorFor(program, { start = false, starter = startSubagent } = {}) {
+  const running = runningSubagent(program, undefined);
+  if (running) return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
+  if (!start) return undefined;
+  try {
+    const command = recordAgent(program, undefined);
+    const started = starter(program, undefined, { command, agent: command.split(/\s+/)[0], start: "fresh", why: "a thread had something for it" });
+    const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+    if (uuid) enqueueMessage(program, uuid, freshPrompt(program, undefined), "Your start", undefined, { lines: true, event: { kind: "start" } });
+    return uuid || undefined;
+  } catch (error) {
+    recordStartFailure(program, undefined, undefined, error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
@@ -144,6 +188,9 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   if (started) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
   if (from === "user") {
     enqueueMessage(program, uuid, `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, question ? "Answer from the user" : "Message from the user", undefined, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
+    // The coordinator hears of what the user tells a thread (it may change what another thread
+    // builds on); it is told so that it knows, and starts for it only with its next real wake.
+    if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
   } else {
     // Not the user's words: an agent made the project and gave it this goal (agents project new).
     enqueueMessage(program, uuid, `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, "Goal from an agent", undefined, { lines: true, event: { kind: "message", from: "agent", thread: task || undefined } });

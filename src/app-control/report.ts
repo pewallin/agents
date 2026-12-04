@@ -179,8 +179,10 @@ export function statusRows(records, program, filter) {
         ? { total: subs.length, working: subs.filter(candidate => (statuses.get(candidate.paneID)?.status || "unknown") === "working").length }
         : undefined,
       // A subagent in the agents' home is its thread, not a pane the user has: no pane id for a
-      // coordinator to copy into what the user reads ("(%61)").
-      pane: inHome(record.paneID) ? null : localPaneRef(record.paneID),
+      // coordinator to copy into what the user reads ("(%61)"), and no null a coordinator reads as
+      // "its pane is gone" (it respawned a working thread over that): it says the subagent runs.
+      pane: inHome(record.paneID) ? undefined : localPaneRef(record.paneID),
+      subagent: inHome(record.paneID) ? "running" : undefined,
       agent: statuses.get(record.paneID)?.status || "unknown",
       contextUsed: statuses.get(record.paneID)?.contextUsed,
       dead: deadState({
@@ -198,7 +200,7 @@ export function statusRows(records, program, filter) {
     if (seen.has(row.task) || !filter.closed(row)) continue;
     // Without a running agent a thread is closed only when it is resolved: one whose subagent
     // rests (or a thread from before the threads rework, whose pane is gone) is still open.
-    rows.push(statusRow(row.task, program, row.report, { pane: null, agent: row.meta.resolved ? "closed" : "resting", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved }));
+    rows.push(statusRow(row.task, program, row.report, { agent: row.meta.resolved ? "closed" : "resting", subagent: row.meta.resolved ? undefined : "resting", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved }));
   }
   return rows;
 }
@@ -220,6 +222,9 @@ export function statusRow(task, program, report, live) {
     under: live.under,
     subWorkers: live.subWorkers,
     pane: live.pane,
+    // A thread in the agents' home: "running" (its subagent is there) or "resting" (the next
+    // message to it starts one). Never a reason to respawn it.
+    subagent: live.subagent,
     agent: live.agent,
     // Percent of its context window in use, where its harness reports it.
     contextUsed: live.contextUsed,

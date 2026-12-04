@@ -71,6 +71,9 @@ export interface RunLine {
   window?: string;
   /** Its pane in the agents' home, for Open Terminal. */
   pane?: string;
+  /** Its agent's address (@agents_uuid): what is sent to a coordinator's gone subagent finds the
+   *  one that runs now by it. */
+  uuid?: string;
   /** The ACP view host build it runs on, for Restart on an older one. */
   host?: string;
   /** Switch Now while it was in a turn: it ends once the turn does (Project Agent Settings). */
@@ -265,7 +268,17 @@ export function readRuns(dir: string): RunLine[] {
 export function updateRun(dir: string, id: string, change: Partial<RunLine>): RunLine | undefined {
   const current = readRuns(dir).find((run) => run.id === id);
   if (!current) return undefined;
-  return appendRun(dir, { ...current, ...change, id });
+  const updated = appendRun(dir, { ...current, ...change, id });
+  // What an ended subagent asked (a permission, a wait in its terminal) nobody can answer any more:
+  // its card closes, so the thread does not wait on the user for it.
+  if (change.endedAt && !current.endedAt) {
+    const entries = readRecord(dir);
+    const answered = new Set(entries.flatMap((entry) => (entry.kind === "answer" ? [entry.card] : [])));
+    for (const entry of entries) {
+      if (entry.kind === "card" && (entry as { run?: string }).run === id && !answered.has(entry.card)) appendEntry(dir, { kind: "answer", card: entry.card });
+    }
+  }
+  return updated;
 }
 
 // ---------------------------------------------------------------- steps

@@ -27,7 +27,9 @@ import { processWatches, readWatches } from "./watch.js";
 import { startFreshRunIfCold } from "./fresh-run.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
-import { homeTick } from "./home.js";
+import { homeTick, inHome, isCoordinatorAddress } from "./home.js";
+import { readRecord, recordDir } from "./record.js";
+import { coordinatorFor } from "./record-send.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
 import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState } from "./taken.js";
@@ -45,6 +47,13 @@ export const DRAFT_HOLD_MS = 10 * 60 * 1000;
 
 // An app-control request whose failure changes nothing: no app, an older app, or a slow one
 // answer undefined.
+/** Whether the user answered a card in this thread's record within the last five minutes. */
+const ANSWERED_LATELY_MS = 5 * 60 * 1000;
+function answeredLatelyIn(program, task, now) {
+  const since = new Date(now - ANSWERED_LATELY_MS).toISOString();
+  return readRecord(recordDir(program, task)).some(entry => entry.kind === "answer" && entry.at >= since);
+}
+
 export async function appRequestIfRunning(method, params) {
   const currentSocketPath = socketPath();
   if (!fs.existsSync(currentSocketPath)) return undefined;
@@ -241,6 +250,8 @@ export async function runSupervisor(command) {
       const tracked = workers.get(key) || { status: undefined, workingSince: 0 };
       tracked.task = record.task;
       tracked.uuid = record.uuid;
+      // A thread's subagent in the agents' home: it speaks through its record, never its pane.
+      const home = tracked.home ?? (tracked.home = inHome(record.paneID));
       // Every session the worker runs, as its hooks name it: its first, a /clear, a resumed copy.
       const session = statuses.get(record.paneID);
       if (session?.sessionId && session.agent && session.sessionId !== tracked.session) {
@@ -346,10 +357,13 @@ export async function runSupervisor(command) {
         // In work the user drives in this pane, they see what it asks already.
         if (waitsOnChoice && !tracked.waitsOnChoice && record.parent && await turnDriver(program, record, report) === "user") {
           supervisorLog(`${record.task} waits on a choice in a turn the user drives`);
+        } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent && home && answeredLatelyIn(program, record.task, now)) {
+          // The user answers this thread's cards as they come: they are there, and see this one.
+          supervisorLog(`${record.task} waits on a choice; the user answers its cards`);
         } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent) {
           const pane = panes.get(record.paneID);
           const choice = screenState(pane?.text) === "choice" ? screenChoiceText(pane.text) : undefined;
-          tracked.waitsMessage = enqueueMessage(program, record.parent, waitsLine(record.task, record.paneID, choice), `Worker ${record.task} waits for a permission`, undefined, { event: { kind: "wake", thread: record.task } });
+          tracked.waitsMessage = enqueueMessage(program, record.parent, waitsLine(record.task, record.paneID, choice, { home }), `Worker ${record.task} waits for a permission`, undefined, { event: { kind: "wake", thread: record.task } });
           supervisorLog(`${record.task} waits on a choice`);
         }
         // Answered before its coordinator could be told: it is not told of a wait that is over.
@@ -407,7 +421,11 @@ export async function runSupervisor(command) {
         // One line per stop: the same report and the same input make the same stop, however
         // often the agent stops again or the supervisor starts anew.
         const episode = `${reportedAt}:${tracked.inputAt || 0}`;
-        if (!reportedThisTurn && !waitsOnWatch && newWork && record.parent) {
+        // A thread in the agents' home tells through its record (a post, a report, a failure the
+        // home says): a turn that ended without a report is no event for its coordinator.
+        if (home) {
+          // Nothing to tell.
+        } else if (!reportedThisTurn && !waitsOnWatch && newWork && record.parent) {
           if (notified[record.task] !== episode) {
             const done = own?.state === "done" ? own : undefined;
             const preview = statuses.get(record.paneID)?.responsePreview;
@@ -562,6 +580,25 @@ export async function runSupervisor(command) {
       } catch {
         messages = [];
       }
+      // For the project's coordinator, whichever runs: its address, or a subagent of it that rested
+      // or ended. Moved to the one that runs; one starts for anything but lines it only takes note of.
+      if ((!record || record.dead) && fs.existsSync(path.join(program, "conversation.jsonl")) && isCoordinatorAddress(program, uuid)) {
+        const all = [...messages, ...queueNames(program, uuid, RIDER_SUFFIX)];
+        const entries = all.map(name => ({ name, entry: readQueued(path.join(dir, name)) }));
+        // Its old start and the reminders of its old turns are that subagent's own.
+        const stale = ({ entry }) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && entry.summary === "Reminder");
+        for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
+        const moving = entries.filter(item => !stale(item));
+        if (moving.length > 0) {
+          const target = coordinatorFor(program, { start: moving.some(({ entry }) => entry.event?.kind !== "thread" && entry.event?.kind !== "note") });
+          if (target && target !== uuid) {
+            fs.mkdirSync(path.join(queueDir, target), { recursive: true });
+            for (const { name } of moving) fs.renameSync(path.join(dir, name), path.join(queueDir, target, name));
+            supervisorLog(`moved ${moving.length} line(s) for the coordinator to ${target}`);
+          }
+        }
+        continue;
+      }
       if (messages.length === 0 && (!record || record.dead)) {
         for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
           updateMessageRecord(program, readQueued(path.join(dir, name))?.id, "undelivered", "its agent's pane is gone");
@@ -622,7 +659,8 @@ export async function runSupervisor(command) {
     }
     const offered = followOffers(program, records);
     // The agents' home (threads rework, step 2): rest, reminders, a subagent that died mid-turn.
-    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note" } }), now, statuses);
+    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note" } }), now, statuses,
+      (uuid, text, summary, task) => enqueueMessage(program, uuid, text, summary, undefined, { event: { kind: "wake", thread: task } }));
     const watching = processWatches(program);
     // A notify mark waits for its coordinator's turn to end.
     if (dropStaleNotify(program, now)) supervisorLog("a notify mark no turn took is dropped");

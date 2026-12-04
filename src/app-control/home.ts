@@ -20,6 +20,27 @@ import { appendEntry, appendRun, newRunID, openCard, readRecord, readRuns, recor
 
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
+/** The address of a project's coordinator, whichever of its subagents runs (or none yet): what a
+ *  thread's subagent tells when no coordinator runs as it starts. The supervisor delivers to the one
+ *  running, or starts one (record-send.ts coordinatorFor). */
+export const COORDINATOR_ADDRESS = "coordinator";
+
+/** Whether `uuid` is the project's coordinator: its address, or one of its subagents, running or
+ *  gone. What is sent to a gone one is for whichever runs now. */
+export function isCoordinatorAddress(program, uuid) {
+  if (!uuid) return false;
+  if (uuid === COORDINATOR_ADDRESS) return true;
+  if (readRuns(recordDir(program)).some((run) => run.uuid === uuid)) return true;
+  // The coordinator that started a thread (task.json parentUUID; a sub-worker's is its worker).
+  try {
+    return fs.readdirSync(path.join(program, "tasks")).some((task) => {
+      try {
+        const meta = JSON.parse(fs.readFileSync(path.join(program, "tasks", task, "task.json"), "utf8"));
+        return meta.parentUUID === uuid && !meta.parentTask;
+      } catch { return false; }
+    });
+  } catch { return false; }
+}
 
 /** The home's session name: "_agents_<project> · agents". The "_agents_" start is what the app
  *  takes for its own sessions, so it never lists or mirrors it; tmux takes no "." or ":" in it. */
@@ -77,19 +98,24 @@ export function startSubagent(program, task, { command, agent, start = "fresh", 
     "new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${home}:`, "-n", task || "coordinator", "-c", folder, "/bin/sh",
   ], "tmux new-window (a subagent in the agents' home)");
   const [window, pane] = created.split("\t");
+  const uuid = crypto.randomUUID().toLowerCase();
+  // Whom a thread's subagent tells (its report, its question, its silence): the coordinator that
+  // runs now, else the project's coordinator address, delivered to whichever runs then.
+  const coordinator = task ? runningSubagent(program, undefined) : undefined;
+  const parent = task ? (coordinator && runTMux(["show-options", "-p", "-v", "-t", coordinator.pane, "@agents_uuid"])) || COORDINATOR_ADDRESS : undefined;
   runTMux(["set-option", "-w", "-t", window, "remain-on-exit", "on"]);
   runTMux(["set-option", "-w", "-t", window, "@agents_task", task || "coordinator"]);
   runTMux(["set-option", "-w", "-t", window, RUN_OPTION, run]);
   for (const [key, value] of [
     ["@agents_program", program], ["@agents_task", task || ""], ["@agents_role", task ? "worker" : "coordinator"],
-    ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_uuid", crypto.randomUUID().toLowerCase()],
+    ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_uuid", uuid], ["@agents_parent", parent],
     // What it runs, so a coordinator here starts its threads with the same agent.
     ["@agents_command_launch", String(command).trim()], ["@agents_command_cwd", folder],
   ]) {
     if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
   }
   runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
-  appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window, pane });
+  appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window, pane, uuid });
   return { run, window, pane, home };
 }
 
@@ -308,7 +334,36 @@ function deliveryNote(program, uuid) {
   try { return JSON.parse(fs.readFileSync(path.join(program, ".run", "delivery", `${uuid}.json`), "utf8")); } catch { return undefined; }
 }
 
-export function homeTick(program, remind, now = Date.now(), statuses = undefined) {
+function toldFile(program) {
+  return path.join(program, ".run", "told-failures.json");
+}
+
+/** What a thread's coordinator is told when its subagent stopped unexpectedly in a turn. */
+export function failureLine(task, why) {
+  return `Worker ${task} stopped unexpectedly in its turn: ${why || "its agent ended"}. Its page says so, with Continue. Tell the user if it matters to them; to have it go on, agent send --to ${task} "<what to do>".`;
+}
+
+/**
+ * A thread's turn that ended interrupted or failed (its agent died, its window went, its start
+ * failed) wakes its coordinator once (spec: the coordinator is woken by every failure and decides
+ * whether to tell the user). `wake(uuid, text, summary, task)` queues the line.
+ */
+export function tellFailures(program, task, pane, entries, wake, now = Date.now()) {
+  if (!task || !wake) return false;
+  const last = entries.filter((entry) => entry.kind === "turn").at(-1);
+  if (last?.phase !== "end" || !["interrupted", "failed"].includes(last.outcome)) return false;
+  let told = {};
+  try { told = JSON.parse(fs.readFileSync(toldFile(program), "utf8")); } catch { /* none yet */ }
+  if (told[last.id]) return false;
+  const parent = (pane && runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"])) || COORDINATOR_ADDRESS;
+  wake(parent, failureLine(task, last.why), `Worker ${task} stopped unexpectedly`, task);
+  told[last.id] = new Date(now).toISOString();
+  fs.mkdirSync(path.dirname(toldFile(program)), { recursive: true });
+  fs.writeFileSync(toldFile(program), `${JSON.stringify(told)}\n`);
+  return true;
+}
+
+export function homeTick(program, remind, now = Date.now(), statuses = undefined, wake = undefined) {
   const name = homeSessionName(program);
   const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}`]);
   if (!listing) return 0;
@@ -334,8 +389,10 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
         if (last?.phase === "start") appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why });
         updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: last?.phase === "start" ? `ended in its turn: ${why}` : why });
       }
+      tellFailures(program, task, pane, readRecord(dir).filter((entry) => entry.kind !== "turn" || entry.run === run), wake, now);
       continue;
     }
+    tellFailures(program, task, pane, entries.filter((entry) => entry.kind !== "turn" || entry.run === run), wake, now);
     running += 1;
     // What it waits on in its terminal, said on its thread's page.
     // A subagent in its TUI (its host gave the session back, or has none) may wait on a question

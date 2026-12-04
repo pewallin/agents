@@ -20,6 +20,7 @@ import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
 import { supervisorLog } from "./supervisor.js";
 import { ensureSupervisor, writeOwnReport } from "./supervisor-control.js";
 import { parseDuration } from "./watch.js";
+import { isCoordinatorAddress } from "./home.js";
 
 // Exit status of an `agent ask` whose answer did not come in time: not a failure, the answer comes
 // in the prompt.
@@ -39,7 +40,10 @@ export async function runAgentAsk(command) {
     fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agent spawn' ask their coordinator.`);
   }
   const records = coordinationPaneRecords();
-  if (!record.parent || !records.some(candidate => candidate.uuid === record.parent)) {
+  // A thread in a project's agents' home asks its project's coordinator, whichever runs: the
+  // supervisor gives the question to the one running, or starts one for it.
+  const homeCoordinator = record.parent && isCoordinatorAddress(record.program, record.parent);
+  if (!record.parent || (!homeCoordinator && !records.some(candidate => candidate.uuid === record.parent))) {
     fail(2, "paneUnavailable", "This pane has no live coordinator to ask.");
   }
   const program = record.program;
