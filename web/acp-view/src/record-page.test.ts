@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentKey, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -172,6 +172,12 @@ describe("an answered permission", () => {
   it("stays as one quiet line saying what the user chose", () => {
     const items = pageItems([e("card", { card: "p1", ask: "permission", text: "May it: Read File?", options: ["Allow"] }), e("answer", { card: "p1", choice: "Always allow" })]);
     expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Always allow: Read File" })]);
+    expect(shortAsk("Read File")).toBe("Read File");
+    expect(shortAsk("Load skill: agents-coordinator")).toBe("Load skill: agents-coordinator");
+    expect(shortAsk("cd /Users/Shared/code/shop && git add -A && git commit -m \"Fix VAT\"")).toBe("git add …");
+    expect(shortAsk("/Users/p/.agents/agents-app/bin/agents-app-control agent send \"Rabatt före moms\" --to lista --reply-to m-1 2>&1")).toBe("agents-app-control agent send …");
+    expect(shortAsk("C=/x/agents-app-control; $C agent status --json")).toBe("$C agent status …");
+    expect(shortAsk("python3 -m pytest -v")).toBe("python3 -m pytest -v");
   });
 });
 

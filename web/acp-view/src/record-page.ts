@@ -235,7 +235,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   const cardText = new Map(entries.filter((entry) => entry.kind === "card" && entry.card).map((entry) => [entry.card!, entry.text ?? ""]));
   // What each permission card asked, as a trace says it ("Read File" of "May it: Read File?").
   const permissionOf = new Map(entries.filter((entry) => entry.kind === "card" && entry.ask === "permission" && entry.card)
-    .map((entry) => [entry.card!, (entry.text ?? "").replace(/^May it: /, "").replace(/\?$/, "")]));
+    .map((entry) => [entry.card!, shortAsk((entry.text ?? "").replace(/^May it: /, "").replace(/\?$/, ""))]));
   const work = new Map<string, Extract<PageItem, { kind: "work" }>>();
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
   let lastEvent: PageItem | undefined;
@@ -392,6 +392,24 @@ export function subagentsLabel(runs: RecordRun[]): { count: number; title: strin
   const count = runs.length;
   const name = running ? `${agentLabel(running.agent)} running` : undefined;
   return { count, title: `${count} subagent${count === 1 ? "" : "s"}${name ? ` · ${name}` : ""}` };
+}
+
+/**
+ * What an answered permission names on a page: a tool's own short title as it is ("Read File"), a
+ * shell line by the command it runs ("git commit …"), never the whole line with its paths and
+ * arguments (coordinator test, 2026-12-04: the page read like a session log).
+ */
+export function shortAsk(asked: string): string {
+  const text = asked.split("\n")[0].trim();
+  if (text.length <= 40 && !text.includes("/")) return text;
+  // Past variables set and a cd at the start: the command that does the work.
+  const commands = text.split(/\s*(?:&&|\|\||;|\|)\s*/).filter((part) => part && !/^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(part) && !/^cd\s/.test(part));
+  const first = commands[0] ?? text;
+  const words = first.split(/\s+/);
+  const name = (words[0] ?? "").replace(/^["']|["']$/g, "").split("/").pop() || words[0] || text;
+  const sub = words.slice(1, 3).filter((word) => /^[a-z][a-z-]*$/.test(word));
+  const short = [name, ...sub].join(" ");
+  return short.length < first.length || commands.length > 1 ? `${short} …` : short;
 }
 
 /** What a notice says, counted on: "No output from Kiro for 14m". */
