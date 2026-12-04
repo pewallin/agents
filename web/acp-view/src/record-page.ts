@@ -323,6 +323,15 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
     const run = runs.find((entry) => entry.id === open.run);
     if (run?.endedAt) open.working = false;
   }
+  // The turn under way is last, under what its agent has posted in it, by the field (Peter,
+  // 2026-12-04), as the ACP view's Working is; only the open card waits below it.
+  const working = items.filter((item) => item.kind === "work" && item.working);
+  if (working.length) {
+    for (const line of working) items.splice(items.indexOf(line), 1);
+    let at = items.length;
+    while (at > 0 && items[at - 1].kind === "card") at -= 1;
+    items.splice(at, 0, ...working);
+  }
   // The notice that stands about a subagent, last: what keeps the work from going on.
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
   const notice = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));

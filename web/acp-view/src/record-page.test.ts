@@ -174,3 +174,15 @@ describe("an answered permission", () => {
     expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Always allow: Read File" })]);
   });
 });
+
+describe("the turn under way", () => {
+  it("is last, under what its agent posted in it, with only an open card below", () => {
+    const items = pageItems([
+      e("message", { from: "user", text: "kör" }, "2026-12-04T09:00:00.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-04T09:00:01.000Z"),
+      e("post", { text: "Jag börjar." }, "2026-12-04T09:00:05.000Z"),
+      e("card", { card: "c1", ask: "question", text: "Vilken?" }, "2026-12-04T09:00:06.000Z"),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(["you", "post", "work", "card"]);
+  });
+});

@@ -6,7 +6,7 @@ import { Component, createContext, lazy, Suspense, useContext, useEffect, useLay
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -94,11 +94,11 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
  *  must never be just its brief, and the brief folds away whole). */
 function ThreadHead({ data }: { data: RecordPageData }) {
   const [open, setOpen] = useState(false);
-  const goal = data.brief ? briefGoal(data.brief) : undefined;
   const report = data.report;
+  // The brief is the coordinator's message to the agent: closed, with no lines of it shown, until
+  // the user opens it (Peter, 2026-12-03).
   return (
     <div className={`record-head${open ? " open" : ""}`}>
-      {goal && <div className="record-goal">{goal}</div>}
       {report && (
         <div className={`record-status ${report.state}`}>
           <span className="record-status-word">{reportWord(report.state)}</span>
