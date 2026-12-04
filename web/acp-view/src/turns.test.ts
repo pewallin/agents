@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, turnSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, liveTurnIsSince, turnSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -398,5 +398,16 @@ describe("what an agent says to the user mid-turn", () => {
     const later = { steps: [{ type: "remark" as const, id: "r1", text: long }, { type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] };
     expect(turnSaid(later)).toEqual({ id: "r1", text: long, writing: false });
     expect(turnSaid({ steps: [{ type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] })).toBeUndefined();
+  });
+});
+
+describe("the live text under a work row", () => {
+  it("is only the turn that row stands for, never the one before it", () => {
+    const since = "2026-12-04T15:00:10.000Z";
+    expect(liveTurnIsSince({ startedAt: Date.parse("2026-12-04T15:00:11.000Z") }, since)).toBe(true);
+    // The previous turn, still the session's newest while the new message has not reached it.
+    expect(liveTurnIsSince({ startedAt: Date.parse("2026-12-04T14:58:00.000Z") }, since)).toBe(false);
+    expect(liveTurnIsSince({}, since)).toBe(false);
+    expect(liveTurnIsSince({ startedAt: 1 }, undefined)).toBe(true);
   });
 });

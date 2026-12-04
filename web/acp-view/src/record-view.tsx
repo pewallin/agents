@@ -171,7 +171,7 @@ function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
  *  subagent is on, in a word or two, and its steps live when the user unfolds them. The page is
  *  the authored layer; this is only a sign of life, and the session itself one click away. The
  *  ACP view's own parts draw it (main.tsx hands them in). */
-export interface LiveParts { Panel: ComponentType; Said?: ComponentType }
+export interface LiveParts { Panel: ComponentType; Said?: ComponentType<{ since?: string }> }
 export const LiveContext = createContext<LiveParts | null>(null);
 
 function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; now: number }) {
@@ -200,7 +200,7 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
         <summary><span className="shim"><span className="txt">{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
         {open && <live.Panel />}
       </details>
-      {live.Said && <live.Said />}
+      {live.Said && <live.Said since={item.startedAt} />}
     </>
   );
 }

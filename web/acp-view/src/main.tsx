@@ -20,7 +20,7 @@ import { errorDetail } from "./errors";
 import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
-import { buildTurns, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, liveTurnIsSince, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
@@ -3556,9 +3556,12 @@ function LivePanel() {
 }
 
 /** What the agent wrote to the user in the turn under way, outside the Working fold (turnSaid). */
-function LiveSaid() {
+function LiveSaid({ since }: { since?: string }) {
   const { turn } = useLiveTurn();
-  const said = turn && turn.endedAt === undefined ? turnSaid(turn) : undefined;
+  // Only the turn this row stands for: until the session has it, its newest turn is the one before,
+  // whose answer is on the page already (Peter, 2026-12-04: the last answer streamed in again as he
+  // wrote).
+  const said = turn && turn.endedAt === undefined && liveTurnIsSince(turn, since) ? turnSaid(turn) : undefined;
   // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
   // they scroll away from it).
   const ref = useRef<HTMLDivElement>(null);

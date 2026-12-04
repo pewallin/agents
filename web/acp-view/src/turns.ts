@@ -546,6 +546,15 @@ export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "ch
  *  fold while it kept watching a deploy): the text it is writing, or the last it wrote before
  *  more work, when it is more than a remark along the way (a paragraph, a list, or some length).
  *  `writing` while it is still the turn's last text. */
+/** Whether `turn` is the one a work row that started at `since` stands for: it began then or after
+ *  (a little before, for clocks apart). A turn with no time of its start is never taken for it. */
+export function liveTurnIsSince(turn: Pick<Turn, "startedAt">, since: string | undefined): boolean {
+  if (!since) return true;
+  const started = Date.parse(since);
+  if (!Number.isFinite(started)) return true;
+  return turn.startedAt !== undefined && turn.startedAt >= started - 5_000;
+}
+
 export function turnSaid(turn: Pick<Turn, "steps" | "answer">): { id: string; text: string; writing: boolean } | undefined {
   const said = (text: string) => text.length >= 160 || /\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s/.test(text);
   const answer = turn.answer.map((item) => item.text).join("").trim();
