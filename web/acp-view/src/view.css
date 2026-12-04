@@ -996,11 +996,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-steps li.now { color: var(--fg); }
 .record-page .work-line.live { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .record-page .work-step { color: var(--dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
-.record-page .work-toggle { margin-left: auto; font-size: calc(var(--fs) - 1.5px); color: var(--faint); }
-.record-page .work-toggle:hover { color: var(--fg2); }
-.record-page .work-live { border-left: 2px solid var(--hair); padding-left: 12px; max-height: 50vh; overflow-y: auto; }
-/* The page's own work line says it works: the turn's inside the panel would say it twice. */
-.record-page .work-live .work-line { display: none; }
+.record-page .record-work > summary { color: var(--dim); font-size: calc(var(--fs) - .5px); gap: 4px; max-width: 100%; }
+.record-page .record-work > summary .shim { display: inline; }
+.record-page .record-work[open] > summary .chev { transform: rotate(90deg); }
 /* A short page sits on the field, as a conversation does: the newest stays where it is when
    something above it changes (Peter, 2026-12-03). */
 .record-page:not(.subagents-page):not(.transcript-page) .scroll { display: flex; flex-direction: column; }

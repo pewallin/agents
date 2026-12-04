@@ -138,20 +138,34 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   const text = item.working
     ? `Working ${minutes(now - started)}`
     : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
+  if (!item.working || !live) {
+    return <div className={`work-line${item.working ? " shim live" : ""}`}><span className="txt">{text}</span>{step && <span className="work-step"> · {step}</span>}</div>;
+  }
+  // The line itself folds the steps out, as the ACP view's Working does (Peter, 2026-12-04). It
+  // opens downwards: what is above it, the line among it, stays where it is (keepPlace).
   return (
-    <>
-      <div className={`work-line${item.working ? " shim live" : ""}`}>
-        <span className="txt">{text}</span>
-        {step && <span className="work-step"> · {step}</span>}
-        {item.working && live && (
-          <button type="button" className="link-button work-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? "Hide what it is doing" : "Show what it is doing"}
-          </button>
-        )}
-      </div>
-      {item.working && open && live && <div className="work-live" ref={(element) => { const scroll = element?.closest(".scroll"); if (scroll) scroll.scrollTop = scroll.scrollHeight; }}><live.Panel /></div>}
-    </>
+    <details className="quiet record-work" open={open} onToggle={(event) => {
+      const opened = (event.target as HTMLDetailsElement).open;
+      if (opened !== open) { keepPlace(event.currentTarget, opened); setOpen(opened); }
+    }}>
+      <summary><span className="shim"><span className="txt">{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
+      {open && <live.Panel />}
+    </details>
   );
+}
+
+function Chev() {
+  return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
+}
+
+/** A page that sits on the field grows upwards: opening something would lift what is above it.
+ *  While it is open the page's column keeps the top it had, so it grows downwards instead. */
+function keepPlace(element: HTMLElement, opening: boolean) {
+  const col = element.closest<HTMLElement>(".col");
+  const scroll = col?.parentElement;
+  if (!col || !scroll) return;
+  if (opening) col.style.marginTop = `${Math.max(0, col.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop)}px`;
+  else col.style.marginTop = "";
 }
 
 /** A post's footer: ✓ time, "edited"; right-click › Show in Subagent opens the transcript there. */

@@ -3599,10 +3599,18 @@ function useLiveTurn(): { turn?: Turn; cwd: string } {
 function LivePanel() {
   const { turn, cwd } = useLiveTurn();
   const detail = useMemo(() => ({ level: "steps" as DetailLevel, openOutput: () => {} }), []);
-  // Its steps and what it writes, without the prompt the page shows already as the user's words.
-  const steps = useMemo(() => (turn ? { ...turn, user: undefined } : undefined), [turn]);
-  if (!steps) return <p className="threads-empty">Nothing from its session yet.</p>;
-  return <DetailContext.Provider value={detail}><TurnView turn={steps} last working cwd={cwd} /></DetailContext.Provider>;
+  // Its steps and what it writes, as the ACP view's open Working fold shows them.
+  if (!turn || turn.endedAt !== undefined) return <div className="trail live-turn"><p className="threads-empty">Nothing from its session yet.</p></div>;
+  return (
+    <DetailContext.Provider value={detail}>
+      <div className="trail live-turn">
+        {groupSteps(turn.steps, groupable, true).map((step) => step.type === "group"
+          ? <GroupLine key={step.id} group={step} cwd={cwd} />
+          : <StepLine key={`${step.type}-${step.id}`} step={step} cwd={cwd} live />)}
+        <LiveText items={turn.answer} />
+      </div>
+    </DetailContext.Provider>
+  );
 }
 
 /** A record page with its subagent's live turn handed in (record-view.tsx's LiveContext), and
