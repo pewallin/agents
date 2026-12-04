@@ -20,7 +20,7 @@ import { errorDetail } from "./errors";
 import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
-import { buildTurns, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
@@ -3613,11 +3613,32 @@ function LivePanel() {
   );
 }
 
+/** What the agent wrote to the user in the turn under way, outside the Working fold (turnSaid). */
+function LiveSaid() {
+  const { turn } = useLiveTurn();
+  const said = turn && turn.endedAt === undefined ? turnSaid(turn) : undefined;
+  // As it writes, a page the user reads at its end stays at its end.
+  const ref = useRef<HTMLDivElement>(null);
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    const scroll = ref.current?.closest<HTMLElement>(".scroll") ?? document.querySelector<HTMLElement>(".record-page .scroll");
+    if (!scroll) return;
+    if (height.current && height.current - scroll.scrollTop - scroll.clientHeight < 48) scroll.scrollTop = scroll.scrollHeight;
+    height.current = scroll.scrollHeight;
+  });
+  if (!said) return null;
+  return (
+    <div className="say record-post live-said" ref={ref}>
+      <Suspense fallback={<p className="plain">{said.text}</p>}><Markdown text={said.text} streaming={said.writing} fade={said.writing} /></Suspense>
+    </div>
+  );
+}
+
 /** A record page with its subagent's live turn handed in (record-view.tsx's LiveContext), and
  *  the ACP view's chips: file and ticket links with their peeks and titles, through the page host
  *  the app's record stream starts for the project's folder (page-host.ts). */
 function RecordWithLive() {
-  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel }), []);
+  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid }), []);
   const host = useRecordPage((state) => state.data?.host);
   const chipHost = useMemo<ChipHost | null>(() => {
     if (!host) return null;

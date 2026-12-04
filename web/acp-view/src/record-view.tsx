@@ -146,7 +146,7 @@ function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
  *  subagent is on, in a word or two, and its steps live when the user unfolds them. The page is
  *  the authored layer; this is only a sign of life, and the session itself one click away. The
  *  ACP view's own parts draw it (main.tsx hands them in). */
-export interface LiveParts { Panel: ComponentType }
+export interface LiveParts { Panel: ComponentType; Said?: ComponentType }
 export const LiveContext = createContext<LiveParts | null>(null);
 
 function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; now: number }) {
@@ -165,14 +165,18 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   }
   // The line itself folds the steps out, as the ACP view's Working does (Peter, 2026-12-04). It
   // opens downwards: what is above it, the line among it, stays where it is (keepPlace).
+  // What the agent writes to the user meanwhile shows under the line, never only in the fold.
   return (
-    <details className="quiet record-work" open={open} onToggle={(event) => {
-      const opened = (event.target as HTMLDetailsElement).open;
-      if (opened !== open) { keepPlace(event.currentTarget, opened); setOpen(opened); }
-    }}>
-      <summary><span className="shim"><span className="txt">{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
-      {open && <live.Panel />}
-    </details>
+    <>
+      <details className="quiet record-work" open={open} onToggle={(event) => {
+        const opened = (event.target as HTMLDetailsElement).open;
+        if (opened !== open) { keepPlace(event.currentTarget, opened); setOpen(opened); }
+      }}>
+        <summary><span className="shim"><span className="txt">{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
+        {open && <live.Panel />}
+      </details>
+      {live.Said && <live.Said />}
+    </>
   );
 }
 

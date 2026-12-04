@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, turnSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -386,5 +386,17 @@ describe("a coordinator's quiet turn", () => {
     expect(isQuietCall(call("Run", "execute", { command: "echo quiet" }))).toBe(false);
     expect(isQuietCall(call("Run", "execute", { command: "agents quiet" }, "failed"))).toBe(false);
     expect(ranQuiet({ steps: [{ type: "remark", id: "r", text: "Nothing for Peter" }, { type: "tool", id: "t", call: call("Run", "execute", { command: "agents quiet" }) }] })).toBe(true);
+  });
+});
+
+describe("what an agent says to the user mid-turn", () => {
+  const agent = (id: string, text: string) => ({ type: "agent" as const, id, text });
+  const long = "Containern finns nu i TEST och inget annat ändrades. Nu kan du:\n\n1. Avbryta den gamla körningen.\n2. Starta den nya på main.";
+  it("is its answer while it writes one, else the last paragraph it wrote before more work", () => {
+    expect(turnSaid({ steps: [], answer: [agent("a1", "Let me check.")] })).toBeUndefined();
+    expect(turnSaid({ steps: [], answer: [agent("a1", long)] })).toEqual({ id: "a1", text: long, writing: true });
+    const later = { steps: [{ type: "remark" as const, id: "r1", text: long }, { type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] };
+    expect(turnSaid(later)).toEqual({ id: "r1", text: long, writing: false });
+    expect(turnSaid({ steps: [{ type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] })).toBeUndefined();
   });
 });

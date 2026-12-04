@@ -540,3 +540,19 @@ export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "ch
     return { ...turn, startedAt: time.startedAt, endedAt: time.endedAt, changes };
   });
 }
+
+/** What an agent wrote to the user in the turn under way, for a project page to show outside its
+ *  Working fold (Peter, 2026-12-04: a worker's result and what he must do next sat hidden in the
+ *  fold while it kept watching a deploy): the text it is writing, or the last it wrote before
+ *  more work, when it is more than a remark along the way (a paragraph, a list, or some length).
+ *  `writing` while it is still the turn's last text. */
+export function turnSaid(turn: Pick<Turn, "steps" | "answer">): { id: string; text: string; writing: boolean } | undefined {
+  const said = (text: string) => text.length >= 160 || /\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s/.test(text);
+  const answer = turn.answer.map((item) => item.text).join("").trim();
+  if (answer && said(answer)) return { id: turn.answer[0].id, text: answer, writing: true };
+  for (let index = turn.steps.length - 1; index >= 0; index--) {
+    const step = turn.steps[index];
+    if (step.type === "remark" && said(step.text)) return { id: step.id, text: step.text, writing: false };
+  }
+  return undefined;
+}

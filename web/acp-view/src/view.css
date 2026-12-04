@@ -1063,3 +1063,4 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .pop.settings-card .it.off:hover { background: none; }
 .pop.settings-card .it.off .mv { color: var(--faint); }
 .pop.settings-card .gh .gh-note { float: right; font-weight: 400; color: var(--faint); text-transform: none; letter-spacing: 0; }
+.live-said { margin-top: 10px; }
