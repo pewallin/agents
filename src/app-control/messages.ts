@@ -318,14 +318,17 @@ export function wakeSummary(task, event) {
 // brief). `screen` is the end of what its pane shows.
 export function notBegunLine(task, paneID, minutes, status, screen) {
   const state = status ? `its agent reads ${status}` : "its agent reports no state";
-  const shows = screen ? ` Its pane ${paneID} ends with: "${screen}"` : ` Its pane ${paneID} shows nothing.`;
-  return `Worker ${task} has not begun its work: ${minutes} minutes after it was started it has not reported, nothing shows it at work, and its screen has not changed (${state}).${shows} Tell the user what stops it; they can answer it in that pane, and your queued lines reach the worker once it is at its prompt. If it cannot start, \`agent respawn ${task} --replace\` starts it again.`;
+  // The pane's id is for commands, never for the user: the line names the thread only.
+  void paneID;
+  const shows = screen ? ` Its screen ends with: "${screen}"` : " Its screen shows nothing.";
+  return `Worker ${task} has not begun its work: ${minutes} minutes after it was started it has not reported, nothing shows it at work, and its screen has not changed (${state}).${shows} Tell the user what stops it, naming the thread by its task name; they can answer it in the thread's terminal, and your queued lines reach the worker once it is at its prompt. If it cannot start, \`agent respawn ${task} --replace\` starts it again.`;
 }
 
 export function waitsLine(task, paneID, choice, { home = false } = {}) {
   // A thread in the agents' home asks on its page: a card the user answers there (Needs you lists it).
   if (home) return `Worker ${task} waits for a permission or a choice${choice ? `: "${choice}"` : ""}. It is a card on the thread's page, where the user answers it; Needs you lists it. Tell the user only if they may not know; do not answer it yourself unless the user told you to.`;
-  return `Worker ${task} waits for a permission or a choice in pane ${paneID}${choice ? `: "${choice}"` : ""}. Tell the user what it asks; they answer it in that pane. Do not answer it yourself unless the user told you to.`;
+  void paneID;
+  return `Worker ${task} waits for a permission or a choice in its terminal${choice ? `: "${choice}"` : ""}. Tell the user what it asks, naming the thread by its task name; they answer it there. Do not answer it yourself unless the user told you to.`;
 }
 
 // What a turn the user drove in a worker's pane leaves for its coordinator, which is not woken for

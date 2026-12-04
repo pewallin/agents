@@ -208,14 +208,23 @@ function Icon({ kind }: { kind: string }) {
 const BUSY_STATES = new Set(["working", "compacting"]);
 const ASKING_STATES = new Set(["approval", "question", "attention"]);
 
+/** Whether this page is a project's own (a coordinator's or a thread's record page). */
+const onProjectPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "record";
+
 /** A chip for what a name stands for, or the fallback while it is not known to stand for anything. */
 export function NamedChip({ name, label, fallback, counts = true }: { name: string; label?: ReactNode; fallback: ReactNode; counts?: boolean }) {
   // A worker's task name stands for its pane (in a coordinator's or a worker's view).
   const worker = useCoordination((state) => workerNamed(state, name));
   // A thread without a pane only when the name stands for nothing else (a file, a folder).
   const thread = useCoordination((state) => threadNamed(state, name));
-  const target = useResolved(worker ? null : name);
+  // A pane id that is a thread's pane stands for that thread: its chip, with its title, opening
+  // its page; a pane id is never what a post shows (Peter, 2026-12-04: "● %61").
+  const paneThread = useCoordination((state) => (/^%\d+$/.test(name) && !workerInPane(state, name) ? threadInPane(state, name) : undefined));
+  const target = useResolved(worker || paneThread ? null : name);
+  if (paneThread) return <WorkerChip task={paneThread.task} />;
   if (worker) return <Chip target={{ kind: "pane", id: worker.pane, state: worker.status }} label={label ?? worker.threadTitle ?? name} />;
+  // On a project's page a pane that is no thread is not a link: its id means nothing there.
+  if (target?.kind === "pane" && onProjectPage) return <>{fallback}</>;
   if (target) return <Chip target={target} label={label} counts={counts} />;
   if (thread && target === null) return <WorkerChip task={name} />;
   return <>{fallback}</>;

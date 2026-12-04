@@ -329,13 +329,12 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
         </div>
       );
     case "failure":
+      // One quiet line where it stopped, with its session a click away; nothing to press: the
+      // next message picks the work up in the same session (Peter, 2026-12-04).
       return (
-        <div className="record-failure" role="alert">
-          <div className="record-failure-text">{failureText(item)}</div>
-          <div className="record-failure-actions">
-            <button type="button" className="pbtn" onClick={() => act({ action: "send", task: data.task, text: "Continue where you stopped." })}>Continue</button>
-            <button type="button" className="pbtn quiet" onClick={() => act({ action: "subagents", task: data.task })}>Subagents</button>
-          </div>
+        <div className="record-notice record-stopped" role="status">
+          <span className="record-notice-text">{failureText(item)}</span>
+          <button type="button" className="crumb-link" onClick={() => act({ action: "subagents", task: data.task })}>Show Subagent</button>
         </div>
       );
   }
@@ -799,7 +798,8 @@ export function RecordApp({ threads }: { threads?: number }) {
     useCoordination.setState({
       programName: data.project,
       // With its state, so its chip has the mark the view's chips have (a failed one red).
-      threads: (data.threads ?? []).map((thread) => ({ task: thread.task, title: thread.title, ...(thread.state ? { threadState: thread.state === "failed" ? "dead" : thread.state } : {}) })),
+      // With the pane its subagent runs in now, so a pane id in a post stands for its thread.
+      threads: (data.threads ?? []).map((thread) => ({ task: thread.task, title: thread.title, ...(thread.pane ? { pane: thread.pane } : {}), ...(thread.state ? { threadState: thread.state === "failed" ? "dead" : thread.state } : {}) })),
     });
   }, [data?.project, data?.threads]);
   // The pane's tab is named after the page: the thread's title, or the project's.

@@ -66,7 +66,7 @@ export interface RecordPageData {
   /** needs-you, working, failed, idle or resolved: the listing's word, never this page's own. */
   state: string;
   /** The project's threads by task and title: a post that names a task links to its thread. */
-  threads?: Array<{ task: string; title: string; state?: string }>;
+  threads?: Array<{ task: string; title: string; state?: string; pane?: string }>;
   /** The host does not answer (a remote project): what was last read, and since when. */
   stale?: { host: string; since: string };
   /** The agent, model and effort this record runs (Project Agent Settings), from `agents watch`. */
@@ -391,10 +391,6 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   // At most one orange card: the latest open one.
   const cards = items.filter((item) => item.kind === "card");
   for (const card of cards.slice(0, -1)) items.splice(items.indexOf(card), 1);
-  // A failure shows while nothing came after it.
-  for (const failure of items.filter((item) => item.kind === "failure")) {
-    if (items.indexOf(failure) !== items.length - 1) items.splice(items.indexOf(failure), 1);
-  }
   // The notice that stands about a subagent, last: what keeps the work from going on.
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
   const notice = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));
@@ -505,10 +501,12 @@ export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: num
 }
 
 /** What the failure box says: "Stopped unexpectedly after 4m (Claude ended)". */
+/** Why a turn stopped, as one line: "<Agent> stopped: <why>". Writing goes on from there. */
 export function failureText(item: Extract<PageItem, { kind: "failure" }>): string {
+  const who = item.agent ? agentLabel(item.agent) : "The agent";
   const took = item.ms !== undefined && item.ms >= 60_000 ? ` after ${Math.round(item.ms / 60_000)}m` : "";
-  if (item.outcome === "interrupted") return `Stopped unexpectedly${took}${item.why ? ` (${item.why})` : ""}`;
-  return `Could not go on${item.why ? `: ${item.why}` : ""}`;
+  const why = item.why ?? (item.outcome === "interrupted" ? "it ended unexpectedly" : "it could not go on");
+  return `${who} stopped${took}: ${why}. Write to go on.`;
 }
 
 /** The app's rule for a large context (InventoryContextPill.largeContextTokens): past it every

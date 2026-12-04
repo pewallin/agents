@@ -36,7 +36,7 @@ describe("a page from the record", () => {
     expect(items[2]).toMatchObject({ card: "q2" });
   });
 
-  it("says a failure in place until anything new happens", () => {
+  it("says where a turn stopped in one quiet line that stays in place", () => {
     const entries = [
       e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:00:00.000Z"),
       e("turn", { run: "r1", phase: "end", outcome: "interrupted", why: "Claude ended" }, "2026-12-02T10:04:00.000Z"),
@@ -44,8 +44,9 @@ describe("a page from the record", () => {
     const items = pageItems(entries, [{ id: "r1", agent: "claude", startedAt: "2026-12-02T10:00:00.000Z" }]);
     const failure = items.at(-1);
     expect(failure).toMatchObject({ kind: "failure", outcome: "interrupted", agent: "claude" });
-    expect(failureText(failure as never)).toBe("Stopped unexpectedly after 4m (Claude ended)");
-    expect(pageItems([...entries, e("message", { text: "Fortsätt" })]).some((item) => item.kind === "failure")).toBe(false);
+    expect(failureText(failure as never)).toBe("Claude stopped after 4m: Claude ended. Write to go on.");
+    // It stays where it was when the user writes on: nothing that was drawn goes away.
+    expect(pageItems([...entries, e("message", { text: "Fortsätt" })]).some((item) => item.kind === "failure")).toBe(true);
   });
 
   it("knows a turn under way and names the subagents", () => {
