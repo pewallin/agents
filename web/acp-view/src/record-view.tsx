@@ -212,7 +212,7 @@ function Chev() {
   return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
-/** A post's footer: ✓ time, "edited"; right-click › Show Session opens the transcript there. */
+/** A post's footer: ✓ time, "edited"; right-click › Show Agent opens the transcript there. */
 function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData }) {
   const [menu, setMenu] = useState(false);
   const run = runAt(data.runs, item.at);
@@ -228,7 +228,7 @@ function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; d
       ✓ {clock(item.at)}{item.edited ? " · edited" : ""}
       {menu && run && (
         <div className="post-menu" role="menu">
-          <button type="button" role="menuitem" onClick={() => { setMenu(false); act({ action: "transcript", task: data.task, run, at: item.at }); }}>Show Session</button>
+          <button type="button" role="menuitem" onClick={() => { setMenu(false); act({ action: "transcript", task: data.task, run, at: item.at }); }}>Show Agent</button>
         </div>
       )}
     </div>
@@ -318,7 +318,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
       return (
         <div className="record-notice" role="status">
           <span className="record-notice-text">{noticeText(item, now)}</span>
-          {item.run && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Session</button>}
+          {item.run && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Agent</button>}
         </div>
       );
     case "failure":
@@ -330,7 +330,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
         <div className="record-failure" role="alert">
           <span className="record-failure-text">{failureText(item)}</span>
           <div className="record-failure-actions">
-            <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}>Show Session</button>
+            <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}>Show Agent</button>
           </div>
         </div>
       );
@@ -879,7 +879,7 @@ export function SubagentsApp() {
   const data = useRecordPage((state) => state.data);
   const notice = useRecordNotice((state) => state.text);
   const [showEarlier, setShowEarlier] = useState(false);
-  useEffect(() => { document.title = "Subagents"; }, []);
+  useEffect(() => { document.title = "Agents"; }, []);
   if (!data) return <div className="view record-page" />;
   // One row per session; the ones running now first, the ended ones folded under Earlier (Peter,
   // 2026-12-04: they are history).
@@ -908,16 +908,16 @@ export function SubagentsApp() {
     <div className="view record-page subagents-page" data-acp-ready="true">
       <div className="main">
         <div className="crumb-bar record-top">
-          <nav className="crumb" aria-label="Subagents">
+          <nav className="crumb" aria-label="Agents">
             {/* Its thread's or the coordinator's page (⌘[ goes back the way it came). */}
             <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); act({ action: "record" }); }}>{data.task ? data.title ?? data.task : data.project}</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
-            <span className="crumb-here">Subagents</span>
+            <span className="crumb-here">Agents</span>
           </nav>
         </div>
         <div className="scroll-wrap"><div className="scroll"><div className="col">
           {notice && <div className="note-line" role="status">{notice}</div>}
-          {sessions.length === 0 && <p className="threads-empty">No subagent has worked here yet. One starts when you write.</p>}
+          {sessions.length === 0 && <p className="threads-empty">No agent has worked here yet. One starts when you write.</p>}
           {sessions.length > 0 && running.length === 0 && <p className="threads-empty">None is running. One starts when you write.</p>}
           {running.map(row)}
           {earlier.length > 0 && (

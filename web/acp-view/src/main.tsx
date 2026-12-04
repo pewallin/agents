@@ -1906,7 +1906,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
                   <span className="lb">Approvals</span> <span className="v">{allowAll.on ? "Allow all" : "Ask"}</span>
                 </button>
               )}
-              {/* A thread page has no Steps or Results (P9): every step is in its session (Show Session). */}
+              {/* A thread page has no Steps or Results (P9): every step is in its session (Show Agent). */}
               {!PAGE_OPTIONS.threadPresentation && (
                 <button className="opt level fold" type="button" aria-label={`Detail: ${DETAIL_TITLES[level]}`} title={`How much of the work shows: ${DETAIL_TITLES[level]} (⌃O)`} onClick={onCycleLevel}>
                   <LevelIcon level={level} />
@@ -2951,7 +2951,7 @@ function ThreadBrief() {
 }
 
 /** A turn's work on a thread page (P9): one line, "Working 2m · <gist>" while the agent works,
- *  "Worked 2m" after. Its steps are in the session (Show Session). */
+ *  "Worked 2m" after. Its steps are in the session (Show Agent). */
 function WorkLine({ turn, working, cwd }: { turn: Turn; working: boolean; cwd: string }) {
   const now = useNow(working);
   const plan = useShownPlan();
@@ -3462,7 +3462,7 @@ function SpecimenPage() {
 }
 
 /** A subagent's transcript: the ACP view's own drawing of its session, read-only, every step shown
- *  (a coordinator's quiet turns and wakes too), streaming while it runs. `at` (Show Session)
+ *  (a coordinator's quiet turns and wakes too), streaming while it runs. `at` (Show Agent)
  *  scrolls to the turn that time falls in. Back: ⌘[ or the top line. */
 function TranscriptApp() {
   const params = useMemo(() => new URLSearchParams(location.search), []);
@@ -3484,10 +3484,10 @@ function TranscriptApp() {
   const live = Boolean(run && !run.endedAt && !transcript.ended);
   const detail = useMemo(() => ({ level: "steps" as DetailLevel, openOutput: () => {} }), []);
   const cwd = transcript.cwd ?? "";
-  const agent = run ? agentLabel(run.agent) : "Subagent";
+  const agent = run ? agentLabel(run.agent) : "Agent";
   const when = run ? new Date(run.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
   useEffect(() => { document.title = `${agent}${when ? ` ${when}` : ""}`; }, [agent, when]);
-  // Show Session: the turn the post was written in, once it is drawn.
+  // Show Agent: the turn the post was written in, once it is drawn.
   const scrolled = useRef(false);
   useEffect(() => {
     if (scrolled.current || !at || turns.length === 0) return;
@@ -3506,7 +3506,7 @@ function TranscriptApp() {
             <nav className="crumb" aria-label="Transcript">
               <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); recordAct({ action: "record" }); }}>{data ? (data.task ? data.title ?? data.task : data.project) : ""}</a>
               <span className="crumb-sep" aria-hidden="true">›</span>
-              <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); recordAct({ action: "subagents" }); }}>Subagents</a>
+              <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); recordAct({ action: "subagents" }); }}>Agents</a>
               <span className="crumb-sep" aria-hidden="true">›</span>
               <span className="crumb-here">{agent}{when ? ` · ${when}` : ""}</span>
               {live && <span className="subagent-running">running</span>}
