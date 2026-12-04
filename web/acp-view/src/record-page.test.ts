@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
+import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, takeTranscript, working, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -48,7 +48,16 @@ describe("a page from the record", () => {
   it("knows a turn under way and names the subagents", () => {
     expect(working([e("turn", { run: "r1", phase: "start" })])).toBe(true);
     expect(working([e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "ok" })])).toBe(false);
-    expect(subagentsLabel([{ id: "a", agent: "claude", startedAt: "x" }, { id: "b", agent: "kiro", startedAt: "y", endedAt: "z" }])).toEqual({ count: 2, title: "2 subagents · Claude running" });
+    // Only the ones running count; the one running opens at once.
+    expect(subagentsLabel([{ id: "a", agent: "claude", startedAt: "2026-12-04T10:00:00Z" }, { id: "b", agent: "kiro", startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T11:00:00Z" }])).toEqual({ count: 1, title: "Claude running · 1 earlier", opens: "a" });
+    expect(subagentsLabel([{ id: "b", agent: "kiro", startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T11:00:00Z" }])).toEqual({ count: 0, title: "None running · 1 earlier", opens: "b" });
+    // Runs that went on in one session are one subagent.
+    const runs = [
+      { id: "r1", agent: "claude", session: "s1", startedAt: "2026-12-03T10:00:00Z", endedAt: "2026-12-03T11:00:00Z" },
+      { id: "r2", agent: "claude", session: "s1", startedAt: "2026-12-04T09:00:00Z" },
+      { id: "r0", agent: "kiro", startedAt: "2026-12-02T10:00:00Z", endedAt: "2026-12-02T11:00:00Z" },
+    ];
+    expect(subagentSessions(runs).map((session) => [session.run.id, session.runs, session.running])).toEqual([["r2", 2, true], ["r0", 1, false]]);
   });
 });
 

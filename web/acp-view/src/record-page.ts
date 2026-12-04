@@ -404,11 +404,32 @@ export function reportWord(state: string): string {
 }
 
 /** The subagents icon's count and tooltip: "3 subagents · Claude running". */
-export function subagentsLabel(runs: RecordRun[]): { count: number; title: string } {
-  const running = runs.find((run) => !run.endedAt);
-  const count = runs.length;
-  const name = running ? `${agentLabel(running.agent)} running` : undefined;
-  return { count, title: `${count} subagent${count === 1 ? "" : "s"}${name ? ` · ${name}` : ""}` };
+/** What the subagents icon says: how many run now (Peter, 2026-12-04: ended ones are history,
+ *  not a count beside the icon), and what it opens: the one running, else the only one there was,
+ *  else the list. */
+export function subagentsLabel(runs: RecordRun[]): { count: number; title: string; opens?: string } {
+  const running = runs.filter((run) => !run.endedAt);
+  const earlier = subagentSessions(runs).filter((session) => !session.running).length;
+  const name = running.length === 1 ? `${agentLabel(running[0].agent)} running` : running.length ? `${running.length} running` : "None running";
+  const opens = running.length === 1 ? running[0].id : running.length === 0 && runs.length === 1 ? runs[0].id : undefined;
+  return { count: running.length, title: `${name}${earlier ? ` · ${earlier} earlier` : ""}`, ...(opens ? { opens } : {}) };
+}
+
+/** A record's subagents as the Subagents page lists them: one row per session, its latest run
+ *  standing for it (a run that went on in the session before it is the same subagent), newest
+ *  first; `runs` how many runs it had. */
+export function subagentSessions(runs: RecordRun[]): Array<{ run: RecordRun; runs: number; running: boolean }> {
+  const bySession = new Map<string, RecordRun[]>();
+  for (const run of runs) {
+    const key = run.session ? `s:${run.session}` : `r:${run.id}`;
+    bySession.set(key, [...(bySession.get(key) ?? []), run]);
+  }
+  return [...bySession.values()]
+    .map((all) => {
+      const sorted = [...all].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+      return { run: sorted.find((run) => !run.endedAt) ?? sorted[0], runs: all.length, running: all.some((run) => !run.endedAt) };
+    })
+    .sort((a, b) => Date.parse(b.run.startedAt) - Date.parse(a.run.startedAt));
 }
 
 /**

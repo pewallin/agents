@@ -8,7 +8,7 @@ import { PlanMark, StateMark } from "./chips";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
 
@@ -30,17 +30,18 @@ function clock(at: string): string {
 
 /** Two overlapping rounded squares, then the count: the record's subagents (D7). */
 function SubagentsIcon({ data }: { data: RecordPageData }) {
-  const { count, title } = subagentsLabel(data.runs);
+  const { count, title, opens } = subagentsLabel(data.runs);
   return (
     <button type="button" className="page-icon subagents" title={title} aria-label={title}
-      // With one subagent the list has nothing to choose: straight to its session (Peter, 2026-12-03).
-      onClick={() => act(data.runs.length === 1 ? { action: "transcript", task: data.task, run: data.runs[0].id } : { action: "subagents", task: data.task })}>
+      // The one running, or the only one there was, opens at once: the list has nothing to choose
+      // (Peter, 2026-12-03).
+      onClick={() => act(opens ? { action: "transcript", task: data.task, run: opens } : { action: "subagents", task: data.task })}>
       <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
         <rect x="1.5" y="3.5" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
         <rect x="5" y="1" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
       </svg>
       {/* The count's room is fixed: the icons never move. */}
-      <span className="page-icon-count">{count}</span>
+      <span className="page-icon-count">{count || ""}</span>
     </button>
   );
 }
@@ -737,10 +738,32 @@ function since(at: string, end?: string): string {
 export function SubagentsApp() {
   const data = useRecordPage((state) => state.data);
   const notice = useRecordNotice((state) => state.text);
+  const [showEarlier, setShowEarlier] = useState(false);
   useEffect(() => { document.title = "Subagents"; }, []);
   if (!data) return <div className="view record-page" />;
-  const runs = [...data.runs].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  const why = (run: RecordPageData["runs"][number]) => subagentLine(run);
+  // One row per session; the ones running now first, the ended ones folded under Earlier (Peter,
+  // 2026-12-04: they are history).
+  const sessions = subagentSessions(data.runs);
+  const running = sessions.filter((session) => session.running);
+  const earlier = sessions.filter((session) => !session.running);
+  const why = (session: { run: RecordPageData["runs"][number]; runs: number }) => `${subagentLine(session.run)}${session.runs > 1 ? ` · went on ${session.runs - 1} time${session.runs === 2 ? "" : "s"} after a rest` : ""}`;
+  const row = ({ run, ...session }: { run: RecordPageData["runs"][number]; runs: number; running: boolean }) => (
+    // A click opens its transcript in the same pane; Open shows a running one's session as a tab
+    // beside you (its window stays in the agents' home).
+    <div key={run.id} className="subagent-row" role="link" tabIndex={0}
+      onClick={() => act({ action: "transcript", task: data.task, run: run.id })}
+      onKeyDown={(event) => { if (event.key === "Enter") act({ action: "transcript", task: data.task, run: run.id }); }}>
+      <span className="subagent-agent">{agentLabel(run.agent)}</span>
+      {!run.endedAt && <span className="subagent-running">running</span>}
+      <span className="subagent-why">{why({ run, ...session })}</span>
+      <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
+      {!run.endedAt && (
+        <button type="button" className="pbtn quiet subagent-terminal"
+          title="Its session as a tab beside you, in the view it runs in; closing the tab leaves it working."
+          onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open</button>
+      )}
+    </div>
+  );
   return (
     <div className="view record-page subagents-page" data-acp-ready="true">
       <div className="main">
@@ -754,24 +777,17 @@ export function SubagentsApp() {
         </div>
         <div className="scroll-wrap"><div className="scroll"><div className="col">
           {notice && <div className="note-line" role="status">{notice}</div>}
-          {runs.length === 0 && <p className="threads-empty">No subagent has worked here yet. One starts when you write.</p>}
-          {runs.map((run) => (
-            // A click opens its transcript in the same pane; Open Terminal shows a running one's
-            // terminal as a tab beside you (its window stays in the agents' home).
-            <div key={run.id} className="subagent-row" role="link" tabIndex={0}
-              onClick={() => act({ action: "transcript", task: data.task, run: run.id })}
-              onKeyDown={(event) => { if (event.key === "Enter") act({ action: "transcript", task: data.task, run: run.id }); }}>
-              <span className="subagent-agent">{agentLabel(run.agent)}</span>
-              {!run.endedAt && <span className="subagent-running">running</span>}
-              <span className="subagent-why">{why(run)}</span>
-              <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
-              {!run.endedAt && (
-                <button type="button" className="pbtn quiet subagent-terminal"
-                  title="Its session as a tab beside you, in the view it runs in; closing the tab leaves it working."
-                  onClick={(event) => { event.stopPropagation(); act({ action: "open-terminal", task: data.task, run: run.id }); }}>Open</button>
-              )}
-            </div>
-          ))}
+          {sessions.length === 0 && <p className="threads-empty">No subagent has worked here yet. One starts when you write.</p>}
+          {sessions.length > 0 && running.length === 0 && <p className="threads-empty">None is running. One starts when you write.</p>}
+          {running.map(row)}
+          {earlier.length > 0 && (
+            <>
+              <button type="button" className="crumb-link subagents-earlier" aria-expanded={showEarlier} onClick={() => setShowEarlier(!showEarlier)}>
+                {showEarlier ? `Earlier (${earlier.length}) ‹` : `Earlier (${earlier.length}) ›`}
+              </button>
+              {showEarlier && earlier.map(row)}
+            </>
+          )}
         </div></div></div>
       </div>
     </div>

@@ -1070,3 +1070,4 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .resolved-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .resolved-sub { color: var(--dim); font-size: calc(var(--fs) - 1px); }
 .resolved-bar .pbtn { flex: none; height: 26px; }
+.subagents-earlier { align-self: flex-start; margin: 8px 10px 0; }
