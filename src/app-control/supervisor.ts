@@ -461,6 +461,10 @@ export async function runSupervisor(command) {
       for (const id of [tracked.stalledMessage, tracked.waitsMessage]) if (id && tracked.parent) dropQueued(program, tracked.parent, id);
       // A respawned task already runs in a new pane, or is about to.
       if (programWorkers.some(record => record.task === tracked.task) || isRespawning(program, tracked.task)) continue;
+      // A thread's subagent in the agents' home that went (it rested, was replaced, its thread was
+      // resolved) leaves its thread as it is: the next message starts another, and a subagent that
+      // ended in a turn is told by the home (tellFailures). No "closed" for its coordinator.
+      if (tracked.home) continue;
       const files = taskPaths(program, tracked.task);
       const report = readJSON(files.reportJSON, { task: tracked.task, line: "Closed without a report.", outputs: [], history: [] });
       const own = lastWorkerReport(report);
