@@ -243,6 +243,16 @@ function WorkLine({ item, now, threads = [] }: { item: Extract<PageItem, { kind:
   );
 }
 
+function QuestionMark() {
+  return (
+    <svg className="record-question-mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <circle cx="8" cy="11.4" r=".8" fill="currentColor" />
+    </svg>
+  );
+}
+
 function Chev() {
   return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
@@ -333,11 +343,29 @@ function Item({ item, data, now, fresh = false, threads }: { item: PageItem; dat
       // A question with nothing to press is answered in the field: it reads as what the agent
       // wrote, whole, with a quiet line under it; a card only holds what can be answered on it
       // (Peter, 2026-12-04: a boxed, cut-off question with no buttons).
-      if (item.answered || (!item.options?.length && !item.terminal)) {
+      if (item.answered) {
         return (
-          <div className="say record-post" role="group" aria-label={item.answered ? "Asked" : "Waits for your answer"}>
+          <div className="say record-post" role="group" aria-label="Asked">
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
-            {!item.answered && <div className="post-foot">Waits for your answer</div>}
+          </div>
+        );
+      }
+      // An open question stays where it was asked, but reads as one, not as text (Peter,
+      // 2026-12-05: in the flow, the whole question in sight): an orange rule and mark, its whole
+      // text, its options, and where to answer.
+      if (!item.terminal) {
+        return (
+          <div className="record-question say" role="group" aria-label="Waits for your answer">
+            <div className="record-question-head"><QuestionMark /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
+            <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+            {item.options && item.options.length > 0 && (
+              <div className="record-card-options">
+                {item.options.map((option) => (
+                  <button type="button" key={option} className="pbtn" onClick={() => act({ action: "send", task: data.task, text: option, card: item.card })}>{option}</button>
+                ))}
+              </div>
+            )}
+            <div className="record-question-hint">{item.options?.length ? "Pick one, or answer in the field below" : "Answer in the field below"}</div>
           </div>
         );
       }
@@ -710,6 +738,8 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     return true;
   };
   const ready = Boolean(text.trim()) || attachments.length > 0;
+  // A question waits on the user: what is written answers it.
+  const asked = data.state === "needs-you" && data.entries.some((entry) => entry.kind === "card" && entry.ask === "question" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
   const usage = pageUsage(data);
   const ref = useRef<HTMLTextAreaElement>(null);
   // The field fits its text as the ACP view's does: up to 40% of the page, then it scrolls inside;
@@ -782,7 +812,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
             )}
           </div>
         )}
-      <form className={`box${dropping ? " dropping" : ""}`} onSubmit={(event) => { event.preventDefault(); send(false); }}
+      <form className={`box${dropping ? " dropping" : ""}${asked ? " answering" : ""}`} onSubmit={(event) => { event.preventDefault(); send(false); }}
         onDragOver={(event) => { if (event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes("text/uri-list")) { event.preventDefault(); setDropping(true); } }}
         onDragLeave={() => setDropping(false)}
         onDrop={(event) => {
@@ -790,7 +820,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           if (attach([...event.dataTransfer.files], event.dataTransfer.getData("text/uri-list"))) event.preventDefault();
         }}>
         <FieldAttachments attachments={attachments} remove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))} />
-        <textarea ref={ref} className="input" rows={1} value={text} placeholder={data.task ? "Write to the thread" : "Write to the coordinator"}
+        <textarea ref={ref} className="input" rows={1} value={text} placeholder={asked ? "Answer the question" : data.task ? "Write to the thread" : "Write to the coordinator"}
           onChange={(event) => setText(event.target.value)}
           onPaste={(event) => {
             const files = [...event.clipboardData.files];

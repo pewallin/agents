@@ -1120,3 +1120,10 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .scroll.under-dock, :root:has(.dock .plan-line, .dock .outdated-host) .scroll.under-dock { -webkit-mask-image: none; mask-image: none; }
 .main:has(> .dock) > .scroll-wrap:has(> .scroll.under-dock) { margin-bottom: calc(var(--dock-space, 150px) - 6px); }
 .scroll.under-dock > .col { padding-bottom: 18px; }
+
+/* An open question in the conversation (Peter, 2026-12-05: in the flow, whole, unlike text). */
+.record-question { gap: 8px; padding: 12px 14px 11px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--orange) 9%, transparent); border-left: 3px solid var(--orange); }
+.record-question-head { display: flex; align-items: center; gap: 7px; font-size: calc(var(--fs) - 1.5px); color: var(--orange); font-weight: 500; }
+.record-question-mark { flex: none; }
+.record-question-hint { font-size: calc(var(--fs) - 2px); color: var(--dim); }
+.record-page .box.answering { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--orange) 70%, transparent), var(--shadow); }
