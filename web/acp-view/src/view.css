@@ -301,10 +301,18 @@ th, td { overflow-wrap: break-word; }
 .shim .txt { min-width: 0; }
 /* A step that opens hugs its text, but never beyond the column: a long command trails off. */
 .current { max-width: 100%; min-width: 0; }
-.shim .txt { background: linear-gradient(90deg, var(--dim) 0%, var(--dim) 40%, var(--fg) 50%, var(--dim) 60%, var(--dim) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.2s linear infinite; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shim .txt { position: relative; display: inline-block; vertical-align: top; max-width: 100%; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The shimmer is a bright copy of the words seen through a moving window (ShimmerText): the window
+   and the copy move by transform only, the copy against the window, so the compositor draws it
+   with no style, layout or paint work on the page each frame. */
+.shim .glint { position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 50%, transparent 70%); mask-image: linear-gradient(90deg, transparent 30%, #000 50%, transparent 70%);
+  animation: glint-go 2.2s linear infinite; will-change: transform; }
+.shim .glint > span { display: block; color: var(--fg); white-space: nowrap; animation: glint-back 2.2s linear infinite; will-change: transform; }
 .shim .m { color: var(--faint); font-variant-numeric: tabular-nums; font-size: calc(var(--fs) - 1.5px); flex: none; }
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
-@media (prefers-reduced-motion: reduce) { .shim .txt { animation: none; color: var(--dim); background: none; } }
+@keyframes glint-go { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes glint-back { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .shim .glint { display: none; } }
 
 /* questions: a soft panel, keyboard first */
 .ask { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--orange) 8%, transparent); }
@@ -1019,6 +1027,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 @keyframes arrive-you { from { opacity: 0; transform: translateY(2px); } }
 @keyframes fade-in { from { opacity: 0; } }
 .record-page .txt.flip { animation: fade-in var(--duration-fast) ease-out both; }
+.record-page .work-threads { color: var(--dim); }
+.record-page .work-threads .crumb-link { color: var(--fg2); }
 .record-page .brief-body, .record-page .record-work[open] > :not(summary), .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: fade-in var(--duration-fast) ease-out both; }
 .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .post-foot button, .say.record-post button {
   transition: background-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }

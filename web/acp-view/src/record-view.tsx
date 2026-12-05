@@ -4,7 +4,7 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { FileStrip, PlanMark, SentAttachments, StateMark } from "./chips";
+import { FileStrip, PlanMark, SentAttachments, ShimmerText, StateMark } from "./chips";
 import { attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
@@ -175,14 +175,29 @@ function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
 export interface LiveParts { Panel: ComponentType; Said?: ComponentType<{ since?: string }> }
 export const LiveContext = createContext<LiveParts | null>(null);
 
-function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; now: number }) {
+/** The project's threads at work, after the coordinator's last work line (Peter, 2026-12-05: its
+ *  Working said nothing of the agents working under it): each a link to its thread. */
+function ThreadsAtWork({ threads }: { threads: Array<{ task: string; title: string }> }) {
+  if (threads.length === 0) return null;
+  const names = threads.map((thread) => thread.title).join(", ");
+  return (
+    <span className="work-threads" title={`At work: ${names}`}>
+      {" · "}
+      {threads.length > 2
+        ? <a className="crumb-link" href="agents-thread:">{`${threads.length} threads working`}</a>
+        : <>{threads.map((thread, index) => <span key={thread.task}>{index > 0 ? ", " : ""}<a className="crumb-link" href={`agents-thread:${thread.task}`}>{thread.title}</a></span>)} working</>}
+    </span>
+  );
+}
+
+function WorkLine({ item, now, threads = [] }: { item: Extract<PageItem, { kind: "work" }>; now: number; threads?: Array<{ task: string; title: string }> }) {
   const live = useContext(LiveContext);
   const [open, setOpen] = useState(false);
   // Working becoming Worked (or back) fades its words over (120 ms), never a snap; a row drawn as
-  // it is when the page opens does not fade.
-  const shown = useRef(false);
-  useEffect(() => { shown.current = true; }, []);
-  const flip = shown.current ? " flip" : "";
+  // it is when the page opens does not fade. Only a row whose state changed since it was drawn
+  // fades: the class stays off every other row, whose shimmer it would replace.
+  const drawnWorking = useRef(item.working);
+  const flip = item.working !== drawnWorking.current ? " flip" : "";
   const started = Date.parse(item.startedAt);
   // The step its host last said, of this turn only: one said before the turn began is the last
   // turn's.
@@ -195,7 +210,7 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
     ? `Working ${minutes(now - started)}`
     : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
   if (!item.working || !live) {
-    return <div className={`work-line${item.working ? " shim live" : ""}`}><span key={item.working ? "w" : "d"} className={`txt${flip}`}>{text}</span>{step && <span className="work-step"> · {step}</span>}</div>;
+    return <div className={`work-line${item.working ? " shim live" : ""}`}>{item.working ? <ShimmerText key="w" text={text} className={flip.trim()} /> : <span key="d" className={`txt${flip}`}>{text}</span>}{step && <span className="work-step"> · {step}</span>}<ThreadsAtWork threads={threads} /></div>;
   }
   // The line itself folds the steps out, as the ACP view's Working does (Peter, 2026-12-04). It
   // opens downwards: the page starts at the top, so what is above it stays where it is.
@@ -206,7 +221,7 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
         const opened = (event.target as HTMLDetailsElement).open;
         if (opened !== open) setOpen(opened);
       }}>
-        <summary><span className="shim"><span key={item.working ? "w" : "d"} className={`txt${flip}`}>{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
+        <summary><span className="shim">{item.working ? <ShimmerText key="w" text={text} className={flip.trim()} /> : <span key="d" className={`txt${flip}`}>{text}</span>}</span>{step && <span className="work-step"> · {step}</span>}<ThreadsAtWork threads={threads} /> <Chev /></summary>
         {open && <live.Panel />}
       </details>
       {live.Said && <live.Said since={item.turnAt ?? item.startedAt} />}
@@ -274,7 +289,7 @@ function RevealedPost({ text }: { text: string }) {
   return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={writing ? words.slice(0, shown).join("") : text} streaming={writing} fade={writing} /></Suspense>;
 }
 
-function Item({ item, data, now, fresh = false }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean }) {
+function Item({ item, data, now, fresh = false, threads }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean; threads?: Array<{ task: string; title: string }> }) {
   switch (item.kind) {
     case "you":
       return (
@@ -295,7 +310,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
         </div>
       );
     case "work":
-      return <WorkLine item={item} now={now} />;
+      return <WorkLine item={item} now={now} threads={threads} />;
     case "event":
       return <div className="event"><span className="what">{item.text}</span></div>;
     case "relay":
@@ -863,6 +878,9 @@ export function RecordApp({ threads }: { threads?: number }) {
     return withPendingSends(pageItems(data.entries, data.runs), settledSends(sends.filter((send) => send.task === data.task), data.entries));
   }, [data, sends]);
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
+  // The coordinator's page says which of its threads work, after its last work line.
+  const threadsAtWork = useMemo(() => (data && !data.task ? (data.threads ?? []).filter((thread) => thread.state === "working") : []), [data?.task, data?.threads]);
+  const lastWork = items.findLast((item) => item.kind === "work")?.id;
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -935,7 +953,7 @@ export function RecordApp({ threads }: { threads?: number }) {
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {items.map((item) => (
-            <div key={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} /></div>
+            <div key={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} threads={item.id === lastWork ? threadsAtWork : undefined} /></div>
           ))}
         </div></div></div>
         <Field data={data} busy={busy} />

@@ -799,6 +799,17 @@ function ResolvedStrip({ names, made, host, version }: { names: string[]; made: 
   return <FileStrip paths={paths} version={version} />;
 }
 
+/** Words that shimmer while something works (`.shim .txt`): a bright copy of them moves across
+ *  by transform alone (view.css), never a repaint of the page each frame. */
+export function ShimmerText({ text, className = "" }: { text: string; className?: string }) {
+  return (
+    <span className={`txt${className ? ` ${className}` : ""}`}>
+      {text}
+      <span className="glint" aria-hidden="true"><span>{text}</span></span>
+    </span>
+  );
+}
+
 /** Files as the view's result strip draws them: a picture of each (the app's thumbnail, drawn in
  *  the view's theme) and its name, at most four, then "+N"; a click opens the file by the app's
  *  rule. A turn's results use it, and a post's attached files (a plan, a report) on a project's

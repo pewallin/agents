@@ -21,7 +21,7 @@ import { applyUpdate, attention, emptySession, reduce, shownMessage, type Permis
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { buildTurns, liveTurnIsSince, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
-import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
+import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
@@ -945,7 +945,7 @@ function CurrentStep({ turn, now, cwd }: { turn: Turn | undefined; now: number; 
       <div className={`current${call ? " can-open" : ""}`} role={call ? "button" : undefined} tabIndex={call ? 0 : undefined}
         aria-expanded={call ? open : undefined} title={call ? (open ? "Hide the output" : "Show the command's output") : undefined}
         onClick={toggle} onKeyDown={(event) => { if (call && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); toggle(); } }}>
-        <span className="shim"><span className="txt">{text}</span>{since !== undefined && <span className="m">{duration(now - since)}</span>}</span>
+        <span className="shim"><ShimmerText text={text} />{since !== undefined && <span className="m">{duration(now - since)}</span>}</span>
         {call && <Chevron />}
       </div>
       {/* A command that runs a while shows its last lines here, below the steps, so the steps
@@ -2927,7 +2927,7 @@ function WorkLine({ turn, working, cwd }: { turn: Turn; working: boolean; cwd: s
   }
   const text = workLine(turn, working, now, gist);
   if (!text) return null;
-  return <div className={`work-line${working ? " working" : ""}`}>{working ? <span className="shim"><span className="txt">{text}</span></span> : text}</div>;
+  return <div className={`work-line${working ? " working" : ""}`}>{working ? <span className="shim"><ShimmerText text={text} /></span> : text}</div>;
 }
 
 /** What the pane's terminal asks now (TerminalWatch), for a thread page that shows it in the
