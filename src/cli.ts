@@ -83,7 +83,7 @@ if (firstArg === "app" || firstArg === "app-control") {
   await (await import("./app-control/main.js")).runAppControl(args.slice(1));
   process.exit(0);
 }
-// An agent edits one of its own earlier answers to the user (`agents thread edit`, the same as
+// An agent edits one of its own earlier posts to the user (`agents thread edit`, the same as
 // `agents app agent edit`; app-control/answer-edits.ts).
 if (firstArg === "thread" && args[1] === "edit") {
   await (await import("./app-control/main.js")).runAppControl(["agent", "edit", ...args.slice(2)]);
@@ -755,7 +755,7 @@ program
   .option("--json", "Output as JSON")
   .action(async (opts) => {
     const { readThread } = await import("./app-control/conversation.js");
-    const entries = readThread(opts.program, { after: opts.after, withReplies: true, withEdits: true });
+    const entries = readThread(opts.program, { after: opts.after, withReplies: true });
     if (opts.json || !process.stdout.isTTY) {
       console.log(JSON.stringify({ program: opts.program, entries }, null, 2));
       return;

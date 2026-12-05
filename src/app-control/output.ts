@@ -52,7 +52,7 @@ export function usage() {
     "  agents app agent quiet --json   (coordinator, also `agents quiet`: this turn ends without a word to the user; it never shows or notifies)",
     "  agents app agent language <name> --json   (coordinator, also `agents program language <name>`: the language the user writes in, kept by the project)",
     "  agents app agent steps <step>... [--done <n>] | --clear --json   (your thread's list of steps, whole each time, when you have no todo list of your own)",
-  "  agents app agent edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier answers to the user in place; also agents thread edit)",
+  "  agents app agent edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier posts to the user in place; also agents thread edit)",
     "  agents app agent remove <task>... [--program <dir>] | --program <dir> --json   (deletes threads without a pane, or without tasks a whole program nobody leads; agents' own sessions stay)",
     "  agents app agent reopen <task> [<why>] [--title <title>] [--program <dir>] [--pane <pane-ref>] [--dry-run] --json   (a done thread says it was reopened and why; its subagent starts in the agents' home when someone writes to it)",
     "  agents app agent archive --program <dir> [--undo] --json   (the user's, from the app: stops a project's agents and puts it away; nothing of it is removed)",

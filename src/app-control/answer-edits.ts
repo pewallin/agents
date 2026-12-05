@@ -1,102 +1,65 @@
 // @ts-nocheck
-// An agent edits one of its own earlier answers (Projects and Threads, "Editing an answer"): the
-// coordinator or a thread corrects a reply in place, as in Claude's project threads. The app does
-// not say when or why. The edit is kept in the thread's record beside its session log, which stays
-// an exact record of what the agent said (Show Session shows the original): a coordinator's in its
-// conversation (<program>/thread.jsonl, an `edit` entry), a thread's in
-// <program>/tasks/<task>/edits.jsonl. A view shows the new text where the answer was, with
-// "edited" after its time; it finds the answer by its original text.
+// An agent edits one of its own earlier posts (Projects and Threads, "Editing an answer"): the
+// coordinator or a thread corrects what the user read, in place, as in Claude's project threads.
+// The edit is an `edit` entry in the record that holds the post (record.ts, shownPosts): the page
+// shows the new text where the post was, with "edited" after its time. The post itself stays as
+// it was written.
 //
 // An edit never notifies the user. A thread's edit wakes its coordinator with one short line, as
 // any message in its threads does; the coordinator's own edit wakes nobody.
 
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { appendThreadEdit, readThread } from "./conversation.js";
-import { answerKey, editsFile } from "./answer-edits-store.js";
-
-export { answerKey, editsFile, readAnswerEdits, shownEdits } from "./answer-edits-store.js";
 import { enqueueMessage, THREAD_PREVIEW_LIMIT } from "./messages.js";
 import { fail } from "./output.js";
-import { ownCoordinationRecord, recordedCoordinatorProgram } from "./program.js";
+import { ownCoordinationRecord } from "./program.js";
+import { ownRecordDir } from "./own-record.js";
 import { oneLine } from "./processes.js";
-import { readSessionLines, sessionsFile } from "./threads.js";
+import { appendEntry, readRecord, shownPosts } from "./record.js";
 import { ensureSupervisor } from "./supervisor-control.js";
-import { sessionLogEntries } from "../session-log.js";
 import { shellQuote } from "./launch.js";
 
 export const EDIT_TEXT_LIMIT = 64 * 1024;
 
-/** A thread's answers to the user in its session logs, oldest first: per turn (a user line begins
- *  one), the agent's text after its last step, as the view takes a turn's answer (turns.ts). */
-export function sessionLogAnswers(entries) {
-  const answers = [];
-  for (const entry of entries) {
-    if (entry.missing) continue;
-    let tail = [];
-    let turnAt;
-    const close = (endedAt) => {
-      const text = tail.join("\n").trim();
-      if (text) answers.push({ session: entry.session, at: endedAt || turnAt, text });
-      tail = [];
-    };
-    for (const line of entry.lines) {
-      if (line.kind === "user") { close(); turnAt = line.at; continue; }
-      if (line.kind === "agent") { if (typeof line.text === "string") tail.push(line.text); continue; }
-      if (line.kind === "turnEnd") { close(line.at); continue; }
-      if (line.kind === "tool" || line.kind === "thought") tail = [];
-    }
-    close();
-  }
-  return answers;
+/** A text as edits compare it: whitespace runs as one space. */
+export function answerKey(text) {
+  return String(text || "").replace(/\s+/g, " ").trim();
 }
 
-/** The answers the pane's agent gave the user, oldest first, each with what an edit names it by. */
-export function agentAnswers(program, role, task, { root } = {}) {
-  if (role === "coordinator") {
-    return readThread(program, { withReplies: true })
-      .filter(entry => entry.kind === "turn" && entry.reply && entry.reply.trim())
-      .map(entry => ({ turn: entry.id, at: entry.at, text: entry.reply }));
-  }
-  const sessions = readSessionLines(sessionsFile(program, task)).map(line => ({ session: line.session, via: line.via }));
-  return sessionLogAnswers(sessionLogEntries(sessions, { root }));
+/** The posts an agent wrote to the user in its record, oldest first, as the user reads them now
+ *  (an edited one with its new text). */
+export function agentAnswers(dir) {
+  return shownPosts(readRecord(dir)).map((post) => ({ post: post.id, at: post.at, text: post.text }));
 }
 
-/** Which answer an edit is for: the latest that holds `match` (any case, any spacing), else the
+/** Which post an edit is for: the latest that holds `match` (any case, any spacing), else the
  *  `turn`th (1 the first, -1 the latest), else the latest. */
 export function pickAnswer(answers, { match, turn } = {}) {
-  if (answers.length === 0) return { error: "You have no answer to the user to edit yet." };
+  if (answers.length === 0) return { error: "You have posted nothing to the user to edit yet." };
   if (match !== undefined && match !== true) {
     const wanted = answerKey(match).toLowerCase();
     if (!wanted) return { error: "--match needs words from the answer." };
     for (let index = answers.length - 1; index >= 0; index -= 1) {
       if (answerKey(answers[index].text).toLowerCase().includes(wanted)) return { answer: answers[index], number: index + 1 };
     }
-    return { error: `None of your ${answers.length} answers holds "${oneLine(String(match), 80)}".` };
+    return { error: `None of your ${answers.length} posts holds "${oneLine(String(match), 80)}".` };
   }
   if (turn !== undefined && turn !== true) {
     const value = String(turn).trim().toLowerCase();
     const number = value === "last" ? -1 : Number(value);
-    if (!Number.isInteger(number) || number === 0) return { error: "--turn is a number: 1 for your first answer, -1 (or last) for your latest, -2 the one before." };
+    if (!Number.isInteger(number) || number === 0) return { error: "--turn is a number: 1 for your first post, -1 (or last) for your latest, -2 the one before." };
     const index = number > 0 ? number - 1 : answers.length + number;
-    if (index < 0 || index >= answers.length) return { error: `You have ${answers.length} answers; --turn ${turn} names none of them.` };
+    if (index < 0 || index >= answers.length) return { error: `You have ${answers.length} posts; --turn ${turn} names none of them.` };
     return { answer: answers[index], number: index + 1 };
   }
   return { answer: answers[answers.length - 1], number: answers.length };
 }
 
-function appendTaskEdit(program, task, edit) {
-  const file = editsFile(program, task);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, `${JSON.stringify(edit)}\n`, { mode: 0o600 });
-}
-
 /** The line that wakes a coordinator when one of its threads edits an answer. */
 export function threadEditEvent(program, task, number, text) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
-  const summary = `Worker ${task} edited its answer ${number} to the user: "${preview}"`;
+  const summary = `Worker ${task} edited its post ${number} to the user: "${preview}"`;
   return {
     summary,
     text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with agent quiet.`,
@@ -105,36 +68,19 @@ export function threadEditEvent(program, task, number, text) {
 }
 
 /**
- * Records an edit of one of the agent's answers. `record` is the pane's coordination record;
- * `answers` the answers it gave (agentAnswers). A thread's edit wakes its coordinator.
+ * Records an edit of one of the agent's posts. `dir` is the record that holds them, `record` the
+ * pane's coordination record, `answers` its posts (agentAnswers). A thread's edit wakes its
+ * coordinator.
  */
-export function editAnswer({ program, record, answers, text, match, turn, at = new Date() }) {
+export function editAnswer({ program, dir, record, answers, text, match, turn, at = new Date() }) {
   const picked = pickAnswer(answers, { match, turn });
   if (picked.error) return { error: picked.error };
   const { answer, number } = picked;
-  const id = `e-${at.getTime().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
-  const edit = {
-    kind: "edit",
-    id,
-    at: at.toISOString(),
-    by: record.role === "coordinator" ? "coordinator" : "worker",
-    ...(answer.turn ? { turn: answer.turn } : {}),
-    ...(answer.session ? { session: answer.session } : {}),
-    original: answer.text,
-    text,
-  };
-  if (record.role === "coordinator") {
-    appendThreadEdit(program, edit);
-    return { edit, number, woke: false };
-  }
-  appendTaskEdit(program, record.task, edit);
-  let woke = false;
-  if (record.parent) {
-    const event = threadEditEvent(program, record.task, number, text);
-    enqueueMessage(program, record.parent, event.text, event.summary, undefined, { event: event.event });
-    woke = true;
-  }
-  return { edit, number, woke };
+  const edit = appendEntry(dir, { kind: "edit", post: answer.post, text }, at);
+  if (record.role === "coordinator" || !record.parent) return { edit, original: answer.text, number, woke: false };
+  const event = threadEditEvent(program, record.task, number, text);
+  enqueueMessage(program, record.parent, event.text, event.summary, undefined, { event: event.event });
+  return { edit, original: answer.text, number, woke: true };
 }
 
 function editText(command) {
@@ -148,15 +94,14 @@ function editText(command) {
 export async function runAgentEdit(command) {
   const params = command.params;
   const record = ownCoordinationRecord(params, "agent edit");
-  let program;
-  if (record.role === "coordinator") program = recordedCoordinatorProgram(record);
-  else if (record.role === "worker" && record.task) program = record.program;
-  if (!program) fail(2, "notThread", "Only a project's coordinator or one of its threads edits its answers.");
+  const dir = ownRecordDir(record);
+  if (!dir) fail(2, "notThread", "Only a project's coordinator or one of its threads edits its posts.");
+  const program = record.role === "coordinator" ? dir : record.program;
   const text = String(editText(command) || "").replace(/\r\n?/g, "\n").trim();
-  if (!text) fail(64, "usage", "agent edit needs the answer's new text: agent edit \"<new text>\" [--match \"<words from the answer>\" | --turn <n>], or --file <file>.");
+  if (!text) fail(64, "usage", "agent edit needs the post's new text: agent edit \"<new text>\" [--match \"<words from the post>\" | --turn <n>], or --file <file>.");
   if (Buffer.byteLength(text) > EDIT_TEXT_LIMIT) fail(64, "usage", `The new text is over ${EDIT_TEXT_LIMIT / 1024} KB.`);
-  const answers = agentAnswers(program, record.role, record.task);
-  const done = editAnswer({ program, record, answers, text, match: params.match, turn: params.turn });
+  const answers = agentAnswers(dir);
+  const done = editAnswer({ program, dir, record, answers, text, match: params.match, turn: params.turn });
   if (done.error) fail(2, "noAnswer", done.error);
   if (done.woke) ensureSupervisor(program);
   return {
@@ -165,8 +110,8 @@ export async function runAgentEdit(command) {
     result: {
       program,
       ...(record.task ? { task: record.task } : {}),
-      edited: { number: done.number, of: answers.length, was: oneLine(done.edit.original, 120), at: done.edit.at },
-      next: "The user sees the new text where that answer was, marked edited; nobody is notified. A new result or question still goes in a new answer, so the user sees it at the bottom.",
+      edited: { post: done.edit.post, number: done.number, of: answers.length, was: oneLine(done.original, 120), at: done.edit.at },
+      next: "The user sees the new text where that post was, marked edited; nobody is notified. A new result or question still goes in a new post, so the user sees it at the bottom.",
     },
   };
 }

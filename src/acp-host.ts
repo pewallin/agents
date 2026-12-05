@@ -32,7 +32,6 @@ import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, s
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
-import { readAnswerEdits, shownEdits } from "./app-control/answer-edits-store.js";
 import { markSessionLogInTui, sessionLogChain, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
 import { changesSince, commitChanges, commitInfo, gitCommandSummary, IMAGE_EXTENSIONS, insideAllowed, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
@@ -1935,18 +1934,6 @@ function handleBridge(
   if (path === "/api/history" && request.method === "GET") {
     if (!context.history) { sendJson(response, 404, { message: `${context.agentName}'s conversations are not known here.` }); return true; }
     context.history(Number(url.searchParams.get("limit") ?? 30) || 30).then((history) => sendJson(response, 200, history), fail(502));
-    return true;
-  }
-  // The thread the pane is (a worker of a project), for its own page (presentation=thread): its
-  // title and its brief, from its task's files.
-  // The answers the pane's agent edited (a coordinator's or a thread's, answer-edits.ts): per answer
-  // its original text, its new text and when. `follows` is false for a pane of no project, whose
-  // view then stops asking.
-  if (path === "/api/edits" && request.method === "GET") {
-    const coordinated = context.coordinatorProgram?.();
-    const own = coordinated ? undefined : context.ownThread?.();
-    const edits = coordinated ? readAnswerEdits(coordinated) : own ? readAnswerEdits(own.program, own.task) : [];
-    sendJson(response, 200, { follows: Boolean(coordinated || own), role: coordinated ? "coordinator" : own ? "worker" : null, edits: shownEdits(edits) });
     return true;
   }
   // When each turn of a session began and ended, from its log: a page opened again shows its
