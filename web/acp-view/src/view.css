@@ -1004,8 +1004,23 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A short page starts at the top, as a chat does (Peter, 2026-12-04: "why does the text sit at
    the bottom?"); a long one follows its end. */
 .record-item { display: flex; flex-direction: column; }
-.record-item.arrive { animation: arrive .22s ease-out both; }
-@media (prefers-reduced-motion: reduce) { .record-item.arrive { animation: none; } }
+/* Motion on project pages (Peter, 2026-12-05: subtle animations for the whole): what the agent adds
+   comes in over duration-base; what answers you (your message, a hover, a fold, a mark that
+   changes) over duration-fast, ease-out, never ease-in; nothing moves that is under the pointer. */
+.record-item.arrive { animation: arrive var(--duration-base) ease-out both; }
+.record-item.kind-you.arrive { animation: arrive-you var(--duration-fast) ease-out both; }
+@keyframes arrive-you { from { opacity: 0; transform: translateY(2px); } }
+@keyframes fade-in { from { opacity: 0; } }
+.record-page .txt.flip { animation: fade-in var(--duration-fast) ease-out both; }
+.record-page .brief-body, .record-page .record-work[open] > :not(summary), .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: fade-in var(--duration-fast) ease-out both; }
+.thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .post-foot button, .say.record-post button {
+  transition: background-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
+.wk-mark { transition: color var(--duration-fast) ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .record-item.arrive, .record-item.kind-you.arrive, .record-page .txt.flip, .record-page .brief-body, .record-page .record-work[open] > :not(summary),
+  .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: none; }
+  .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .wk-mark { transition: none; }
+}
 .record-top .crumb-mark { display: inline-flex; align-items: center; margin-left: 6px; vertical-align: -1px; }
 .record-head { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .record-goal { color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

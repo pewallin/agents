@@ -35,8 +35,8 @@ function SubagentsIcon({ data }: { data: RecordPageData }) {
   return (
     <button type="button" className="page-icon subagents" title={title} aria-label={title}
       // The one running, or the only one there was, opens at once: the list has nothing to choose
-      // (Peter, 2026-12-03).
-      onClick={() => act(opens ? { action: "transcript", task: data.task, run: opens } : { action: "subagents", task: data.task })}>
+      // (Peter, 2026-12-03); the agent itself, beside the page (2026-12-05), as a row in Agents does.
+      onClick={() => act(opens ? { action: "open-agent", task: data.task, run: opens } : { action: "subagents", task: data.task })}>
       <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
         <rect x="1.5" y="3.5" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
         <rect x="5" y="1" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
@@ -177,6 +177,11 @@ export const LiveContext = createContext<LiveParts | null>(null);
 function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; now: number }) {
   const live = useContext(LiveContext);
   const [open, setOpen] = useState(false);
+  // Working becoming Worked (or back) fades its words over (120 ms), never a snap; a row drawn as
+  // it is when the page opens does not fade.
+  const shown = useRef(false);
+  useEffect(() => { shown.current = true; }, []);
+  const flip = shown.current ? " flip" : "";
   const started = Date.parse(item.startedAt);
   // The step its host last said, of this turn only: one said before the turn began is the last
   // turn's.
@@ -189,7 +194,7 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
     ? `Working ${minutes(now - started)}`
     : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
   if (!item.working || !live) {
-    return <div className={`work-line${item.working ? " shim live" : ""}`}><span className="txt">{text}</span>{step && <span className="work-step"> · {step}</span>}</div>;
+    return <div className={`work-line${item.working ? " shim live" : ""}`}><span key={item.working ? "w" : "d"} className={`txt${flip}`}>{text}</span>{step && <span className="work-step"> · {step}</span>}</div>;
   }
   // The line itself folds the steps out, as the ACP view's Working does (Peter, 2026-12-04). It
   // opens downwards: the page starts at the top, so what is above it stays where it is.
@@ -200,7 +205,7 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
         const opened = (event.target as HTMLDetailsElement).open;
         if (opened !== open) setOpen(opened);
       }}>
-        <summary><span className="shim"><span className="txt">{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
+        <summary><span className="shim"><span key={item.working ? "w" : "d"} className={`txt${flip}`}>{text}</span></span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
         {open && <live.Panel />}
       </details>
       {live.Said && <live.Said since={item.turnAt ?? item.startedAt} />}
@@ -857,7 +862,7 @@ export function RecordApp({ threads }: { threads?: number }) {
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {items.map((item) => (
-            <div key={item.id} className={`record-item${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} /></div>
+            <div key={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} /></div>
           ))}
         </div></div></div>
         <Field data={data} busy={busy} />
