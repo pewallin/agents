@@ -209,6 +209,20 @@ describe("the agents' home", () => {
     expect(recordAgent(program, undefined)).toBe("claude --model opus");
   });
 
+  it("gives the next run the lines a run before it never took", () => {
+    const dir = recordDir(program, "hq");
+    fs.mkdirSync(dir, { recursive: true });
+    const first = startSubagent(program, "hq", { command: "cat", agent: "claude" });
+    const oldUUID = tmux("show-options", "-p", "-v", "-t", first.pane, "@agents_uuid");
+    fs.mkdirSync(path.join(program, ".queue", oldUUID), { recursive: true });
+    fs.writeFileSync(path.join(program, ".queue", oldUUID, "1-m-held.txt"), "{}\n");
+    restSubagent(program, "hq");
+    const next = startSubagent(program, "hq", { command: "cat", agent: "claude" });
+    const newUUID = tmux("show-options", "-p", "-v", "-t", next.pane, "@agents_uuid");
+    expect(fs.readdirSync(path.join(program, ".queue", newUUID))).toContain("1-m-held.txt");
+    expect(fs.readdirSync(path.join(program, ".queue", oldUUID))).toEqual([]);
+  });
+
   it("lets a resolved thread's agent finish its turn before it rests, and says a turn it cut short stopped", () => {
     const dir = recordDir(program, "rz");
     fs.mkdirSync(dir, { recursive: true });

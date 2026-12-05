@@ -115,6 +115,21 @@ export function startSubagent(program, task, { command, agent, start = "fresh", 
   ]) {
     if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
   }
+  // Lines a run before it never took (it ended in its turn, was resolved or rested with the
+  // coordinator's message still held) go to this one, first: a held line was never read and
+  // silently lost (Peter's real use, 2026-12-05).
+  for (const earlier of readRuns(dir)) {
+    if (!earlier.uuid || earlier.uuid === uuid) continue;
+    const held = path.join(program, ".queue", earlier.uuid);
+    let names = [];
+    try { names = fs.readdirSync(held).filter((name) => name.endsWith(".txt")); } catch { continue; }
+    if (names.length === 0) continue;
+    const into = path.join(program, ".queue", uuid);
+    fs.mkdirSync(into, { recursive: true });
+    for (const name of names) {
+      try { fs.renameSync(path.join(held, name), path.join(into, name)); } catch { /* taken meanwhile */ }
+    }
+  }
   runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
   appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window, pane, uuid });
   return { run, window, pane, home };

@@ -3195,7 +3195,9 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
   const row = (thread: ThreadRow) => (
     <a key={thread.task} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
-      title="Click: open beside · ⌥-click: as a tab"
+      // The Threads page is a place: a row opens its thread here, as the page goes (link rule,
+      // 2026-12-05); the tooltip said "beside".
+      title="Click: open here · ⌥-click: as a tab"
       onMouseDown={() => setSelected(thread.task)}>
       <RowMarkView mark={thread.mark} />
       <span className="thread-text">
