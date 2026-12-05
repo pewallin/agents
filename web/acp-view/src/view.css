@@ -994,6 +994,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-card-options, .record-failure-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .record-failure { border-radius: var(--radius-md); padding: 10px 12px; background: color-mix(in srgb, var(--red) 8%, transparent); display: flex; flex-direction: column; gap: 8px; }
 .record-failure-text { color: var(--red); }
+/* Written past: the same row, quiet, in place. */
+.record-failure.past { background: transparent; padding: 0; flex-direction: row; align-items: baseline; gap: 10px; transition: background-color var(--duration-base) ease, padding var(--duration-base) ease; }
+.record-failure.past .record-failure-text { color: color-mix(in srgb, var(--red) 55%, var(--dim)); font-size: calc(var(--fs) - .5px); }
 .record-notice { display: flex; align-items: baseline; gap: 10px; color: var(--orange); font-size: calc(var(--fs) - .5px); }
 .record-notice-text { min-width: 0; }
 .record-steps { margin: 0; padding: 6px 12px 6px 30px; font-size: calc(var(--fs) - 1px); color: var(--dim); background: var(--field); border-radius: var(--radius-md); }

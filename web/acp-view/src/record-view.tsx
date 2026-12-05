@@ -333,8 +333,8 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
       return (
         // An agent that failed is said plainly, in red, where it happened (Peter, 2026-12-04: the user
         // must learn of it); nothing to press, the next message goes on in the same session.
-        <div className="record-failure" role="alert">
-          <span className="record-failure-text">{failureText(item)}</span>
+        <div className={`record-failure${item.past ? " past" : ""}`} role={item.past ? undefined : "alert"}>
+          <span className="record-failure-text">{item.past ? failureText(item).replace(/ Write to go on\.$/, "") : failureText(item)}</span>
           <div className="record-failure-actions">
             <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}>Show Agent</button>
           </div>

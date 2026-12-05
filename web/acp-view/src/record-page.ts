@@ -259,7 +259,7 @@ export type PageItem =
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
-  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number }
+  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean }
   | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
 
 /**
@@ -410,6 +410,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
     // A wake's turn shows its row only once it has something to show (the title's mark says it works).
     if (group.work && !(group.work.woken && !group.content.some((item) => item.kind === "post"))) items.push(group.work);
     items.push(...group.cards);
+  }
+  // A failure the user has written past is history: it stays, said quietly (the same row, only
+  // its tone changes; nothing goes or moves).
+  for (const [index, item] of items.entries()) {
+    if (item.kind === "failure" && items.slice(index + 1).some((later) => later.kind === "you")) item.past = true;
   }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
   if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
