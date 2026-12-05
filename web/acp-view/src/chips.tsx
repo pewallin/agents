@@ -880,7 +880,8 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
           <figure key={index} className={`snap${openable ? "" : " still"}`} title={attachment.path ?? attachment.name}
             onClick={openable ? () => open(attachment) : undefined}>
             <div className="mini">{attachment.kind === "image" || src ? <Thumbnail src={src} /> : <Icon kind="file" />}</div>
-            {attachment.name && <figcaption>{attachment.name}</figcaption>}
+            {/* A picture needs no name under it (its tooltip has it); another file does. */}
+            {attachment.name && attachment.kind !== "image" && <figcaption>{attachment.name}</figcaption>}
           </figure>
         );
       })}

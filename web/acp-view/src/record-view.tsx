@@ -732,11 +732,13 @@ function FieldAttachments({ attachments, remove }: { attachments: Attachment[]; 
   return (
     <div className="attachments">
       {attachments.map((attachment) => (
-        <span key={attachment.id} className={`att ${attachment.kind}`} title={attachment.path ?? attachment.name}>
+        // A picture is its thumbnail alone, its name in the tooltip (Peter, 2026-12-05: "Pasted
+        // image.png" says nothing); another file keeps its name.
+        <span key={attachment.id} className={`att ${attachment.kind}${attachment.preview ? " thumb" : ""}`} title={attachment.path ?? attachment.name}>
           {attachment.preview
-            ? <img src={attachment.preview} alt="" />
+            ? <img src={attachment.preview} alt={attachment.name} />
             : <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 1.8h4l2.5 2.5v7.9H4z M8 1.8v2.5h2.5" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>}
-          <span className="nm">{attachment.name}</span>
+          {!attachment.preview && <span className="nm">{attachment.name}</span>}
           <button type="button" className="qx" aria-label={`Remove ${attachment.name}`} onClick={() => remove(attachment.id)}>
             <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
           </button>

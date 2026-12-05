@@ -796,6 +796,13 @@ th, td { overflow-wrap: break-word; }
 .att .qx { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: var(--faint); border-radius: var(--radius-xs); padding: 0; cursor: pointer; }
 .att .qx:hover { color: var(--fg); background: var(--tint); }
 .att .qx svg { width: 9px; height: 9px; margin: 0; color: inherit; }
+/* A picture waiting in the field: its thumbnail alone, × over its corner under the pointer. */
+.att.thumb { position: relative; width: 48px; max-width: none; height: 48px; padding: 0; overflow: hidden; }
+.att.thumb img { width: 100%; height: 100%; border-radius: 0; }
+.att.thumb .qx { position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; opacity: 0; transition: opacity var(--duration-fast); }
+.att.thumb:hover .qx, .att.thumb .qx:focus-visible { opacity: 1; }
+.att.thumb .qx:hover { background: rgba(0, 0, 0, .8); color: #fff; }
+@media (hover: none) { .att.thumb .qx { opacity: 1; } }
 .you-attachments { margin: 2px 0; white-space: normal; }
 .you-body + .you-attachments { margin-top: 8px; }
 .you-attachments .snap.still { cursor: default; }
