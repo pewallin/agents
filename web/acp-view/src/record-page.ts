@@ -7,6 +7,7 @@
 import { create } from "zustand";
 import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
+import type { SentAttachment } from "./session-state";
 
 export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "notice";
 
@@ -33,7 +34,7 @@ export interface RecordEntry {
    *  was sent into the turn under way (⌥⏎). */
   cid?: string;
   steer?: boolean;
-  /** Files a post carries (copies in the record), each a card under it. */
+  /** Files a post or the user's message carries (copies in the record), shown under it. */
   files?: string[];
   /** A turn its host's own note or a wake began, not a message (turn starts). */
   woke?: boolean;
@@ -193,7 +194,15 @@ export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[]
 /** What the user just sent from this page and the record does not have yet: shown at once as
  *  their bubble with a working line under it, so nothing waits on the app (Peter, 2026-12-03:
  *  silent for seconds before "Working"). The record's own message takes its place. */
-export interface PendingSend { id: string; text: string; at: string; task?: string; steer?: boolean }
+export interface PendingSend { id: string; text: string; at: string; task?: string; steer?: boolean; attachments?: SentAttachment[] }
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp|svg)$/i;
+
+/** The files sent with the user's message (copies in the record), as its bubble shows them. */
+export function sentFiles(files: string[] | undefined): SentAttachment[] | undefined {
+  if (!files?.length) return undefined;
+  return files.map((path) => ({ kind: IMAGE_FILE.test(path) ? "image" : "file", name: path.split("/").pop() ?? path, path }));
+}
 export const usePendingSends = create<{ sends: PendingSend[] }>(() => ({ sends: [] }));
 
 /** A send's own id, which the app hands the CLI (`--cid`) and its record entry keeps. */
@@ -219,7 +228,7 @@ export function withPendingSends(items: PageItem[], sends: PendingSend[]): PageI
   const shown = [...items];
   const runningWork = () => shown.findLastIndex((item) => item.kind === "work" && item.working);
   for (const send of sends) {
-    const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text };
+    const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text, ...(send.attachments?.length ? { attachments: send.attachments } : {}) };
     const at = runningWork();
     // Steered, or the answer to the question that waits (the open card): in the turn under way.
     // So is any message while no turn has started on the last one yet (its row waits): both go to
@@ -253,7 +262,7 @@ if (typeof window !== "undefined") {
 }
 
 export type PageItem =
-  | { kind: "you"; id: string; at: string; text: string; answers?: string }
+  | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[] }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string }
@@ -319,12 +328,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
         // Another agent's words (its coordinator's, or the goal of the agent that made the project)
         // fold to one quiet row the user opens to debug; never the user's bubble.
         if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "" });
-        else said({ kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text ?? "" });
+        else said({ kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) });
         break;
       case "answer":
-        if (entry.text) {
+        if (entry.text || entry.files?.length) {
           // An answer to an open question goes on the turn that asked it.
-          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text };
+          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) };
           // Answered in the turn that asks it: the answer goes into that turn and the question,
           // under its row until then, goes (it is in the answer's words); answered after, the
           // question stays where it was asked and the answer opens the next turn under it.

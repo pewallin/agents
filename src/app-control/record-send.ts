@@ -26,6 +26,7 @@ import { protocolFile } from "./coordinator.js";
 import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted } from "./spawn-support.js";
 import { resumeLaunch } from "./record-resume.js";
+import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
 import { spawnSync } from "node:child_process";
 
 /** How many of the record's latest entries a fresh subagent is given. */
@@ -153,8 +154,15 @@ function userSummary(text) {
   return String(text || "").replace(/\s+/g, " ").trim() || "Message from the user";
 }
 
-/** Delivers the user's message to a record: to its running subagent, or a new one it starts. */
-export function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
+/** What the agent is given of the files sent with a message: each as `@<path>` on a line of its
+ *  own, as a queued message in the ACP view carries its attachments (views draw them as such). */
+export function withAttached(text, files) {
+  return files.length ? `${text}\n\n${files.map((file) => `@${file}`).join("\n")}` : text;
+}
+
+/** Delivers the user's message to a record: to its running subagent, or a new one it starts.
+ *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
+export function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, files = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -167,7 +175,7 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   // Words sent to wait for the turn's end (⏎) leave the card open: writing on while the agent
   // works never refuses what it asked (Peter's flow, 2026-12-04: its command was refused and the
   // card went from under him).
-  const picked = card?.ask === "permission" && (card.options ?? []).includes(text);
+  const picked = card?.ask === "permission" && !files.length && (card.options ?? []).includes(text);
   if (card?.ask === "permission" && (picked || steer)) {
     appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
@@ -184,12 +192,14 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   // (Peter, 2026-12-04: a turn with no opener showed no Working row until it posted).
   let running = runningSubagent(program, task);
   const question = card && card.ask !== "permission" ? card : undefined;
-  const said = `From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`;
+  const attached = attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
+  const kept = attached.length ? { files: attached } : {};
+  const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
   const steered = from === "user" && steer && running ? steerHosted(program, running.pane, said, userSummary(text), task) : undefined;
   const mark = { ...(cid ? { cid } : {}), ...(steered === "steered" ? { steer: true } : {}) };
   const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
-  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark });
-  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark });
+  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept });
+  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...kept });
   let started;
   let resumed;
   if (!running) {
@@ -282,6 +292,9 @@ export async function runRecordSend(args) {
   const card = flag("card");
   // The page's id for this send (its bubble's), kept on the entry it records.
   const cid = flag("cid");
+  // Files sent with the message (a pasted screenshot the app saved): --attach <file>, repeated.
+  const files = [];
+  for (let file = flag("attach"); file !== undefined; file = flag("attach")) files.push(file);
   const json = words.includes("--json") ? (words.splice(words.indexOf("--json"), 1), true) : false;
   // ⌥⏎: into the running turn where the subagent's host can steer it.
   const steer = words.includes("--steer");
@@ -301,10 +314,10 @@ export async function runRecordSend(args) {
     return { id: requestID("cli"), ok: true, result };
   }
   const text = rest.join(" ").trim();
-  if (!text) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\"");
+  if (!text && !files.length) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
   const result = card
     ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
-    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, ...(cid ? { cid } : {}) });
+    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) });
   void json;
   return { id: requestID("cli"), ok: true, result };
 }

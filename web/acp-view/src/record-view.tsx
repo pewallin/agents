@@ -4,7 +4,8 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { FileStrip, PlanMark, StateMark } from "./chips";
+import { FileStrip, PlanMark, SentAttachments, StateMark } from "./chips";
+import { attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
@@ -279,7 +280,10 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
       return (
         <>
           {item.answers && <div className="you-answers" title={item.answers}>{item.answers}</div>}
-          <div className="you" title={clock(item.at)}>{item.text}</div>
+          <div className="you" title={clock(item.at)}>
+            {item.text}
+            {item.attachments?.length ? <SentAttachments attachments={item.attachments} /> : null}
+          </div>
         </>
       );
     case "post":
@@ -631,8 +635,52 @@ function SettingsRow({ data, settings }: { data: RecordPageData; settings: Recor
   );
 }
 
+/** What the app is handed of a file sent with a message: its bytes (pasted, dropped from another
+ *  app), which it saves for the CLI, or its own path (dropped from Finder). */
+export function sentFile(attachment: Attachment): { name: string; mimeType: string; data: string } | { name: string; path: string } {
+  return attachment.path
+    ? { name: attachment.name, path: attachment.path }
+    : { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data ?? "" };
+}
+
+/** Files pasted or dropped into the field, waiting to go with the message, as the ACP view's are. */
+function FieldAttachments({ attachments, remove }: { attachments: Attachment[]; remove: (id: string) => void }) {
+  if (attachments.length === 0) return null;
+  return (
+    <div className="attachments">
+      {attachments.map((attachment) => (
+        <span key={attachment.id} className={`att ${attachment.kind}`} title={attachment.path ?? attachment.name}>
+          {attachment.preview
+            ? <img src={attachment.preview} alt="" />
+            : <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 1.8h4l2.5 2.5v7.9H4z M8 1.8v2.5h2.5" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>}
+          <span className="nm">{attachment.name}</span>
+          <button type="button" className="qx" aria-label={`Remove ${attachment.name}`} onClick={() => remove(attachment.id)}>
+            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const [text, setText] = useState("");
+  // A screenshot pasted (or a file dropped) into the field goes with the message (Peter,
+  // 2026-12-05: pasting one did nothing).
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const attach = (files: File[], uris = "") => {
+    const named = files.length === 0 ? attachmentsFromURIs(uris) : [];
+    if (named.length) setAttachments((current) => [...current, ...named]);
+    if (files.length === 0) return named.length > 0;
+    void Promise.all(files.map(readAttachment)).then(
+      (read) => setAttachments((current) => [...current, ...read]),
+      () => useRecordNotice.setState({ text: "The file could not be read." }),
+    );
+    ref.current?.focus();
+    return true;
+  };
+  const ready = Boolean(text.trim()) || attachments.length > 0;
   const usage = pageUsage(data);
   const ref = useRef<HTMLTextAreaElement>(null);
   // The field fits its text as the ACP view's does: up to 40% of the page, then it scrolls inside;
@@ -664,13 +712,15 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   }, [notice]);
   const send = (steer: boolean) => {
     const value = text.trim();
-    if (!value) return;
+    if (!value && attachments.length === 0) return;
     useRecordNotice.setState({ text: null });
     // Shown at once as the user's bubble, working; the record's own message takes its place.
     const cid = sendID();
-    usePendingSends.setState((state) => ({ sends: [...state.sends, { id: cid, text: value, at: new Date().toISOString(), task: data.task, ...(steer ? { steer: true } : {}) }] }));
-    act({ action: "send", task: data.task, text: value, cid, ...(steer ? { steer: true } : {}) });
+    const sent = attachments.map((attachment) => ({ kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, ...(attachment.path ? { path: attachment.path } : { data: attachment.data }) }));
+    usePendingSends.setState((state) => ({ sends: [...state.sends, { id: cid, text: value, at: new Date().toISOString(), task: data.task, ...(steer ? { steer: true } : {}), ...(sent.length ? { attachments: sent } : {}) }] }));
+    act({ action: "send", task: data.task, text: value, cid, ...(steer ? { steer: true } : {}), ...(attachments.length ? { files: attachments.map(sentFile) } : {}) });
     setText("");
+    setAttachments([]);
   };
   const settings = data.settings;
   // Above the box, so the chip under the pointer never moves.
@@ -703,10 +753,28 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
             )}
           </div>
         )}
-      <form className="box" onSubmit={(event) => { event.preventDefault(); send(false); }}>
+      <form className={`box${dropping ? " dropping" : ""}`} onSubmit={(event) => { event.preventDefault(); send(false); }}
+        onDragOver={(event) => { if (event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes("text/uri-list")) { event.preventDefault(); setDropping(true); } }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(event) => {
+          setDropping(false);
+          if (attach([...event.dataTransfer.files], event.dataTransfer.getData("text/uri-list"))) event.preventDefault();
+        }}>
+        <FieldAttachments attachments={attachments} remove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))} />
         <textarea ref={ref} className="input" rows={1} value={text} placeholder={data.task ? "Write to the thread" : "Write to the coordinator"}
           onChange={(event) => setText(event.target.value)}
+          onPaste={(event) => {
+            const files = [...event.clipboardData.files];
+            if (files.length === 0) return;
+            event.preventDefault();
+            attach(files);
+          }}
           onKeyDown={(event) => {
+            if (event.key === "Backspace" && !text && attachments.length > 0) {
+              event.preventDefault();
+              setAttachments((current) => current.slice(0, -1));
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               send(event.altKey);
@@ -715,7 +783,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
         <div className="row">
           {settings && <SettingsRow data={data} settings={settings} />}
           <span className="sp" />
-          {busy && text.trim() && <span className="queued-hint">Sends when the turn ends · ⌥⏎ steers</span>}
+          {busy && ready && <span className="queued-hint">Sends when the turn ends · ⌥⏎ steers</span>}
           {dictation.available && (
             <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
               aria-label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
@@ -730,12 +798,12 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           {/* As in the ACP view: how full its context is, and its spend, beside Send. */}
           {usage && <Usage usage={usage} />}
           {/* As in the ACP view: Stop while the agent works and nothing is typed, else Send. */}
-          {busy && !text.trim()
+          {busy && !ready
             ? <button className="go stop" type="button" aria-label="Stop" title="Stop the turn"
                 onClick={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}>
                 <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3.8" y="3.8" width="6.4" height="6.4" rx="1.3" fill="currentColor" /></svg>
               </button>
-            : <button className={`go${text.trim() ? "" : " off"}`} type="submit" aria-label={busy ? "Queue" : "Send"} disabled={!text.trim()}>
+            : <button className={`go${ready ? "" : " off"}`} type="submit" aria-label={busy ? "Queue" : "Send"} disabled={!ready}>
                 <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>}
         </div>

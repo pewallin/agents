@@ -57,6 +57,13 @@ describe("a page from the record", () => {
     expect(later.at(-1)!.id).toBe(waiting.at(-1)!.id);
   });
 
+  it("shows the files the user sent under their words, also while the send is pending", () => {
+    const items = pageItems([e("message", { text: "Så här ser det ut", files: ["/p/files/x/shot.png", "/p/files/x/notes.txt"] })]);
+    expect(items[0]).toMatchObject({ kind: "you", text: "Så här ser det ut", attachments: [{ kind: "image", name: "shot.png", path: "/p/files/x/shot.png" }, { kind: "file", name: "notes.txt" }] });
+    const pending = withPendingSends([], [{ id: "c-1", text: "", at: "2026-12-02T10:00:00.000Z", attachments: [{ kind: "image", name: "Pasted.png", data: "AAAA" }] }]);
+    expect(pending[0]).toMatchObject({ kind: "you", attachments: [{ name: "Pasted.png", data: "AAAA" }] });
+  });
+
   it("shows the one open card, and the answer as the user's words", () => {
     const entries = [
       e("card", { card: "q1", ask: "question", text: "Postgres?" }),

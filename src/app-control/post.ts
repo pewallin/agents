@@ -30,10 +30,13 @@ export function postText(value) {
 /** The most an attachment may be: a plan or report, not a build artifact. */
 export const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
 
-/** Files a post carries (a plan, a report the user decides on, Peter 2026-12-04): copied into the
- *  record as they are now, so the post keeps what the user was shown when the agent edits them
- *  later. Answers their paths in the record. */
-export function attachFiles(dir, files) {
+/** The most a file the user sends with a message may be: a screenshot of a 5K screen is ~5 MB. */
+export const USER_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
+
+/** Files a post carries (a plan, a report the user decides on, Peter 2026-12-04), or the user's
+ *  message (a pasted screenshot): copied into the record as they are now, so it keeps what was
+ *  shown when the files change later. Answers their paths in the record. */
+export function attachFiles(dir, files, { maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
   const list = [].concat(files || []).filter((file) => file !== undefined && file !== true).map(String);
   if (list.length === 0) return [];
   const sources = list.map((file) => {
@@ -41,7 +44,7 @@ export function attachFiles(dir, files) {
     let stat;
     try { stat = fs.statSync(source); } catch { fail(2, "fileUnavailable", `Could not read ${file}: attach a file you wrote.`); }
     if (!stat.isFile()) fail(64, "usage", `${file} is not a file: attach a file (a plan, a report), not a folder.`);
-    if (stat.size > ATTACHMENT_MAX_BYTES) fail(64, "usage", `${file} is too large to attach (${Math.round(stat.size / 1024)} KB, at most ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB): attach the plan or report, and link the rest.`);
+    if (stat.size > maxBytes) fail(64, "usage", `${file} is too large to attach (${Math.round(stat.size / 1024)} KB, at most ${maxBytes / 1024 / 1024} MB)${maxBytes === ATTACHMENT_MAX_BYTES ? ": attach the plan or report, and link the rest" : ""}.`);
     return source;
   });
   const folder = path.join(dir, "files", `${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`);

@@ -114,6 +114,23 @@ describe("the agents' home", () => {
     expect(queued()).toBe(before + 1);
   });
 
+  it("copies a screenshot the user sent into the record and hands the agent its path", () => {
+    // Peter, 2026-12-05: pasting a screenshot on a project's page did nothing.
+    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    const shot = path.join(program, "Pasted-image.png");
+    fs.writeFileSync(shot, "png");
+    deliverToRecord(program, "wi-03", "", { supervise: () => {}, files: [shot] });
+    const message = readRecord(recordDir(program, "wi-03")).at(-1) as { kind: string; text: string; files: string[] };
+    expect(message).toMatchObject({ kind: "message", from: "user", text: "" });
+    expect(message.files).toHaveLength(1);
+    expect(message.files[0]).toMatch(new RegExp(`^${recordDir(program, "wi-03")}/files/[^/]+/Pasted-image\\.png$`));
+    expect(fs.readFileSync(message.files[0], "utf8")).toBe("png");
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "wi-03")!.pane, "@agents_uuid");
+    const queued = fs.readdirSync(path.join(program, ".queue", uuid)).map((name) => fs.readFileSync(path.join(program, ".queue", uuid, name), "utf8")).join("\n");
+    expect(queued).toContain(`@${message.files[0]}`);
+  });
+
   it("tells the coordinator what the user writes in a thread", () => {
     fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
