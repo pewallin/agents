@@ -446,7 +446,12 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       continue;
     }
     const resolved = recordState(entries) === "resolved";
-    const lastAt = Date.parse(entries.at(-1)?.at ?? "") || now;
+    // Idle counts from its last entry or its start, whichever is later: a subagent started for
+    // something that writes no entry (a thread's failure told to the coordinator) is not idle for
+    // as long as its record has been quiet. That rested each new coordinator two seconds after its
+    // start, and the next notice started another (ten panes in 20 s, 2026-12-05).
+    const startedAt = Date.parse(readRuns(dir).find((entry) => entry.id === run)?.startedAt ?? "") || 0;
+    const lastAt = Math.max(Date.parse(entries.at(-1)?.at ?? "") || now, startedAt);
     // A thread resolved while its agent finishes its turn (its last post written, its report on
     // the way) rests when that turn ends, not in it: its page said "failed: window closed" on a
     // thread that was done (Peter's real use, 2026-12-05). One that never ends its turn rests after

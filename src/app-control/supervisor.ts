@@ -604,7 +604,10 @@ export async function runSupervisor(command) {
           const target = coordinatorFor(program, { start: moving.some(({ entry }) => entry.event?.kind !== "thread" && entry.event?.kind !== "note") });
           if (target && target !== uuid) {
             fs.mkdirSync(path.join(queueDir, target), { recursive: true });
-            for (const { name } of moving) fs.renameSync(path.join(dir, name), path.join(queueDir, target, name));
+            // Another supervisor (one starting while this one ends) may have moved a line first.
+            for (const { name } of moving) {
+              try { fs.renameSync(path.join(dir, name), path.join(queueDir, target, name)); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+            }
             supervisorLog(`moved ${moving.length} line(s) for the coordinator to ${target}`);
           }
         }

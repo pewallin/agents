@@ -510,6 +510,18 @@ describe("the agents' home", () => {
     expect(readRuns(bdir)[0].why).toMatch(/rested/);
   });
 
+  it("counts idle from a subagent's start when its record has been quiet for longer", () => {
+    const dir = recordDir(program, "quiet");
+    fs.mkdirSync(dir, { recursive: true });
+    appendEntry(dir, { kind: "post", text: "Klart" }, new Date(Date.now() - 3 * REST_IDLE_MS));
+    // Started for something that writes no entry (a thread's failure told to it).
+    const started = startSubagent(program, "quiet", { command: "cat", agent: "claude" });
+    expect(homeTick(program, () => undefined)).toBe(1);
+    expect(runningSubagent(program, "quiet")?.pane).toBe(started.pane);
+    expect(homeTick(program, () => undefined, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
+    expect(readRuns(dir)[0].why).toMatch(/rested/);
+  });
+
   it("keeps an ended window until nobody has it linked, then closes it", () => {
     const started = startSubagent(program, undefined, { command: "true", agent: "test" });
     for (let tries = 0; tries < 50 && tmux("display-message", "-p", "-t", started.pane, "#{pane_dead}") !== "1"; tries++) execFileSync("sleep", ["0.1"]);
