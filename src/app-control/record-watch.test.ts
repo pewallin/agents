@@ -74,6 +74,17 @@ describe("agents watch", () => {
     expect(recordThreads(program).map(({ task, state }) => [task, state])).toEqual([["a", "failed"], ["b", "resolved"]]);
   });
 
+  it("says a thread deleted, once, and nothing for a folder it could not read", () => {
+    appendEntry(recordDir(program, "a"), { kind: "post", text: "Klart." });
+    appendEntry(recordDir(program, "b"), { kind: "post", text: "Klart." });
+    const seen = new Map();
+    watchStep(program, seen);
+    fs.rmSync(recordDir(program, "a"), { recursive: true, force: true });
+    expect(watchStep(program, seen).filter((line) => line.type === "removed")).toEqual([{ type: "removed", record: "a" }]);
+    expect(watchStep(program, seen).filter((line) => line.type === "removed")).toEqual([]);
+    expect(seen.has("b")).toBe(true);
+  });
+
   it("begins with every entry when asked", () => {
     const first = appendEntry(recordDir(program), { kind: "message", from: "user", text: "Hej" });
     expect(watchStep(program, new Map(), { entries: true })[0]).toEqual({ type: "entry", record: "coordinator", entry: first });

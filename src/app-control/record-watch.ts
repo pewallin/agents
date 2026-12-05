@@ -8,6 +8,7 @@
 //   {type: "report", record, report: {state, line, at}}         what its worker last reported, when it changes
 //   {type: "settings", record, settings}                       the agent, model and effort it runs,
 //                                                              whole, whenever they change
+//   {type: "removed", record}                                  a thread deleted (its folder is gone)
 // `record` is "coordinator" or a thread's task. It starts with every record's state (and, with
 // --entries, every entry so far), then streams what changes. --once stops after the start.
 import fs from "node:fs";
@@ -18,7 +19,7 @@ import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsRe
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed";
   record: string;
   [key: string]: unknown;
 }
@@ -247,6 +248,14 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       }
       watched.stepsAt = stepsAt;
     }
+  }
+  // A thread deleted (Delete Thread…, `agent remove`): its folder is gone, so no page lists it.
+  // Only a folder that is really gone counts, never one a failed read of tasks/ missed.
+  const listed = new Set(records(program).map(({ name }) => name));
+  for (const [name, watched] of seen) {
+    if (listed.has(name) || name === "coordinator" || fs.existsSync(watched.dir)) continue;
+    seen.delete(name);
+    out.push({ type: "removed", record: name });
   }
   return out;
 }
