@@ -324,13 +324,14 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
       case "answer":
         if (entry.text) {
           // An answer to an open question goes on the turn that asked it.
-          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text, answers: cardText.get(entry.card ?? "") };
+          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text };
           // Answered in the turn that asks it: the answer goes into that turn and the question,
           // under its row until then, goes (it is in the answer's words); answered after, the
           // question stays where it was asked and the answer opens the next turn under it.
           if (running) {
             for (const group of groups) group.cards = group.cards.filter((card) => !(card.kind === "card" && card.card === entry.card));
-            running.content.push(item);
+            // The question it answers goes with it, as a line over the answer.
+            running.content.push({ ...item, answers: cardText.get(entry.card ?? "") });
           } else said(item);
         } else if (entry.choice && permissionOf.has(entry.card ?? "")) {
           // A permission the user answered stays as one quiet line where its card was.

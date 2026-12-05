@@ -276,7 +276,12 @@ function RevealedPost({ text }: { text: string }) {
 function Item({ item, data, now, fresh = false }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean }) {
   switch (item.kind) {
     case "you":
-      return <div className="you" title={clock(item.at)}>{item.text}</div>;
+      return (
+        <>
+          {item.answers && <div className="you-answers" title={item.answers}>{item.answers}</div>}
+          <div className="you" title={clock(item.at)}>{item.text}</div>
+        </>
+      );
     case "post":
       return (
         <div className="say record-post">

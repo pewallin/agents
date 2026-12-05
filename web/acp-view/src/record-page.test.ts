@@ -68,7 +68,7 @@ describe("a page from the record", () => {
     // row working), and the open card waits under it.
     expect(items.map((item) => item.kind)).toEqual(["card", "you", "work", "card"]);
     expect(items[0]).toMatchObject({ card: "q1", answered: true });
-    expect(items[1]).toMatchObject({ text: "Ja", answers: "Postgres?" });
+    expect(items[1]).toMatchObject({ text: "Ja" });
     expect(items[3]).toMatchObject({ card: "q2" });
   });
 

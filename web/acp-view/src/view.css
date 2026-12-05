@@ -1010,6 +1010,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A short page starts at the top, as a chat does (Peter, 2026-12-04: "why does the text sit at
    the bottom?"); a long one follows its end. */
 .record-item { display: flex; flex-direction: column; }
+/* The question an answer in the turn answers, over it (the question itself goes into the answer). */
+.you-answers { align-self: flex-end; max-width: 84%; color: var(--dim); font-size: calc(var(--fs) - 1.5px); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Motion on project pages (Peter, 2026-12-05: subtle animations for the whole): what the agent adds
    comes in over duration-base; what answers you (your message, a hover, a fold, a mark that
    changes) over duration-fast, ease-out, never ease-in; nothing moves that is under the pointer. */
