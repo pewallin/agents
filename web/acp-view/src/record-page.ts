@@ -258,7 +258,7 @@ export type PageItem =
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
-  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean }
+  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number }
   | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
 
@@ -325,10 +325,16 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
         if (entry.text) {
           // An answer to an open question goes on the turn that asked it.
           const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text, answers: cardText.get(entry.card ?? "") };
-          if (running) running.content.push(item); else said(item);
+          // Answered in the turn that asks it: the answer goes into that turn and the question,
+          // under its row until then, goes (it is in the answer's words); answered after, the
+          // question stays where it was asked and the answer opens the next turn under it.
+          if (running) {
+            for (const group of groups) group.cards = group.cards.filter((card) => !(card.kind === "card" && card.card === entry.card));
+            running.content.push(item);
+          } else said(item);
         } else if (entry.choice && permissionOf.has(entry.card ?? "")) {
           // A permission the user answered stays as one quiet line where its card was.
-          current().content.push({ kind: "event", id: entry.id, at: entry.at, text: `${entry.choice}: ${permissionOf.get(entry.card ?? "")}` });
+          current().content.push({ kind: "event", id: entry.id, at: entry.at, text: permissionLine(entry.choice, permissionOf.get(entry.card ?? "") ?? "") });
         }
         break;
       case "post": {
@@ -379,7 +385,10 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
         current().content.push(lastResolve);
         break;
       case "card":
-        if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
+        // A question the user answered stays where it was asked, as what the agent asked (it is
+        // the conversation; it used to vanish, and what was under it jumped up, 2026-12-05 walk).
+        if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text: entry.text ?? "", answered: true });
+        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
         break;
       default:
         break;
@@ -405,7 +414,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
   if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
   // At most one orange card: the latest open one.
-  const cards = items.filter((item) => item.kind === "card");
+  const cards = items.filter((item) => item.kind === "card" && !item.answered);
   for (const card of cards.slice(0, -1)) items.splice(items.indexOf(card), 1);
   // The notice that stands about a subagent, last: what keeps the work from going on.
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
@@ -494,9 +503,18 @@ export function subagentSessions(runs: RecordRun[]): Array<{ run: RecordRun; run
  * shell line by the command it runs ("git commit …"), never the whole line with its paths and
  * arguments (coordinator test, 2026-12-04: the page read like a session log).
  */
+/** What the user picked on a permission, as its quiet line says it: "Allowed git add …",
+ *  "Allowed Edit for the session", "Refused rm …"; another option by its own name. */
+export function permissionLine(choice: string, asked: string): string {
+  if (/^(no|deny|reject|refuse)/i.test(choice)) return `Refused ${asked}`;
+  if (/^(yes|allow|always|ok)/i.test(choice)) return /\b(all|always|session)\b/i.test(choice) ? `Allowed ${asked} for the session` : `Allowed ${asked}`;
+  return `${choice}: ${asked}`;
+}
+
 export function shortAsk(asked: string): string {
   const text = asked.split("\n")[0].trim();
-  if (text.length <= 40 && !text.includes("/")) return text;
+  // A command of several lines says so, never ends on its first line's open quote.
+  if (text.length <= 40 && !text.includes("/")) return asked.trim().includes("\n") ? `${text.replace(/\s*['"(]$/, "")} …` : text;
   // Past variables set and a cd at the start: the command that does the work.
   const commands = text.split(/\s*(?:&&|\|\||;|\|)\s*/).filter((part) => part && !/^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(part) && !/^cd\s/.test(part));
   const first = commands[0] ?? text;

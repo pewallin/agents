@@ -295,11 +295,11 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
       // A question with nothing to press is answered in the field: it reads as what the agent
       // wrote, whole, with a quiet line under it; a card only holds what can be answered on it
       // (Peter, 2026-12-04: a boxed, cut-off question with no buttons).
-      if (!item.options?.length && !item.terminal) {
+      if (item.answered || (!item.options?.length && !item.terminal)) {
         return (
-          <div className="say record-post" role="group" aria-label="Waits for your answer">
+          <div className="say record-post" role="group" aria-label={item.answered ? "Asked" : "Waits for your answer"}>
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
-            <div className="post-foot">Waits for your answer</div>
+            {!item.answered && <div className="post-foot">Waits for your answer</div>}
           </div>
         );
       }
@@ -315,7 +315,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
           )}
           {item.terminal && item.run && (
             <div className="record-card-options">
-              <button type="button" className="pbtn" onClick={() => act({ action: "open-terminal", task: data.task, run: item.run })}>Open Terminal</button>
+              <button type="button" className="pbtn" onClick={() => act({ action: "open-agent", task: data.task, run: item.run })}>Open Agent</button>
             </div>
           )}
         </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
-import { agentKey, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -64,10 +64,12 @@ describe("a page from the record", () => {
       e("card", { card: "q2", ask: "question", text: "Och index?" }),
     ];
     const items = pageItems(entries);
-    // The answer opens the turn it starts (its row working), and the open card waits under it.
-    expect(items.map((item) => item.kind)).toEqual(["you", "work", "card"]);
-    expect(items[0]).toMatchObject({ text: "Ja", answers: "Postgres?" });
-    expect(items[2]).toMatchObject({ card: "q2" });
+    // The question answered stays where it was asked; the answer opens the turn it starts (its
+    // row working), and the open card waits under it.
+    expect(items.map((item) => item.kind)).toEqual(["card", "you", "work", "card"]);
+    expect(items[0]).toMatchObject({ card: "q1", answered: true });
+    expect(items[1]).toMatchObject({ text: "Ja", answers: "Postgres?" });
+    expect(items[3]).toMatchObject({ card: "q2" });
   });
 
   it("says where an agent failed and why, and keeps it in place", () => {
@@ -225,8 +227,12 @@ describe("a thread page at rest", () => {
 describe("an answered permission", () => {
   it("stays as one quiet line saying what the user chose", () => {
     const items = pageItems([e("card", { card: "p1", ask: "permission", text: "May it: Read File?", options: ["Allow"] }), e("answer", { card: "p1", choice: "Always allow" })]);
-    expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Always allow: Read File" })]);
+    expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Allowed Read File for the session" })]);
+    expect(permissionLine("Yes", "git add …")).toBe("Allowed git add …");
+    expect(permissionLine("No", "rm …")).toBe("Refused rm …");
+    expect(permissionLine("Yes, allow all edits during this session", "Edit")).toBe("Allowed Edit for the session");
     expect(shortAsk("Read File")).toBe("Read File");
+    expect(shortAsk("python3 -I -c '\nimport sys\n'")).toBe("python3 -I -c …");
     expect(shortAsk("Load skill: agents-coordinator")).toBe("Load skill: agents-coordinator");
     expect(shortAsk("cd /Users/Shared/code/shop && git add -A && git commit -m \"Fix VAT\"")).toBe("git add …");
     expect(shortAsk("/Users/p/.agents/agents-app/bin/agents-app-control agent send \"Rabatt före moms\" --to lista --reply-to m-1 2>&1")).toBe("agents-app-control agent send …");
@@ -372,6 +378,24 @@ describe("the order of a page as things arrive in any order", () => {
     expect(steps[2].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work"]);
     expect(steps[3].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1"]);
     expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "c4", "g-c1-work"]);
+  });
+
+  it("keeps a question answered after its turn where it was asked, and nothing above the answer moves", () => {
+    const m1 = id(e("message", { from: "user", text: "Planera", cid: "c1" }, at(0)), "m1");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
+    const card = id(e("card", { card: "q1", ask: "question", text: "PUT hela?" }, at(2)), "k1");
+    const end = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(3)), "e1");
+    const answer = id(e("answer", { card: "q1", text: "Ja", cid: "c2" }, at(5)), "a1");
+    const t2 = id(e("turn", { run: "r1", phase: "start" }, at(6)), "t2");
+    const steps = [
+      draw([m1, t1, card, end]),
+      draw([m1, t1, card, end], [{ id: "c2", text: "Ja", at: at(5) }]),
+      draw([m1, t1, card, end, answer]),
+      draw([m1, t1, card, end, answer, t2]),
+    ];
+    keepsOrder(steps);
+    expect(steps[0].map((item) => item.id)).toEqual(["c1", "g-c1-work", "k1"]);
+    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "g-c1-work", "k1", "c2", "g-c2-work"]);
   });
 
   it("gives a wake during a turn a group of its own that shows only once it posts", () => {

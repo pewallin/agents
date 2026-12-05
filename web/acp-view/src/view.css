@@ -978,6 +978,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A page from a record (threads rework, step 3): its top line's icons, the post footer, the one
    orange card, a failure said in place, the live steps above the field. */
 .record-top { display: flex; align-items: center; gap: 8px; }
+/* The conversation's top edge sits a line's gap under the crumbs: a row scrolled half out of
+   sight never reads as part of them (2026-12-05 walk). */
+.record-page .crumb-bar.record-top { padding-bottom: 12px; }
 .record-top .crumb { flex: 1; min-width: 0; }
 .crumb-stale { margin-left: 8px; color: var(--dim); }
 .page-icons { display: flex; align-items: center; gap: 2px; flex: none; }
@@ -1016,6 +1019,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .post-foot button, .say.record-post button {
   transition: background-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
 .wk-mark { transition: color var(--duration-fast) ease-out; }
+/* Quiet lines in a row (permissions allowed one after another) read as one list, not a stack of gaps. */
+.record-item.kind-event + .record-item.kind-event { margin-top: -8px; }
 @media (prefers-reduced-motion: reduce) {
   .record-item.arrive, .record-item.kind-you.arrive, .record-page .txt.flip, .record-page .brief-body, .record-page .record-work[open] > :not(summary),
   .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: none; }
