@@ -986,16 +986,6 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .page-icon-count { display: inline-block; min-width: 2ch; text-align: left; font-variant-numeric: tabular-nums; }
 .page-icon.resolve.on { color: var(--fg2); }
 .post-foot { color: var(--faint); font-size: calc(var(--fs) - 1.5px); }
-/* A post's files: a card each, under its text, opening beside the page. */
-.post-files { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; }
-.post-file { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 440px; box-sizing: border-box; padding: 9px 12px; border: 0; border-radius: var(--radius-md);
-  background: var(--tint); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
-.post-file:hover { background: var(--tint2); }
-.post-file:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-.post-file-icon { flex: none; width: 18px; height: 18px; color: var(--dim); }
-.post-file-text { display: flex; flex-direction: column; min-width: 0; }
-.post-file-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-file-name { color: var(--dim); font-size: calc(var(--fs) - 1.5px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-line { color: var(--dim); font-size: calc(var(--fs) - .5px); }
 .record-card { border-radius: var(--radius-md); padding: 10px 12px; background: color-mix(in srgb, var(--orange, #e8883a) 12%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--orange, #e8883a) 40%, transparent); display: flex; flex-direction: column; gap: 8px; }
 .record-card-options, .record-failure-actions { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -777,7 +777,6 @@ function resolvedPaths(names: string[], made: string[]): string[] | null {
 
 function ResolvedStrip({ names, made, host, version }: { names: string[]; made: string[]; host: ChipHost | null; version: string }) {
   const [paths, setPaths] = useState<string[] | null>(() => resolvedPaths(names, made));
-  const theme = useTheme();
   const key = `${names.join("\n")}|${made.join("\n")}`;
   useEffect(() => {
     if (!host) return;
@@ -796,6 +795,17 @@ function ResolvedStrip({ names, made, host, version }: { names: string[]; made: 
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, host]);
+  if (!paths) return null;
+  return <FileStrip paths={paths} version={version} />;
+}
+
+/** Files as the view's result strip draws them: a picture of each (the app's thumbnail, drawn in
+ *  the view's theme) and its name, at most four, then "+N"; a click opens the file by the app's
+ *  rule. A turn's results use it, and a post's attached files (a plan, a report) on a project's
+ *  page (Peter, 2026-12-05: the preview the ACP view already has). */
+export function FileStrip({ paths, version = "" }: { paths: string[]; version?: string }) {
+  const host = useContext(ChipHostContext);
+  const theme = useTheme();
   // A result is a link: in Agents Next the app takes the click first (by data-path) and opens the
   // file by its rule, beside the pane, as a tab (⌥, middle button) or in another app (⌘); this is
   // the click outside it.
@@ -803,7 +813,7 @@ function ResolvedStrip({ names, made, host, version }: { names: string[]; made: 
     const kind = IMAGE_EXTENSIONS.test(path) ? "image" : "file";
     host?.open({ kind, path, rel }, { alternate: event.altKey, command: event.metaKey });
   }, [host]);
-  if (!host || !paths || paths.length === 0) return null;
+  if (!host || paths.length === 0) return null;
   const shown = paths.slice(0, 4);
   return (
     <div className="strip">
