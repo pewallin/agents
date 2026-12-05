@@ -244,7 +244,15 @@ function Chev() {
 }
 
 /** A post's footer: ✓ time, "edited"; right-click › Show Agent opens the transcript there. */
-function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData }) {
+/** A post's date and time in full, and how long its turn worked, for its time's tooltip (Peter,
+ *  2026-12-05: "Worked" as a row of its own was detail; it belongs under the quiet time). */
+function footTitle(at: string, worked?: string, edited?: string): string {
+  const date = new Date(at);
+  const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return [when, worked, edited ? `edited ${clock(edited)}` : undefined].filter(Boolean).join(" · ");
+}
+
+function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData; worked?: string }) {
   const [menu, setMenu] = useState(false);
   const run = runAt(data.runs, item.at);
   useEffect(() => {
@@ -255,7 +263,7 @@ function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; d
     return () => { window.removeEventListener("click", close); window.removeEventListener("blur", close); };
   }, [menu]);
   return (
-    <div className="post-foot" onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
+    <div className="post-foot" title={footTitle(item.at, worked, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
       ✓ {clock(item.at)}{item.edited ? " · edited" : ""}
       {menu && run && (
         <div className="post-menu" role="menu">
@@ -331,7 +339,7 @@ function RevealedPost({ text }: { text: string }) {
   return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={writing ? words.slice(0, shown).join("") : text} streaming={writing} fade={writing} /></Suspense>;
 }
 
-function Item({ item, data, now, fresh = false }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean }) {
+function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean; worked?: string }) {
   switch (item.kind) {
     case "you":
       return (
@@ -348,7 +356,7 @@ function Item({ item, data, now, fresh = false }: { item: PageItem; data: Record
         <div className="say record-post">
           {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
           {item.files?.length ? <FileStrip paths={item.files} /> : null}
-          <PostFoot item={item} data={data} />
+          <PostFoot item={item} data={data} worked={worked} />
         </div>
       );
     case "work":
@@ -934,6 +942,20 @@ export function RecordApp({ threads }: { threads?: number }) {
     return withPendingSends(pageItems(data.entries, data.runs), settledSends(sends.filter((send) => send.task === data.task), data.entries));
   }, [data, sends]);
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
+  // A turn's row shows only while it works; once it has ended, how long it worked is in the
+  // tooltip of the time under its posts (Peter, 2026-12-05).
+  const { shownItems, workedFor } = useMemo(() => {
+    const worked = new Map<string, string>();
+    let posts: string[] = [];
+    for (const item of items) {
+      if (item.kind === "post") posts.push(item.id);
+      else if (item.kind === "work") {
+        if (!item.working && item.endedAt) for (const id of posts) worked.set(id, `Worked ${minutes(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`);
+        posts = [];
+      }
+    }
+    return { shownItems: items.filter((item) => item.kind !== "work" || item.working), workedFor: worked };
+  }, [items]);
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -1005,8 +1027,8 @@ export function RecordApp({ threads }: { threads?: number }) {
         <TopLine data={data} threads={threads} />
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col">
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
-          {items.map((item) => (
-            <div key={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} /></div>
+          {shownItems.map((item) => (
+            <div key={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
           ))}
         </div></div></div>
         <Field data={data} busy={busy} />
