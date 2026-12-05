@@ -573,7 +573,7 @@ export function pageUsage(data: Pick<RecordPageData, "usage" | "runs">): Session
   return { used: usage.tokens, size: usage.tokens > 0 && usage.size && usage.size > 0 ? usage.size : 0, ...(usage.cost ? { cost: usage.cost } : {}) };
 }
 
-/** The context warning a page shows over its field: the running subagent's context past the
+/** Whether a page colours its field's figures and offers Compact and Start fresh on them: the running subagent's context past the
  *  rule, "152k context"; nothing for an ended run or a small context. */
 export function contextWarning(data: Pick<RecordPageData, "usage" | "runs">): string | undefined {
   const usage = data.usage;
@@ -583,14 +583,14 @@ export function contextWarning(data: Pick<RecordPageData, "usage" | "runs">): st
   return `${Math.round(usage.tokens / 1000)}k context`;
 }
 
-/** What the page says while the context warning's action runs: from the press until the record
+/** What the field's figures say while the context action runs: from the press until the record
  *  shows it done (the compaction's turn ended, or a new run started), at most two minutes. */
 export function contextActionLine(action: { kind: "compact" | "fresh"; at: string } | null, data: Pick<RecordPageData, "entries" | "runs">, now = Date.now()): string | undefined {
   if (!action || now - Date.parse(action.at) > 120_000) return undefined;
   if (action.kind === "compact") {
     const done = data.entries.some((entry) => entry.kind === "turn" && (entry.outcome === "compacted" || entry.outcome === "compact-failed") && entry.at >= action.at);
-    return done ? undefined : "Compacting the conversation…";
+    return done ? undefined : "Compacting…";
   }
   const started = data.runs.some((run) => run.startedAt >= action.at);
-  return started ? undefined : "Starting a fresh session…";
+  return started ? undefined : "Starting fresh…";
 }

@@ -208,7 +208,7 @@ code { font: var(--fs-mono) var(--mono); background: var(--tint2); border-radius
 .say { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
 .say p, .say ul, .say ol, .say h1, .say h2, .say h3, .say h4, .say blockquote, .say table { margin: 0; }
 .say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: 100ch; }
-.say > div > * + * { margin-top: 10px; }
+.say > div:not(.strip) > * + * { margin-top: 10px; }
 .say ul, .say ol { padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
 .say li::marker { color: var(--faint); }
 .say h1, .say h2, .say h3 { font-size: var(--prose-subheading); font-weight: 600; }
@@ -1101,7 +1101,15 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .resolved-sub { color: var(--dim); font-size: calc(var(--fs) - 1px); }
 .resolved-bar .pbtn { flex: none; height: 26px; }
 .subagents-earlier { align-self: flex-start; margin: 8px 10px 0; }
-.context-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); margin-right: 6px; vertical-align: middle; }
+/* A large context: the field's figures turn orange, and a click on them offers Compact or Start
+   fresh above them (record-view.tsx ContextUsage). */
+.context-usage { position: relative; display: inline-flex; }
+.context-figures { display: inline-flex; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.context-figures:disabled { cursor: default; }
+.ring.large { color: var(--orange); }
+.context-figures:hover:not(:disabled) .ring.large, .context-figures[aria-expanded="true"] .ring.large { color: color-mix(in srgb, var(--orange) 80%, var(--fg)); }
+.context-figures:disabled .ring.large { color: var(--dim); }
+.post-menu.context-menu { top: auto; left: auto; bottom: calc(100% + 6px); right: 0; }
 /* A project page's settings chips (record-view.tsx useRowFold): never cut short. A chip the field
    has no room for goes under ⋯, measured where it stands but out of the layout, so the row changes
    only at the width where a whole chip no longer fits. */

@@ -427,10 +427,10 @@ describe("a compaction the user asked for", () => {
     expect(done.map((item) => item.kind)).toEqual(["event"]);
     const pressed = { kind: "compact" as const, at: "2026-12-04T10:00:00.000Z" };
     const now = Date.parse("2026-12-04T10:00:03.000Z");
-    expect(contextActionLine(pressed, { entries: [start], runs: [] }, now)).toBe("Compacting the conversation…");
+    expect(contextActionLine(pressed, { entries: [start], runs: [] }, now)).toBe("Compacting…");
     expect(contextActionLine(pressed, { entries: [start, e("turn", { run: "r1", phase: "end", outcome: "compacted" }, "2026-12-04T10:00:05.000Z")], runs: [] }, now)).toBeUndefined();
     const fresh = { kind: "fresh" as const, at: "2026-12-04T10:00:00.000Z" };
-    expect(contextActionLine(fresh, { entries: [], runs: [] }, now)).toBe("Starting a fresh session…");
+    expect(contextActionLine(fresh, { entries: [], runs: [] }, now)).toBe("Starting fresh…");
     expect(contextActionLine(fresh, { entries: [], runs: [{ id: "r2", agent: "kiro", startedAt: "2026-12-04T10:00:02.000Z" }] }, now)).toBeUndefined();
   });
 });

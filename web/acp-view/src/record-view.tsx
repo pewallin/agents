@@ -10,6 +10,7 @@ import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
 import { Usage } from "./usage-ring";
+import type { SessionUsage } from "./usage";
 import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 const Markdown = lazy(() => import("./markdown"));
@@ -262,6 +263,38 @@ function PostFoot({ item, data }: { item: Extract<PageItem, { kind: "post" }>; d
         </div>
       )}
     </div>
+  );
+}
+
+/** The field's figures past the large-context rule: coloured, and a click on them offers Compact
+ *  or Start fresh (Peter, 2026-12-05: "färglägga siffrorna och vid klick erbjuda compact eller
+ *  fresh", no row of its own). While one runs, the figures say so. */
+function ContextUsage({ usage, acting, act: run }: { usage: SessionUsage; acting?: string; act: (kind: "compact" | "fresh") => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    window.addEventListener("click", close);
+    window.addEventListener("blur", close);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("click", close); window.removeEventListener("blur", close); window.removeEventListener("keydown", key); };
+  }, [open]);
+  const choose = (kind: "compact" | "fresh") => { setOpen(false); run(kind); };
+  return (
+    <span className="context-usage">
+      <button type="button" className="context-figures" aria-haspopup="menu" aria-expanded={open} disabled={Boolean(acting)}
+        onClick={(event) => { event.stopPropagation(); setOpen((value) => !value); }}>
+        <Usage usage={usage} className="large" text={acting}
+          title={acting ?? "A large context: every request costs more past 150k tokens. Click to compact or start fresh."} />
+      </button>
+      {open && (
+        <div className="post-menu context-menu" role="menu">
+          <button type="button" role="menuitem" title="Keeps the session and shortens it" onClick={() => choose("compact")}>Compact</button>
+          <button type="button" role="menuitem" title="A new session given the brief, the thread's end and the memory" onClick={() => choose("fresh")}>Start fresh</button>
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -780,15 +813,6 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
       {data.task && data.state === "resolved" && <ResolvedBar task={data.task} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
-        : acting ? <div className="note-line context-line" role="status"><span className="context-dot" aria-hidden="true" />{acting}</div>
-        : large ? (
-          // The app's large-context note, with what can be done about it (Peter, 2026-12-04).
-          <div className="note-line context-line" role="status" title="Every request costs more past 150k tokens. Compact keeps the session and shortens it; Start fresh gives a new session the brief, the thread's end and the memory.">
-            <span className="context-dot" aria-hidden="true" />{large} · every request costs more
-            {" · "}<button type="button" className="link-button" onClick={() => { setContextAction({ kind: "compact", at: new Date().toISOString() }); act({ action: "compact", task: data.task }); }}>Compact</button>
-            {" · "}<button type="button" className="link-button" onClick={() => { setContextAction({ kind: "fresh", at: new Date().toISOString() }); act({ action: "fresh", task: data.task }); }}>Start fresh</button>
-          </div>
-        )
         : switching && (
           <div className="note-line switch-line" role="status">
             {switching}
@@ -840,7 +864,10 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
             </button>
           )}
           {/* As in the ACP view: how full its context is, and its spend, beside Send. */}
-          {usage && <Usage usage={usage} />}
+          {large || acting
+            ? <ContextUsage usage={usage ?? { used: data.usage?.tokens ?? 0, size: 0 }} acting={acting}
+                act={(kind) => { setContextAction({ kind, at: new Date().toISOString() }); act({ action: kind, task: data.task }); }} />
+            : usage && <Usage usage={usage} />}
           {/* As in the ACP view: Stop while the agent works and nothing is typed, else Send. */}
           {busy && !ready
             ? <button className="go stop" type="button" aria-label="Stop" title="Stop the turn"
