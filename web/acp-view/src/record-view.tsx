@@ -19,6 +19,20 @@ export function act(body: Record<string, unknown>): void {
   appHandler(APP_HANDLERS.record)?.postMessage(body);
 }
 
+/** How a click opens a thread's agent, by the app's link rule: ⌥ or the middle button as a tab
+ *  of the pane the page is in, else beside it. */
+export function agentGesture(event: { altKey: boolean; button: number }): "open" | "tab" {
+  return event.altKey || event.button === 1 ? "tab" : "open";
+}
+
+/** The clicks that open a thread's agent: a click, ⌥-click and the middle button. */
+function agentClicks(body: Record<string, unknown>) {
+  return {
+    onClick: (event: { altKey: boolean; button: number }) => act({ ...body, gesture: agentGesture(event) }),
+    onAuxClick: (event: { altKey: boolean; button: number }) => { if (event.button === 1) act({ ...body, gesture: "tab" }); },
+  };
+}
+
 function minutes(ms: number): string {
   if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`;
   if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
@@ -37,7 +51,7 @@ function SubagentsIcon({ data }: { data: RecordPageData }) {
     <button type="button" className="page-icon subagents" title={title} aria-label={title}
       // The one running, or the only one there was, opens at once: the list has nothing to choose
       // (Peter, 2026-12-03); the agent itself, beside the page (2026-12-05), as a row in Agents does.
-      onClick={() => act(opens ? { action: "open-agent", task: data.task, run: opens } : { action: "subagents", task: data.task })}>
+      onClick={(event) => act(opens ? { action: "open-agent", task: data.task, run: opens, gesture: agentGesture(event) } : { action: "subagents", task: data.task })}>
       <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
         <rect x="1.5" y="3.5" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
         <rect x="5" y="1" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
@@ -339,7 +353,7 @@ function Item({ item, data, now, fresh = false, threads }: { item: PageItem; dat
           )}
           {item.terminal && item.run && (
             <div className="record-card-options">
-              <button type="button" className="pbtn" onClick={() => act({ action: "open-agent", task: data.task, run: item.run })}>Open Agent</button>
+              <button type="button" className="pbtn" {...agentClicks({ action: "open-agent", task: data.task, run: item.run })}>Open Agent</button>
             </div>
           )}
         </div>
@@ -989,8 +1003,8 @@ export function SubagentsApp() {
     // 2026-12-04); one that ended goes on in its session. Closing the tab leaves it working.
     <div key={run.id} className="subagent-row" role="link" tabIndex={0}
       title="The agent itself, as a tab beside you; closing the tab leaves it working."
-      onClick={() => act({ action: "open-agent", task: data.task, run: run.id })}
-      onKeyDown={(event) => { if (event.key === "Enter") act({ action: "open-agent", task: data.task, run: run.id }); }}>
+      {...agentClicks({ action: "open-agent", task: data.task, run: run.id })}
+      onKeyDown={(event) => { if (event.key === "Enter") act({ action: "open-agent", task: data.task, run: run.id, gesture: event.altKey ? "tab" : "open" }); }}>
       <span className="subagent-agent">{agentLabel(run.agent)}</span>
       {!run.endedAt && <span className="subagent-running">running</span>}
       <span className="subagent-why">{why({ run, ...session })}</span>

@@ -133,12 +133,12 @@ export function CodeBlock({ className, node, children }: { className?: string; n
       <div className="ch">
         {named
           ? <span className={`cf${openable ? " can" : ""}`} data-path={openable ? openable.path : undefined}
-              onClick={(event) => openable && host?.open(openable, { alternate: event.altKey })}>{named}</span>
+              onClick={(event) => openable && host?.open(openable, { alternate: event.altKey, command: event.metaKey })}>{named}</span>
           : <span className="cl">{language ?? "text"}</span>}
         {named && language && <span className="cl">{language}</span>}
         <span className="sp" />
         <button type="button" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
-        {openable && <button type="button" onClick={(event) => host?.open(openable, { alternate: event.altKey })}>Open Beside</button>}
+        {openable && <button type="button" onClick={(event) => host?.open(openable, { alternate: event.altKey, command: event.metaKey })}>Open Beside</button>}
       </div>
       <pre><code>{(lines ?? code.split("\n").map((text) => [{ content: text }])).map((line, index) => (
         <span key={index} className="cline"><CodeLine tokens={line} found={paths} host={host} />{"\n"}</span>

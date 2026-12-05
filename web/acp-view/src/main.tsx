@@ -10,7 +10,7 @@ import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type Comp
 import { useAppDictation, withDictation } from "./dictation";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
-import { act as recordAct, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
+import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
@@ -2472,16 +2472,21 @@ async function threadBeside(): Promise<string> {
   }
 }
 
+/** The app's gesture for a click (WorkspaceLinkOpening.Gesture): ⌘ another app, ⌥ a tab, else beside. */
+function linkGesture(options: { alternate: boolean; command?: boolean }): "open" | "tab" | "external" {
+  return options.command ? "external" : options.alternate ? "tab" : "open";
+}
+
 /** What a click on a chip does. In Agents Next: a file opens beside the pane (⌥ in the editor),
  *  a changed file opens this turn's diff beside it, a pane shows, an image opens in Quick Look, a
  *  link, a bead or a commit opens in a pane beside (a link with ⌥ in the default browser). */
 function openChip(target: ChipTarget, options: { alternate: boolean; command?: boolean; change?: FileChange }, openReview: (changes: FileChange[]) => void) {
-  // A plain click opens a link, as on a web page; ⌘ opens a file in the editor and a web page in
-  // the default browser (in a terminal, where a click places the cursor, ⌘ is what opens).
+  // The app's link rule (WorkspaceLinkOpening): a click beside, ⌥ as a tab, ⌘ in another app.
+  const gesture = linkGesture(options);
   if (options.command) {
     if (target.kind === "url" || target.kind === "ticket") { window.open(target.url, "_blank"); return; }
     if (target.kind === "file" || target.kind === "dir" || target.kind === "image") {
-      postToApp(APP_HANDLERS.link, { href: `${target.path}${"line" in target && target.line ? `:${target.line}` : ""}`, alternate: true });
+      postToApp(APP_HANDLERS.link, { href: `${target.path}${"line" in target && target.line ? `:${target.line}` : ""}`, gesture });
       return;
     }
   }
@@ -2489,7 +2494,7 @@ function openChip(target: ChipTarget, options: { alternate: boolean; command?: b
     case "file":
     case "dir":
       if (options.change && !options.alternate) { openReview([options.change]); return; }
-      postToApp(APP_HANDLERS.link, { href: `${target.path}${target.line ? `:${target.line}` : ""}`, alternate: options.alternate });
+      postToApp(APP_HANDLERS.link, { href: `${target.path}${target.line ? `:${target.line}` : ""}`, gesture });
       return;
     case "image":
       if (!postToApp(APP_HANDLERS.quickLook, { path: target.path })) window.open(`/api/raw?path=${encodeURIComponent(target.path)}&token=${encodeURIComponent(token ?? "")}`, "_blank");
@@ -2501,6 +2506,8 @@ function openChip(target: ChipTarget, options: { alternate: boolean; command?: b
       return;
     case "url":
     case "ticket":
+      // In the app a page opens by its rule, as a tab with ⌥; elsewhere in the browser.
+      if (postToApp(APP_HANDLERS.link, { href: target.url, gesture })) return;
       if (options.alternate || !OPEN_REVIEW_BESIDE) { window.open(target.url, "_blank"); return; }
       hostJson("/api/open-page", { url: target.url }).catch(() => window.open(target.url, "_blank"));
       return;
@@ -3469,7 +3476,7 @@ function TranscriptApp() {
               <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); recordAct({ action: "subagents" }); }}>Agents</a>
               <span className="crumb-sep" aria-hidden="true">›</span>
               {/* Its name opens the agent itself beside you, writable; this page is its record. */}
-              <a className="crumb-link" href="#" title="The agent itself, as a tab beside you" onClick={(event) => { event.preventDefault(); if (run) recordAct({ action: "open-agent", run: run.id }); }}>{agent}{when ? ` · ${when}` : ""}</a>
+              <a className="crumb-link" href="#" title="The agent itself, as a tab beside you" onClick={(event) => { event.preventDefault(); if (run) recordAct({ action: "open-agent", run: run.id, gesture: agentGesture(event) }); }}>{agent}{when ? ` · ${when}` : ""}</a>
               {live && <span className="subagent-running">running</span>}
             </nav>
           </div>
@@ -3563,7 +3570,7 @@ function RecordWithLive() {
       rawURL: (path) => `${host.url}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(host.token)}`,
       open: (target, options) => {
         // A web page or ticket opens by the app's link rule, as a link in a terminal does.
-        if (target.kind === "url" || target.kind === "ticket") { postToApp(APP_HANDLERS.link, { href: target.url, alternate: options.alternate, ...(options.command ? { gesture: "external" } : {}) }); return; }
+        if (target.kind === "url" || target.kind === "ticket") { postToApp(APP_HANDLERS.link, { href: target.url, gesture: linkGesture(options) }); return; }
         if (target.kind === "bead" || target.kind === "commit") return;
         openChip(target, options, () => {});
       },
