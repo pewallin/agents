@@ -92,6 +92,23 @@ describe("a page from the record", () => {
     expect(pageItems([...entries, e("message", { text: "Fortsätt" })]).some((item) => item.kind === "failure")).toBe(true);
   });
 
+  it("says an agent that is not logged in as that, and as past once its turn went again", () => {
+    const entries = [
+      e("message", { text: "Fortsätt" }, "2026-12-05T16:37:16.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-05T16:37:21.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "failed", login: true, why: "Claude is not logged in (Authentication required)" }, "2026-12-05T16:37:22.000Z"),
+    ];
+    const runs = [{ id: "r1", agent: "claude", startedAt: "2026-12-05T16:37:16.000Z" }];
+    const failure = pageItems(entries, runs).find((item) => item.kind === "failure");
+    expect(failure).toMatchObject({ kind: "failure", login: true });
+    expect(failure).not.toHaveProperty("past");
+    expect(failureText(failure as never)).toBe("Claude is not logged in, so it cannot go on. Log in, and its turn goes on by itself.");
+    const after = pageItems([...entries, e("turn", { run: "r1", phase: "start" }, "2026-12-05T16:40:15.000Z")], runs);
+    const past = after.find((item) => item.kind === "failure");
+    expect(past).toMatchObject({ past: true });
+    expect(failureText(past as never)).toBe("Claude was not logged in.");
+  });
+
   it("knows a turn under way and names the subagents", () => {
     expect(working([e("turn", { run: "r1", phase: "start" })])).toBe(true);
     expect(working([e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "ok" })])).toBe(false);

@@ -22,6 +22,7 @@ import type { AcpLaunchSettings } from "./acp-launch-settings.js";
 import { getStateDir } from "./paths.js";
 import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneOption, paneProgram, paneSessionLog, paneThread } from "./session-log-pane.js";
 import { reportState, type ReportedState } from "./state.js";
+import type { TerminalQuestion } from "./terminal-question.js";
 
 export interface HandoffSessionInput {
   agent: AcpAgentEntry;
@@ -415,7 +416,12 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   let tui: ChildProcess | undefined;
   let reader: Interface | undefined;
   let host: AcpHost | undefined;
-  const transcript = new TranscriptPrinter((text) => process.stdout.write(text));
+  /** The login the pane's terminal offers (Enter runs it) or runs, after the agent refused a
+   *  turn for want of one (its login expired). The view's transcript stays out of the pane
+   *  while the login has it. */
+  let login: "offered" | "running" | undefined;
+  const loginCommand = agent.login?.(tuiCommand);
+  const transcript = new TranscriptPrinter((text) => { if (login !== "running") process.stdout.write(text); });
 
   const finish = async (code: number) => {
     try { rmSync(statusPath, { force: true }); } catch {}
@@ -455,7 +461,8 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   };
 
   const giveBack = async () => {
-    if (mode !== "view" || !agent.resume) return;
+    if (mode !== "view" || !agent.resume || login === "running") return;
+    login = undefined;
     mode = "switching";
     reader?.close();
     reader = undefined;
@@ -625,11 +632,65 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     mode = "view";
     process.stdin.resume();
     reader = createInterface({ input: process.stdin });
-    reader.on("line", () => { void giveBack(); });
+    reader.on("line", onViewLine);
+  };
+
+  /** Enter in the pane while the view has the session: the login it offers, else back to the TUI. */
+  const onViewLine = () => {
+    if (login === "offered") void runLogin();
+    else if (!login) void giveBack();
+  };
+
+  /** The agent refused a turn for want of a login: Enter in the pane logs it in. */
+  const offerLogin = (): boolean => {
+    if (mode !== "view" || !host || !loginCommand) return false;
+    if (login) return true;
+    login = "offered";
+    transcript.say(`\n${agent.name} is not logged in. Press Enter to log in.\n`);
+    return true;
+  };
+
+  /** The pane's terminal is the login's until it ends; logged in, the refused turn goes again. */
+  const runLogin = async () => {
+    if (!loginCommand || login !== "offered" || !reader) return;
+    reader?.close();
+    reader = undefined;
+    process.stdin.pause();
+    // What the view said so far reaches the pane before the login writes to it.
+    await transcript.drained();
+    login = "running";
+    process.stdout.write("\x1b[2J\x1b[H");
+    log(`login: ${loginCommand.join(" ")}`);
+    const code = await new Promise<number>((resolve) => {
+      const child = spawn(loginCommand[0], loginCommand.slice(1), { stdio: "inherit", cwd, env: process.env });
+      child.once("error", (error) => { log(`the login did not start: ${error.message}`); resolve(127); });
+      child.once("exit", (exitCode, signal) => resolve(exitCode ?? (signal ? 128 : 1)));
+    });
+    log(`login ended (${code})`);
+    if (process.stdin.isTTY) spawnSync("stty", ["sane"], { stdio: "inherit" });
+    // The pane went to the TUI meanwhile: its own /login is there.
+    if (mode !== "view") { login = undefined; return; }
+    login = code === 0 ? undefined : "offered";
+    process.stdin.resume();
+    reader = createInterface({ input: process.stdin });
+    reader.on("line", onViewLine);
+    if (code !== 0) {
+      transcript.say(`\nThe login did not finish. Press Enter to try again.\n`);
+      return;
+    }
+    transcript.say(`\n${agent.name} is logged in; its turn goes on in the ACP view.\nPress Enter here to go on in the terminal.\n`);
+    await host?.loggedIn();
+  };
+
+  /** What the pane's terminal asks while it offers or runs the login. */
+  const loginQuestion = (): TerminalQuestion | null => {
+    if (login === "offered") return { kind: "continue", text: [`${agent.name} is not logged in.`, "Press Enter to log in."] };
+    if (login === "running") return { kind: "continue", text: [`${agent.name} is logging in in its terminal.`] };
+    return null;
   };
 
   // Ctrl-C in the pane reaches this process too: it is the TUI's, or, in the view, a way back.
-  process.on("SIGINT", () => { if (mode === "view") void giveBack(); });
+  process.on("SIGINT", () => { if (mode === "view" && login !== "running") void giveBack(); });
   for (const signal of ["SIGTERM", "SIGHUP"] as const) {
     process.on(signal, async () => {
       // A pane respawned (a resume) starts its next host at once: this one makes way first.
@@ -693,7 +754,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
         } : undefined,
         sessionUsage: paneUsageReader(agent, paneId),
         onActivity: reportViewActivity(agent.stateAgent, paneId),
-        handoff: { inView: () => mode === "view", handOff, giveBack },
+        handoff: { inView: () => mode === "view", handOff, giveBack, needsLogin: offerLogin, loginQuestion },
         onAgentLine: (line) => { if (mode === "view") transcript.agentLine(line); },
         onClientLine: (line) => {
           if (mode !== "view") return;

@@ -428,7 +428,11 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         <div className={`record-failure${item.past ? " past" : ""}`} role={item.past ? undefined : "alert"}>
           <span className="record-failure-text">{item.past ? failureText(item).replace(/ Write to go on\.$/, "") : failureText(item)}</span>
           <div className="record-failure-actions">
-            <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}>Show Agent</button>
+            {/* Its agent wants its login made again: the agent opens beside, where Enter in its
+                terminal logs it in (its pane offers the login), and the refused turn goes again. */}
+            {item.login && !item.past && item.run
+              ? <button type="button" className="crumb-link" {...agentClicks({ action: "open-agent", task: data.task, run: item.run })}>Log In</button>
+              : <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}>Show Agent</button>}
           </div>
         </div>
       );

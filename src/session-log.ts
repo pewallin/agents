@@ -426,6 +426,8 @@ export interface SessionLogTurn {
   stopReason?: string;
   /** Why the prompt failed, when the agent answered it with an error. */
   error?: string;
+  /** The JSON-RPC code of that error (ACP's authRequired is -32000). */
+  errorCode?: number;
   config: Record<string, string>;
 }
 
@@ -699,7 +701,7 @@ export class SessionLogTap {
           this.options.onTurn?.({
             sessionId: asked.sessionId, prompt: turn.prompt, startedAt: new Date(turn.startedAt), ms: Date.now() - turn.startedAt,
             steps: turn.steps, reply: turn.reply, stopReason: typeof stopReason === "string" ? stopReason : undefined,
-            ...(message.error ? { error: errorText(message.error) } : {}), config: { ...open.config },
+            ...(message.error ? { error: errorText(message.error), ...(errorCode(message.error) !== undefined ? { errorCode: errorCode(message.error) } : {}) } : {}), config: { ...open.config },
           });
         } catch (error) {
           this.fail(error);
@@ -922,6 +924,11 @@ function trimRaw(raw: unknown): unknown {
   try { text = JSON.stringify(raw); } catch { return null; }
   if (text.length <= RAW_OUTPUT_BYTES) return raw;
   return { truncated: true, tail: lastLines(text.slice(-RAW_OUTPUT_BYTES)) };
+}
+
+function errorCode(error: unknown): number | undefined {
+  const code = (error as { code?: unknown } | undefined)?.code;
+  return typeof code === "number" ? code : undefined;
 }
 
 function errorText(error: unknown): string {

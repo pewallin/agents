@@ -25,7 +25,7 @@ import { KiroSteering } from "./kiro-steering.js";
 import { AcpCompaction, compactionWay } from "./acp-compaction.js";
 import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
-import { TerminalReader } from "./terminal-question.js";
+import { TerminalReader, type TerminalQuestion } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
 import { appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
@@ -226,6 +226,11 @@ export interface AcpHandoffControl {
    *  answer names the session the view opens; a null session is none: the view starts one. */
   handOff(sessionId: string): Promise<{ status: number; message?: string; session?: string | null; retry?: boolean }>;
   giveBack(): Promise<void>;
+  /** The agent refused a turn for want of a login: the pane's terminal offers it (Enter logs in).
+   *  False when the pane cannot (its TUI has the session). */
+  needsLogin?(): boolean;
+  /** What the pane's terminal asks while it offers or runs the login, for the view to show it. */
+  loginQuestion?(): TerminalQuestion | null;
 }
 
 /**
@@ -318,6 +323,8 @@ export interface AcpHost {
   hostedPrompt(text: string): Promise<void>;
   /** Resolves when a view attaches to the host's session, or after `timeoutMs`. */
   viewAttached(timeoutMs: number): Promise<boolean>;
+  /** The agent's login was made again in the pane's terminal: the turn it refused goes again. */
+  loggedIn(): Promise<void>;
 }
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -580,6 +587,14 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start", ...(woke ? { woke: true } : {}) });
   };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
+    // A turn the agent refused for want of a login: the pane's terminal offers the login, and
+    // the turn goes again once it is made (loggedIn). Said on the page as what it is.
+    const login = turnWantsLogin(turn);
+    if (login) {
+      loginRetry = turn.prompt;
+      const offered = options.handoff?.needsLogin?.() ?? false;
+      log(`${options.agent.name} is not logged in (${turn.error ?? "no reason"})${offered ? ": the pane's terminal offers the login" : ""}`);
+    }
     // The text that ended the turn is its answer: to the user when it says something to them.
     // Its time is its last tool's: a post or question that tool made covers it.
     if (homeRun && options.ownThread?.() && saysToUser(writing)) saidInTurn.push({ at: lastToolAt || Date.now(), text: writing });
@@ -612,8 +627,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       return;
     }
     const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
-    const why = turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
-    appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}) });
+    const why = login ? `${options.agent.name} is not logged in (${turn.error})` : turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
+    appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}) });
     if (outcome === "ok" || outcome === "quiet") askToPost(dir, said, asked);
   };
   /** What the agent wrote to the user in its turn and posted nothing after (Peter, 2026-12-04: a
@@ -842,6 +857,8 @@ ${ENVELOPE_CLOSE}`);
   // One turn at a time: a line that comes while the agent works waits for its turn to end, as a
   // line typed into its TUI would.
   let hostedTurns: Promise<void> = Promise.resolve();
+  /** The prompt of the turn the agent refused for want of a login: it goes again once logged in. */
+  let loginRetry: string | undefined;
   const hostedPrompt = (text: string, taken?: () => void): Promise<void> => {
     if (!hosted?.alive && !resting) return Promise.reject(new Error("the host holds no session"));
     lastBusyAt = Date.now();
@@ -1037,6 +1054,7 @@ ${ENVELOPE_CLOSE}`);
         (await options.currentSession?.().catch(() => undefined))?.id,
       )),
       terminal: options.handoff?.inView() ? undefined : terminal,
+      loginQuestion: options.handoff?.loginQuestion,
       ownThread: options.ownThread,
       coordinatorProgram: options.coordinatorProgram,
       sessionLogRoot: options.sessionLog?.root,
@@ -1522,6 +1540,14 @@ ${ENVELOPE_CLOSE}`);
       if (options.sessionLog) markSessionLogInTui(options.sessionLog.harness, sessionId, options.sessionLog.root);
     },
     hostedPrompt,
+    async loggedIn() {
+      const text = loginRetry;
+      loginRetry = undefined;
+      log(`${options.agent.name} is logged in${text ? ": its refused turn goes again" : ""}`);
+      // A fresh agent process reads the new login (one that refused may keep what it read).
+      await rest(true).catch(() => false);
+      if (text) await hostedPrompt(text).catch((error: unknown) => log(`the refused turn did not go again: ${error instanceof Error ? error.message : String(error)}`));
+    },
     viewAttached(timeoutMs) {
       if (hostedView) return Promise.resolve(true);
       return new Promise((resolveAttached) => {
@@ -1832,6 +1858,8 @@ function handleBridge(
     history?: (limit: number) => Promise<PaneHistory>;
     /** The pane's screen, while a TUI or a shell runs in it. */
     terminal: TerminalReader | undefined;
+    /** The login the pane's terminal offers or runs (a hand-off pane in view): its question. */
+    loginQuestion?: () => TerminalQuestion | null;
     /** The thread the pane is, for its own page (GET /api/thread). */
     ownThread?: () => { program: string; task: string } | undefined;
     /** The program the pane coordinates, for its edited answers (GET /api/edits). */
@@ -1922,6 +1950,8 @@ function handleBridge(
   // What the pane's terminal asks (terminal-question.ts): the view hands the pane to its terminal
   // while it does. A hand-off pane whose view has the session shows only the view's transcript.
   if (path === "/api/terminal-question" && request.method === "GET") {
+    const login = context.loginQuestion?.();
+    if (login) { sendJson(response, 200, { question: login, tail: [] }); return true; }
     if (context.terminal === undefined) { sendJson(response, 200, { question: null, tail: [] }); return true; }
     try {
       sendJson(response, 200, context.terminal.read());
@@ -2336,4 +2366,15 @@ export function withAgentName(html: string, name: string): string {
   return /<head[^>]*>/i.test(html)
     ? html.replace(/<head[^>]*>/i, (head) => `${head}${meta}`)
     : html.replace(/^(<!doctype[^>]*>)?/i, (doctype) => `${doctype}${meta}`);
+}
+
+/** ACP's authRequired code: the agent refused for want of a login. */
+export const ACP_AUTH_REQUIRED = -32000;
+
+/** Whether a turn failed because its agent is not logged in (its login expired or was never
+ *  made): ACP's authRequired, or an agent that says so in words. */
+export function turnWantsLogin(turn: { error?: string; errorCode?: number }): boolean {
+  if (!turn.error) return false;
+  if (turn.errorCode === ACP_AUTH_REQUIRED && /auth/i.test(turn.error)) return true;
+  return /\b(authentication required|not (logged|signed) in|log(in|ged in)? (has )?expired|please (run )?\/?login|run \/login|sign in again|re-?authenticate)\b/i.test(turn.error);
 }

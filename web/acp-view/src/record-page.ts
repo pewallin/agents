@@ -268,7 +268,7 @@ export type PageItem =
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
-  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean }
+  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
   | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
 
 /**
@@ -385,7 +385,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
           if (entry.outcome === "compacted") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: "Compacted the conversation" });
           if (entry.outcome === "compact-failed") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: `Could not compact${entry.why ? `: ${entry.why}` : ""}` });
           if (entry.outcome === "interrupted" || entry.outcome === "failed") {
-            into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.run ? { run: entry.run } : {}), ...(entry.why ? { why: entry.why } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
+            into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.run ? { run: entry.run } : {}), ...(entry.why ? { why: entry.why } : {}), ...(entry.login ? { login: true } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
           }
         }
         break;
@@ -422,9 +422,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
     items.push(...group.cards);
   }
   // A failure the user has written past is history: it stays, said quietly (the same row, only
-  // its tone changes; nothing goes or moves).
+  // its tone changes; nothing goes or moves). A login is past once a turn began after it (the
+  // refused turn goes again by itself once the user logged in).
+  const loginsMade = new Set(entries.flatMap((entry, index) => entry.kind === "turn" && entry.phase === "end" && entry.login
+    && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start") ? [entry.id] : []));
   for (const [index, item] of items.entries()) {
-    if (item.kind === "failure" && items.slice(index + 1).some((later) => later.kind === "you")) item.past = true;
+    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you") || loginsMade.has(item.id))) item.past = true;
   }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
   if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
@@ -553,6 +556,8 @@ export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: num
  *  stopped is no failure: it is the quiet "Stopped" line. */
 export function failureText(item: Extract<PageItem, { kind: "failure" }>): string {
   const who = item.agent ? agentLabel(item.agent) : "The agent";
+  // Not the work failing: the agent wants its login made again, and nothing goes on until then.
+  if (item.login) return item.past ? `${who} was not logged in.` : `${who} is not logged in, so it cannot go on. Log in, and its turn goes on by itself.`;
   const took = item.ms !== undefined && item.ms >= 60_000 ? ` after ${Math.round(item.ms / 60_000)}m` : "";
   const why = item.why ?? (item.outcome === "interrupted" ? "it ended unexpectedly" : "it could not go on");
   return `${who} failed${took}: ${why}. Write to go on.`;

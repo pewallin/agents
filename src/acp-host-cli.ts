@@ -83,6 +83,10 @@ export interface AcpAgentEntry {
   sessionLocks?(): Array<{ sessionId: string; path: string }>;
   /** The agent's own logs, whose last lines go into the view's diagnostics. */
   logFiles?(): string[];
+  /** Hand-off agents: the command that logs the agent in again in the pane's terminal (its
+   *  login expired). Absent for one that logs in only inside its TUI (Pi's /login): the pane
+   *  then offers the TUI. */
+  login?(tuiCommand: string): string[];
   /** Hand-off agents: whether an adapter process started ahead of time (the host's warm spare)
    *  can open the host's own session. Its adapter must hold nothing of the agent's store until a
    *  session opens: then the view opens without waiting for the adapter to start. */
@@ -285,6 +289,7 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     },
     ...sessionOptions(["--resume", "-r", "--session-id"], ["--continue", "-c"], (id) => ["--resume", id]),
     launchSettings: claudeLaunchSettings,
+    login: (tuiCommand) => [executableOf(tuiCommand, "claude"), "auth", "login"],
     // Claude Code reports its session as it starts, and writes it with the first prompt:
     // ~/.claude/projects/<project>/<session>.jsonl.
     sessionWritten: (sessionId) => {
@@ -307,6 +312,7 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     ...sessionOptions(["--session", "-s"], ["--continue", "-c", "--fork"], (id) => ["--session", id]),
     launchSettings: opencodeLaunchSettings,
     offersAllowAll: true,
+    login: (tuiCommand) => [executableOf(tuiCommand, "opencode"), "auth", "login"],
   },
   "pi-acp": {
     id: "pi-acp",
@@ -331,6 +337,7 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     // the view says so. Its changelog has ACP sessions resumed from 1.0.95.
     command: ({ tuiCommand }) => ({ command: executableOf(tuiCommand, "copilot"), args: copilotAcpArgs(tuiCommand), env: { ...process.env } }),
     ...sessionOptions(["--resume"], ["--continue"], (id) => ["--resume", id]),
+    login: (tuiCommand) => [executableOf(tuiCommand, "copilot"), "login"],
   },
   kiro: {
     id: "kiro",
@@ -342,6 +349,7 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     command: ({ tuiCommand }) => ({ command: executableOf(tuiCommand, "kiro-cli"), args: kiroAcpArgs(tuiCommand), env: { ...process.env } }),
     ...sessionOptions(["--resume-id"], ["--resume"], (id) => ["--resume-id", id]),
     launchSettings: (tuiCommand) => kiroLaunchSettings(tuiCommand),
+    login: (tuiCommand) => [executableOf(tuiCommand, "kiro-cli"), "login"],
     offersAllowAll: true,
     // Kiro keeps a lock beside a session while a process has it open (its TUI or an ACP agent),
     // and logs to $TMPDIR/kiro-log/kiro-chat.log (kiro.dev/docs/cli/acp).
