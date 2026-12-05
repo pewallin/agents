@@ -40,14 +40,17 @@ test("a reopened thread's new pane answers the question its old pane asked", () 
   assert.equal(readQuestion(program, id).state, "answered");
 });
 
-test("a closing pane keeps the user's questions; done, resolve or a later report closes them", () => {
+test("a closing pane keeps the user's questions; resolving the thread closes them, a report never does", () => {
   const program = newProgram();
   const forUser = recordUserQuestion(program, { ...worker }, "Which bucket?");
   writeQuestion(program, { id: "c1", task: "export", from: worker.uuid, to: worker.parent, text: "Keep v1?", askedAt: new Date().toISOString(), state: "open" });
   closeOpenQuestions(program, worker.uuid, "its pane closed", { keepUser: true });
   assert.equal(readQuestion(program, forUser).state, "open");
   assert.equal(readQuestion(program, "c1").state, "closed");
-  closeUserQuestions(program, "export", "the worker reported progress");
+  // Done keeps them too: done may wait on the user's choice (Peter's real use, 2026-12-05).
+  closeOpenQuestions(program, worker.uuid, "the worker reported done", { keepUser: true });
+  assert.equal(readQuestion(program, forUser).state, "open");
+  closeUserQuestions(program, "export", "its thread was resolved");
   assert.equal(readQuestion(program, forUser).state, "closed");
 });
 

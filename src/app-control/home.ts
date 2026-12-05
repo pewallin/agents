@@ -207,8 +207,10 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
   return ended;
 }
 
-/** A subagent rests after this long idle with no open card (and at once when its thread is resolved). */
+/** A subagent rests after this long idle with no open card (and when its thread is resolved, once its turn ends). */
 export const REST_IDLE_MS = 30 * 60 * 1000;
+/** How long a resolved thread's agent may finish the turn it is in before it rests anyway. */
+export const RESOLVED_TURN_MS = 5 * 60 * 1000;
 
 function remindedFile(program) {
   return path.join(program, ".run", "reminded-turns.json");
@@ -289,8 +291,13 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
   try { notices = JSON.parse(fs.readFileSync(noticesFile(program), "utf8")); } catch { /* none yet */ }
   const mine = notices[run] || {};
   const name = agentName(agent);
-  const card = openCard(readRecord(dir));
+  const entries = readRecord(dir);
+  const card = openCard(entries);
   const wanted = {};
+  // Silence counts from the turn's start at the earliest: an agent that rested quietly and was just
+  // given a message is not silent (a "No output since" line flashed on real use, 2026-12-05).
+  const turnAt = Date.parse(entries.filter((entry) => entry.kind === "turn" && entry.run === run && entry.phase === "start").at(-1)?.at ?? "") || 0;
+  activityAt = activityAt ? Math.max(activityAt, turnAt) : activityAt;
   // Its provider makes it wait (a rate limit): said with when it tries again, and no "no output".
   if (turnOpen && retry) {
     wanted.limited = { text: retryText(retry, name), since: new Date(now).toISOString() };
@@ -425,7 +432,15 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     }
     const resolved = recordState(entries) === "resolved";
     const lastAt = Date.parse(entries.at(-1)?.at ?? "") || now;
-    if (resolved || (last?.phase !== "start" && !openCard(entries) && now - lastAt >= REST_IDLE_MS)) {
+    // A thread resolved while its agent finishes its turn (its last post written, its report on
+    // the way) rests when that turn ends, not in it: its page said "failed: window closed" on a
+    // thread that was done (Peter's real use, 2026-12-05). One that never ends its turn rests after
+    // RESOLVED_TURN_MS, its turn said stopped.
+    const inTurn = last?.phase === "start";
+    const resolvedAt = Date.parse([...entries].reverse().find((entry) => entry.kind === "resolved")?.at ?? "") || now;
+    const restsResolved = resolved && (!inTurn || now - resolvedAt >= RESOLVED_TURN_MS);
+    if (restsResolved || (!inTurn && !openCard(entries) && now - lastAt >= REST_IDLE_MS)) {
+      if (inTurn) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", why: "its thread was resolved" });
       runTMux(["kill-window", "-t", window]);
       updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: resolved ? "its thread was resolved" : "rested after 30 minutes idle" });
       running -= 1;

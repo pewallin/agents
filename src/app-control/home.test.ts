@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { COORDINATOR_ADDRESS, closeEndedWindows, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { COORDINATOR_ADDRESS, closeEndedWindows, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
@@ -207,6 +207,28 @@ describe("the agents' home", () => {
     writeSettings(program, { kind: "workers" }, { agent: "codex", effort: "high" });
     expect(recordAgent(program, "fix")).toBe("codex -c model_reasoning_effort=high");
     expect(recordAgent(program, undefined)).toBe("claude --model opus");
+  });
+
+  it("lets a resolved thread's agent finish its turn before it rests, and says a turn it cut short stopped", () => {
+    const dir = recordDir(program, "rz");
+    fs.mkdirSync(dir, { recursive: true });
+    const busy = startSubagent(program, "rz", { command: "cat", agent: "claude" });
+    appendEntry(dir, { kind: "turn", run: busy.run, phase: "start" });
+    appendEntry(dir, { kind: "post", text: "Klart och pushat." });
+    appendEntry(dir, { kind: "resolved", who: "coordinator" });
+    const remind = () => {};
+    expect(homeTick(program, remind)).toBe(1);
+    expect(runningSubagent(program, "rz")).toBeDefined();
+    appendEntry(dir, { kind: "turn", run: busy.run, phase: "end", outcome: "ok" });
+    expect(homeTick(program, remind)).toBe(0);
+    expect(readRuns(dir).find((run) => run.id === busy.run)).toMatchObject({ why: "its thread was resolved" });
+    expect(readRecord(dir).some((entry) => entry.kind === "turn" && entry.outcome === "interrupted")).toBe(false);
+    // One that never ends its turn rests after a while, its turn stopped (not failed).
+    const stuck = startSubagent(program, "rz", { command: "cat", agent: "claude" });
+    appendEntry(dir, { kind: "turn", run: stuck.run, phase: "start" });
+    appendEntry(dir, { kind: "resolved", who: "coordinator" });
+    expect(homeTick(program, remind, Date.now() + RESOLVED_TURN_MS + 1000)).toBe(0);
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end", outcome: "stopped", why: "its thread was resolved" });
   });
 
   it("switches a subagent now when it is idle, and after its turn when it is in one", () => {

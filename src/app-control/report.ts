@@ -45,7 +45,8 @@ export async function runAgentReport(command) {
   const outputs = [].concat(params.output || []).map(String);
   appendEntry(recordDir(record.program, record.task), { kind: "report", text: details ? `${line}\n\n${details}` : line, ...(outputs.length ? { outputs } : {}) });
   // A finished task has no questions left to answer: a late answer comes as a late reply.
-  if (state === "done") closeOpenQuestions(record.program, record.uuid, "the worker reported done");
+  // The user's own questions stay: done may well wait on their choice.
+  if (state === "done") closeOpenQuestions(record.program, record.uuid, "the worker reported done", { keepUser: true });
   // `--ask user`, from before `agent ask --user`: the same question for the user.
   let questionId = state === "ask-user" ? recordUserQuestion(record.program, record, line) : undefined;
   if (questionId) ensureSupervisor(record.program);
