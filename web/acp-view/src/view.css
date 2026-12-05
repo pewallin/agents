@@ -1027,8 +1027,6 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 @keyframes arrive-you { from { opacity: 0; transform: translateY(2px); } }
 @keyframes fade-in { from { opacity: 0; } }
 .record-page .txt.flip { animation: fade-in var(--duration-fast) ease-out both; }
-.record-page .work-threads { color: var(--dim); }
-.record-page .work-threads .crumb-link { color: var(--fg2); }
 .record-page .brief-body, .record-page .record-work[open] > :not(summary), .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: fade-in var(--duration-fast) ease-out both; }
 .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .post-foot button, .say.record-post button {
   transition: background-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
