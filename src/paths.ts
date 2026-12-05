@@ -129,9 +129,11 @@ export function getSharedAppControlPath(env: NodeJS.ProcessEnv = process.env): s
   return join(getProductHome(env), "bin", "agents-app-control");
 }
 
-/** Where projects keep their records, briefs and memory (~/.agents/projects), shared by app instances. */
+/** Where projects keep their records, briefs and memory (~/.agents/projects), or a private
+ *  instance's own (AGENTS_PROJECTS_DIR): two instances' supervisors on one project each took the
+ *  other's agents for gone, on the user's real projects (2026-12-05). */
 export function getProgramsDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(getSharedAgentsHome(env), "projects");
+  return env.AGENTS_PROJECTS_DIR?.trim() || join(getSharedAgentsHome(env), "projects");
 }
 
 /** What the user wants every coordinator and worker to know; the app's Settings edits it. */
