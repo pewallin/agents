@@ -77,7 +77,7 @@
   --duration-fast: 120ms; --duration-base: 180ms; --duration-slow: 350ms; --duration-spin: 900ms;
   /* The reading styles, each a step from the text size (--fs), which follows the app. */
   --prose-title: calc(var(--fs) + 7px); --prose-heading: calc(var(--fs) + 3px); --prose-subheading: calc(var(--fs) + 1px); --prose-small: calc(var(--fs) - 1px); --prose-caption: calc(var(--fs) - 2px);
-  --opacity-disabled: 0.45; --opacity-pending: 0.75; --opacity-rest: 0.65;
+  --opacity-disabled: 0.45; --opacity-pending: 0.75; --opacity-notice-ground: 0.08; --opacity-rest: 0.65;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
