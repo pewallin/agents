@@ -23,6 +23,9 @@ export const APP_HANDLERS = {
   /** A page drawn from a record (record-page.ts) asks the app to act: {action: send | resolve |
    *  reopen | open | subagents | back, task?, text?, steer?, address?, tab?}. */
   record: "agentsNextRecord",
+  /** What the pasteboard holds, read by the app for a paste that came empty (a reply:
+   *  { text?, files?: [{ name, path }], images?: [{ name, mimeType, data }] }). */
+  pasteboard: "agentsNextPasteboard",
 } as const;
 export type AppHandler = (typeof APP_HANDLERS)[keyof typeof APP_HANDLERS];
 

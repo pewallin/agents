@@ -5,7 +5,7 @@
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { FileStrip, PlanMark, SentAttachments, ShimmerText, StateMark } from "./chips";
-import { attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
+import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
@@ -761,6 +761,24 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
     : { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data ?? "" };
 }
 
+/** What the app reads of the pasteboard for a paste that came empty: its text, and its files or
+ *  images as attachments. Nothing when the app does not answer. */
+async function pasteFromApp(): Promise<{ text?: string; attachments: Attachment[] }> {
+  const app = appHandler(APP_HANDLERS.pasteboard);
+  if (!app) return { attachments: [] };
+  try {
+    const reply = (await app.postMessage({})) as { text?: string; files?: Array<{ name: string; path: string }>; images?: Array<{ name: string; mimeType: string; data: string }> } | undefined;
+    const files: Attachment[] = (reply?.files ?? []).flatMap((file) => attachmentsFromURIs(fileURI(file.path)));
+    const images: Attachment[] = (reply?.images ?? []).map((image, index) => ({
+      id: `att-paste-${Date.now()}-${index}`, name: image.name, kind: "image", mimeType: image.mimeType, data: image.data,
+      preview: `data:${image.mimeType};base64,${image.data}`,
+    }));
+    return { ...(reply?.text && !files.length && !images.length ? { text: reply.text } : {}), attachments: [...files, ...images] };
+  } catch {
+    return { attachments: [] };
+  }
+}
+
 /** Files pasted or dropped into the field, waiting to go with the message, as the ACP view's are. */
 function FieldAttachments({ attachments, remove }: { attachments: Attachment[]; remove: (id: string) => void }) {
   if (attachments.length === 0) return null;
@@ -878,7 +896,19 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           onChange={(event) => setText(event.target.value)}
           onPaste={(event) => {
             const files = [...event.clipboardData.files];
-            if (files.length === 0) return;
+            if (files.length === 0) {
+              // A paste with nothing at all: the page's process could not reach the pasteboard
+              // (macOS refuses it now and then), and a screenshot pasted then was lost without a
+              // word (Peter, 2026-12-06). The app reads the pasteboard instead.
+              if (event.clipboardData.types.length === 0) {
+                event.preventDefault();
+                void pasteFromApp().then((pasted) => {
+                  if (pasted.text) setText((current) => current + pasted.text);
+                  if (pasted.attachments.length) setAttachments((current) => [...current, ...pasted.attachments]);
+                });
+              }
+              return;
+            }
             event.preventDefault();
             attach(files);
           }}
@@ -917,7 +947,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           {busy && !ready
             ? <button className="go stop" type="button" aria-label="Stop" title="Stop the turn"
                 onClick={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}>
-                <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3.8" y="3.8" width="6.4" height="6.4" rx="1.3" fill="currentColor" /></svg>
+                <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6" fill="currentColor" /></svg>
               </button>
             : <button className={`go${ready ? "" : " off"}`} type="submit" aria-label={busy ? "Queue" : "Send"} disabled={!ready}>
                 <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
