@@ -277,7 +277,7 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
     return () => { window.removeEventListener("click", close); window.removeEventListener("blur", close); };
   }, [menu]);
   return (
-    <div className="post-foot" title={footTitle(item.at, worked, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
+    <div className="post-foot post-time" title={footTitle(item.at, worked, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
       ✓ {clock(item.at)}{item.edited ? " · edited" : ""}
       {menu && run && (
         <div className="post-menu" role="menu">
