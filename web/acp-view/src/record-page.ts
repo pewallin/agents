@@ -434,7 +434,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   const loginsMade = new Set(entries.flatMap((entry, index) => entry.kind === "turn" && entry.phase === "end" && entry.login
     && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start") ? [entry.id] : []));
   for (const [index, item] of items.entries()) {
-    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "post") || loginsMade.has(item.id))) item.past = true;
+    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "forwarded" || later.kind === "post") || loginsMade.has(item.id))) item.past = true;
   }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
   if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
