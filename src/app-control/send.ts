@@ -23,7 +23,7 @@ import { confirmSteer, findSteered, followOffer, settleOffer, steerCodex, steerT
 import { agentStatuses, ensureSupervisor, readFileOr } from "./supervisor-control.js";
 import { isFinished, markUnresolved } from "./threads.js";
 import { appendThreadMessage } from "./conversation.js";
-import { appendEntry, recordDir } from "./record.js";
+import { appendEntry, readRecord, recordDir } from "./record.js";
 
 // The app runs `agent send --from user` with a token of its own (AGENTS_USER_ACT) and confirms it
 // over its control socket; anything else that claims to be the user is refused.
@@ -90,6 +90,25 @@ export function isAgentUUIDText(value) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ""));
 }
 
+/** The user's messages a send cites, by id from the coordinator's conversation ("last": their
+ *  latest), verbatim. */
+export function citedMessages(program, ids) {
+  if (!program) fail(2, "noProgram", "agent send --cite quotes the user's messages from your project's conversation; this pane has no project.");
+  const said = readRecord(recordDir(program)).filter((entry) => entry.kind === "message" && entry.from === "user" && String(entry.text || "").trim());
+  return ids.map((id) => {
+    const found = id === "last" ? said.at(-1) : said.find((entry) => entry.id === id || entry.cid === id);
+    if (!found) fail(2, "unknownMessage", `No message of the user's '${id}' in the project's conversation: cite the id its envelope gave (id="m-…"), or last.`);
+    return { id: found.id, at: found.at, text: String(found.text).trim() };
+  });
+}
+
+/** What the agent reads of a send that cites the user: their words, quoted as theirs, then the
+ *  sender's note. */
+export function citedText(cites, note) {
+  const quoted = cites.map((cite) => `The user wrote (their own words):\n${cite.text.split("\n").map((line) => `> ${line}`).join("\n")}`).join("\n\n");
+  return [quoted, String(note || "").trim()].filter(Boolean).join("\n\n");
+}
+
 export async function runAgentSend(command) {
   const params = command.params;
   let raw = command.text;
@@ -107,6 +126,12 @@ export async function runAgentSend(command) {
   const own = fromUser
     ? { fromUser: true, role: "user", program: path.resolve(params.program), paneID: "the app" }
     : ownCoordinationRecord(params, "agent send");
+  // --cite: the user's own messages, verbatim from the coordinator's conversation, which the
+  // thread's page shows as theirs and the agent reads as theirs (Peter, 2026-12-06: as Claude
+  // shows a coordinator's relay); the text, if any, is the sender's own note.
+  const cites = params.cite === undefined ? [] : citedMessages(own.program, [].concat(params.cite).map(String));
+  const note = raw;
+  if (cites.length) raw = citedText(cites, note);
   const records = coordinationPaneRecords();
   let target;
   let resolvedTo;
@@ -128,7 +153,7 @@ export async function runAgentSend(command) {
     if (!fromUser && program && !live && !params["dry-run"] && fs.existsSync(path.join(program, "tasks", String(params.to), "task.json"))) {
       const { deliverToRecord } = await import("./record-send.js");
       markUnresolved(program, String(params.to));
-      const delivered = deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own) });
+      const delivered = deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own), ...(cites.length ? { cites, recordText: String(note || "").trim() } : {}) });
       return { id: requestID("cli"), ok: true, result: { to: params.to, ...delivered, next: delivered.started ? `${params.to} starts on your message; it answers when its turn ends.` : undefined } };
     }
     ({ target, resolvedTo } = taskTarget(records, own.program, params.to));
@@ -241,7 +266,7 @@ export async function runAgentSend(command) {
     // 2026-12-04: what the coordinator told a worker, for debugging). Once per message: a retry of
     // the same --id is in already.
     if (!fromUser && !existing && target.task && String(raw || "").trim() && fs.existsSync(path.join(recordDir(program, target.task), "runs.jsonl"))) {
-      appendEntry(recordDir(program, target.task), { kind: "message", from: own.role === "coordinator" ? "coordinator" : "agent", who: senderName(own), text: String(raw).trim(), via: "agent send" });
+      appendEntry(recordDir(program, target.task), { kind: "message", from: own.role === "coordinator" ? "coordinator" : "agent", who: senderName(own), text: cites.length ? String(note || "").trim() : String(raw).trim(), via: "agent send", ...(cites.length ? { cites } : {}) });
     }
     // What the result says of the threading.
     const threaded = result => ({

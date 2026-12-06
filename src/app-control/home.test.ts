@@ -9,6 +9,7 @@ import { appendEntry } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
 import { writeSettings } from "./agent-settings.js";
+import { citedMessages, citedText } from "./send.js";
 
 let root: string;
 let program: string;
@@ -207,6 +208,21 @@ describe("the agents' home", () => {
     writeSettings(program, { kind: "workers" }, { agent: "codex", effort: "high" });
     expect(recordAgent(program, "fix")).toBe("codex -c model_reasoning_effort=high");
     expect(recordAgent(program, undefined)).toBe("claude --model opus");
+  });
+
+  it("quotes the user's own messages a coordinator cites, verbatim, and records them with its note", () => {
+    appendEntry(recordDir(program), { kind: "message", from: "user", text: "Stoppknappen är för liten" });
+    appendEntry(recordDir(program), { kind: "message", from: "user", text: "och All done ser amatörmässigt ut" });
+    const [last] = citedMessages(program, ["last"]);
+    expect(last).toMatchObject({ text: "och All done ser amatörmässigt ut" });
+    const both = citedMessages(program, readRecord(recordDir(program)).filter((entry) => entry.kind === "message" && entry.from === "user").map((entry) => entry.id));
+    expect(citedText(both, "Gäller fältet.")).toBe("The user wrote (their own words):\n> Stoppknappen är för liten\n\nThe user wrote (their own words):\n> och All done ser amatörmässigt ut\n\nGäller fältet.");
+    expect(() => citedMessages(program, ["m-none"])).toThrow();
+    const dir = recordDir(program, "ct");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
+    deliverToRecord(program, "ct", citedText(both, "Gäller fältet."), { from: "coordinator", who: "coordinator", cites: both, recordText: "Gäller fältet.", supervise: () => {} });
+    expect(readRecord(dir).find((entry) => entry.kind === "message")).toMatchObject({ from: "coordinator", text: "Gäller fältet.", cites: both });
   });
 
   it("gives the next run the lines a run before it never took", () => {

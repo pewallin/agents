@@ -170,13 +170,27 @@ function ResolvedBar({ task }: { task: string }) {
 /** Another agent's message to this one (its coordinator's): one quiet row, closed, that opens to
  *  the whole message, like the brief (Peter, 2026-12-04: there to debug, not to read). */
 function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
+  // As Claude shows a coordinator's relay (Peter, 2026-12-06): the user's own words it passes on
+  // as theirs, in their bubble, and its own note as a quote in the same style, a few lines until
+  // clicked; never a bare "Coordinator ›".
   const [open, setOpen] = useState(false);
+  const note = item.text.trim();
   return (
-    <div className={`record-relay${open ? " open" : ""}`} title={clock(item.at)}>
-      <button type="button" className="crumb-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? `${item.who} ‹` : `${item.who} ›`}</button>
-      {open && (
-        <div className="record-brief say">
-          <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+    <div className="record-relay">
+      {item.cites?.map((cite) => (
+        <div key={cite.id} className="relay-cite">
+          <div className="relay-label" title={clock(cite.at)}>You · via {item.who.toLowerCase() === "coordinator" ? "the coordinator" : item.who}</div>
+          <div className="you">{cite.text}</div>
+        </div>
+      ))}
+      {note && (
+        <div className="relay-cite">
+          <div className="relay-label" title={clock(item.at)}>{item.who}</div>
+          <div className={`relay-note${open ? " open" : ""}`} role="button" tabIndex={0} aria-expanded={open}
+            onClick={(event) => { if (!window.getSelection()?.toString() && !(event.target as HTMLElement).closest("a, .chip")) setOpen(!open); }}
+            onKeyDown={(event) => { if (event.key === "Enter") setOpen(!open); }}>
+            <Suspense fallback={<p className="plain">{note}</p>}><Markdown text={note} streaming={false} /></Suspense>
+          </div>
         </div>
       )}
     </div>

@@ -34,6 +34,8 @@ export interface RecordEntry {
    *  was sent into the turn under way (⌥⏎). */
   cid?: string;
   steer?: boolean;
+  /** The user's own messages a coordinator's message passes on, verbatim. */
+  cites?: Array<{ id: string; at: string; text: string }>;
   /** Files a post or the user's message carries (copies in the record), shown under it. */
   files?: string[];
   /** A turn its host's own note or a wake began, not a message (turn starts). */
@@ -266,7 +268,7 @@ export type PageItem =
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string }
-  | { kind: "relay"; id: string; at: string; who: string; text: string }
+  | { kind: "relay"; id: string; at: string; who: string; text: string; cites?: Array<{ id: string; at: string; text: string }> }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
   | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
@@ -327,7 +329,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
       case "message":
         // Another agent's words (its coordinator's, or the goal of the agent that made the project)
         // fold to one quiet row the user opens to debug; never the user's bubble.
-        if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "" });
+        if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "", ...(entry.cites?.length ? { cites: entry.cites } : {}) });
         else said({ kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) });
         break;
       case "answer":

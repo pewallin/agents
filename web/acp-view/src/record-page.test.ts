@@ -151,6 +151,9 @@ describe("an agent's words", () => {
     const items = pageItems([e("message", { from: "agent", who: "claude", text: "Bygg en butik" })]);
     expect(items[0]).toEqual(expect.objectContaining({ kind: "relay", who: "claude", text: "Bygg en butik" }));
     expect(pageItems([e("message", { from: "coordinator", who: "coordinator-1", text: "Ta PR:en" })])[0]).toEqual(expect.objectContaining({ kind: "relay", who: "Coordinator", text: "Ta PR:en" }));
+    // The user's own words a coordinator passes on go with it, verbatim, to be shown as theirs.
+    const cites = [{ id: "m-1", at: "2026-12-06T10:00:00Z", text: "Stoppknappen är för liten" }];
+    expect(pageItems([e("message", { from: "coordinator", text: "", cites })])[0]).toEqual(expect.objectContaining({ kind: "relay", cites }));
     // And the work it starts shows at once.
     expect(items[1]).toMatchObject({ kind: "work", working: true });
   });

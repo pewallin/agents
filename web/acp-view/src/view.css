@@ -1054,7 +1054,15 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-status.blocked .record-status-word, .record-status.ask-user .record-status-word { color: var(--orange); }
 .record-status-at { color: var(--faint); font-size: calc(var(--fs) - 1.5px); }
 .record-brief { color: var(--fg2); }
-.record-relay { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.record-relay { display: flex; flex-direction: column; gap: 10px; }
+/* A coordinator's relay, as Claude shows one: the user's words in their bubble, the note as a quote
+   in the same style, quieter, a few lines until clicked. */
+.relay-cite { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.relay-label { color: var(--dim); font-size: calc(var(--fs) - 1.5px); padding: 0 6px; }
+.relay-note { max-width: 84%; box-sizing: border-box; border-radius: var(--radius-lg); padding: 8px 13px; background: color-mix(in srgb, var(--you) 45%, transparent);
+  color: var(--fg2); cursor: pointer; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.relay-note.open { display: block; cursor: default; }
+.relay-note p { margin: 0 0 6px; } .relay-note p:last-child { margin-bottom: 0; }
 .record-page .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .thread-section { margin: 10px 0 2px; font-size: calc(var(--fs) - 1.5px); font-weight: 500; color: var(--dim); }
 .thread-mark.failed { color: var(--red); }
