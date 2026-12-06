@@ -429,7 +429,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   const loginsMade = new Set(entries.flatMap((entry, index) => entry.kind === "turn" && entry.phase === "end" && entry.login
     && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start") ? [entry.id] : []));
   for (const [index, item] of items.entries()) {
-    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you") || loginsMade.has(item.id))) item.past = true;
+    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "post") || loginsMade.has(item.id))) item.past = true;
   }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
   if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
@@ -560,7 +560,8 @@ export function failureText(item: Extract<PageItem, { kind: "failure" }>): strin
   const who = item.agent ? agentLabel(item.agent) : "The agent";
   // Not the work failing: the agent wants its login made again, and nothing goes on until then.
   if (item.login) return item.past ? `${who} was not logged in.` : `${who} is not logged in, so it cannot go on. Log in, and its turn goes on by itself.`;
-  const took = item.ms !== undefined && item.ms >= 60_000 ? ` after ${Math.round(item.ms / 60_000)}m` : "";
+  const minutes = item.ms !== undefined ? Math.round(item.ms / 60_000) : 0;
+  const took = minutes >= 1 ? ` after ${minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`}` : "";
   const why = item.why ?? (item.outcome === "interrupted" ? "it ended unexpectedly" : "it could not go on");
   return `${who} failed${took}: ${why}. Write to go on.`;
 }

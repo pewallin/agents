@@ -88,6 +88,9 @@ describe("a page from the record", () => {
     const failure = items.at(-1);
     expect(failure).toMatchObject({ kind: "failure", outcome: "interrupted", agent: "claude" });
     expect(failureText(failure as never)).toBe("Claude failed after 4m: Claude ended. Write to go on.");
+    expect(failureText({ ...(failure as object), ms: 704 * 60_000 } as never)).toBe("Claude failed after 11h 44m: Claude ended. Write to go on.");
+    // The coordinator's message (the user's words it passes on) after it makes it history too.
+    expect(pageItems([...entries, e("message", { from: "coordinator", text: "", cites: [{ id: "m-1", at: "2026-12-02T10:05:00Z", text: "Fortsätt" }] })]).find((item) => item.kind === "failure")).toMatchObject({ past: true });
     // It stays where it was when the user writes on: nothing that was drawn goes away.
     expect(pageItems([...entries, e("message", { text: "Fortsätt" })]).some((item) => item.kind === "failure")).toBe(true);
   });
