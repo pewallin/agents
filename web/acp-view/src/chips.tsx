@@ -11,6 +11,7 @@ import type { FileChange } from "./turns";
 import type { SentAttachment } from "./session-state";
 import { APP_HANDLERS, appHandler, THUMBNAIL_SCHEME } from "./bridge";
 import { usePageVisible } from "./visibility";
+import { pathTokens } from "./paths";
 
 export type ChipTarget =
   | { kind: "file" | "image" | "dir"; path: string; rel: string; line?: number }
@@ -93,6 +94,31 @@ export async function askApp(names: string[]): Promise<Record<string, Resolution
   } catch {
     return {};
   }
+}
+
+/** The names a text's chips could stand for, as its markdown marks them: paths in the prose, `code`
+ *  without spaces, and link targets. */
+export function chipNames(text: string): string[] {
+  const names = pathTokens(text).map((token) => token.token);
+  for (const match of text.matchAll(/`([^`\s]{1,300})`|\]\(([^)\s]+)\)/g)) names.push((match[1] ?? match[2] ?? "").replace(/^file:\/\//, ""));
+  return names;
+}
+
+/** Looks names up before a page shows (it waits a little for them), in the chips' own batch, so
+ *  its chips are there in its first frame and no line wraps again under the reader. */
+export function prefetchNames(names: string[], host: ChipHost): Promise<void> {
+  const missing = [...new Set(names)].filter((name) => name && !/^%\d+$/.test(name) && immediate(name, host) === undefined);
+  if (missing.length === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    let left = missing.length;
+    currentHost = host;
+    for (const name of missing) {
+      const list = waiting.get(name) ?? [];
+      list.push(() => { left -= 1; if (left === 0) resolve(); });
+      waiting.set(name, list);
+    }
+    flushTimer ??= setTimeout(flush, 0);
+  });
 }
 
 /** What a name the agent wrote stands for, as the host finds it; undefined while it asks. */

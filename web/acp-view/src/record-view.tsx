@@ -2,9 +2,9 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
-import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { FileStrip, PlanMark, SentAttachments, ShimmerText, StateMark } from "./chips";
+import { chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
 import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
@@ -13,7 +13,37 @@ import { Usage } from "./usage-ring";
 import type { SessionUsage } from "./usage";
 import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
-const Markdown = lazy(() => import("./markdown"));
+// Markdown and code highlighting load beside the page's record, and the page shows once both are
+// there, as the ACP view does: its posts never show as raw text first and then change shape
+// (Peter, 2026-12-06: opening a thread jumped).
+let markdownModule: typeof import("./markdown") | null = null;
+const markdownReady = import("./markdown").then(async (module) => { await module.ready; markdownModule = module; return module; });
+const LazyMarkdown = lazy(() => markdownReady);
+/** Markdown at once when it has loaded (no Suspense fallback for a frame), lazily before. */
+function Markdown(props: ComponentProps<typeof LazyMarkdown>) {
+  const Loaded = markdownModule?.default;
+  return Loaded ? <Loaded {...props} /> : <LazyMarkdown {...props} />;
+}
+/** How long a page waits for its chips' names before it shows without them. */
+const NAMES_WAIT_MS = 600;
+/** Whether the page can show: markdown has loaded and the names in its newest entries have been
+ *  looked up (or a moment has passed), so it shows once, whole, and nothing changes shape after. */
+function usePagePrepared(data: RecordPageData | null): boolean {
+  const host = useContext(ChipHostContext);
+  const [prepared, setPrepared] = useState(() => markdownModule !== null && !host);
+  const started = useRef(false);
+  useEffect(() => {
+    if (prepared || started.current || !data) return;
+    started.current = true;
+    const texts = [data.brief ?? "", data.report?.line ?? "", ...data.entries.slice(-80).map((entry) => entry.text ?? "")];
+    const names = host ? prefetchNames(texts.flatMap(chipNames), host) : Promise.resolve();
+    void Promise.all([
+      markdownReady.catch(() => undefined),
+      Promise.race([names, new Promise<void>((resolve) => setTimeout(resolve, NAMES_WAIT_MS))]),
+    ]).then(() => setPrepared(true));
+  }, [prepared, data, host]);
+  return prepared;
+}
 
 /** Asks the app to act for the user. */
 export function act(body: Record<string, unknown>): void {
@@ -1054,13 +1084,18 @@ export function RecordApp({ threads }: { threads?: number }) {
     return fresh;
   }, [items]);
   // Following stops the moment the user moves up (not after some distance, which let growth pull
-  // the page back while they scrolled), and starts again at the very end.
+  // the page back while they scrolled), and starts again at the very end. A move that comes with
+  // the page changing size is the page's, not the user's: it keeps following.
   const lastTop = useRef(0);
+  const lastHeight = useRef(0);
   const onScroll = () => {
     const scroll = scrollRef.current;
     if (!scroll) return;
+    const resized = scroll.scrollHeight !== lastHeight.current;
+    lastHeight.current = scroll.scrollHeight;
+    if (resized && atEnd.atEnd) followEnd();
     const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
-    if (scroll.scrollTop < lastTop.current - 1 && distance > 2) atEnd.atEnd = false;
+    if (scroll.scrollTop < lastTop.current - 1 && distance > 2 && !resized) atEnd.atEnd = false;
     else if (distance <= 2) atEnd.atEnd = true;
     lastTop.current = scroll.scrollTop;
   };
@@ -1069,10 +1104,28 @@ export function RecordApp({ threads }: { threads?: number }) {
     if ("key" in event && ["ArrowUp", "PageUp", "Home"].includes(event.key)) atEnd.atEnd = false;
   };
   useLayoutEffect(followEnd, [items, data?.steps]);
+  const prepared = usePagePrepared(data);
+  const hasData = Boolean(data) && prepared;
+  // It also follows its end when it settles without a new render: right after it opens its rows
+  // lay out once more, and it shrank under the reader and stopped a little above its end with
+  // following off (Peter, 2026-12-06: opening a thread beside the coordinator jumped).
+  const colRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const col = colRef.current;
+    const scroll = scrollRef.current;
+    if (!col || !scroll) return;
+    const observer = new ResizeObserver(() => {
+      if (!atEnd.atEnd) return;
+      followEnd();
+      lastTop.current = scroll.scrollTop;
+    });
+    observer.observe(col);
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, [hasData]);
   // The field and the steps above it take the room they need at the bottom: the conversation
   // ends above them, never under them (Peter, 2026-12-03), as the ACP view measures its dock.
   const mainRef = useRef<HTMLDivElement>(null);
-  const hasData = Boolean(data);
   useLayoutEffect(() => {
     const main = mainRef.current;
     const dock = main?.querySelector<HTMLElement>(".dock");
@@ -1086,13 +1139,14 @@ export function RecordApp({ threads }: { threads?: number }) {
     observer.observe(dock);
     return () => observer.disconnect();
   }, [hasData]);
-  // The page opens at once from what the app has: blank only until its first record arrives.
-  if (!data) return <Waiting />;
+  // The page opens at once from what the app has: blank only until its first record arrives
+  // and it is prepared to show whole.
+  if (!data || !prepared) return <Waiting />;
   return (
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main" ref={mainRef}>
         <TopLine data={data} threads={threads} />
-        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col">
+        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col" ref={colRef}>
           {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {shownItems.map((item) => (
             <div key={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
