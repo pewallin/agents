@@ -7,6 +7,7 @@
 // Only this machine reaches it (127.0.0.1), and only a page with the pane's token can open the
 // agent: the WebSocket needs the token, an Origin of this server and a Host of this server. The
 // token is in the pane's metadata file (0600), which is how the app finds the host's address.
+import { WorkSteps } from "./app-control/work-step.js";
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
@@ -585,6 +586,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const opened = parseEnvelopeLine(prompt);
     const woke = opened?.from === "agents" && (opened.kind === "note" || opened.kind === "wake");
     appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start", ...(woke ? { woke: true } : {}) });
+    workSteps.reset();
   };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
     // A turn the agent refused for want of a login: the pane's terminal offers the login, and
@@ -674,6 +676,7 @@ ${ENVELOPE_CLOSE}`);
    *  Peter 2026-12-03): the tool it runs, or that it thinks or writes, in <record>/now.json. The
    *  session's log has a tool only once it is done; this has it while it runs. */
   let nowStep: string | undefined;
+  const workSteps = new WorkSteps();
   /** How full a home subagent's context is, and what its session has cost, for its page's warning
    *  (the app's rule: past 150k tokens every request costs more) and its field's gauge, as the
    *  ACP view shows them: <record>/usage.json. */
@@ -694,10 +697,8 @@ ${ENVELOPE_CLOSE}`);
         cost && typeof cost.amount === "number" && typeof cost.currency === "string" ? { amount: cost.amount, currency: cost.currency } : undefined);
       return;
     }
-    let step: string | undefined;
-    if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.title === "string" && update.status !== "completed" && update.status !== "failed") step = update.title;
-    else if (kind === "agent_thought_chunk") step = "Thinking";
-    else if (kind === "agent_message_chunk") step = "Writing";
+    // In plain words by the tool's kind, steps of one kind in a row counted (work-step.ts).
+    const step = workSteps.next(update);
     if (!step || step === nowStep) return;
     nowStep = step;
     const dir = ownRecord();
