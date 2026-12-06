@@ -133,7 +133,13 @@ export function getSharedAppControlPath(env: NodeJS.ProcessEnv = process.env): s
  *  instance's own (AGENTS_PROJECTS_DIR): two instances' supervisors on one project each took the
  *  other's agents for gone, on the user's real projects (2026-12-05). */
 export function getProgramsDir(env: NodeJS.ProcessEnv = process.env): string {
-  return env.AGENTS_PROJECTS_DIR?.trim() || join(getSharedAgentsHome(env), "projects");
+  const own = env.AGENTS_PROJECTS_DIR?.trim();
+  if (own) return own;
+  // Any private instance (its own product folder) keeps its projects there by default too: a test
+  // rig that forgot AGENTS_PROJECTS_DIR still never runs supervisors on the user's (2026-12-05).
+  const product = env.AGENTS_PRODUCT_DIRNAME?.trim();
+  if (product && product !== DEFAULT_PRODUCT_DIRNAME) return join(getProductHome(env), "projects");
+  return join(getSharedAgentsHome(env), "projects");
 }
 
 /** What the user wants every coordinator and worker to know; the app's Settings edits it. */

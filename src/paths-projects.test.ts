@@ -6,5 +6,7 @@ describe("the projects folder", () => {
     expect(getProgramsDir({ HOME: "/Users/me" })).toBe("/Users/me/.agents/projects");
     expect(getProgramsDir({ HOME: "/Users/me", AGENTS_PROJECTS_DIR: "/tmp/eval8/projects" })).toBe("/tmp/eval8/projects");
     expect(getProgramsDir({ HOME: "/Users/me", AGENTS_PROJECTS_DIR: "  " })).toBe("/Users/me/.agents/projects");
+    expect(getProgramsDir({ HOME: "/Users/me", AGENTS_PRODUCT_DIRNAME: "agents-logintest" })).toBe("/Users/me/.agents/agents-logintest/projects");
+    expect(getProgramsDir({ HOME: "/Users/me", AGENTS_PRODUCT_DIRNAME: "agents-app" })).toBe("/Users/me/.agents/projects");
   });
 });

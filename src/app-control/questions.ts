@@ -81,6 +81,11 @@ export function recordQuestion(program, record, line, blocking) {
 export function recordUserQuestion(program, record, line, text = line) {
   const id = newMessageID();
   record.uuid = ensurePaneUUID(record);
+  // A thread's new question takes the place of its open one: an agent asks again (the same or a
+  // newer question, the answer having reached it meanwhile), and Needs you kept the old one open
+  // long after it was answered (Peter's real use, 2026-12-05). The old one stays on the page where
+  // it was asked.
+  if (record.task) closeUserQuestions(program, record.task, "asked again");
   writeQuestion(program, { id, task: record.task, from: record.uuid, to: "user", text: line, askedAt: new Date().toISOString(), blocking: false, state: "open" });
   // The thread's record: the one orange card (threads rework, step 2).
   if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: String(text || line).trim() });

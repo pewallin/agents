@@ -32,6 +32,15 @@ test("a question for the user is answered by their prompt after it, not by one b
   assert.equal(openUserQuestion(questionsByTask(program).get("export")), undefined);
 });
 
+test("a thread's new question takes the place of its open one", () => {
+  const program = newProgram();
+  const first = recordUserQuestion(program, { ...worker }, "Push the Worked change?");
+  const second = recordUserQuestion(program, { ...worker }, "Push the coordinator rows and the field?");
+  assert.equal(readQuestion(program, first).state, "closed");
+  assert.equal(readQuestion(program, second).state, "open");
+  assert.equal(openUserQuestion(questionsByTask(program).get("export"))?.id, second);
+});
+
 test("a reopened thread's new pane answers the question its old pane asked", () => {
   const program = newProgram();
   const id = recordUserQuestion(program, { ...worker }, "Ship now?");
