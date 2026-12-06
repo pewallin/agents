@@ -268,16 +268,6 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   );
 }
 
-function QuestionMark() {
-  return (
-    <svg className="record-question-mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-      <circle cx="8" cy="11.4" r=".8" fill="currentColor" />
-    </svg>
-  );
-}
-
 function Chev() {
   return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
@@ -418,12 +408,13 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         );
       }
       // An open question stays where it was asked, but reads as one, not as text (Peter,
-      // 2026-12-05: in the flow, the whole question in sight): an orange rule and mark, its whole
-      // text, its options, and where to answer.
+      // 2026-12-05: in the flow, the whole question in sight; 2026-12-06: part of the text, not a
+      // card): a line on the text's edge with an orange dot in the margin, its whole text and
+      // its options; the field's orange ring says where to answer.
       if (!item.terminal) {
         return (
           <div className="record-question say" role="group" aria-label="Waits for your answer">
-            <div className="record-question-head"><QuestionMark /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
+            <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
             {item.options && item.options.length > 0 && (
               <div className="record-card-options">
@@ -432,7 +423,6 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
                 ))}
               </div>
             )}
-            <div className="record-question-hint">{item.options?.length ? "Pick one, or answer in the field below" : "Answer in the field below"}</div>
           </div>
         );
       }
