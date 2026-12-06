@@ -169,7 +169,7 @@ export const MCP_TOOLS = [
         reply_to: { type: "string", description: "The id of the question this answers." },
         supersedes: { type: "string", description: "The id of your earlier message this replaces." },
         id: { type: "string", description: "A message id of your own, which makes the send safe to repeat." },
-        cite: { type: "array", items: { type: "string" }, description: "As a coordinator: the user's own messages to pass on, by the id their envelope gave (or \"last\"); the thread shows them as the user's words, and text is your note." },
+        forward: { type: "array", items: { type: "string" }, description: "As a coordinator: the user's own messages from the project chat to pass on word for word, by the id=\"m-…\" of the line that brought each (or \"last\"); the thread shows them as theirs, and text is what you add." },
         as: MCP_AS,
       },
       required: ["text", "to"],
@@ -273,7 +273,7 @@ export function mcpArguments(name, input) {
       if (args[key] !== undefined) argv.push(flag, String(args[key]));
     }
     if (args.no_wake) argv.push("--no-wake");
-    for (const cite of [].concat(args.cite || [])) argv.push("--cite", String(cite));
+    for (const id of [].concat(args.forward || [])) argv.push("--forward", String(id));
     return { argv };
   }
   case "steps": {

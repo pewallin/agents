@@ -170,19 +170,12 @@ function ResolvedBar({ task }: { task: string }) {
 /** Another agent's message to this one (its coordinator's): one quiet row, closed, that opens to
  *  the whole message, like the brief (Peter, 2026-12-04: there to debug, not to read). */
 function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
-  // As Claude shows a coordinator's relay (Peter, 2026-12-06): the user's own words it passes on
-  // as theirs, in their bubble, and its own note as a quote in the same style, a few lines until
-  // clicked; never a bare "Coordinator ›".
+  // A coordinator's own message (no words of the user's in it): a quote in the user's bubble style,
+  // quieter, a few lines until clicked (Peter, 2026-12-06); never a bare "Coordinator ›".
   const [open, setOpen] = useState(false);
   const note = item.text.trim();
   return (
     <div className="record-relay">
-      {item.cites?.map((cite) => (
-        <div key={cite.id} className="relay-cite">
-          <div className="relay-label" title={clock(cite.at)}>You · via {item.who.toLowerCase() === "coordinator" ? "the coordinator" : item.who}</div>
-          <div className="you">{cite.text}</div>
-        </div>
-      ))}
       {note && (
         <div className="relay-cite">
           <div className="relay-label" title={clock(item.at)}>{item.who}</div>
@@ -191,6 +184,38 @@ function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
             onKeyDown={(event) => { if (event.key === "Enter") setOpen(!open); }}>
             <Suspense fallback={<p className="plain">{note}</p>}><Markdown text={note} streaming={false} /></Suspense>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The user's own messages from the project chat, passed on by the coordinator: their bubbles, marked
+ *  as forwarded, like a forwarded message in Claude; a click opens the whole message the agent got
+ *  (what the coordinator added too), for full traceability (Peter, 2026-12-06). */
+function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> }) {
+  const [open, setOpen] = useState(false);
+  const toggle = (event: React.MouseEvent | React.KeyboardEvent) => {
+    if ((event.target as HTMLElement).closest(".snap, a, .chip") || window.getSelection()?.toString()) return;
+    setOpen(!open);
+  };
+  return (
+    <div className={`record-forwarded${open ? " open" : ""}`}>
+      {item.messages.map((message) => (
+        <div key={message.id} className="you forwarded" title={`${clock(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
+          onClick={toggle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(event); } }}>
+          <span className="from">
+            <svg className="fwd" viewBox="0 0 12 12" aria-hidden="true"><path d="M7 2.5l3 3-3 3M10 5.5H5.5A3.5 3.5 0 0 0 2 9v.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            Forwarded from the project chat
+          </span>
+          {message.text}
+          {message.attachments?.length ? <SentAttachments attachments={message.attachments} /> : null}
+        </div>
+      ))}
+      {open && (
+        <div className="record-brief say forwarded-whole">
+          <div className="forwarded-label">What the agent got</div>
+          <Suspense fallback={<p className="plain">{item.whole}</p>}><Markdown text={item.whole} streaming={false} /></Suspense>
         </div>
       )}
     </div>
@@ -379,6 +404,8 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return <div className="event"><span className="what">{item.text}</span></div>;
     case "relay":
       return <Relay item={item} />;
+    case "forwarded":
+      return <Forwarded item={item} />;
     case "card":
       // A question with nothing to press is answered in the field: it reads as what the agent
       // wrote, whole, with a quiet line under it; a card only holds what can be answered on it

@@ -44,7 +44,7 @@ export function usage() {
     "  agents app agent ask --user <question> --json   (a question for the user; end your turn, it closes when they answer in your pane)",
     "  agents app agent status [--all] --json",
     "  agents app agent wait [<task>...] [--until all|any] [--timeout 1800] --json",
-    "  agents app agent send <text> | --file <file> --to parent|<task>|<pane-ref>|<agent uuid> [--mode queue|steer] [--id <message-id>] [--reply-to <message-id>] [--supersedes <message-id>] --json   (always wakes the agent)",
+    "  agents app agent send <text> | --file <file> --to parent|<task>|<pane-ref>|<agent uuid> [--mode queue|steer] [--id <message-id>] [--reply-to <message-id>] [--supersedes <message-id>] [--forward <user-message-id>|last]... --json   (always wakes the agent; --forward carries the user's own messages from the project chat, word for word, and the text is what you add)",
     "  agents app agent delivery <message-id> [--cancel | --deliver-now] --json   (--deliver-now types a held message in now, unless the user is writing there)",
     "  agents app agent close <task>... | --done --json   (a done thread you close stays ready for review; an unfinished one stays open, stopped)",
     "  agents app agent resolve <task>... [--dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, an unfinished one only dropped or replaced; closes its pane if it has one)",

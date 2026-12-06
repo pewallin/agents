@@ -162,7 +162,7 @@ export function withAttached(text, files) {
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, files = [], cites = [], recordText = undefined, start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
+export function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -199,8 +199,9 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   const mark = { ...(cid ? { cid } : {}), ...(steered === "steered" ? { steer: true } : {}) };
   const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept });
-  // The page shows the coordinator's note as its text and the user's words it cites as theirs.
-  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text: recordText ?? text, via, ...(who ? { who } : {}), ...mark, ...kept, ...(cites.length ? { cites } : {}) });
+  // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
+  // its text is the whole of what the agent got.
+  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}) });
   let started;
   let resumed;
   if (!running) {
@@ -232,7 +233,8 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     return { message: message.id, delivered: true, run: running.run, started: false, steered };
   }
   if (from === "user") {
-    // Its envelope carries the record's id for it, which a coordinator cites (agent send --cite).
+    // Queued under its record entry's id: its envelope names it (id="m-…"), which is what a
+    // coordinator passes on with agent send --forward.
     enqueueMessage(program, uuid, said, userSummary(text), question ? undefined : message.id, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
     // The coordinator hears of what the user tells a thread (it may change what another thread
     // builds on); it is told so that it knows, and starts for it only with its next real wake.

@@ -42,7 +42,7 @@ export type NotifyReason = "waiting" | "done" | "failed";
 interface EntryBase { id: string; at: string }
 
 export type RecordEntry = EntryBase & (
-  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean; files?: string[]; cites?: Array<{ id: string; at: string; text: string }> }
+  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean; files?: string[]; forwarded?: ForwardedMessage[] }
   | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string; files?: string[] }
   | { kind: "report"; run?: string; text: string; outputs?: string[] }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean }
@@ -53,6 +53,11 @@ export type RecordEntry = EntryBase & (
   | { kind: "reopened"; who: string }
   | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean }
 );
+
+/** The user's own message from the project chat that a coordinator's message passes on (agent send
+ *  --forward): their words as they wrote them, copied from the coordinator's record by its id, so a
+ *  thread's page shows them as theirs, with the whole message the agent got one click away. */
+export interface ForwardedMessage { id: string; at: string; text: string; name?: string; files?: string[] }
 
 /** Why the page says something about a subagent: it has said nothing for long (silent), or a
  *  message for it waits because nothing tells whether it is at its prompt (held). */

@@ -1063,6 +1063,14 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
   color: var(--fg2); cursor: pointer; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 .relay-note.open { display: block; cursor: default; }
 .relay-note p { margin: 0 0 6px; } .relay-note p:last-child { margin-bottom: 0; }
+/* The user's words the coordinator forwarded: their bubble, marked, opening to what the agent got. */
+.record-forwarded { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.you.forwarded { cursor: pointer; }
+.you.forwarded .from { display: flex; align-items: center; gap: 5px; font-size: calc(var(--fs) - 2.5px); color: var(--dim); margin-bottom: 3px; white-space: nowrap; }
+.you.forwarded .fwd { width: 11px; height: 11px; flex: none; }
+.you.forwarded:hover .from { color: var(--fg2); }
+.record-forwarded .forwarded-whole { align-self: stretch; border-left: 2px solid var(--hair); padding-left: 12px; animation: fade-in var(--duration-fast) ease-out both; }
+.record-forwarded .forwarded-label { font-size: calc(var(--fs) - 2.5px); color: var(--dim); margin-bottom: 4px; }
 .record-page .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .thread-section { margin: 10px 0 2px; font-size: calc(var(--fs) - 1.5px); font-weight: 500; color: var(--dim); }
 .thread-mark.failed { color: var(--red); }

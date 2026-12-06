@@ -388,7 +388,7 @@ export function parseCommand(argv) {
   }
 
   if (command === "agent" && subcommand === "send") {
-    const { positional, params } = parseOptions(rest, new Set(["no-wake"]), new Set(["cite"]));
+    const { positional, params } = parseOptions(rest, new Set(["no-wake"]), new Set(["forward"]));
     if (params.mode !== undefined && !["queue", "steer"].includes(params.mode)) {
       fail(64, "usage", "agent send --mode is queue (the default: for when the agent waits at its prompt) or steer (into its current turn).");
     }

@@ -90,7 +90,7 @@ describe("a page from the record", () => {
     expect(failureText(failure as never)).toBe("Claude failed after 4m: Claude ended. Write to go on.");
     expect(failureText({ ...(failure as object), ms: 704 * 60_000 } as never)).toBe("Claude failed after 11h 44m: Claude ended. Write to go on.");
     // The coordinator's message (the user's words it passes on) after it makes it history too.
-    expect(pageItems([...entries, e("message", { from: "coordinator", text: "", cites: [{ id: "m-1", at: "2026-12-02T10:05:00Z", text: "Fortsätt" }] })]).find((item) => item.kind === "failure")).toMatchObject({ past: true });
+    expect(pageItems([...entries, e("message", { from: "coordinator", text: "Fortsätt" })]).find((item) => item.kind === "failure")).toMatchObject({ past: true });
     // It stays where it was when the user writes on: nothing that was drawn goes away.
     expect(pageItems([...entries, e("message", { text: "Fortsätt" })]).some((item) => item.kind === "failure")).toBe(true);
   });
@@ -154,9 +154,10 @@ describe("an agent's words", () => {
     const items = pageItems([e("message", { from: "agent", who: "claude", text: "Bygg en butik" })]);
     expect(items[0]).toEqual(expect.objectContaining({ kind: "relay", who: "claude", text: "Bygg en butik" }));
     expect(pageItems([e("message", { from: "coordinator", who: "coordinator-1", text: "Ta PR:en" })])[0]).toEqual(expect.objectContaining({ kind: "relay", who: "Coordinator", text: "Ta PR:en" }));
-    // The user's own words a coordinator passes on go with it, verbatim, to be shown as theirs.
-    const cites = [{ id: "m-1", at: "2026-12-06T10:00:00Z", text: "Stoppknappen är för liten" }];
-    expect(pageItems([e("message", { from: "coordinator", text: "", cites })])[0]).toEqual(expect.objectContaining({ kind: "relay", cites }));
+    // The user's own words a coordinator forwards show as theirs, with the whole of what the agent got.
+    const forwarded = [{ id: "m-1", at: "2026-12-06T10:00:00Z", text: "Stoppknappen är för liten" }];
+    expect(pageItems([e("message", { from: "coordinator", text: "Forwarded… Stoppknappen är för liten", forwarded })])[0])
+      .toEqual(expect.objectContaining({ kind: "forwarded", whole: "Forwarded… Stoppknappen är för liten", messages: [expect.objectContaining({ id: "m-1", text: "Stoppknappen är för liten" })] }));
     // And the work it starts shows at once.
     expect(items[1]).toMatchObject({ kind: "work", working: true });
   });
