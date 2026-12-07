@@ -70,10 +70,33 @@ export function ensureHome(program) {
   return name;
 }
 
+function samePath(a, b) {
+  if (!a || !b) return false;
+  const real = (value) => { try { return fs.realpathSync(value); } catch { return path.resolve(value); } };
+  return path.resolve(a) === path.resolve(b) || real(a) === real(b);
+}
+
+/**
+ * The lines `list-windows` gives for a project's home, `format` per window, of its own windows only.
+ * A home is named after its project's name, which two projects can share (one made again under the
+ * same name, or a project and an older program): each window says whose it is (@agents_program),
+ * and another project's is none of this one's. Its coordinator's window once stood for this
+ * project's coordinator, which then never started and whose messages went to the other (Peter's
+ * work Mac, 2026-12-07: Working, no agent listed, "A message waits for Its agent").
+ */
+function homeWindows(program, format) {
+  const listing = runTMux(["list-windows", "-t", `=${homeSessionName(program)}`, "-F", `#{@agents_program}\t${format}`]);
+  if (!listing) return undefined;
+  const own = listing.split("\n").flatMap((line) => {
+    const at = line.indexOf("\t");
+    return samePath(line.slice(0, at), program) ? [line.slice(at + 1)] : [];
+  });
+  return own.length ? own.join("\n") : undefined;
+}
+
 /** The record's running subagent: its run and window, if one runs in the home. */
 export function runningSubagent(program, task) {
-  const name = homeSessionName(program);
-  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`]);
+  const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`);
   if (!listing) return undefined;
   const own = task || "coordinator";
   for (const line of listing.split("\n")) {
@@ -173,8 +196,7 @@ export function recordStartFailure(program, task, run, why) {
 
 /** The ended windows of a home that nobody linked beside them: closed by the CLI. */
 export function closeEndedWindows(program) {
-  const name = homeSessionName(program);
-  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_dead}\t#{window_linked}\t#{${RUN_OPTION}}\t#{@agents_task}`]);
+  const listing = homeWindows(program, `#{window_id}\t#{pane_dead}\t#{window_linked}\t#{${RUN_OPTION}}\t#{@agents_task}`);
   if (!listing) return [];
   const closed = [];
   for (const line of listing.split("\n")) {
@@ -475,8 +497,7 @@ function retryOf(panePid, now) {
 }
 
 export function homeTick(program, remind, now = Date.now(), statuses = undefined, wake = undefined) {
-  const name = homeSessionName(program);
-  const listing = runTMux(["list-windows", "-t", `=${name}`, "-F", `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`]);
+  const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`);
   if (!listing) return 0;
   let reminded = {};
   try { reminded = JSON.parse(fs.readFileSync(remindedFile(program), "utf8")); } catch { /* none yet */ }

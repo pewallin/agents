@@ -43,6 +43,22 @@ describe("the agents' home", () => {
     expect(homeSessionName(program)).toBe("_agents_Shop · agents");
   });
 
+  it("keeps two projects of the same name apart in their shared home: the other's coordinator is not this one's", () => {
+    const twin = path.join(root, "projects", "shop");
+    fs.mkdirSync(twin, { recursive: true });
+    fs.writeFileSync(path.join(twin, "program.json"), JSON.stringify({ name: "Shop", folder: root }));
+    expect(homeSessionName(twin)).toBe(homeSessionName(program));
+    const theirs = startSubagent(twin, undefined, { command: "cat", agent: "kiro-cli" });
+    expect(runningSubagent(twin, undefined)).toMatchObject({ run: theirs.run });
+    expect(runningSubagent(program, undefined)).toBeUndefined();
+    // Its tick sees none of the other's windows and writes nothing in this one's record.
+    expect(homeTick(program, () => undefined)).toBe(0);
+    expect(readRecord(recordDir(program))).toEqual([]);
+    const mine = startSubagent(program, undefined, { command: "cat", agent: "claude" });
+    expect(runningSubagent(program, undefined)).toMatchObject({ run: mine.run });
+    expect(runningSubagent(twin, undefined)).toMatchObject({ run: theirs.run });
+  });
+
   it("starts a thread's subagent in a window of its own, finds it, and rests it", () => {
     const started = startSubagent(program, "wi-03", { command: "cat", agent: "test", why: "the user wrote" });
     expect(runningSubagent(program, "wi-03")).toMatchObject({ window: started.window, run: started.run });
