@@ -545,8 +545,13 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  the agent said after (Peter's work Mac, 2026-12-07: a stray Copilot hook errored, every tool
    *  was denied, even \`agents post\`, and the page stayed silent). */
   let hookRefused: string | undefined;
+  /** Whether a turn is under way (a prompt went to the agent and its end has not come). What the
+   *  agent says outside one is no news: a session/load replays the whole session as updates, and
+   *  each paragraph of it went to the coordinator again as written just now (Peter's work Mac,
+   *  2026-12-07: some thirty old lines queued for it at once when the app started again). */
+  let turnOpen = false;
   const noteWriting = (line: string) => {
-    if (!homeRun) return;
+    if (!homeRun || !turnOpen) return;
     const message = parseJson(line) as { method?: unknown; params?: { update?: Record<string, unknown> } } | undefined;
     const update = message?.method === "session/update" ? message.params?.update : undefined;
     if (!update) return;
@@ -576,6 +581,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     }).catch((error) => log(`telling the coordinator what the agent wrote: ${error instanceof Error ? error.message : String(error)}`));
   };
   const recordTurnStart = (sessionId: string, prompt = "") => {
+    turnOpen = true;
     writing = "";
     saidInTurn = [];
     lastToolAt = 0;
@@ -594,6 +600,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     workSteps.reset();
   };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
+    turnOpen = false;
     // A turn the agent refused for want of a login: the pane's terminal offers the login, and
     // the turn goes again once it is made (loggedIn). Said on the page as what it is.
     const login = turnWantsLogin(turn);

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -95,5 +96,89 @@ describe("the ACP host's session log", () => {
     expect(await host.startHostedSession()).toBe("fake-1");
     await host.hostedPrompt("The brief");
     expect(kinds()).toEqual([["start", null], ["user", "The brief"], ["agent", "Hello"], ["turnEnd", null]]);
+  });
+});
+
+// A stand-in agent whose session holds an earlier turn: loading it replays a long paragraph to the
+// user and a tool after it, as a real agent's session/load does. A prompt answers in a word, or
+// (REPLY=long) with such a paragraph and a tool after it.
+const REPLAYING_AGENT = `
+const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+const update = (sessionId, u) => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: u } });
+const said = "Det här är ett gammalt svar till användaren, skrivet i en tidigare omgång. ".repeat(4);
+const tool = (sessionId, id) => update(sessionId, { sessionUpdate: "tool_call", toolCallId: id, title: "Read", status: "completed" });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  else if (msg.method === "session/new") send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "fake-1" } });
+  else if (msg.method === "session/load") {
+    update(msg.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: said } });
+    tool(msg.params.sessionId, "t1");
+    send({ jsonrpc: "2.0", id: msg.id, result: {} });
+  } else if (msg.method === "session/prompt") {
+    const long = JSON.stringify(msg.params.prompt).includes("long");
+    update(msg.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: long ? said : "Klart." } });
+    if (long) tool(msg.params.sessionId, "t2");
+    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+  } else if (msg.id !== undefined) send({ jsonrpc: "2.0", id: msg.id, result: {} });
+});
+`;
+
+const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
+
+// A private tmux server: never the user's (whose $TMUX the host's tmux calls would otherwise reach).
+describe.skipIf(!hasTmux)("a home subagent's host loading its session again", () => {
+  let dir: string;
+  let host: AcpHost | undefined;
+  let socket: string;
+  const savedTMUX = process.env.TMUX;
+  const savedEntry = process.argv[1];
+  const tmux = (...args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf-8" }).trim();
+  beforeEach(() => {
+    dir = mkdtempSync(join("/tmp", "acp-replay-"));
+    mkdirSync(join(dir, "web"), { recursive: true });
+    writeFileSync(join(dir, "web", "index.html"), "<!doctype html>");
+    socket = join(dir, "s");
+    tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "sh");
+    process.env.TMUX = `${socket},0,0`;
+    // What the host would start as the program's supervisor exits at once (a test starts none).
+    writeFileSync(join(dir, "exits.js"), "");
+    process.argv[1] = join(dir, "exits.js");
+  });
+  afterEach(async () => {
+    await host?.close();
+    host = undefined;
+    process.argv[1] = savedEntry;
+    if (savedTMUX === undefined) delete process.env.TMUX; else process.env.TMUX = savedTMUX;
+    spawnSync("tmux", ["-S", socket, "kill-server"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const queued = (program: string) => { try { return readdirSync(join(program, ".queue", "coordinator-uuid")).length; } catch { return 0; } };
+
+  it("tells its coordinator what its agent writes in a turn, and nothing of what a replay says", async () => {
+    const pane = tmux("display-message", "-p", "-t", "t", "#{pane_id}");
+    tmux("set-option", "-p", "-t", pane, "@agents_run", "run-home-1");
+    tmux("set-option", "-p", "-t", pane, "@agents_parent", "coordinator-uuid");
+    const program = join(dir, "program");
+    mkdirSync(join(program, "tasks", "fix"), { recursive: true });
+    writeFileSync(join(program, "tasks", "fix", "task.json"), JSON.stringify({ title: "Fix" }));
+    host = await startAcpHost({
+      paneId: pane, agent: { id: "test-acp", name: "Test" }, runtimeTempDir: join(dir, "rt"), webRoot: join(dir, "web"), cwd: dir,
+      agentCommand: { command: process.execPath, args: ["-e", REPLAYING_AGENT], env: process.env },
+      sessionLog: { harness: "test", root: join(dir, "sessions"), origin: () => ({ pane }) },
+      ownThread: () => ({ program, task: "fix" }),
+    });
+    expect(await host.startHostedSession()).toBe("fake-1");
+    await host.hostedPrompt("Say it long");
+    for (let i = 0; i < 50 && queued(program) === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(queued(program)).toBe(1);
+    // Its agent opens the session again (it woke from a rest, as after the app started again)
+    // and replays it: the old paragraph is no news to anybody.
+    expect(await host.startHostedSession("fake-1")).toBe("fake-1");
+    await host.hostedPrompt("Short now");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(queued(program)).toBe(1);
   });
 });
