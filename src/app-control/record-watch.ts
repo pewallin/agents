@@ -249,7 +249,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       watched.stepsAt = stepsAt;
     }
   }
-  // A thread deleted (Delete Thread…, `agent remove`): its folder is gone, so no page lists it.
+  // A thread deleted (Delete Thread…, `agents remove`): its folder is gone, so no page lists it.
   // Only a folder that is really gone counts, never one a failed read of tasks/ missed.
   const listed = new Set(records(program).map(({ name }) => name));
   for (const [name, watched] of seen) {

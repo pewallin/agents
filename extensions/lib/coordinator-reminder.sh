@@ -1,5 +1,5 @@
 #!/bin/bash
-# After a compaction, an agent that coordinates workers (agents-app-control) gets its coordinator
+# After a compaction, an agent that coordinates workers gets its coordinator
 # protocol back as context; any other pane gets nothing. Prints the SessionStart hook output that
 # Claude Code and Codex add to the conversation.
 [ -n "${TMUX_PANE:-}" ] || exit 0
@@ -10,9 +10,9 @@ FIELDS=$(tmux display-message -p -t "$TMUX_PANE" '#{@agents_role}|#{@agents_uuid
 IFS='|' read -r ROLE UUID PROGRAM <<<"$FIELDS"
 [ "$ROLE" = "coordinator" ] && [ -n "$UUID" ] && [ -n "$PROGRAM" ] || exit 0
 
-# The coordinator's own CLI, which agents-app-control writes when it promotes or spawns.
+# The coordinator's own CLI, where an earlier agents CLI wrote one.
 CLI="$PROGRAM/bin/coordinator-${UUID:0:8}"
 [ -x "$CLI" ] || exit 0
-TEXT=$("$CLI" agent protocol --json 2>/dev/null | jq -r '.result.text // empty' 2>/dev/null)
+TEXT=$("$CLI" protocol --json 2>/dev/null | jq -r '.result.text // empty' 2>/dev/null)
 [ -n "$TEXT" ] || exit 0
 jq -n --arg text "$TEXT" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $text}}'

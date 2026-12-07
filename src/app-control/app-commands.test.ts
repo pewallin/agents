@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { normalizeControlParams, topicHelp } from "./app-commands.js";
-import { parseCommand } from "./command.js";
+import { movedAppCommand, parseCommand } from "./command.js";
 
 describe("agents app commands", () => {
   it("reads a bare pane number as a local pane", () => {
@@ -40,8 +40,37 @@ describe("agents app commands", () => {
 
   it("answers --help with the command's own help", () => {
     expect(parseCommand(["workspace", "split", "--help"])).toEqual({ kind: "help", topic: "workspace" });
-    expect(parseCommand(["controls", "invoke", "pane.close", "--help"])).toEqual({ kind: "help", topic: "pane.close" });
+    expect(parseCommand(["pane", "close", "--help"])).toEqual({ kind: "help", topic: "pane.close" });
+    expect(parseCommand(["help", "pane", "close"])).toEqual({ kind: "help", topic: "pane.close" });
+    expect(parseCommand(["agent", "post", "--help"])).toEqual({ kind: "help", topic: "agent:post" });
     expect(parseCommand(["help", "review"])).toEqual({ kind: "help", topic: "review" });
     expect(topicHelp("review")).toContain("diff view");
+  });
+
+  it("runs any app command as <noun> <verb>, settings as setting <key>", () => {
+    expect(parseCommand(["pane", "close", "--pane", "%5"])).toEqual({ kind: "invoke", controlID: "pane.close", params: { pane: "%5" } });
+    expect(parseCommand(["pane", "toggle-zoom"])).toEqual({ kind: "invoke", controlID: "pane.toggle-zoom", params: {} });
+    expect(parseCommand(["setting"])).toEqual({ kind: "socket", method: "settings.get", params: {} });
+    expect(parseCommand(["setting", "terminal.theme"])).toEqual({ kind: "socket", method: "settings.get", params: { key: "terminal.theme" } });
+    expect(parseCommand(["setting", "terminal.theme", "--value", "light"]))
+      .toEqual({ kind: "socket", method: "settings.set", params: { key: "terminal.theme", value: "light" } });
+    expect(parseCommand(["resize", "--width", "1400", "--height", "900"]))
+      .toEqual({ kind: "socket", method: "window.resize", params: { width: 1400, height: 900 } });
+    expect(parseCommand(["snapshot", "--path", "/tmp/w.png"]).method).toBe("window.snapshot");
+  });
+
+  it("answers an old form with the one that replaced it", () => {
+    expect(movedAppCommand(["agent", "post", "Klart, PR uppe", "--json"])).toEqual({
+      try: "agents post 'Klart, PR uppe'",
+      message: "`agents app agent post` is now `agents post`. Run: agents post 'Klart, PR uppe'",
+    });
+    expect(movedAppCommand(["controls", "invoke", "pane.close", "--pane", "%5"]).try).toBe("agents app pane close --pane %5");
+    expect(movedAppCommand(["controls", "list"]).try).toBe("agents app help commands");
+    expect(movedAppCommand(["settings", "set", "terminal.theme", "light"]).try).toBe("agents app setting terminal.theme --value light");
+    expect(movedAppCommand(["settings", "get"]).try).toBe("agents app help settings");
+    expect(movedAppCommand(["mcp", "--as", "parser"]).try).toBe("agents mcp --as parser");
+    expect(movedAppCommand(["feedback", "x"]).try).toBe("agents feedback x");
+    expect(movedAppCommand(["pane", "close"])).toBeUndefined();
+    expect(movedAppCommand(["ls"])).toBeUndefined();
   });
 });

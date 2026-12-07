@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Quiet threads (P8): an open thread with no activity for two days gets its coordinator woken
-// once: it resolves the thread when nothing is left for it or the user (`agent resolve <task>`),
+// once: it resolves the thread when nothing is left for it or the user (`agents resolve <task>`),
 // asks the user about one it thinks is no longer wanted, and leaves it open when it waits on
 // anything.
 
@@ -41,7 +41,7 @@ export function threadActivityAt(program, row, { live, deliveredAt = () => 0 } =
 export function quietThreadLine(program, task, title, days, line) {
   const cli = shellQuote(sharedCLIPath());
   const last = line ? ` Its last report: "${oneLine(line, 200)}".` : "";
-  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If its goal is met and nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), resolve it: ${cli} agent resolve ${task}. If you think the user no longer wants it, ask them in a post. If it waits on anything, or you are unsure, leave it open and end your turn with ${cli} agent quiet.`;
+  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If its goal is met and nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), resolve it: ${cli} resolve ${task}. If you think the user no longer wants it, ask them in a post. If it waits on anything, or you are unsure, leave it open and end your turn with ${cli} quiet.`;
 }
 
 /**

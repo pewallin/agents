@@ -1,5 +1,5 @@
 // Ticket ids in prose (`TH-1234`) as chips, by the rules the user set in Agents Next (Settings ›
-// Agents › Ticket Links, or `agents-app-control settings set agents.ticketLinks`). The app hands
+// Agents › Ticket Links, or `agents app setting agents.ticketLinks --value …`). The app hands
 // them to the page in its look (ACPViewLook.tickets in AgentsAppCore); nothing about a tracker is
 // built in. An id is linked as written, only as a word of its own, and never in code or inside a
 // link (the same matching as TicketLinks.matches in AgentsCore, for terminals). The

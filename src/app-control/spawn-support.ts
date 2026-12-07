@@ -209,9 +209,9 @@ export function failStartup(newPane, startup, { planned, task, program, command,
   if (!startup.reason?.startsWith("the pane closed")) runTMux(["kill-pane", "-t", paneID]);
   const harness = planned.harness;
   const again = task
-    ? ["agents-app-control", "agent", "respawn", task, "--program", program, ...(harness.model ? ["--model", harness.model] : []), "--json"]
+    ? ["agents", "respawn", task, "--program", program, ...(harness.model ? ["--model", harness.model] : []), "--json"]
     : [
-      "agents-app-control", "agent", "spawn", command.prompt, "--no-parent", "--launch-command", launchCommand,
+      "agents", "spawn", command.prompt, "--no-parent", "--launch-command", launchCommand,
       ...(cwd ? ["--cwd", cwd] : []), ...(harness.model ? ["--model", harness.model] : []), "--json",
     ];
   const status = startup.exitStatus !== undefined ? ` with status ${startup.exitStatus}` : "";
@@ -230,9 +230,9 @@ export function failStartup(newPane, startup, { planned, task, program, command,
 // that pane instead of a new one. A worker is respawned by task name, so its brief is kept.
 export function spawnRecovery(newPane, command, task, program, launchCommand, cwd) {
   const argv = task
-    ? ["agents-app-control", "agent", "respawn", task, "--into", newPane, "--program", program, "--json"]
+    ? ["agents", "respawn", task, "--into", newPane, "--program", program, "--json"]
     : [
-      "agents-app-control", "agent", "spawn", command.prompt, "--no-parent", "--into", newPane,
+      "agents", "spawn", command.prompt, "--no-parent", "--into", newPane,
       "--launch-command", launchCommand, ...(cwd ? ["--cwd", cwd] : []), "--json",
     ];
   return shellCommand(argv);
@@ -291,11 +291,11 @@ export function subWorkerLead(leader, params, records, verb, check = true) {
   const lead = leader.parent ? records.find(record => record.uuid === leader.parent) : undefined;
   const above = meta.parentTask || (lead?.role === "worker" ? lead.task : undefined);
   if (check && above) {
-    fail(2, "depthLimit", `You are a sub-worker of task ${above}, and sub-workers start no workers of their own. Do the work yourself; if it is too big for one agent, say so to task ${above} with agent ask.`);
+    fail(2, "depthLimit", `You are a sub-worker of task ${above}, and sub-workers start no workers of their own. Do the work yourself; if it is too big for one agent, say so to task ${above} with agents ask.`);
   }
   if (check && !params.approved) {
     const cli = shellQuote(sharedCLIPath());
-    fail(2, "needsApproval", `You are a worker (task ${leader.task}): ${verb} sub-workers only once the user agreed. Ask them first with ${cli} agent ask --user "<how many sub-workers, what each does and which files it touches>", then end your turn. When they say yes, run this again with --approved.`);
+    fail(2, "needsApproval", `You are a worker (task ${leader.task}): ${verb} sub-workers only once the user agreed. Ask them first with ${cli} ask --user "<how many sub-workers, what each does and which files it touches>", then end your turn. When they say yes, run this again with --approved.`);
   }
   return { parentTask: leader.task, coordinator: leader.parent };
 }

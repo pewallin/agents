@@ -44,7 +44,7 @@ export interface HandoffSessionInput {
 
 const BUSY_STATES = new Set(["working", "approval", "question"]);
 
-/** The pane option of a pane whose host holds its agent's session (agents-app-control prompts it). */
+/** The pane option of a pane whose host holds its agent's session (the agents CLI prompts it). */
 export const HOSTED_OPTION = "@agents_acp_hosted";
 
 /** The agent's last reported state in this pane, from its status hooks. */
@@ -487,7 +487,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   };
 
   /** Marks the pane as one whose host holds the agent's session: lines for the agent go to the
-   *  host as prompts (agents-app-control), not typed into the pane. */
+   *  host as prompts (the agents CLI), not typed into the pane. */
   const setHosted = (on: boolean) => {
     try {
       execFileSync("tmux", on

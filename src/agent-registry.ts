@@ -1,7 +1,7 @@
 // The agents this CLI knows by name, and how each gets its ACP view. Everything that asks "which
 // agent is this" or "how does it reach its view" asks here: the scanner's names, resume, restart,
 // the hand-off host, and (through `agents acp-agents --json` and `agents agent-launch`) Agents Next
-// and its agents-app-control.
+// and the agents CLI's app commands.
 import { basename } from "node:path";
 import { commandWords, shellCommand } from "./command-words.js";
 

@@ -40,8 +40,8 @@ test("a thread's own list outlives its host, and an ordinary pane's does not", (
 
 test("the tool gives the whole list, and a step is never an option", () => {
   expect(MCP_TOOLS.map((tool) => tool.name)).toContain("steps");
-  expect(mcpArguments("steps", { steps: ["Läs", "--clear"], done: 1 })).toEqual({ argv: ["agent", "steps", "--done", "1", "Läs", "clear"] });
-  expect(mcpArguments("steps", { steps: [] })).toEqual({ argv: ["agent", "steps", "--clear"] });
+  expect(mcpArguments("steps", { steps: ["Läs", "--clear"], done: 1 })).toEqual({ argv: ["steps", "--done", "1", "Läs", "clear"] });
+  expect(mcpArguments("steps", { steps: [] })).toEqual({ argv: ["steps", "--clear"] });
   expect(mcpArguments("steps", { steps: "Läs" }).error).toMatch(/list/);
 });
 

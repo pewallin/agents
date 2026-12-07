@@ -1,5 +1,5 @@
 // @ts-nocheck
-// `agent send --forward <id>`: a coordinator passes the user's own message from the project chat on
+// `agents send --forward <id>`: a coordinator passes the user's own message from the project chat on
 // to a thread (Peter, 2026-12-06: "Peter (ordagrant): …" bubbles read as the coordinator retelling
 // him). The CLI copies the words from the coordinator's record by the message's id, never from what
 // the coordinator types, so the thread's page can show them as the user's, by name, and the agent
@@ -30,7 +30,7 @@ export function userFirstName() {
 /** The user's message in the project chat (the coordinator's record) with id `id` ("last": their
  *  latest): a message they wrote, or their answer to a question there. */
 export function forwardedMessage(program, id, name = userFirstName()) {
-  if (!program) fail(2, "noProgram", "agent send --forward passes on a message of the project's chat; this pane belongs to no project. Nothing was sent.");
+  if (!program) fail(2, "noProgram", "agents send --forward passes on a message of the project's chat; this pane belongs to no project. Nothing was sent.");
   const theirs = (candidate) => candidate && ((candidate.kind === "message" && candidate.from === "user") || candidate.kind === "answer") && (candidate.text || candidate.files?.length);
   const entries = readRecord(recordDir(program, undefined));
   const entry = id === "last" ? entries.filter(theirs).at(-1) : entries.find((candidate) => candidate.id === id || candidate.cid === id);

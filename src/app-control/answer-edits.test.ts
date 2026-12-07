@@ -39,7 +39,7 @@ describe("an agent's posts", () => {
 
 describe("the coordinator edits its own post", () => {
   it("changes the post the page shows, keeps what was written, and wakes nobody", () => {
-    // Peter, 2026-12-05: the coordinator corrected a thread's name with agent edit, and the page
+    // Peter, 2026-12-05: the coordinator corrected a thread's name with agents edit, and the page
     // kept the wrong name (the edit went to its answers in thread.jsonl, which no page reads).
     const dir = recordDir(program);
     appendEntry(dir, { kind: "message", from: "user", text: "Hur går det?" });
@@ -81,21 +81,21 @@ describe("a thread edits its own post", () => {
   it("says in its wake line which thread and post, with the start of the new text", () => {
     const event = threadEditEvent("/p", "fix", 2, `Ny text ${"x".repeat(400)}`);
     expect(event.summary).toMatch(/^Worker fix edited its post 2 to the user: "Ny text x+…"$/);
-    expect(event.text).toContain("end your turn with agent quiet");
+    expect(event.text).toContain("end your turn with agents quiet");
   });
 });
 
 describe("agents learn that they may edit (prompts only name the tool)", () => {
   it("is in WORKER.md and the MCP tools", () => {
-    const text = workerGuideLines(program, "agents-app-control").join("\n");
+    const text = workerGuideLines(program, "agents").join("\n");
     expect(text).toContain("## Editing a post");
-    expect(text).toContain("agents-app-control agent edit");
+    expect(text).toMatch(/agents'? edit/);
     expect(text).toMatch(/A new result or question\s+still goes in a new post/);
     expect(text).toMatch(/When an earlier post of yours\s+turns out wrong, correct that post too/);
     expect(text).toMatch(/only when it matters for the result/);
     expect(MCP_TOOLS.map((tool) => tool.name)).toContain("edit");
-    expect(mcpArguments("edit", { text: "Ny text", match: "login" })).toEqual({ argv: ["agent", "edit", "Ny text", "--match", "login"] });
-    expect(mcpArguments("edit", { text: "Ny text", turn: -2 })).toEqual({ argv: ["agent", "edit", "Ny text", "--turn", "-2"] });
+    expect(mcpArguments("edit", { text: "Ny text", match: "login" })).toEqual({ argv: ["edit", "Ny text", "--match", "login"] });
+    expect(mcpArguments("edit", { text: "Ny text", turn: -2 })).toEqual({ argv: ["edit", "Ny text", "--turn", "-2"] });
     expect(mcpArguments("edit", { text: "x", turn: 1, match: "y" }).error).toMatch(/not both/);
   });
 });

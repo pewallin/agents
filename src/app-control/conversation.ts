@@ -2,12 +2,12 @@
 // <program>/thread.jsonl, only appended, one JSON line each, written under <program>/thread.lock.
 //
 //   message  {kind, id, at, from: "user", via, text, replyTo?}   what the user wrote to the
-//            coordinator (`agent send --from user`, from the app)
+//            coordinator (`agents send --from user`, from the app)
 //   turn     {kind, id, at, startedAt, agent, model?, session?, how: {start: fresh|continue, why?},
 //            wokeBy?, ms, summary?, steps (≤30 titles), reply, notify?: {why?, text}}   a
 //            coordinator run that ended: its answer is what the user reads; how it started is in
 //            its details only. `notify` is there when the coordinator chose to notify the user of
-//            this turn (`agent notify`, R7); every other turn is quiet. `quiet: true` when the
+//            this turn (`agents notify`, R7); every other turn is quiet. `quiet: true` when the
 //            coordinator ended it with `agents quiet`: it is never shown, whatever its answer says.
 //
 // A reply over 16 KB is kept in <program>/replies/<id>.md and the line names it (replyFile). The
@@ -167,7 +167,7 @@ function notifyFile(program: string): string {
   return path.join(program, ".run", "notify.json");
 }
 
-/** The coordinator's choice to notify the user of the turn it is in (`agent notify`); the turn
+/** The coordinator's choice to notify the user of the turn it is in (`agents notify`); the turn
  *  that ends takes it. Marking again in the same turn replaces the line. */
 export function markTurnNotify(program: string, notify: TurnNotify, at = new Date()): TurnNotify & { at: string } {
   const text = oneLine(notify.text, 300);

@@ -222,7 +222,7 @@ export const MCP_TOOLS = [
 // Listed only while Agents Next's development setting collects feedback, so nobody else pays for it.
 export const MCP_FEEDBACK_TOOL = {
   name: "report_feedback",
-  description: "Agents Next is in development and collects feedback on its own tools: these MCP tools, the agents and agents-app-control commands, and the skills' instructions. Use it when one of them failed, misled you or took several tries, once per problem; not to say that things went well. Name the exact tool or command and what happened; your recent failed calls are attached by themselves.",
+  description: "Agents Next is in development and collects feedback on its own tools: these MCP tools, the agents commands, and the skills' instructions. Use it when one of them failed, misled you or took several tries, once per problem; not to say that things went well. Name the exact tool or command and what happened; your recent failed calls are attached by themselves.",
   inputSchema: {
     type: "object",
     properties: {
@@ -244,22 +244,22 @@ export function mcpArguments(name, input) {
   const text = value => (value === undefined || value === null ? undefined : String(value));
   switch (name) {
   case "post":
-    return { argv: ["agent", "post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : []), ...[].concat(args.attach || []).flatMap((file) => ["--attach", String(file)])] };
+    return { argv: ["post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : []), ...[].concat(args.attach || []).flatMap((file) => ["--attach", String(file)])] };
   case "report": {
-    const argv = ["agent", "report", text(args.status) || ""];
+    const argv = ["report", text(args.status) || ""];
     const state = args.state || "progress";
     if (state === "done") argv.push("--done");
     else if (state === "blocked") argv.push("--blocked");
     // ask-user, from before the ask tool's to_user.
-    else if (state === "ask-user") return { argv: ["agent", "ask", "--user", text(args.status) || ""] };
+    else if (state === "ask-user") return { argv: ["ask", "--user", text(args.status) || ""] };
     else if (state !== "progress") return { error: "state is progress, done or blocked; ask with the ask tool (to_user for the person you work for)." };
     for (const output of [].concat(args.outputs || [])) argv.push("--output", String(output));
     if (args.details !== undefined) argv.push("--details", String(args.details));
     return { argv };
   }
   case "ask": {
-    if (args.to_user) return { argv: ["agent", "ask", "--user", text(args.question) || ""] };
-    const argv = ["agent", "ask", text(args.question) || "", "--to", "parent"];
+    if (args.to_user) return { argv: ["ask", "--user", text(args.question) || ""] };
+    const argv = ["ask", text(args.question) || "", "--to", "parent"];
     if (args.timeout_seconds !== undefined) {
       const seconds = Math.round(Number(args.timeout_seconds));
       if (!(seconds >= 1 && seconds <= 600)) return { error: "timeout_seconds is 1-600." };
@@ -268,7 +268,7 @@ export function mcpArguments(name, input) {
     return { argv };
   }
   case "send": {
-    const argv = ["agent", "send", text(args.text) || "", "--to", text(args.to) || "parent"];
+    const argv = ["send", text(args.text) || "", "--to", text(args.to) || "parent"];
     for (const [key, flag] of [["mode", "--mode"], ["reply_to", "--reply-to"], ["supersedes", "--supersedes"], ["id", "--id"]]) {
       if (args[key] !== undefined) argv.push(flag, String(args[key]));
     }
@@ -280,21 +280,21 @@ export function mcpArguments(name, input) {
     if (!Array.isArray(args.steps)) return { error: "steps is a list of texts." };
     // A step is never read as an option.
     const list = args.steps.map(item => (text(item) || "").replace(/^[\s-]+/, "")).filter(Boolean);
-    return { argv: list.length === 0 ? ["agent", "steps", "--clear"] : ["agent", "steps", ...(args.done !== undefined ? ["--done", String(args.done)] : []), ...list] };
+    return { argv: list.length === 0 ? ["steps", "--clear"] : ["steps", ...(args.done !== undefined ? ["--done", String(args.done)] : []), ...list] };
   }
   case "edit": {
     if (args.match !== undefined && args.turn !== undefined) return { error: "Give match or turn, not both." };
-    const argv = ["agent", "edit", text(args.text) || ""];
+    const argv = ["edit", text(args.text) || ""];
     if (args.match !== undefined) argv.push("--match", String(args.match));
     if (args.turn !== undefined) argv.push("--turn", String(args.turn));
     return { argv };
   }
   case "quiet":
-    return { argv: ["agent", "quiet"] };
+    return { argv: ["quiet"] };
   case "status":
-    return { argv: ["agent", "status", ...(args.all ? ["--all"] : [])] };
+    return { argv: ["status", ...(args.all ? ["--all"] : [])] };
   case "delivery":
-    return { argv: ["agent", "delivery", text(args.message_id) || "", ...(args.cancel ? ["--cancel"] : [])] };
+    return { argv: ["delivery", text(args.message_id) || "", ...(args.cancel ? ["--cancel"] : [])] };
   case "report_feedback": {
     const argv = ["feedback", text(args.happened) || "", "--command", text(args.command) || ""];
     if (args.suggestion !== undefined) argv.push("--suggestion", String(args.suggestion));
@@ -358,7 +358,7 @@ export async function mcpToolCall(params, serverAs) {
   try {
     parsed = JSON.parse(line);
   } catch {
-    return answer({ ok: false, error: { code: "failed", message: (result.stderr || line || `agents-app-control exited with ${result.status}`).trim() } }, true);
+    return answer({ ok: false, error: { code: "failed", message: (result.stderr || line || `agents exited with ${result.status}`).trim() } }, true);
   }
   // An ask whose answer did not come in time is no failure: the answer comes in the prompt.
   if (name === "ask" && result.status === ASK_TIMEOUT_STATUS) return answer({ ...parsed, ok: true, answered: false }, false);
@@ -379,7 +379,7 @@ export async function runMCPServer(command) {
           protocolVersion: message.params?.protocolVersion || MCP_PROTOCOL_VERSION,
           capabilities: { tools: {} },
           serverInfo: { name: "agents", version: cliVersion().slice(0, 12) || "dev" },
-          instructions: "Agents Next coordination: report your status, ask your coordinator, send messages to other agents, and see your workers. The same commands as `agents-app-control agent ...`.",
+          instructions: "Agents Next coordination: report your status, ask your coordinator, send messages to other agents, and see your workers. The same commands as `agents ...`.",
         },
       });
     case "ping":

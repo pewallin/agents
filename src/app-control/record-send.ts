@@ -6,7 +6,7 @@
 // end failed` entry the page shows in place. Never through the app's controls, so it works while
 // the app is closed. Without a task it is the coordinator's.
 //
-// Today's `agents app agent send --from user` stays what the app runs until step 3.
+// Today's `agents send --from user` stays what the app runs until step 3.
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
@@ -79,9 +79,9 @@ export function freshPrompt(program, task) {
     // worker only reported) first says where it stands, where the user reads it.
     task && !readRecord(dir).some((entry) => entry.kind === "post") ? `Its page shows the user nothing from this thread yet: before anything else, post where it stands in a few plain sentences (what is done, what is left, what it waits on), from your brief${fs.existsSync(path.join(dir, "report.md")) ? ` and ${path.join(dir, "report.md")}` : ""}.` : undefined,
     !task && fs.existsSync(context) ? `What every thread needs to know: ${context}.` : undefined,
-    carriedOver ? `This project had a coordinator before the threads rework: its conversation with the user (their messages and its replies) is in ${earlier}, older than the entries below. Read its last 40 lines before you answer, and \`agent status --json\` for every thread, open and closed.` : undefined,
+    carriedOver ? `This project had a coordinator before the threads rework: its conversation with the user (their messages and its replies) is in ${earlier}, older than the entries below. Read its last 40 lines before you answer, and \`agents status --json\` for every thread, open and closed.` : undefined,
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",
-    `Say what the user should read with \`${sharedCLIPath()} agent post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} agent report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with `" + sharedCLIPath() + " agent quiet`"}. ${languageReminder(program)}`,
+    `Say what the user should read with \`${sharedCLIPath()} post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with `" + sharedCLIPath() + " agent quiet`"}. ${languageReminder(program)}`,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -234,7 +234,7 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   }
   if (from === "user") {
     // Queued under its record entry's id: its envelope names it (id="m-…"), which is what a
-    // coordinator passes on with agent send --forward.
+    // coordinator passes on with agents send --forward.
     enqueueMessage(program, uuid, said, userSummary(text), question ? undefined : message.id, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
     // The coordinator hears of what the user tells a thread (it may change what another thread
     // builds on); it is told so that it knows, and starts for it only with its next real wake.

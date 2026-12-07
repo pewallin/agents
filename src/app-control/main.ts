@@ -1,12 +1,11 @@
 // @ts-nocheck
-// agents app-control: run one command.
+// `agents app ...` and an agent's own verbs (`agents post ...`): run one command.
 
 import { runAgentSteps } from "./steps.js";
-import { controlHelp, createWorkspace, helpTopics, invokeControl, listState, openReview, ownPane, topicHelp } from "./app-commands.js";
+import { commandsHelp, controlHelp, createWorkspace, helpTopics, invokeControl, listState, openReview, ownPane, topicHelp } from "./app-commands.js";
 import { readToken, requestAppControl, requestID, socketPath } from "./app-socket.js";
 import { runAgentAsk } from "./ask.js";
-import { ensureSharedCLI } from "./briefs.js";
-import { parseCommand } from "./command.js";
+import { movedAppCommand, parseCommand } from "./command.js";
 import { runMCPServer } from "./mcp.js";
 import { runAgentNotify } from "./notify.js";
 import { runAgentQuiet } from "./quiet.js";
@@ -14,7 +13,7 @@ import { runAgentPost } from "./post.js";
 import { runAgentLanguage } from "./language.js";
 import { runAgentEdit } from "./answer-edits.js";
 import { writeFeedback } from "./feedback.js";
-import { outputResponse, setCommandArgv, usage } from "./output.js";
+import { agentUsage, fail, outputResponse, setCommandArgv, usage } from "./output.js";
 import { runWorkspacePlacement } from "./placement.js";
 import { runAgentProtocol, runAgentRespawn } from "./promote.js";
 import { runAgentClose, runAgentReport, runAgentStatus, runAgentWait } from "./report.js";
@@ -24,70 +23,35 @@ import { runAgentArchive, runAgentName, runAgentPane, runAgentRemove, runAgentRe
 import { runSupervisor } from "./supervisor.js";
 import { runAgentRemind, runAgentWatch } from "./watch.js";
 
-export async function runAppControl(argv) {
+// `agents app ...`: drive the app. The agent verbs moved to the top level (`agents post`); an old
+// form answers `moved` with the new one.
+export async function runApp(argv) {
+  setCommandArgv(["app", ...argv]);
+  const moved = movedAppCommand(argv);
+  if (moved) fail(64, "moved", moved.message, { try: moved.try });
+  await runCommand(argv);
+}
+
+// `agents <verb> ...`: an agent's own work and its threads (post, report, ask, send, spawn, ...).
+export async function runAgentCommand(argv) {
   setCommandArgv(argv);
-  // The record's commands the app runs for the user (threads rework, step 3), through the same
-  // launcher as every app-control command: `send <task> --from user --program`, `resolve <task> --program`.
-  if (argv[0] === "send" && argv.includes("--from")) {
-    const { runRecordSend } = await import("./record-send.js");
-    outputResponse(await runRecordSend(argv.slice(1)));
-    return;
-  }
-  if (argv[0] === "watch" && argv.includes("--program")) {
-    const { runWatch } = await import("./record-watch.js");
-    const at = argv.indexOf("--program");
-    await runWatch(argv[at + 1], { entries: argv.includes("--entries"), once: argv.includes("--once"), serve: argv.includes("--serve") });
-    return;
-  }
-  if (argv[0] === "watch" && argv.includes("--session")) {
-    const { runWatchSession } = await import("./record-watch.js");
-    await runWatchSession(argv[argv.indexOf("--session") + 1], { once: argv.includes("--once") });
-    return;
-  }
-  if (argv[0] === "subagent-window" && argv.includes("--wake")) {
-    const { runOpenAgent } = await import("./record-send.js");
-    outputResponse(await runOpenAgent(argv.slice(1)));
-    return;
-  }
-  if (argv[0] === "subagent-window") {
-    const { runSubagentWindow } = await import("./home.js");
-    outputResponse(runSubagentWindow(argv.slice(1)));
-    return;
-  }
-  if (argv[0] === "project" && argv[1] === "set") {
-    const { runProjectSet } = await import("./record-send.js");
-    outputResponse(await runProjectSet(argv.slice(2)));
-    return;
-  }
-  if (argv[0] === "project" && argv[1] === "stop") {
-    const { runProjectStop } = await import("./record-send.js");
-    outputResponse(await runProjectStop(argv.slice(2)));
-    return;
-  }
-  if (argv[0] === "project" && argv[1] === "switch") {
-    const { runProjectSwitch } = await import("./record-send.js");
-    outputResponse(await runProjectSwitch(argv.slice(2)));
-    return;
-  }
-  if (argv[0] === "project" && argv[1] === "new") {
-    const { runProjectNew } = await import("./record-send.js");
-    outputResponse(await runProjectNew(argv.slice(2)));
-    return;
-  }
-  if (argv[0] === "resolve" && argv.includes("--program")) {
-    const { runRecordResolve } = await import("./record-send.js");
-    outputResponse(await runRecordResolve(argv.slice(1)));
-    return;
-  }
+  await runCommand(["agent", ...argv]);
+}
+
+async function runCommand(argv) {
   const command = parseCommand(argv);
   const currentSocketPath = socketPath();
   if (command.kind === "help") {
+    if (command.topic === "settings") outputResponse(await requestAppControl(currentSocketPath, readToken(currentSocketPath), "settings.get", {}, "cli"));
     const text = !command.topic
       ? usage()
-      : topicHelp(command.topic)
-        ?? (command.topic === "agent" ? usage().split("\n").filter(line => / agent /.test(line)).join("\n") : undefined)
-        ?? (command.topic.includes(".") ? await controlHelp(currentSocketPath, command.topic) : undefined)
-        ?? `No help for '${command.topic}'. Topics: ${helpTopics().join(", ")}, agent, or a control id (agents app controls list).`;
+      : command.topic === "agent" || command.topic.startsWith("agent:")
+        ? agentUsage(command.topic.slice("agent:".length))
+        : command.topic === "commands"
+          ? await commandsHelp(currentSocketPath)
+          : topicHelp(command.topic)
+            ?? (command.topic.includes(".") ? await controlHelp(currentSocketPath, command.topic) : undefined)
+            ?? `No help for '${command.topic}'. Topics: ${helpTopics().join(", ")}, commands, settings, or a command (agents app help <noun> <verb>).`;
     process.stdout.write(`${text}\n`);
     process.exit(0);
   }
@@ -186,10 +150,6 @@ export async function runAppControl(argv) {
   }
   if (command.kind === "agent-watch") {
     outputResponse(await runAgentWatch(command));
-  }
-  if (command.kind === "mcp-wrapper") {
-    // The stable launcher harnesses run the MCP server through (agents setup --mcp).
-    outputResponse({ id: requestID("cli"), ok: true, result: { path: ensureSharedCLI() } });
   }
   if (command.kind === "mcp") {
     await runMCPServer(command);

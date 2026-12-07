@@ -99,7 +99,7 @@ export function writePlanFile(path: string, steps: PlanStep[]): void {
   renameSync(temporary, path);
 }
 
-/** The steps `agent steps` sets: the whole list, the first `done` of them done and the next one
+/** The steps `agents steps` sets: the whole list, the first `done` of them done and the next one
  *  under way. */
 export function stepsFromList(texts: string[], done: number): PlanStep[] {
   return texts

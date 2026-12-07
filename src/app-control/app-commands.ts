@@ -230,12 +230,12 @@ const HELP = {
     "agents app context --json",
     "The pane the user has focused (activePaneRef) and its project. Not your own pane: that is `you` in `agents app ls`.",
   ],
-  controls: [
-    "agents app controls list --json                    every control, with what it does and its arguments",
-    "agents app controls invoke <control-id> [--<argument> <value>]... --json",
-    "agents app help <control-id>                       one control in full",
-    "Controls that take --pane act on your own pane when you leave it out. Controls that open a pane",
-    "answer with its ref in result.newPane; pane.close answers result.closed once it is gone.",
+  commands: [
+    "agents app help commands                           every command the app has, with what it does",
+    "agents app <noun> <verb> [--<argument> <value>]... --json   runs one (pane close, pane toggle-zoom, ...)",
+    "agents app help <noun> <verb>                      one command in full, with its arguments",
+    "Commands that take --pane act on your own pane when you leave it out. Commands that open a pane",
+    "answer with its ref in result.newPane; pane close answers result.closed once it is gone.",
     "--direction right|down places a new pane to the right of or below the pane (a split).",
   ],
   workspace: [
@@ -264,14 +264,15 @@ const HELP = {
     "agents app panel show palette|switcher|open [--query <text>] [--activate] --json",
     "agents app panel hide --json",
   ],
-  settings: [
-    "agents app settings get [<key>] --json     every setting with its type, allowed values and current value",
-    "agents app settings set <key> <value> --json",
+  setting: [
+    "agents app help settings                       every setting with its key, type, allowed values and current value",
+    "agents app setting <key> --json                one setting",
+    "agents app setting <key> --value <value> --json   changes it; the app shows it at once",
     "Change a setting only when the user asked for it.",
   ],
   window: [
-    "agents app window snapshot [--path window.png] [--window panel|settings] --json   a picture of the app window",
-    "agents app window resize --width 1400 --height 900 --json",
+    "agents app snapshot [--path window.png] [--window panel|settings] --json   a picture of the app window (also window snapshot)",
+    "agents app resize --width 1400 --height 900 --json                         (also window resize)",
   ],
 };
 
@@ -283,14 +284,27 @@ export function topicHelp(topic) {
   return HELP[topic] ? HELP[topic].join("\n") : undefined;
 }
 
-// `help <control-id>`: the control as the running app describes it.
+// `help commands`: every command the running app has, as an agent runs it.
+export async function commandsHelp(currentSocketPath) {
+  const token = readToken(currentSocketPath);
+  const response = await requestAppControl(currentSocketPath, token, "control.list", {}, "cli");
+  if (response.ok === false) return `The app did not list its commands: ${response.error?.message ?? "no answer"}.`;
+  const rows = (response.result || []).map(control => {
+    const dot = control.id.indexOf(".");
+    const form = `agents app ${control.id.slice(0, dot)} ${control.id.slice(dot + 1)}`;
+    return `${form.padEnd(48)} ${control.title}${control.summary ? `: ${control.summary}` : ""}${control.isEnabled === false && control.disabledReason ? ` (now: ${control.disabledReason})` : ""}`;
+  });
+  return [...rows, "", "agents app help <noun> <verb> explains one, with its arguments."].join("\n");
+}
+
+// `help <noun> <verb>`: the command as the running app describes it.
 export async function controlHelp(currentSocketPath, controlID) {
   const token = readToken(currentSocketPath);
   const response = await requestAppControl(currentSocketPath, token, "control.list", {}, "cli");
   const descriptor = (response.result || []).find(control => control.id === controlID);
   if (!descriptor) {
     const ids = (response.result || []).map(control => control.id).join(", ");
-    return `No control '${controlID}'. The app's controls: ${ids}.`;
+    return `No command '${controlID.replace(".", " ")}'. The app's commands (agents app help commands): ${ids}.`;
   }
   const lines = [`${descriptor.id}: ${descriptor.title}`];
   if (descriptor.summary) lines.push(descriptor.summary);
@@ -301,6 +315,6 @@ export async function controlHelp(currentSocketPath, controlID) {
     lines.push(`  --${argument.name}${argument.isRequired ? " (required)" : ""}${values}${argument.summary ? `: ${argument.summary}` : ""}`);
   }
   if (!(descriptor.arguments || []).length) lines.push("  none");
-  lines.push("", `agents app controls invoke ${descriptor.id}${(descriptor.arguments || []).filter(a => a.isRequired).map(a => ` --${a.name} <${a.name}>`).join("")} --json`);
+  lines.push("", `agents app ${descriptor.id.replace(".", " ")}${(descriptor.arguments || []).filter(a => a.isRequired).map(a => ` --${a.name} <${a.name}>`).join("")} --json`);
   return lines.join("\n");
 }

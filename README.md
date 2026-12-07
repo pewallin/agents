@@ -124,9 +124,22 @@ agents review [--cwd <repo>] [--base <rev> | --commit <sha>] [--path <file>]... 
                                                 Read-only review page for changes no agent made
 ```
 
-`agents app-control ...` is Agents Next's control socket and the coordination of agents
-(`agent spawn`, `report`, `ask`, `send`, the `agents` MCP server); agents run it through the
-agents-app-control skill (`scripts/agents-app-control`), whose SKILL.md documents it.
+Agents and Agents Next (`agents --help` lists them; `agents app help` the app's):
+
+```
+agents post | report | ask | send | steps | edit | quiet | resolve | status | wait
+agents spawn | respawn | remind | watch | close | reopen | title | name | language | feedback
+                            An agent's own work and its threads (coordination of agents)
+agents app ls | help [<noun> <verb>] | setting <key> [--value v]
+agents app <noun> <verb> [--<arg> <value>]...   Drive the app (agents app pane close --pane %5)
+agents app open <file|url> | review | snapshot | resize
+agents mcp                  The `agents` MCP server: post, report, ask, send and more as tools
+```
+
+Every one prints one JSON line. The app's agents-app skill documents them; agents run the CLI by
+the launcher `~/.agents/agents-app/bin/agents` (it keeps the app instance's environment). An old
+form (`agents-app-control`, `agents app agent post`, `agents app controls invoke`) answers
+`{"ok":false,"error":{"code":"moved","try":"agents post …"}}` with the form to run instead.
 
 Also: `agents done list|record|update` (persisted Done events and pinned sessions, used by the
 app), `agents target|checkout|session ...` (see [Remote hosts](#remote-hosts)) and `agents
@@ -214,16 +227,16 @@ Details and per-agent parity: [docs/acp-view-client.md](docs/acp-view-client.md)
 
 ## Coordinator support
 
-Agents Next's coordinator tooling (`agents-app-control`) lives in the app; this repo provides the
+Agents Next's coordinator tooling (`agents <verb>`, src/app-control) is driven by the app; this repo provides the
 agent-side pieces:
 
 - The Claude `PostToolUse` hook and the Pi extension read the pane's steer inbox, so a
-  coordinator's `agent send --mode steer` reaches a working agent between tool calls without
+  coordinator's `agents send --mode steer` reaches a working agent between tool calls without
   typing into the terminal.
 - After a compaction, the Claude and Codex `SessionStart` hooks give a pane marked
   `@agents_role=coordinator` its protocol back as context.
-- `agents setup --mcp` registers the app's `agents` MCP server (`agents-app-control mcp`, run
-  through its stable launcher `~/.agents/agents-app/bin/agents-app-control`) with each harness
+- `agents setup --mcp` registers the app's `agents` MCP server (`agents mcp`, run through the
+  stable launcher `~/.agents/agents-app/bin/agents`, which it writes) with each harness
   found, so agents report, ask and send as tools, also where their shell is sandboxed. Claude
   Code: `claude mcp add --scope user` and `mcp__agents` in `permissions.allow`; Codex: a
   `[mcp_servers.agents]` table under a `# added by agents setup` line, with

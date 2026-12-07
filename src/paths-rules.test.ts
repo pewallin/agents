@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getAppRuntimeDir, getProductHome, getRuntimeTempDir, getSharedAppControlPath } from "./paths.js";
+import { getAppRuntimeDir, getProductHome, getRuntimeTempDir, getSharedCLIPath } from "./paths.js";
 
 // The same rules as Agents Next's AgentsPaths (AgentsCore): both sides must find the same folders.
 describe("folders shared with Agents Next", () => {
@@ -9,7 +9,7 @@ describe("folders shared with Agents Next", () => {
     expect(getProductHome(base)).toBe("/Users/me/.agents/agents-app");
     expect(getRuntimeTempDir(base)).toBe("/Users/me/.agents/agents-app/runtime/tmp");
     expect(getAppRuntimeDir(base)).toBe("/Users/me/.agents/agents-app/app/runtime");
-    expect(getSharedAppControlPath(base)).toBe("/Users/me/.agents/agents-app/bin/agents-app-control");
+    expect(getSharedCLIPath(base)).toBe("/Users/me/.agents/agents-app/bin/agents");
   });
 
   it("keeps a private instance's files in its own folder", () => {

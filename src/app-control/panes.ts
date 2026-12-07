@@ -83,7 +83,7 @@ export function paneOfAgent(uuid, commandName) {
   const panes = [...new Set(output.split(/\r?\n/).map(line => line.split("\t")).filter(([, id]) => id === uuid).map(([paneID]) => paneID))];
   if (panes.length === 1) return panes[0];
   if (panes.length === 0) {
-    fail(2, "identityUnavailable", `No tmux pane carries this agent's identity (@agents_uuid ${uuid}): its pane closed, or was restored without it. Nothing was done. In the agent's pane, run 'agents-app-control agent protocol' (a coordinator) to write its CLI again, or pass --pane.`);
+    fail(2, "identityUnavailable", `No tmux pane carries this agent's identity (@agents_uuid ${uuid}): its pane closed, or was restored without it. Nothing was done. In the agent's pane, run 'agents protocol' (a coordinator) to write its CLI again, or pass --pane.`);
   }
   fail(2, "identityAmbiguous", `Panes ${panes.join(", ")} all carry @agents_uuid ${uuid}; nothing was done. Pass --pane to choose one.`);
 }

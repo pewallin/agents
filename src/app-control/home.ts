@@ -508,7 +508,7 @@ export function failureLine(task, why, login = false) {
   // Not a failure of the work: nothing goes on, for this thread or any other of the same agent,
   // until the user logs in. Its pane offers the login; the refused turn goes again after it.
   if (login) return `Worker ${task} cannot go on: its agent is not logged in (${why || "its login expired"}). This is no ordinary failure and sending it more work does not help: the user has to log in. Its page says so with Log In, which opens the agent where Enter in its terminal logs it in; the refused turn then goes on by itself in the same session. Tell the user, naming the thread by its task name; other threads of the same agent need the same login.`;
-  return `Worker ${task} stopped unexpectedly in its turn: ${why || "its agent ended"}. Its page says so in red, and the thread shows as failed until something comes after. Tell the user, naming the thread by its task name; their next message in the thread goes on in the same session, or agent send --to ${task} "<what to do>".`;
+  return `Worker ${task} stopped unexpectedly in its turn: ${why || "its agent ended"}. Its page says so in red, and the thread shows as failed until something comes after. Tell the user, naming the thread by its task name; their next message in the thread goes on in the same session, or agents send --to ${task} "<what to do>".`;
 }
 
 /**

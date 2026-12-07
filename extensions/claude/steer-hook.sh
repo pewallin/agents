@@ -1,7 +1,7 @@
 #!/bin/bash
 # Claude PostToolUse hook: hands steered messages to the turn in progress.
 #
-# A coordinator steers a message into a working agent with `agents-app-control agent send
+# A coordinator steers a message into a working agent with `agents send
 # --mode steer`. For Claude Code it lands in this pane's steer inbox (docs/steer-inbox.md), and
 # this hook, which runs after every tool call, takes it and returns it as additionalContext:
 # Claude Code adds that to the conversation before the model's next step, inside the same turn.

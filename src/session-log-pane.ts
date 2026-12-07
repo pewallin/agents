@@ -84,7 +84,7 @@ export const COORDINATOR_SKILLS_OPTION = "@agents_coordinator_skills";
 export function paneCoordinatorReads(paneId: string): () => string[] {
   return () => [join(getSharedAgentsHome(), "skills"), paneOption(paneId, COORDINATOR_SKILLS_OPTION)]
     .filter((folder): folder is string => Boolean(folder))
-    .flatMap((folder) => ["agents-coordinator", "agents-app-control"].map((skill) => join(folder, skill)));
+    .flatMap((folder) => ["agents-coordinator", "agents-app"].map((skill) => join(folder, skill)));
 }
 
 /** The thread a pane is (@agents_role worker, @agents_task in @agents_program), read at most every

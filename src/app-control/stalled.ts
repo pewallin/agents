@@ -22,7 +22,7 @@ export function stalledMs() {
   return Number.isFinite(ms) && ms > 0 ? ms : 10 * 60 * 1000;
 }
 
-// From when `agent status` says how long a working worker has been quiet.
+// From when `agents status` says how long a working worker has been quiet.
 export const QUIET_WORKER_MS = 2 * 60 * 1000;
 
 // What of a screen tells that an agent does something: not its working line, whose clock and
@@ -107,5 +107,5 @@ export function lastStep(agent, session) {
 export function stalledLine(task, minutes, step) {
   const cli = shellQuote(sharedCLIPath());
   const last = step ? ` The last thing it did: "${step}".` : "";
-  return `Worker ${task} has shown no sign of life for ${minutes} minutes, though its turn still runs.${last} A line you queue for it waits until that turn ends, which may be never. Ask it once with ${cli} agent send --to ${task} --mode steer "<what you want to know>" and set ${cli} agent remind for 3 minutes; if it is still silent then, ${cli} agent respawn ${task} --replace --why "<why>" starts it again on its brief and report (what it had not committed stays in its folder). If its brief says a step takes this long, leave it. Tell the user in one sentence either way, and leave its work to it: do not do it yourself.`;
+  return `Worker ${task} has shown no sign of life for ${minutes} minutes, though its turn still runs.${last} A line you queue for it waits until that turn ends, which may be never. Ask it once with ${cli} send --to ${task} --mode steer "<what you want to know>" and set ${cli} remind for 3 minutes; if it is still silent then, ${cli} respawn ${task} --replace --why "<why>" starts it again on its brief and report (what it had not committed stays in its folder). If its brief says a step takes this long, leave it. Tell the user in one sentence either way, and leave its work to it: do not do it yourself.`;
 }

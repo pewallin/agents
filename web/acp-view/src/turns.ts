@@ -196,9 +196,11 @@ export function buildTurns(state: Pick<SessionState, "items" | "toolCalls">): Tu
   return turns;
 }
 
-/** The commands of `agents app agent` that tell the project something and are no work of their own. */
+/** The commands of the agents CLI that tell the project something and are no work of their own
+ *  (`agents report`, also by the launcher's path or a variable; in a transcript from before,
+ *  `agents-app-control agent report`). */
 const NOTE_VERBS = "report|resolve|notify|steps|edit|title|remind|watch|quiet|language";
-const NOTE_COMMAND = new RegExp(`^(?:[A-Za-z_]\\w*=\\S*\\s+)*["']?(?:\\$\\{?\\w+\\}?|\\S*agents-app-control|(?:\\S*/)?agents["']?\\s+app(?:-control)?)["']?\\s+agent\\s+(?:${NOTE_VERBS})\\b`);
+const NOTE_COMMAND = new RegExp(`^(?:[A-Za-z_]\\w*=\\S*\\s+)*["']?(?:(?:\\$\\{?\\w+\\}?|\\S*agents-app-control|(?:\\S*/)?agents["']?\\s+app(?:-control)?)["']?\\s+agent|\\$\\{?\\w+\\}?|(?:\\S*/)?agents)["']?\\s+(?:${NOTE_VERBS})\\b`);
 const ASSIGNMENT = /^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s*)+$/;
 const NOTE_TOOL = /(?:^|[^A-Za-z0-9])agents(?:__|[.:/ ]|\W+)(?:report|edit|steps|notify|quiet)\b/i;
 

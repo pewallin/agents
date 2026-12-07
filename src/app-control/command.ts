@@ -4,8 +4,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { helpTopics } from "./app-commands.js";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
-import { fail, usage } from "./output.js";
+import { agentUsage, fail, usage } from "./output.js";
 
 // Flags that never take a value, wherever they stand: `--approved "<brief>"` keeps its brief, `--user
 // "<question>"` its question.
@@ -53,14 +54,44 @@ export function rejectExtraArguments(commandName, tokens) {
   }
 }
 
-// `help [<topic>|<control-id>]`, or --help after a command: help for that command alone.
+// `help [<topic>|<noun> <verb>]`, or --help after a command: help for that command alone.
 function helpRequest(argv) {
-  if (argv[0] === "help") return { kind: "help", topic: argv[1] };
+  if (argv[0] === "help") return { kind: "help", topic: argv.slice(1).filter(token => !token.startsWith("-")).join(".") || undefined };
   if (!argv.includes("--help") && !argv.includes("-h")) return undefined;
   const words = argv.filter(token => !token.startsWith("-"));
-  if (words[0] === "controls" && words[1] === "invoke" && words[2]) return { kind: "help", topic: words[2] };
-  if (words[0] === "agent") return { kind: "help", topic: "agent" };
-  return { kind: "help", topic: words[0] };
+  if (words[0] === "agent") return { kind: "help", topic: `agent:${words[1] ?? ""}` };
+  // A command of its own topic (workspace split, surface send-text) has its topic's help.
+  return { kind: "help", topic: helpTopics().includes(words[0]) ? words[0] : words.slice(0, 2).join(".") };
+}
+
+// Quote a word for a shell command line an agent can paste back.
+function shellWord(word) {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${String(word).replace(/'/g, "'\\''")}'`;
+}
+function commandLine(words) {
+  return words.map(shellWord).join(" ");
+}
+
+// The command an agent's verb runs since the commands moved (`agents post`, was `agents app agent
+// post`), for an `agents app ...` command line that names an old form; undefined for any other.
+// The old forms are not kept: they answer `moved` with the new form to run (no compatibility).
+export function movedAppCommand(argv) {
+  const [command, subcommand, ...rest] = argv;
+  const words = argv.filter(token => token !== "--json");
+  const moved = (form, why) => ({ try: commandLine(form), message: `${why} Run: ${commandLine(form)}` });
+  if (command === "agent" && subcommand) return moved(["agents", ...words.slice(1)], `\`agents app agent ${subcommand}\` is now \`agents ${subcommand}\`.`);
+  if (command === "agent") return moved(["agents", "--help"], "The agent commands are now `agents <verb>`.");
+  if (command === "feedback" || command === "mcp") return moved(["agents", ...words], `\`agents app ${command}\` is now \`agents ${command}\`.`);
+  if (command === "controls" && subcommand === "invoke" && rest[0]?.includes(".")) {
+    const [id, ...params] = words.slice(2);
+    const dot = id.indexOf(".");
+    return moved(["agents", "app", id.slice(0, dot), id.slice(dot + 1), ...params], "Controls are commands now: `agents app <noun> <verb>`.");
+  }
+  if (command === "controls") return moved(["agents", "app", "help", "commands"], "Controls are commands now: `agents app help commands` lists them.");
+  if (command === "settings" && subcommand === "set") return moved(["agents", "app", "setting", rest[0] ?? "<key>", "--value", rest[1] ?? "<value>"], "Settings are `agents app setting <key> [--value <value>]` now.");
+  if (command === "settings") return moved(rest[0] ? ["agents", "app", "setting", rest[0]] : ["agents", "app", "help", "settings"], "Settings are `agents app setting <key> [--value <value>]` now.");
+  if (command === "project") return moved(["agents", ...words], `\`agents app project\` is now \`agents project\`.`);
+  return undefined;
 }
 
 export function parseCommand(argv) {
@@ -72,8 +103,8 @@ export function parseCommand(argv) {
   const help = helpRequest(argv);
   if (help) return help;
 
-  if (command === "feedback") {
-    const { positional, params } = parseOptions([subcommand, ...rest].filter(token => token !== undefined));
+  if (command === "agent" && subcommand === "feedback") {
+    const { positional, params } = parseOptions(rest);
     return { kind: "feedback", happened: positional.join(" "), params };
   }
 
@@ -128,29 +159,6 @@ export function parseCommand(argv) {
     return { kind: "socket", method: "app.context", params: {} };
   }
 
-  if (command === "controls" && subcommand === "list") {
-    const { positional, params } = parseOptions(rest);
-    if (positional.length > 0) {
-      fail(64, "usage", "controls list does not accept positional arguments.");
-    }
-    return { kind: "socket", method: "control.list", params };
-  }
-
-  if (command === "controls" && subcommand === "invoke") {
-    // A flag on its own, as `surface send-text --submit` takes it.
-    const { positional, params } = parseOptions(rest, new Set(["submit"]));
-    const controlID = positional[0];
-    if (!controlID) {
-      fail(64, "usage", "controls invoke requires a control id.");
-    }
-    if (positional.length > 1) {
-      fail(64, "usage", "controls invoke accepts exactly one control id.");
-    }
-    // Control arguments are strings.
-    if (params.submit === true) params.submit = "true";
-    return { kind: "invoke", controlID, params };
-  }
-
   if (command === "surface" && subcommand === "send-text") {
     const { positional, params } = parseOptions(rest, new Set(["submit"]));
     const text = positional[0];
@@ -196,21 +204,21 @@ export function parseCommand(argv) {
     };
   }
 
-  if (command === "settings" && subcommand === "get") {
-    const { positional, params } = parseOptions(rest);
-    if (positional.length > 1 || Object.keys(params).length > 0) {
-      fail(64, "usage", "settings get takes at most one setting key.");
+  // `setting [<key>] [--value <value>]`: every setting, one, or a new value for one. The app reads
+  // the value in the setting's own type ("true", "14", "light").
+  if (command === "setting") {
+    const { positional, params } = parseOptions([subcommand, ...rest].filter(token => token !== undefined));
+    const extra = Object.keys(params).filter(name => name !== "value");
+    if (positional.length > 1 || extra.length > 0 || (params.value !== undefined && positional.length === 0)) {
+      fail(64, "usage", "setting takes a setting key and, to change it, --value <value>: agents app setting terminal.theme --value light.");
     }
+    if (params.value !== undefined) return { kind: "socket", method: "settings.set", params: { key: positional[0], value: params.value } };
     return { kind: "socket", method: "settings.get", params: positional.length ? { key: positional[0] } : {} };
   }
 
-  if (command === "settings" && subcommand === "set") {
-    const { positional, params } = parseOptions(rest);
-    if (positional.length !== 2 || Object.keys(params).length > 0) {
-      fail(64, "usage", "settings set takes a setting key and a value, e.g. settings set terminal.theme light.");
-    }
-    // The app reads the value in the setting's own type ("true", "14", "light").
-    return { kind: "socket", method: "settings.set", params: { key: positional[0], value: positional[1] } };
+  // The window commands agents reach for most, also without their noun.
+  if (command === "snapshot" || command === "resize") {
+    return parseCommand(["window", ...argv]);
   }
 
   if (command === "window" && subcommand === "snapshot") {
@@ -260,7 +268,7 @@ export function parseCommand(argv) {
   if (command === "agent" && subcommand === "spawn") {
     const { positional, params } = parseOptions(rest, new Set(["dry-run", "no-parent", "approved"]));
     if (positional.length === 0) {
-      fail(64, "usage", "agent spawn requires a prompt.");
+      fail(64, "usage", "agents spawn requires a prompt.");
     }
     return { kind: "agent-spawn", prompt: positional.join(" "), params };
   }
@@ -268,7 +276,7 @@ export function parseCommand(argv) {
   if (command === "agent" && subcommand === "respawn") {
     const { positional, params } = parseOptions(rest, new Set(["dry-run", "replace"]));
     if (positional.length !== 1) {
-      fail(64, "usage", "agent respawn requires exactly one task name.");
+      fail(64, "usage", "agents respawn requires exactly one task name.");
     }
     return { kind: "agent-respawn", task: positional[0], params };
   }
@@ -280,12 +288,12 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "ask") {
     const { positional, params } = parseOptions(rest, new Set(["user"]));
-    if (positional.length === 0) fail(64, "usage", "agent ask requires the question.");
+    if (positional.length === 0) fail(64, "usage", "agents ask requires the question.");
     if (params.to !== undefined && params.to !== "parent") {
-      fail(64, "usage", "agent ask --to takes parent: a worker asks its coordinator, or the user with --user.");
+      fail(64, "usage", "agents ask --to takes parent: a worker asks its coordinator, or the user with --user.");
     }
     if (params.user && (params.to !== undefined || params.timeout !== undefined)) {
-      fail(64, "usage", "agent ask --user asks the user and does not wait: it takes no --to or --timeout.");
+      fail(64, "usage", "agents ask --user asks the user and does not wait: it takes no --to or --timeout.");
     }
     return { kind: "agent-ask", text: positional.join(" "), params };
   }
@@ -293,7 +301,7 @@ export function parseCommand(argv) {
   if (command === "agent" && subcommand === "status") {
     const { positional, params } = parseOptions(rest, new Set(["all"]));
     if (positional.length > 0) {
-      fail(64, "usage", "agent status does not accept positional arguments.");
+      fail(64, "usage", "agents status does not accept positional arguments.");
     }
     return { kind: "agent-status", params };
   }
@@ -306,22 +314,22 @@ export function parseCommand(argv) {
   if (command === "agent" && subcommand === "close") {
     const { positional, params } = parseOptions(rest, new Set(["done"]));
     if (positional.length === 0 && !params.done) {
-      fail(64, "usage", "agent close requires task names or --done.");
+      fail(64, "usage", "agents close requires task names or --done.");
     }
     return { kind: "agent-close", tasks: positional, params };
   }
 
   if (command === "agent" && subcommand === "resolve") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length === 0) fail(64, "usage", "agent resolve requires task names.");
+    if (positional.length === 0) fail(64, "usage", "agents resolve requires task names.");
     const ways = ["dropped", "replaced-by"].filter(name => params[name] !== undefined);
-    if (ways.length > 1) fail(64, "usage", "agent resolve takes one of --dropped or --replaced-by.");
+    if (ways.length > 1) fail(64, "usage", "agents resolve takes one of --dropped or --replaced-by.");
     return { kind: "agent-resolve", tasks: positional, params };
   }
 
   if (command === "agent" && subcommand === "notify") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length === 0) fail(64, "usage", "agent notify needs the line the user reads: agent notify \"<line>\" [--why waiting|done|failed].");
+    if (positional.length === 0) fail(64, "usage", "agents notify needs the line the user reads: agents notify \"<line>\" [--why waiting|done|failed].");
     return { kind: "agent-notify", text: positional.join(" "), params };
   }
 
@@ -331,32 +339,32 @@ export function parseCommand(argv) {
     if (params.file !== undefined) {
       try { text = fs.readFileSync(String(params.file), "utf8"); } catch { fail(2, "fileUnavailable", `Could not read ${params.file}.`); }
     }
-    if (!text.trim()) fail(64, "usage", "agent post needs what the user reads: agent post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed] [--attach <file>]..., or --file <file>.");
+    if (!text.trim()) fail(64, "usage", "agents post needs what the user reads: agents post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed] [--attach <file>]..., or --file <file>.");
     return { kind: "agent-post", text, params };
   }
 
   if (command === "agent" && subcommand === "quiet") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length > 0) fail(64, "usage", "agent quiet takes no text: a quiet turn says nothing to the user.");
+    if (positional.length > 0) fail(64, "usage", "agents quiet takes no text: a quiet turn says nothing to the user.");
     return { kind: "agent-quiet", params };
   }
 
   if (command === "agent" && subcommand === "language") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length === 0) fail(64, "usage", "agent language needs the user's language, e.g. agent language Swedish.");
+    if (positional.length === 0) fail(64, "usage", "agents language needs the user's language, e.g. agents language Swedish.");
     return { kind: "agent-language", language: positional.join(" "), params };
   }
 
   if (command === "agent" && subcommand === "steps") {
     const { positional, params } = parseOptions(rest, new Set(["clear"]));
-    if (!params.clear && positional.length === 0) fail(64, "usage", "agent steps needs the whole list, one argument per step: agent steps \"<step>\" \"<step>\" ... --done <how many are done>; or --clear.");
+    if (!params.clear && positional.length === 0) fail(64, "usage", "agents steps needs the whole list, one argument per step: agents steps \"<step>\" \"<step>\" ... --done <how many are done>; or --clear.");
     return { kind: "agent-steps", steps: positional, params };
   }
 
   if (command === "agent" && subcommand === "edit") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length === 0 && params.file === undefined) fail(64, "usage", "agent edit needs the answer's new text: agent edit \"<new text>\" [--match \"<words from the answer>\" | --turn <n>], or --file <file>.");
-    if (params.match !== undefined && params.turn !== undefined) fail(64, "usage", "agent edit takes --match or --turn, not both.");
+    if (positional.length === 0 && params.file === undefined) fail(64, "usage", "agents edit needs the answer's new text: agents edit \"<new text>\" [--match \"<words from the answer>\" | --turn <n>], or --file <file>.");
+    if (params.match !== undefined && params.turn !== undefined) fail(64, "usage", "agents edit takes --match or --turn, not both.");
     return { kind: "agent-edit", text: positional.join(" "), params };
   }
 
@@ -371,44 +379,44 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "name") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length === 0) fail(64, "usage", "agent name requires the program's name, e.g. agent name \"Security triage\".");
+    if (positional.length === 0) fail(64, "usage", "agents name requires the program's name, e.g. agents name \"Security triage\".");
     return { kind: "agent-name", name: positional.join(" "), params };
   }
 
   if (command === "agent" && subcommand === "title") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length < 2) fail(64, "usage", "agent title requires a task name and its title, e.g. agent title safari-export \"Fix Safari export button\".");
+    if (positional.length < 2) fail(64, "usage", "agents title requires a task name and its title, e.g. agents title safari-export \"Fix Safari export button\".");
     return { kind: "agent-title", task: positional[0], title: positional.slice(1).join(" "), params };
   }
 
   if (command === "agent" && subcommand === "pane") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length !== 1) fail(64, "usage", "agent pane requires one pane id, e.g. agent pane %27.");
+    if (positional.length !== 1) fail(64, "usage", "agents pane requires one pane id, e.g. agents pane %27.");
     return { kind: "agent-pane", pane: positional[0], params };
   }
 
   if (command === "agent" && subcommand === "reopen") {
     const { positional, params } = parseOptions(rest, new Set(["dry-run", "coordinator"]), new Set(["launch-command"]));
-    if (positional.length === 0 && !params.coordinator) fail(64, "usage", "agent reopen requires a task name, then why if you like: agent reopen <task> \"<why>\"; or --coordinator --program <dir>.");
+    if (positional.length === 0 && !params.coordinator) fail(64, "usage", "agents reopen requires a task name, then why if you like: agents reopen <task> \"<why>\"; or --coordinator --program <dir>.");
     return { kind: "agent-reopen", task: positional[0], why: positional.slice(1).join(" "), params };
   }
 
   if (command === "agent" && subcommand === "send") {
     const { positional, params } = parseOptions(rest, new Set(["no-wake"]), new Set(["forward"]));
     if (params.mode !== undefined && !["queue", "steer"].includes(params.mode)) {
-      fail(64, "usage", "agent send --mode is queue (the default: for when the agent waits at its prompt) or steer (into its current turn).");
+      fail(64, "usage", "agents send --mode is queue (the default: for when the agent waits at its prompt) or steer (into its current turn).");
     }
     if (params.id !== undefined && !MESSAGE_ID_PATTERN.test(params.id)) {
-      fail(64, "usage", "agent send --id takes 1-64 letters, digits, '.', '_' or '-'.");
+      fail(64, "usage", "agents send --id takes 1-64 letters, digits, '.', '_' or '-'.");
     }
     for (const flag of ["reply-to", "supersedes"]) {
       if (params[flag] !== undefined && !MESSAGE_ID_PATTERN.test(params[flag])) {
-        fail(64, "usage", `agent send --${flag} takes a message id.`);
+        fail(64, "usage", `agents send --${flag} takes a message id.`);
       }
     }
     // --no-wake, from before every send woke: a line that rides along with the next one (send.ts).
     if (params["no-wake"] && params.mode === "steer") {
-      fail(64, "usage", "agent send --no-wake waits for the next line to the agent; it cannot steer. Information that need not wake anyone is a progress report.");
+      fail(64, "usage", "agents send --no-wake waits for the next line to the agent; it cannot steer. Information that need not wake anyone is a progress report.");
     }
     if (params["no-wake"] && params["reply-to"]) {
       fail(64, "usage", "An answer always wakes the agent: drop --no-wake to send it with --reply-to.");
@@ -418,9 +426,9 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "delivery") {
     const { positional, params } = parseOptions(rest, new Set(["cancel", "deliver-now"]));
-    if (params.cancel && params["deliver-now"]) fail(64, "usage", "agent delivery takes --cancel or --deliver-now, not both.");
+    if (params.cancel && params["deliver-now"]) fail(64, "usage", "agents delivery takes --cancel or --deliver-now, not both.");
     if (positional.length !== 1 || !MESSAGE_ID_PATTERN.test(positional[0])) {
-      fail(64, "usage", "agent delivery requires one message id.");
+      fail(64, "usage", "agents delivery requires one message id.");
     }
     return { kind: "agent-delivery", id: positional[0], params };
   }
@@ -429,7 +437,7 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "protocol") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length > 0) fail(64, "usage", "agent protocol does not accept positional arguments.");
+    if (positional.length > 0) fail(64, "usage", "agents protocol does not accept positional arguments.");
     return { kind: "agent-protocol", params };
   }
 
@@ -438,7 +446,7 @@ export function parseCommand(argv) {
   if (command === "agent" && subcommand === "remind") {
     const { positional, params } = parseOptions(rest);
     if (positional.length === 0 || (!params.in && !params.at)) {
-      fail(64, "usage", "agent remind requires the text and --in <duration> or --at <time>.");
+      fail(64, "usage", "agents remind requires the text and --in <duration> or --at <time>.");
     }
     return { kind: "agent-remind", text: positional.join(" "), params };
   }
@@ -447,20 +455,32 @@ export function parseCommand(argv) {
     const { positional, params } = parseOptions(rest, new Set(["list"]));
     const modes = ["cmd", "poll", "list", "cancel"].filter(name => params[name]);
     if (modes.length !== 1) {
-      fail(64, "usage", "agent watch takes one of --cmd <command>, --poll <command>, --list or --cancel <id>.");
+      fail(64, "usage", "agents watch takes one of --cmd <command>, --poll <command>, --list or --cancel <id>.");
     }
     return { kind: "agent-watch", label: positional.join(" "), params };
   }
 
-  if (command === "mcp") {
-    const { positional, params } = parseOptions([subcommand, ...rest].filter(token => token !== undefined), new Set(["install-wrapper"]));
-    if (positional.length > 0) fail(64, "usage", "mcp takes only --as <name>, or --install-wrapper.");
-    return { kind: params["install-wrapper"] ? "mcp-wrapper" : "mcp", params };
+  if (command === "agent" && subcommand === "mcp") {
+    const { positional, params } = parseOptions(rest);
+    if (positional.length > 0) fail(64, "usage", "agents mcp takes only --as <name>.");
+    return { kind: "mcp", params };
   }
 
   if (command === "agent" && subcommand === "supervise") {
     const { params } = parseOptions(rest);
     return { kind: "agent-supervise", params };
+  }
+
+  if (command === "agent") fail(64, "usage", `No command 'agents ${subcommand ?? ""}'. ${agentUsage()}`);
+
+  // Every other command of the app: `<noun> <verb>` runs the app's command `<noun>.<verb>`
+  // (`agents app pane close --pane %5`); `agents app help commands` lists them.
+  if (/^[a-z][a-z-]*$/.test(command) && /^[a-z][a-z-]*$/.test(subcommand ?? "")) {
+    const { positional, params } = parseOptions(rest, new Set(["submit"]));
+    if (positional.length > 0) fail(64, "usage", `${command} ${subcommand} takes options only (--<argument> <value>); see agents app help ${command} ${subcommand}.`);
+    // Command arguments are strings.
+    if (params.submit === true) params.submit = "true";
+    return { kind: "invoke", controlID: `${command}.${subcommand}`, params };
   }
 
   fail(64, "usage", usage());

@@ -39,7 +39,8 @@ function snapshot(root: string): Record<string, string> {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
-      else if (name !== "claude-calls.log") files[relative(root, path)] = readFileSync(path, "utf-8");
+      // The launcher is the CLI's own (setup writes it), not a harness's config.
+      else if (name !== "claude-calls.log" && relative(root, path) !== join(".agents", "agents-app", "bin", "agents")) files[relative(root, path)] = readFileSync(path, "utf-8");
     }
   };
   walk(root);
@@ -57,7 +58,7 @@ beforeEach(() => {
   mkdirSync(tools, { recursive: true });
   write(join(tools, "claude"), FAKE_CLAUDE);
   chmodSync(join(tools, "claude"), 0o755);
-  const command = join(home, ".agents", "agents-app", "bin", "agents-app-control");
+  const command = join(home, ".agents", "agents-app", "bin", "agents");
   write(command, "#!/bin/sh\nexit 0\n");
   chmodSync(command, 0o755);
   vi.stubEnv("HOME", home);
@@ -141,9 +142,11 @@ describe("agents setup --mcp", () => {
     await realShapedHome();
     const before = snapshot(home);
     const { setupMcpServer, uninstallMcpServer, doctorMcpServer } = await load();
-    const command = join(home, ".agents", "agents-app", "bin", "agents-app-control");
+    const command = join(home, ".agents", "agents-app", "bin", "agents");
 
     const results = setupMcpServer();
+    // The command it registers is the launcher it writes for this app instance, which runs this CLI.
+    expect(readFileSync(command, "utf-8")).toMatch(/^#!\/bin\/sh\n[\s\S]*\nexec '[^\n]+' "\$@"\n$/);
     expect(Object.fromEntries(results.map((result) => [result.agent, result.action]))).toEqual({
       claude: "installed", codex: "installed", kiro: "installed", copilot: "installed", opencode: "installed", pi: "installed",
     });
@@ -219,19 +222,19 @@ describe("agents setup --mcp", () => {
     expect(after).toEqual(before);
   });
 
-  it("writes nothing while the app's launcher is missing", async () => {
+  it("writes nothing while the command it would register is missing", async () => {
     await realShapedHome();
-    rmSync(join(home, ".agents", "agents-app", "bin"), { recursive: true });
+    vi.stubEnv("AGENTS_MCP_COMMAND", join(home, "missing", "agents"));
     const before = snapshot(home);
     const { setupMcpServer } = await load();
     const results = setupMcpServer();
-    expect(results.every((result) => result.action === "skipped" && /not found: Agents Next writes it/.test(result.detail ?? ""))).toBe(true);
+    expect(results.every((result) => result.action === "skipped" && /not found/.test(result.detail ?? ""))).toBe(true);
     expect(snapshot(home)).toEqual(before);
   });
 });
 
 describe("Codex's config.toml", () => {
-  const command = "/Users/me/.agents/agents-app/bin/agents-app-control";
+  const command = "/Users/me/.agents/agents-app/bin/agents";
 
   it("takes our table back out with the tables Codex added under it, also before other tables", () => {
     const original = `model = "x"\n\n[mcp_servers.github]\ncommand = "gh"\n`;

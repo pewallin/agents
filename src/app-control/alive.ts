@@ -50,7 +50,7 @@ export function deadState({ state, record, report, resolved, respawning = false,
   const iso = ms => Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined;
   if (!record) {
     const last = (report?.history || [])[(report?.history || []).length - 1];
-    // `agent close` says so in the report: the thread was put away, to go on with later.
+    // `agents close` says so in the report: the thread was put away, to go on with later.
     if (report?.state === "closed" && last?.by === "coordinator") return undefined;
     return { kind: "gone", text: "Its agent is gone.", since: last?.at || report?.updatedAt };
   }

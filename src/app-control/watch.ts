@@ -1,5 +1,5 @@
 // @ts-nocheck
-// agent remind and agent watch.
+// agents remind and agents watch.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -105,7 +105,7 @@ export function clockText(ms) {
 export async function runAgentRemind(command) {
   const params = command.params;
   const dueAt = params.at ? parseClockTime(params.at) : Date.now() + parseDuration(params.in, "--in");
-  const { uuid, program } = ownProgramForWatch(params, "agent remind");
+  const { uuid, program } = ownProgramForWatch(params, "agents remind");
   const id = `remind-${Date.now().toString(36)}`;
   saveWatch(program, { id, kind: "remind", target: uuid, text: oneLine(command.text, 600), createdAt: Date.now(), dueAt });
   ensureSupervisor(program);
@@ -114,7 +114,7 @@ export async function runAgentRemind(command) {
 
 export async function runAgentWatch(command) {
   const params = command.params;
-  const { uuid, program } = ownProgramForWatch(params, "agent watch");
+  const { uuid, program } = ownProgramForWatch(params, "agents watch");
   if (params.list) {
     return { id: requestID("cli"), ok: true, result: { watches: readWatches(program).filter(watch => watch.target === uuid).map(watchSummary) } };
   }
@@ -126,10 +126,10 @@ export async function runAgentWatch(command) {
     return { id: requestID("cli"), ok: true, result: { cancelled: watch.id } };
   }
   const until = params.until || "success";
-  if (!["success", "change"].includes(until)) fail(64, "usage", "agent watch --until must be 'success' or 'change'.");
+  if (!["success", "change"].includes(until)) fail(64, "usage", "agents watch --until must be 'success' or 'change'.");
   const cmd = params.cmd || params.poll;
   const every = params.every ? parseDuration(params.every, "--every") : 60000;
-  if (params.poll && every < 10000) fail(64, "usage", "agent watch --every must be at least 10s.");
+  if (params.poll && every < 10000) fail(64, "usage", "agents watch --every must be at least 10s.");
   const watch = {
     id: `watch-${Date.now().toString(36)}`,
     kind: params.cmd ? "cmd" : "poll",

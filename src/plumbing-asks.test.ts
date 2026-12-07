@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { isPlumbingAsk, shellCommands, skillFolders } from "./plumbing-asks.js";
 
-const places = { cli: "/home/p/.agents/agents-app/bin/agents-app-control", program: "/home/p/.agents/projects/shop", readable: ["/app/skills"] };
+const places = { cli: "/home/p/.agents/agents-app/bin/agents-app", program: "/home/p/.agents/projects/shop", readable: ["/app/skills"] };
 const shell = (command: string, title = command) => ({ title, kind: "execute", rawInput: { command } });
 
 describe("a project's own plumbing", () => {
@@ -54,13 +54,13 @@ describe("the skills a subagent may read", () => {
   it("are the ones the shared CLI pins and where they link to", () => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "skills-")));
     const bundle = path.join(root, "Agents Next.app", "skills");
-    fs.mkdirSync(path.join(bundle, "agents-app-control"), { recursive: true });
+    fs.mkdirSync(path.join(bundle, "agents-app"), { recursive: true });
     fs.mkdirSync(path.join(root, "home"));
-    fs.symlinkSync(path.join(bundle, "agents-app-control"), path.join(root, "home", "agents-app-control"));
-    const cli = path.join(root, "agents-app-control");
-    fs.writeFileSync(cli, `#!/bin/sh\nexport AGENTS_APP_CONTROL_SKILL_DIR='${path.join(bundle, "agents-app-control")}'\nexec node cli.js "$@"\n`);
+    fs.symlinkSync(path.join(bundle, "agents-app"), path.join(root, "home", "agents-app"));
+    const cli = path.join(root, "agents-app");
+    fs.writeFileSync(cli, `#!/bin/sh\nexport AGENTS_APP_SKILL_DIR='${path.join(bundle, "agents-app")}'\nexec node cli.js "$@"\n`);
     expect(skillFolders(cli, undefined, {})).toEqual([bundle]);
-    expect(skillFolders(path.join(root, "missing"), path.join(root, "home", "agents-app-control"), {})).toEqual([path.join(root, "home"), bundle]);
+    expect(skillFolders(path.join(root, "missing"), path.join(root, "home", "agents-app"), {})).toEqual([path.join(root, "home"), bundle]);
     fs.rmSync(root, { recursive: true, force: true });
   });
 });

@@ -196,7 +196,7 @@ export function dropGoal(program, ids) {
 export function notTakenLine(task, refused, files) {
   const cli = shellQuote(sharedCLIPath());
   const why = refused ? "its agent refused it three times" : "nothing shows that its agent began on it; it may have arrived, so it was not sent again";
-  return `Worker ${task} has not taken a message: ${why}. Do not count on it having been read. Look at ${cli} agent status --json: if the worker works, leave it; if it does not, ${cli} agent respawn ${task} --replace --why "It took no messages" starts it again on its brief and report, and you send the message again${files ? ` (${files})` : ""}. Tell the user in one sentence.`;
+  return `Worker ${task} has not taken a message: ${why}. Do not count on it having been read. Look at ${cli} status --json: if the worker works, leave it; if it does not, ${cli} respawn ${task} --replace --why "It took no messages" starts it again on its brief and report, and you send the message again${files ? ` (${files})` : ""}. Tell the user in one sentence.`;
 }
 
 // What the user is told when it is the coordinator that did not: nobody else can.

@@ -18,7 +18,7 @@ export function stepsDone(value, total) {
 }
 
 export function runAgentSteps(command) {
-  const record = ownCoordinationRecord(command.params, "agent steps");
+  const record = ownCoordinationRecord(command.params, "agents steps");
   if (record.role !== "worker" || !record.task || !record.program) fail(2, "notThread", "Only a thread of a project has steps.");
   if (threadPlan(record.paneID)) fail(2, "ownList", "Your own todo list already shows in the thread; keep that one up to date instead.");
   const texts = command.params.clear ? [] : command.steps;

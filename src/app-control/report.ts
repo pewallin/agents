@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { appendEntry, recordDir } from "./record.js";
-// agent report, status, wait and close.
+// agents report, status, wait and close.
 
 import path from "node:path";
 import { inHome } from "./home.js";
@@ -26,11 +26,11 @@ import { markResolved, reopenedAfterDone, resolvesOnClose, updateTaskMeta } from
 export async function runAgentReport(command) {
   const params = command.params;
   const line = oneLine(command.text);
-  if (!line) fail(64, "usage", "agent report requires a one-line status.");
+  if (!line) fail(64, "usage", "agents report requires a one-line status.");
   const state = reportStateFromParams(params);
-  const record = ownCoordinationRecord(params, "agent report");
+  const record = ownCoordinationRecord(params, "agents report");
   if (!record.task || !record.program) {
-    fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agent spawn' report.`);
+    fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agents spawn' report.`);
   }
   await requireReopenAfterDone(record);
   let details;
@@ -47,7 +47,7 @@ export async function runAgentReport(command) {
   // A finished task has no questions left to answer: a late answer comes as a late reply.
   // The user's own questions stay: done may well wait on their choice.
   if (state === "done") closeOpenQuestions(record.program, record.uuid, "the worker reported done", { keepUser: true });
-  // `--ask user`, from before `agent ask --user`: the same question for the user.
+  // `--ask user`, from before `agents ask --user`: the same question for the user.
   let questionId = state === "ask-user" ? recordUserQuestion(record.program, record, line) : undefined;
   if (questionId) ensureSupervisor(record.program);
 
@@ -74,7 +74,7 @@ export async function runAgentReport(command) {
     ? coordinationPaneRecords().filter(candidate => candidate.parent === record.uuid && candidate.task).map(candidate => candidate.task)
     : [];
   const next = openSubWorkers.length
-    ? `Your sub-workers ${openSubWorkers.join(", ")} are still open. Once their work is in, close them with ${shellQuote(sharedCLIPath())} agent close ${openSubWorkers.join(" ")}.`
+    ? `Your sub-workers ${openSubWorkers.join(", ")} are still open. Once their work is in, close them with ${shellQuote(sharedCLIPath())} close ${openSubWorkers.join(" ")}.`
     : undefined;
   return { id: requestID("cli"), ok: true, result: { task: record.task, state, line, report: files.report, summary: rendered === files.summary ? rendered : undefined, queuedFor, questionId, next } };
 }
@@ -99,7 +99,7 @@ export async function requireReopenAfterDone(record) {
     return;
   }
   const cli = shellQuote(sharedCLIPath());
-  fail(2, "doneAlready", `You reported ${record.task} done at ${whenText(doneAt)}, and nothing has come in since. Say why you work on it again with ${cli} agent reopen ${record.task} "<why>", then report as usual; or leave the done as it is.`, { task: record.task, doneAt: own.at });
+  fail(2, "doneAlready", `You reported ${record.task} done at ${whenText(doneAt)}, and nothing has come in since. Say why you work on it again with ${cli} reopen ${record.task} "<why>", then report as usual; or leave the done as it is.`, { task: record.task, doneAt: own.at });
 }
 
 // A worker's status in a word, from what its agent does now and what it last reported: working
@@ -214,7 +214,7 @@ export function statusRow(task, program, report, live) {
     status: workerStatus(live.agent, live.reportState || report?.state),
     // The thread's title in the user's words, where the coordinator gave one; `about` otherwise.
     title: live.title,
-    // False for a thread its coordinator has not named yet: it names it with agent title.
+    // False for a thread its coordinator has not named yet: it names it with agents title.
     titled: Boolean(live.title),
     about: briefSummary(program, task),
     // When a closed task was resolved: nothing is left for anyone.
@@ -265,7 +265,7 @@ export function briefSummary(program, task) {
 
 export async function runAgentStatus(command) {
   const params = command.params;
-  const own = ownCoordinationRecord(params, "agent status");
+  const own = ownCoordinationRecord(params, "agents status");
   const records = coordinationPaneRecords();
   const program = params.program || own.program;
   if (!program) {
@@ -297,9 +297,9 @@ export async function runAgentStatus(command) {
 export async function runAgentWait(command) {
   const params = command.params;
   const until = params.until || "all";
-  if (!["all", "any"].includes(until)) fail(64, "usage", "agent wait --until must be 'all' or 'any'.");
+  if (!["all", "any"].includes(until)) fail(64, "usage", "agents wait --until must be 'all' or 'any'.");
   const timeoutSeconds = Number(params.timeout || 1800);
-  const own = ownCoordinationRecord(params, "agent wait");
+  const own = ownCoordinationRecord(params, "agents wait");
   const program = params.program || own.program;
   if (!program) fail(2, "noProgram", "This pane has no workers to wait for.");
   const wanted = command.tasks.length > 0 ? new Set(command.tasks) : undefined;
@@ -343,10 +343,10 @@ export function closerOf(own) {
 }
 
 // Closes worker panes the coordinator is finished with. Briefs and reports stay in the program
-// directory, so `agent status --all` still lists the tasks and `agent respawn` can bring one back.
+// directory, so `agents status --all` still lists the tasks and `agents respawn` can bring one back.
 export async function runAgentClose(command) {
   const params = command.params;
-  const own = ownCoordinationRecord(params, "agent close");
+  const own = ownCoordinationRecord(params, "agents close");
   const program = params.program || own.program;
   if (!program) fail(2, "noProgram", "This pane has no workers.");
   const records = coordinationPaneRecords().filter(record => record.program === program && isWorkerRecord(record));
@@ -369,7 +369,7 @@ export async function runAgentClose(command) {
     const files = taskPaths(program, record.task);
     const report = readJSON(files.reportJSON, { task: record.task, line: "Closed without a report.", outputs: [], history: [] });
     // A done thread its coordinator closes rests: it stays ready for review in Threads, and a
-    // message wakes it; only the user resolves it (closing its tab, or agent resolve). One closed
+    // message wakes it; only the user resolves it (closing its tab, or agents resolve). One closed
     // by anyone else is resolved; an unfinished one stays open, stopped, to reopen later.
     if (resolvesOnClose(report) && closer === "coordinator") {
       resting.push(record.task);

@@ -1,6 +1,6 @@
 # Steer inbox
 
-A coordinator in AgentsNext corrects a working agent with `agents-app-control agent send
+A coordinator in AgentsNext corrects a working agent with `agents send
 --mode steer`. Codex takes the message through its app-server (`turn/steer`). Claude Code and Pi
 have no API that another process can call, so they take it through a steer inbox, which our own
 hook (Claude Code) and extension (Pi) read at a safe point of the turn. Nothing is typed into the

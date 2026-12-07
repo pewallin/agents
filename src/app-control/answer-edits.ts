@@ -62,7 +62,7 @@ export function threadEditEvent(program, task, number, text) {
   const summary = `Worker ${task} edited its post ${number} to the user: "${preview}"`;
   return {
     summary,
-    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with agent quiet.`,
+    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with agents quiet.`,
     event: { kind: "thread", thread: task, from: `worker:${task}` },
   };
 }
@@ -93,12 +93,12 @@ function editText(command) {
 
 export async function runAgentEdit(command) {
   const params = command.params;
-  const record = ownCoordinationRecord(params, "agent edit");
+  const record = ownCoordinationRecord(params, "agents edit");
   const dir = ownRecordDir(record);
   if (!dir) fail(2, "notThread", "Only a project's coordinator or one of its threads edits its posts.");
   const program = record.role === "coordinator" ? dir : record.program;
   const text = String(editText(command) || "").replace(/\r\n?/g, "\n").trim();
-  if (!text) fail(64, "usage", "agent edit needs the post's new text: agent edit \"<new text>\" [--match \"<words from the post>\" | --turn <n>], or --file <file>.");
+  if (!text) fail(64, "usage", "agents edit needs the post's new text: agent edit \"<new text>\" [--match \"<words from the post>\" | --turn <n>], or --file <file>.");
   if (Buffer.byteLength(text) > EDIT_TEXT_LIMIT) fail(64, "usage", `The new text is over ${EDIT_TEXT_LIMIT / 1024} KB.`);
   const answers = agentAnswers(dir);
   const done = editAnswer({ program, dir, record, answers, text, match: params.match, turn: params.turn });

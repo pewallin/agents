@@ -74,7 +74,7 @@ describe("a wake line", () => {
     expect(wakeSummary("cart", "ended")).toBe("Worker cart's agent ended in its turn");
     const line = wakeLine("/p", "cart", "stopped", "Half way", undefined, { ended: true });
     expect(line).toMatch(/ended in the middle of it/);
-    expect(line).toMatch(/agent send --to cart/);
+    expect(line).toMatch(/agents'? send --to cart/);
     expect(line).not.toMatch(/stopped without a report/);
   });
 

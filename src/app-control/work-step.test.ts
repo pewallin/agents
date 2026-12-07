@@ -24,6 +24,8 @@ describe("work steps", () => {
     expect(steps.next(call("b", "execute", { rawInput: { command: ["/bin/zsh", "-lc", "agents-app-control agent report x --done"] } }))).toBe("Reporting to the coordinator");
     expect(agentsCommandKind(cli)).toBe("agents:post");
     expect(agentsCommandKind("agents-app-control agent send t hi")).toBe("agents:send");
+    expect(agentsCommandKind("'/Users/p/.agents/agents-app/bin/agents' post \"Klart\" --json")).toBe("agents:post");
+    expect(agentsCommandKind("agents send hi --to t")).toBe("agents:send");
     expect(agentsCommandKind("ls -la")).toBeUndefined();
   });
 

@@ -1,5 +1,5 @@
 // @ts-nocheck
-// agent send and agent delivery.
+// agents send and agents delivery.
 
 import { appControlCommandText } from "./self.js";
 import fs from "node:fs";
@@ -26,7 +26,7 @@ import { appendThreadMessage } from "./conversation.js";
 import { appendEntry, recordDir } from "./record.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 
-// The app runs `agent send --from user` with a token of its own (AGENTS_USER_ACT) and confirms it
+// The app runs `agents send --from user` with a token of its own (AGENTS_USER_ACT) and confirms it
 // over its control socket; anything else that claims to be the user is refused.
 export async function requireUserAct() {
   // On a remote host the app forwards a socket of its own over the command's ssh
@@ -95,24 +95,24 @@ export async function runAgentSend(command) {
   const params = command.params;
   let raw = command.text;
   if (params.file) {
-    if (raw) fail(64, "usage", "agent send takes the text or --file, not both.");
+    if (raw) fail(64, "usage", "agents send takes the text or --file, not both.");
     raw = readFileOr(path.resolve(params.file), undefined);
     if (raw === undefined) fail(2, "fileUnavailable", `Could not read ${params.file}.`);
   }
-  if (!params.to) fail(64, "usage", "agent send requires --to parent, --to <task> or --to <pane>.");
+  if (!params.to) fail(64, "usage", "agents send requires --to parent, --to <task> or --to <pane>.");
   // The user's own words, from the app (a thread's reply field): only the app can vouch for them.
   const fromUser = params.from === "user";
-  if (params.from !== undefined && !fromUser) fail(64, "usage", "agent send --from takes user, and only from Agents Next.");
+  if (params.from !== undefined && !fromUser) fail(64, "usage", "agents send --from takes user, and only from Agents Next.");
   if (fromUser) await requireUserAct();
-  if (fromUser && (!params.program || params.to === "parent")) fail(64, "usage", "agent send --from user needs --program and a task, pane or agent uuid in --to.");
+  if (fromUser && (!params.program || params.to === "parent")) fail(64, "usage", "agents send --from user needs --program and a task, pane or agent uuid in --to.");
   const own = fromUser
     ? { fromUser: true, role: "user", program: path.resolve(params.program), paneID: "the app" }
-    : ownCoordinationRecord(params, "agent send");
+    : ownCoordinationRecord(params, "agents send");
   // --forward: the user's own messages from the project chat, word for word from the coordinator's
   // record by id (forward.ts): the thread's page shows them as theirs, the agent reads them as
   // theirs with what the coordinator adds, and the page keeps the whole of what it got (Peter,
   // 2026-12-06: Claude's model, agent-agnostic, fully traceable).
-  if (params.forward !== undefined && fromUser) fail(64, "usage", "agent send --forward is a coordinator's; the user's own message needs none.");
+  if (params.forward !== undefined && fromUser) fail(64, "usage", "agents send --forward is a coordinator's; the user's own message needs none.");
   const forwarded = params.forward === undefined ? [] : [].concat(params.forward).map((id) => forwardedMessage(own.program, String(id)));
   if (forwarded.length) raw = forwardText(forwarded, raw);
   const records = coordinationPaneRecords();
@@ -125,7 +125,7 @@ export async function runAgentSend(command) {
     // its coordinator's pane was gone and kept what it had to say in its report).
     const { isCoordinatorAddress } = await import("./home.js");
     if ((!target || target.dead) && !fromUser && own.parent && own.program && !params["dry-run"] && isCoordinatorAddress(own.program, own.parent)) {
-      if (!String(raw || "").trim()) fail(64, "usage", "agent send requires text or --file.");
+      if (!String(raw || "").trim()) fail(64, "usage", "agents send requires text or --file.");
       const id = params.id || newMessageID();
       const { line } = messageLine(own.program, own, { program: own.program }, raw, []);
       if (params["no-wake"]) enqueueRider(own.program, own.parent, line, `Note from ${senderName(own)}`, id, { from: senderFrom(own), thread: own.task });
@@ -142,7 +142,7 @@ export async function runAgentSend(command) {
         },
       };
     }
-    if (!target) fail(2, "paneUnavailable", own.parent ? "Your coordinator's pane is gone; nothing was sent. Report with agent report instead: it reaches whoever takes over." : "This pane has no coordinator (no @agents_parent); nothing was sent. Send to a task, pane or agent uuid instead.");
+    if (!target) fail(2, "paneUnavailable", own.parent ? "Your coordinator's pane is gone; nothing was sent. Report with agents report instead: it reaches whoever takes over." : "This pane has no coordinator (no @agents_parent); nothing was sent. Send to a task, pane or agent uuid instead.");
   } else if (isPaneRefText(params.to)) {
     target = records.find(record => record.paneID === paneIDFromRef(params.to));
     if (!target) fail(2, "paneUnavailable", `Could not find pane '${params.to}' in local tmux.`);
@@ -241,7 +241,7 @@ export async function runAgentSend(command) {
     if (params.supersedes) {
       const old = readMessageRecord(program, params.supersedes);
       if (!old) fail(2, "messageUnavailable", `No message has id ${params.supersedes}; nothing was sent.`);
-      if (old.id === id) fail(64, "usage", "agent send --supersedes names an earlier message, not this one.");
+      if (old.id === id) fail(64, "usage", "agents send --supersedes names an earlier message, not this one.");
       if (old.from !== own.uuid || old.target !== targetUUID) {
         fail(2, "supersedeMismatch", `Message ${old.id} is not one of yours to ${target.task || target.paneID}; --supersedes takes your own earlier message to the same agent. Nothing was sent.`, { messageId: old.id });
       }
@@ -257,7 +257,7 @@ export async function runAgentSend(command) {
     if (String(raw || "").trim()) {
       ({ line, file } = messageLine(program, own, target, raw, leads));
     } else if (!line) {
-      fail(64, "usage", "agent send requires text or --file.");
+      fail(64, "usage", "agents send requires text or --file.");
     }
     const base = existing || { id, program, target: targetUUID, task: target.task, pane: localPaneRef(target.paneID), from: own.uuid, createdAt: new Date().toISOString() };
     const threading = {
@@ -271,7 +271,7 @@ export async function runAgentSend(command) {
     // 2026-12-04: what the coordinator told a worker, for debugging). Once per message: a retry of
     // the same --id is in already.
     if (!fromUser && !existing && target.task && String(raw || "").trim() && fs.existsSync(path.join(recordDir(program, target.task), "runs.jsonl"))) {
-      appendEntry(recordDir(program, target.task), { kind: "message", from: own.role === "coordinator" ? "coordinator" : "agent", who: senderName(own), text: String(raw).trim(), via: "agent send", ...(forwarded.length ? { forwarded } : {}) });
+      appendEntry(recordDir(program, target.task), { kind: "message", from: own.role === "coordinator" ? "coordinator" : "agent", who: senderName(own), text: String(raw).trim(), via: "agents send", ...(forwarded.length ? { forwarded } : {}) });
     }
     // What the result says of the threading.
     const threaded = result => ({
@@ -293,7 +293,7 @@ export async function runAgentSend(command) {
       }
     };
 
-    // A blocking `agent ask` that still waits takes the answer itself: the worker goes on in the
+    // A blocking `agents ask` that still waits takes the answer itself: the worker goes on in the
     // same turn, and nothing is typed into its prompt.
     if (question?.blocking && claimWaitingAsk(program, question.id)) {
       const handed = writeMessageRecord(program, { ...record, mode: "ask" }, "answered", `handed to the waiting agent ask in pane ${target.paneID}`, { reason: undefined });
@@ -315,7 +315,7 @@ export async function runAgentSend(command) {
         if (!hostedSteer) {
           const why = "its agent did not take it";
           const done = writeMessageRecord(program, steering, "notSent", why, { reason: why });
-          const next = target.task ? ` An agent that works takes one at once, so it may be hung: ${appControlCommandText()} agent respawn ${target.task} --replace --why "<why>" starts it again on its brief and report.` : "";
+          const next = target.task ? ` An agent that works takes one at once, so it may be hung: ${appControlCommandText()} respawn ${target.task} --replace --why "<why>" starts it again on its brief and report.` : "";
           fail(3, "steerUnavailable", `Not steered: ${why}.${next}`, { messageId: id, sent: false, task: target.task, delivery: deliveryView(done) });
         }
         // The host steers the agent's turn where it can; else the line is the agent's next prompt.
@@ -338,7 +338,7 @@ export async function runAgentSend(command) {
       if (!outcome.ok) {
         const reason = outcome.reason;
         const done = writeMessageRecord(program, steering, "notSent", reason, { reason });
-        const fallback = `${appControlCommandText()} agent send --to ${shellQuote(params.to)} --id ${id} --mode queue --json`;
+        const fallback = `${appControlCommandText()} send --to ${shellQuote(params.to)} --id ${id} --mode queue --json`;
         fail(3, "steerUnavailable", `Not steered, and not queued: ${reason}. To deliver it at the agent's next prompt instead, run: ${fallback}`, {
           messageId: id, sent: false, why: outcome.code, task: target.task, fallback, delivery: deliveryView(done),
         });
@@ -360,7 +360,7 @@ export async function runAgentSend(command) {
             file,
             delivered: outcome.state !== "offered",
             next: outcome.state === "offered"
-              ? `${outcome.harness === "claude" ? "Claude Code takes it after its next tool call" : "The agent takes it at its next safe point"}. If its turn ends first, it is withdrawn and you are told; check with agent delivery ${id}.`
+              ? `${outcome.harness === "claude" ? "Claude Code takes it after its next tool call" : "The agent takes it at its next safe point"}. If its turn ends first, it is withdrawn and you are told; check with agents delivery ${id}.`
               : undefined,
           }),
         };
@@ -399,7 +399,7 @@ export async function runAgentSend(command) {
     answered("prompt");
     ensureSupervisor(program);
     // Queued, not delivered: the supervisor types it in once the agent waits at its prompt.
-    // `agent delivery <id>` and `agent status` show where it stands and why it waits.
+    // `agents delivery <id>` and `agents status` show where it stands and why it waits.
     const front = paneRunsAgent(target);
     const status = agentStatuses([target.paneID]).get(target.paneID)?.status;
     const busy = status === "working" || status === "compacting";
@@ -443,7 +443,7 @@ export function taskTarget(records, program, name) {
     .map(task => ({ task, distance: editDistance(wanted, task.toLowerCase()) }))
     .sort((a, b) => a.distance - b.distance)[0];
   const suggestion = closest && closest.distance <= Math.max(2, Math.floor(closest.task.length / 3)) ? closest.task : undefined;
-  const known = names.length ? ` Live workers: ${names.join(", ")}.` : " There are no live workers; agent status --all lists the tasks, and agent reopen <task> brings one back.";
+  const known = names.length ? ` Live workers: ${names.join(", ")}.` : " There are no live workers; agents status --all lists the tasks, and agents reopen <task> brings one back.";
   fail(2, "taskUnavailable", `No live worker has task '${name}'; nothing was sent.${suggestion ? ` Did you mean '${suggestion}'?` : ""}${known}`, suggestion ? { suggestion } : undefined);
 }
 
@@ -501,7 +501,7 @@ export function supervisorLogTo(program, message) {
   }
 }
 
-// Where a message stands, by the id `agent send` gave it.
+// Where a message stands, by the id `agents send` gave it.
 export async function runAgentDelivery(command) {
   const hint = command.params.pane || process.env.AGENTS_APP_TMUX_PANE_ID || process.env.TMUX_PANE;
   const own = hint ? coordinationPaneRecords().find(candidate => candidate.paneID === paneIDFromRef(hint)) : undefined;

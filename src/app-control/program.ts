@@ -158,7 +158,7 @@ export function setProgramName(program, name) {
 }
 
 // The language the user writes in (program.json `language`): the coordinator sets it the first time
-// the user writes (`agents program language <name>`), and every envelope's reminder, brief and
+// the user writes (`agents language <name>`), and every envelope's reminder, brief and
 // spawn of the project names it.
 export function programLanguage(program) {
   const language = program ? programMeta(program)?.language : undefined;
@@ -359,10 +359,10 @@ export function uniqueTaskName(seed, records, program, explicit) {
       fail(64, "usage", "--task must be 1-48 letters, digits, '.', '_' or '-'.");
     }
     if (records.some(record => record.task === explicit && record.program === program)) {
-      fail(2, "taskExists", `Task '${explicit}' already has a worker. Use another name, or 'agent respawn ${explicit} --replace'.`);
+      fail(2, "taskExists", `Task '${explicit}' already has a worker. Use another name, or 'agents respawn ${explicit} --replace'.`);
     }
     if (fs.existsSync(taskPaths(program, explicit).dir)) {
-      fail(2, "taskExists", `Task '${explicit}' already exists in ${program}. Use another name, or 'agent respawn ${explicit}'.`);
+      fail(2, "taskExists", `Task '${explicit}' already exists in ${program}. Use another name, or 'agents respawn ${explicit}'.`);
     }
     return explicit;
   }

@@ -35,11 +35,11 @@ describe("a post's files", () => {
 
   it("takes the send tool's forward as one --forward each", () => {
     expect(mcpArguments("send", { text: "Gäller fältet.", to: "fix", forward: ["m-1", "last"] }).argv)
-      .toEqual(["agent", "send", "Gäller fältet.", "--to", "fix", "--forward", "m-1", "--forward", "last"]);
+      .toEqual(["send", "Gäller fältet.", "--to", "fix", "--forward", "m-1", "--forward", "last"]);
   });
 
   it("takes the MCP tool's attach as one --attach each", () => {
     expect(mcpArguments("post", { text: "Planen", attach: ["/w/plan.md", "/w/risks.md"] }).argv)
-      .toEqual(["agent", "post", "Planen", "--attach", "/w/plan.md", "--attach", "/w/risks.md"]);
+      .toEqual(["post", "Planen", "--attach", "/w/plan.md", "--attach", "/w/risks.md"]);
   });
 });

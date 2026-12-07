@@ -124,9 +124,9 @@ export function getAppRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.AGENTS_APP_RUNTIME_DIR || join(getProductHome(env), "app", "runtime");
 }
 
-/** The command every agent of the app instance runs agents-app-control by. */
-export function getSharedAppControlPath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(getProductHome(env), "bin", "agents-app-control");
+/** The launcher every agent of the app instance runs the CLI by (ensureSharedCLI writes it). */
+export function getSharedCLIPath(env: NodeJS.ProcessEnv = process.env): string {
+  return join(getProductHome(env), "bin", "agents");
 }
 
 /** Where projects keep their records, briefs and memory (~/.agents/projects), or a private

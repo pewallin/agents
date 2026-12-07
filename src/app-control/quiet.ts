@@ -1,5 +1,5 @@
 // @ts-nocheck
-// agent quiet (`agents quiet`, the MCP tool quiet): the coordinator ends the turn it is in without a
+// agents quiet (`agents quiet`, the MCP tool quiet): the coordinator ends the turn it is in without a
 // word to the user. Every turn of a coordinator ends with its answer or this. A quiet turn is
 // never shown on its page and never notifies, whatever its last message says, and the wake that
 // began it is not shown either.
@@ -13,7 +13,7 @@ import { fail } from "./output.js";
 import { ownCoordinationRecord, recordedCoordinatorProgram } from "./program.js";
 
 export async function runAgentQuiet(command) {
-  const record = ownCoordinationRecord(command.params, "agent quiet");
+  const record = ownCoordinationRecord(command.params, "agents quiet");
   if (record.role !== "coordinator") {
     fail(2, "notCoordinator", "Only a coordinator ends a turn quiet. A thread ends its turn with its answer to the user.");
   }

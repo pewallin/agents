@@ -65,14 +65,14 @@ describe("a turn notifies only when the coordinator marks it (R7)", () => {
       { kind: "turn", id: "t-1", at: "2026-11-27T10:00:10.000Z", startedAt: "2026-11-27T10:00:00.000Z", how: { start: "continue" }, wokeBy: "Worker a stopped", steps: ["Read report"] },
       { kind: "turn", id: "t-2", at: "2026-11-27T10:01:10.000Z", startedAt: "2026-11-27T10:01:00.000Z", how: { start: "continue" }, wokeBy: "Worker a is done", reply: "a är klar." },
       { kind: "message", id: "m-1", at: "2026-11-27T10:02:00.000Z", from: "user", text: "Och b?" },
-      { kind: "turn", id: "t-3", at: "2026-11-27T10:02:10.000Z", startedAt: "2026-11-27T10:02:00.000Z", how: { start: "continue" }, steps: ["agent status"] },
+      { kind: "turn", id: "t-3", at: "2026-11-27T10:02:10.000Z", startedAt: "2026-11-27T10:02:00.000Z", how: { start: "continue" }, steps: ["agents status"] },
     ];
     const updates = threadUpdates(entries);
     expect(updates.some((update) => JSON.stringify(update).includes("Worker a stopped"))).toBe(false);
     expect(updates.some((update) => JSON.stringify(update).includes("Read report"))).toBe(false);
     expect(updates.some((update) => JSON.stringify(update).includes("Worker a is done"))).toBe(true);
     // A turn the user's message began stays, answer or not.
-    expect(updates.some((update) => JSON.stringify(update).includes("agent status"))).toBe(true);
+    expect(updates.some((update) => JSON.stringify(update).includes("agents status"))).toBe(true);
   });
 });
 
@@ -118,11 +118,11 @@ describe("a quiet turn leaves no trace (threads rework, step 1)", () => {
 describe("the project keeps the user's language", () => {
   it("is named in every envelope's reminder, the coordinator's and a worker's", () => {
     expect(programLanguage(program)).toBeUndefined();
-    expect(coordinatorReminder(program)).toMatch(/agent language <name>/);
+    expect(coordinatorReminder(program)).toMatch(/agents'? language <name>/);
     setProgramLanguage(program, "Swedish");
     expect(programLanguage(program)).toBe("Swedish");
     expect(coordinatorReminder(program)).toContain("Write to the user in Swedish.");
-    expect(coordinatorReminder(program)).toContain("agent quiet");
+    expect(coordinatorReminder(program)).toContain("agents quiet");
     expect(workerReminder({ task: "a", program })).toContain("Write to the user in Swedish.");
   });
 });
@@ -170,7 +170,7 @@ describe("quiet threads wake their coordinator (P8)", () => {
     const lines = queued("c-1");
     expect(lines).toHaveLength(1);
     expect(lines[0].event).toMatchObject({ kind: "wake", thread: "quiet" });
-    expect(lines[0].text).toContain("agent resolve quiet");
+    expect(lines[0].text).toContain("agents resolve quiet");
     expect(lines[0].text).toContain("leave it open");
     expect(lines[0].text).toContain("Bygg tjänsteskelett");
     // Told once for this quiet spell, whatever the supervisor does next.
@@ -183,7 +183,7 @@ describe("quiet threads wake their coordinator (P8)", () => {
     const line = quietThreadLine(program, "quiet", "Bygg tjänsteskelett", 3, "Halfway there");
     expect(line).toMatch(/^Thread quiet \("Bygg tjänsteskelett"\) has had no activity for 3 days\. Its last report: "Halfway there"\./);
     expect(line).toContain("end your turn with ");
-    expect(line).toContain("agent quiet");
+    expect(line).toContain("agents quiet");
   });
 });
 

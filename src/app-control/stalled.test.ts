@@ -27,7 +27,7 @@ describe("a working worker's signs of life", () => {
   });
 
   it("says in minutes what its coordinator is told, with what it did last", () => {
-    expect(stalledLine("build-it", 12, "Run build_index.sh")).toMatch(/no sign of life for 12 minutes.*Run build_index\.sh.*--mode steer.*agent respawn build-it --replace/);
+    expect(stalledLine("build-it", 12, "Run build_index.sh")).toMatch(/no sign of life for 12 minutes.*Run build_index\.sh.*--mode steer.*agents'? respawn build-it --replace/);
   });
 
   describe("in agent status", () => {

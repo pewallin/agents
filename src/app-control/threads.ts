@@ -6,7 +6,7 @@ import { appendEntry, failure as recordFailure, openCard, readRecord, plainLine,
 // after a restart, and a closed tab takes the pane away while the work goes on. Each thread keeps
 // every agent session that worked on it in sessions.jsonl, one line per session, and a program
 // keeps its coordinators' sessions in coordinators.jsonl. Lines are only appended, so the
-// supervisor, `agent report`, `agent promote` and the repair pass write without a lock. Of a
+// supervisor, `agents report`, `agent promote` and the repair pass write without a lock. Of a
 // thread only `title` and `resolved` are stored (task.json); its state is derived.
 
 import fs from "node:fs";
@@ -156,7 +156,7 @@ export function markUnresolved(program, task, who = "user") {
 
 // The worker's own done that its report ends on (lastWorkerReport), unless the thread was reopened
 // after it: work after done is a visible reopen (`state: "reopened"` in the report's history, by
-// the coordinator's message, the user's prompt in the pane, or `agent reopen`).
+// the coordinator's message, the user's prompt in the pane, or `agents reopen`).
 export function reopenedAfterDone(report) {
   const history = report?.history || [];
   const done = history.map((entry, index) => ({ entry, index })).filter(({ entry }) => !entry.by && entry.state === "done").at(-1);
@@ -306,7 +306,7 @@ export function titleWarning(title) {
     : {};
 }
 
-// A new thread is named when it starts (agent spawn, agent adopt): without --title the command
+// A new thread is named when it starts (agents spawn, agent adopt): without --title the command
 // stops, with a title made from the brief as the example to give.
 export function requireTitle(params, brief, commandName) {
   if (params.title !== undefined) return;
@@ -633,7 +633,7 @@ const REPAIR_MARKER = ".threads-repaired";
 const EPOCH_FILE = ".threads-since";
 
 // When this code first touched a program. Tasks from before it are the ones the first repair pass
-// resolves; a task made since is resolved only by its own close or `agent resolve`.
+// resolves; a task made since is resolved only by its own close or `agents resolve`.
 export function threadsEpoch(program) {
   const file = path.join(program, EPOCH_FILE);
   try {

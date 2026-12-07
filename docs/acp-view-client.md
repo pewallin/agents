@@ -94,7 +94,7 @@ reload, every view of the pane shows the same, a queued message can be edited (c
 removed (×) above the field, and one view sends it when the turn ends (`/take` answers once).
 With no view open, the host prompts it itself.
 
-`agents-app-control agent send --mode steer` to a pane whose host holds the session goes the same
+`agents send --mode steer` to a pane whose host holds the session goes the same
 way (`agents acp-prompt --steer`): steered over ACP, offered in the inbox, or the agent's next
 prompt.
 
@@ -200,7 +200,7 @@ Who watches, and how cheaply:
   the user put it.
 
 **A spawn types nothing into a shell that is not at its prompt** (src/shell-prompt.ts, used by
-`agents app-control agent spawn`'s wait in src/app-control/placement.ts). The readiness probe used
+`agents spawn`'s wait in src/app-control/placement.ts). The readiness probe used
 to be typed at once and again every 3 s, and a question in a startup file took it as its answer.
 Now the probe is typed only once the shell's line editor waits for a command: zle, readline and
 libedit put the tty in raw mode without echo then (`stty -a` on the pane's tty: `-icanon -echo`),
@@ -355,7 +355,7 @@ from 0:
   except the turns the replay has after the log's last prompt (the pane's TUI had the session in
   between). A load that fails leaves no log.
 - **The chain.** The pane's tmux option `@agents_session_log` keeps the session its host last
-  logged; the next session's start line names it as `previous`. `agent respawn <task> --why "<why>"`
+  logged; the next session's start line names it as `previous`. `agents respawn <task> --why "<why>"`
   sets `@agents_session_how` on the new pane, which the new session's start line and first turn
   carry. A worker's sessions are also in its `tasks/<task>/sessions.jsonl`, as before.
 
@@ -389,7 +389,7 @@ worker) needs no agent process to be shown:
   counted from the last thing it did or was asked, and when the app asks (`POST /api/rest`: Agents
   Next asks every host of its panes as it quits). Never while a prompt runs, a permission waits, a
   message waits in the queue, or while a view of it says it has the focus (`_agents/focus
-  {focused}`, from the page's focus and visibility). A question for the user (`agent ask --user`)
+  {focused}`, from the page's focus and visibility). A question for the user (`agents ask --user`)
   is the CLI's, not the process's: a pane whose question waits may rest. The warm spare stops too.
   The agent's hooks may report that it ended (Claude's SessionEnd); the host reports the pane's
   state and session again as they were, so the app keeps the pane as it was. `/api/state` says
@@ -421,7 +421,7 @@ those logs hold (`showsAtLeast`); otherwise from the sessions. A Codex coordinat
 its TUI) is not covered.
 
 Since 2026-11-27 (Projects and Threads, step 6) a turn takes the coordinator's notify mark
-(`agent notify`, `<program>/.run/notify.json`) when the mark was made after the turn began:
+(`agents notify`, `<program>/.run/notify.json`) when the mark was made after the turn began:
 thread.jsonl's `turn` then has `notify: {why?, text}`, and the host's `onNotify` sets the pane's
 `@agents_notify` to `{turn, at, why?, text}` for the app (`paneNotify` in session-log-pane.ts). A
 turn that ends without an answer drops the mark and stays quiet. A wake whose turn ended with no
@@ -443,7 +443,7 @@ about a thread's turn ("stopped without a report", `isTurnLine`) is never drawn.
 A project's thread lives in one place, its agent's own pane (R1). There is no copy of it beside
 the coordinator any more: `/thread/<session>?mirror=1`, `/worker`, `GET /api/log`,
 `GET /api/log/events`, `GET`/`POST /api/asks`, the `agentsNextThreadReply` handler and Esc
-closing a tab (`close-tab`) are gone. `agent send --to <pane>` no longer reads a pane's page to
+closing a tab (`close-tab`) are gone. `agents send --to <pane>` no longer reads a pane's page to
 find a thread in it.
 
 The app loads a thread's own view with two more query items:
@@ -466,7 +466,7 @@ The app loads a thread's own view with two more query items:
   thread page again once it is answered. Before the conversation shows, the same card floats as
   the terminal's question did.
 
-A post its agent edited (`agent edit`, 2026-12-05) is an `edit` entry in the record that holds
+A post its agent edited (`agents edit`, 2026-12-05) is an `edit` entry in the record that holds
 the post: the project's page shows the new text in place with "edited" after its time. The ACP
 view shows what the agent said.
 
@@ -531,7 +531,7 @@ the message's picture, never as the path (a queued message to any pane carries i
 the same way).
 
 A coordinator woken for every message in its threads (2026-11-27): the user's message to a
-worker's thread (`agent send --from user`) and the worker's answer to the user (the turn the
+worker's thread (`agents send --from user`) and the worker's answer to the user (the turn the
 user's words began, `byUser` in its delivery record) each queue one `kind="thread"` line for its
 coordinator, with the first 200 characters in the line; lines that come while it works go in as
 one. Its page shows no row for a wake it ends without a reply. What the user writes to a
@@ -557,7 +557,7 @@ space until the pointer leaves them or the turn is over, and a choice answers to
 once it has moved since its card took its place (ask-hold.ts).
 
 A coordinator reopened (2026-11-27, Peter: "the coordinator thread must be persistent, closable
-and reopenable like a worker's"): `agent reopen --coordinator --program <dir> [--pane <ref>]`
+and reopenable like a worker's"): `agents reopen --coordinator --program <dir> [--pane <ref>]`
 resumes the program's latest coordinator session whose transcript is on disk in a new pane and
 gives it its role back (`agent promote --restore`): no start message, so no spent turn, no
 introduction and no files opened again. The app's Start on a program in Conversations does this

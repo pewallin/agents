@@ -43,8 +43,8 @@ function commandOf(update: Update): string {
 
 /** An agents CLI command's kind ("agents:post"), or none for another command. */
 export function agentsCommandKind(command: string): string | undefined {
-  if (!/agents-app-control|(^|[\s/;&|])agents(\s|$)/.test(command)) return undefined;
-  // `agent post …` (also through a variable, `$B agent post`), or `send …` right after the CLI.
+  if (!/agents-app-control|(^|[\s/;&|"'])agents["']?(\s|$)/.test(command)) return undefined;
+  // `agents post …` (also through a variable, `$B post`), or `send …` right after the CLI.
   const verb = /(?:^|\s)agent\s+([a-z-]+)/.exec(command)?.[1]
     ?? /(?:agents-app-control|agents)["']?\s+([a-z-]+)/.exec(command)?.[1];
   const kind = verb ? AGENT_VERBS[verb] : undefined;

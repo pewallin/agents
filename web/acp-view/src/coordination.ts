@@ -3,7 +3,7 @@
 // a conversation, recognised so the view shows them as what they are rather than as your words:
 //   <agents-event kind … from … words …><summary> · read <file></agents-event>   a wake-up or message (agents-app-control)
 //   ROLE: worker. You were started by a coordinator for task "<task>". Read your brief at <file>…
-//   <cli> agent spawn|send|report|close …                     the agent's own coordination commands
+//   <cli> spawn|send|report|close …                     the agent's own coordination commands
 import { create } from "zustand";
 import { definePageEntry, PAGE_ENTRIES } from "./bridge";
 
@@ -238,10 +238,13 @@ export function shellWords(command: string): string[] {
   return words;
 }
 
-/** An agent's own coordination command (agents-app-control agent …), and what its output says. */
+/** An agent's own coordination command (`agents spawn …`, also by the launcher's path; in a
+ *  transcript from before, `agents-app-control agent …`), and what its output says. */
 export function parseAgentCommand(command: string, output = ""): AgentEvent | null {
   const words = shellWords(command);
-  const at = words.findIndex((word, index) => word === "agent" && /agents-app-control$|^agents$|^app-control$/.test((words[index - 1] ?? "").split("/").pop() ?? ""));
+  const base = (word: string | undefined) => (word ?? "").split("/").pop() ?? "";
+  const earlier = words.findIndex((word, index) => word === "agent" && /agents-app-control$|^agents$|^app(-control)?$/.test(base(words[index - 1])));
+  const at = earlier >= 0 ? earlier : words.findIndex((word) => base(word) === "agents");
   if (at < 0) return null;
   const sub = words[at + 1];
   const rest = words.slice(at + 2);

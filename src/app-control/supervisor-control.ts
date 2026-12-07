@@ -44,7 +44,7 @@ export function runningSupervisor(program) {
   const pid = Number(readFileOr(path.join(program, ".run", "supervisor.pid"), "").trim());
   if (!pid || pid === process.pid) return undefined;
   const identity = processIdentity(pid);
-  if (!identity || !identity.command.includes("agent supervise") || !identity.command.includes(program)) return undefined;
+  if (!identity || !identity.command.includes(" supervise --program") || !identity.command.includes(program)) return undefined;
   const beat = readJSON(supervisorBeatFile(program), {});
   return beat.pid === pid ? { pid, version: beat.version, beatAt: beat.beatAt || 0 } : { pid };
 }
@@ -71,7 +71,7 @@ export function ensureSupervisor(program) {
   const [command, ...commandArgs] = appControlArgv();
   const child = spawn(
     command,
-    [...commandArgs, "agent", "supervise", "--program", program],
+    [...commandArgs, "supervise", "--program", program],
     // The program's supervisor, not the agent whose command started it.
     { detached: true, stdio: ["ignore", log, log], env: supervisorEnvironment() }
   );
@@ -181,11 +181,11 @@ export function reportStateFromParams(params) {
   const chosen = ["done", "blocked"].filter(flag => params[flag]);
   if (params.ask) {
     if (!["coordinator", "user"].includes(params.ask)) {
-      fail(64, "usage", "agent report --ask must be 'coordinator' or 'user'.");
+      fail(64, "usage", "agents report --ask must be 'coordinator' or 'user'.");
     }
     chosen.push(params.ask === "coordinator" ? "ask-coordinator" : "ask-user");
   }
-  if (chosen.length > 1) fail(64, "usage", "agent report takes one of --done, --blocked or --ask.");
+  if (chosen.length > 1) fail(64, "usage", "agents report takes one of --done, --blocked or --ask.");
   return chosen[0] || "progress";
 }
 

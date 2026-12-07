@@ -141,7 +141,7 @@ export async function lastInputAt(program, record) {
 
 export async function runSupervisor(command) {
   const program = command.params.program;
-  if (!program) fail(64, "usage", "agent supervise requires --program.");
+  if (!program) fail(64, "usage", "agents supervise requires --program.");
   const runDir = path.join(program, ".run");
   fs.mkdirSync(runDir, { recursive: true });
   const pidFile = path.join(runDir, "supervisor.pid");
@@ -295,7 +295,7 @@ export async function runSupervisor(command) {
         // running on (a turn that went on after its report, an agent restarted with its pane).
         if (answered.length === 0 && settled && SETTLED_REPORTS.has(record.reportState) && tracked.inputAt > reportedAt) {
           // Work after done is a reopen, said once: the coordinator's message records its own
-          // (agent send); the user's prompt in the pane, or another line, is recorded here.
+          // (agents send); the user's prompt in the pane, or another line, is recorded here.
           if (own?.state !== "done") {
             setWorkerReportState(program, record, "progress", "Working again.");
           } else if (reopenedAfterDone(report)) {
@@ -380,7 +380,7 @@ export async function runSupervisor(command) {
         }
         tracked.waitsOnChoice = waitsOnChoice;
       }
-      // A worker that never began: `agent spawn` saw its process start, but it sits on something
+      // A worker that never began: `agents spawn` saw its process start, but it sits on something
       // the screen rules do not know (a login, a trust or hooks question, a view whose agent never
       // took the brief) and would otherwise stay "started" with nobody told. Only a thread that
       // never reported: a reopened one may rightly wait at its prompt.
@@ -476,7 +476,7 @@ export async function runSupervisor(command) {
       const report = readJSON(files.reportJSON, { task: tracked.task, line: "Closed without a report.", outputs: [], history: [] });
       const own = lastWorkerReport(report);
       const done = own?.state === "done" ? own : undefined;
-      // `agent close` marks what it closes in the report first.
+      // `agents close` marks what it closes in the report first.
       const closedOnPurpose = ["done", "closed"].includes(report.state);
       // Closed after done, with no input since: the task was finished.
       const inputAt = Math.max(tracked.inputAt || 0, deliveredAt(program, tracked.uuid));
@@ -494,7 +494,7 @@ export async function runSupervisor(command) {
       }
       // The user closed the tab of a done thread: they looked at the work, nothing is left. An
       // unfinished one stays open, stopped. (Panes gone with their tmux server never get here.)
-      // A pane its coordinator closed after done rests instead (agent close).
+      // A pane its coordinator closed after done rests instead (agents close).
       const closedByCoordinator = tracked.uuid && readJSON(files.meta, {}).closedPane === tracked.uuid;
       if (resolvesOnClose(report) && !unfinished && !closedByCoordinator) markResolved(program, tracked.task, undefined, { kind: "done", who: "user" });
     }

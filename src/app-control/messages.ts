@@ -126,8 +126,8 @@ export function threadEvent(program, task, by, text) {
     // What the user writes in a thread is for that thread: the coordinator is told so that it
     // knows, and acts only when asked or when it changes the project's plan.
     text: by === "user"
-      ? `${summary}. It is for that thread; you are told so that you know. ${whole}. Act only when they ask you or it changes the project's plan; otherwise end your turn with ${shellQuote(sharedCLIPath())} agent quiet.`
-      : `${summary}. ${whole}. If it changes nothing for you, end your turn with ${shellQuote(sharedCLIPath())} agent quiet.`,
+      ? `${summary}. It is for that thread; you are told so that you know. ${whole}. Act only when they ask you or it changes the project's plan; otherwise end your turn with ${shellQuote(sharedCLIPath())} quiet.`
+      : `${summary}. ${whole}. If it changes nothing for you, end your turn with ${shellQuote(sharedCLIPath())} quiet.`,
     event: { kind: "thread", thread: task, from: by === "user" ? "agents" : `worker:${task}` },
   };
 }
@@ -139,7 +139,7 @@ export function enqueueWorkerWrote(program, coordinatorUUID, task, text) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const summary = `Worker ${task} wrote to the user while still working: "${preview}"`;
   const whole = `Its whole turn: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
-  const body = `${summary}. It is not a post: its page shows it only while the worker works. If it needs the user (an answer, a decision, something they must do), tell them in your own words with agent post; otherwise end your turn with ${shellQuote(sharedCLIPath())} agent quiet. ${whole}.`;
+  const body = `${summary}. It is not a post: its page shows it only while the worker works. If it needs the user (an answer, a decision, something they must do), tell them in your own words with agents post; otherwise end your turn with ${shellQuote(sharedCLIPath())} quiet. ${whole}.`;
   return enqueueMessage(program, coordinatorUUID, body, summary, undefined, { event: { kind: "thread", thread: task, from: `worker:${task}` } });
 }
 
@@ -223,7 +223,7 @@ export const WAKE_DETAIL_LIMIT = 200;
 export function coordinatorReminder(program) {
   const protocol = protocolFile();
   const memory = memoryReminder(program);
-  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, a short paragraph per thing with blank lines between and your question last, name the thread whose page has the details instead of retelling them, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} agent quiet\` and no text, never both, and never a line saying that you stay quiet. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
+  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, a short paragraph per thing with blank lines between and your question last, name the thread whose page has the details instead of retelling them, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} quiet\` and no text, never both, and never a line saying that you stay quiet. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
 }
 
 // The project's language as every reminder says it; while the project has none, how to set it.
@@ -231,7 +231,7 @@ export function languageReminder(program) {
   const language = programLanguage(program);
   return language
     ? `Write to the user in ${language}.`
-    : `Write to the user in the language they write to you in, and set it once with \`${shellQuote(sharedCLIPath())} agent language <name>\`.`;
+    : `Write to the user in the language they write to you in, and set it once with \`${shellQuote(sharedCLIPath())} language <name>\`.`;
 }
 
 // A coordinator's MEMORY.md is read whole by every coordinator that takes over: it stays short.
@@ -256,7 +256,7 @@ export function memoryReminder(program) {
 // on, also after an earlier done, since the coordinator does not read the worker's pane.
 export function workerReminder(record) {
   const language = programLanguage(record.program);
-  return `(Reminder: you are worker ${record.task}.${language ? ` Write to the user in ${language}.` : ""} Your coordinator does not read your pane: when you have finished what this asks, report with ${shellQuote(sharedCLIPath())} agent report "<one-line status>" --done (or --blocked; a question for the user is agent ask --user), or the agents MCP report tool, also after an earlier done.)`;
+  return `(Reminder: you are worker ${record.task}.${language ? ` Write to the user in ${language}.` : ""} Your coordinator does not read your pane: when you have finished what this asks, report with ${shellQuote(sharedCLIPath())} report "<one-line status>" --done (or --blocked; a question for the user is agents ask --user), or the agents MCP report tool, also after an earlier done.)`;
 }
 
 export function deliveryReminder(record) {
@@ -284,10 +284,10 @@ export function wakeLine(program, task, event, detail, parentUUID, context = {})
   case "blocked":
     return `Worker ${task} is blocked: ${oneLine(detail, WAKE_DETAIL_LIMIT)} Report: ${files.report}`;
   case "ask-coordinator":
-    return `Worker ${task} asks you: ${detail} Answer with: ${parentUUID ? shellQuote(sharedCLIPath()) : appControlCommandText()} agent send "<answer>" --to ${task}${context.questionId ? ` --reply-to ${context.questionId}` : ""}`;
+    return `Worker ${task} asks you: ${detail} Answer with: ${parentUUID ? shellQuote(sharedCLIPath()) : appControlCommandText()} send "<answer>" --to ${task}${context.questionId ? ` --reply-to ${context.questionId}` : ""}`;
   case "stopped":
     if (context.ended) {
-      return `Worker ${task} did not finish its turn: its agent's process ended in the middle of it. What it was running may go on or have ended, but nobody hears of it any more. Its session is kept: a message to it (${shellQuote(sharedCLIPath())} agent send --to ${task}) starts it again where it was; ask what it has and has not done. Tell the user in one sentence. Brief and report: ${files.dir}/`;
+      return `Worker ${task} did not finish its turn: its agent's process ended in the middle of it. What it was running may go on or have ended, but nobody hears of it any more. Its session is kept: a message to it (${shellQuote(sharedCLIPath())} send --to ${task}) starts it again where it was; ask what it has and has not done. Tell the user in one sentence. Brief and report: ${files.dir}/`;
     }
     if (done) {
       return `Worker ${task} worked on new input after its done report and stopped without reporting on it. ${done}${detail ? `Its last reply began: "${oneLine(detail, 400)}" ` : "It left no reply text. "}Brief and report: ${files.dir}/`;
@@ -330,7 +330,7 @@ export function notBegunLine(task, paneID, minutes, status, screen) {
   // The pane's id is for commands, never for the user: the line names the thread only.
   void paneID;
   const shows = screen ? ` Its screen ends with: "${screen}"` : " Its screen shows nothing.";
-  return `Worker ${task} has not begun its work: ${minutes} minutes after it was started it has not reported, nothing shows it at work, and its screen has not changed (${state}).${shows} Tell the user what stops it, naming the thread by its task name; they can answer it in the thread's terminal, and your queued lines reach the worker once it is at its prompt. If it cannot start, \`agent respawn ${task} --replace\` starts it again.`;
+  return `Worker ${task} has not begun its work: ${minutes} minutes after it was started it has not reported, nothing shows it at work, and its screen has not changed (${state}).${shows} Tell the user what stops it, naming the thread by its task name; they can answer it in the thread's terminal, and your queued lines reach the worker once it is at its prompt. If it cannot start, \`agents respawn ${task} --replace\` starts it again.`;
 }
 
 export function waitsLine(task, paneID, choice, { home = false } = {}) {

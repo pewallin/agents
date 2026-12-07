@@ -3,15 +3,16 @@
 
 import { recordFailure } from "./feedback.js";
 
+// `agents app help`: driving the app.
 export function usage() {
   return [
-    "Usage: agents app <command> ... --json   (also agents-app-control; every command prints one JSON line)",
+    "Usage: agents app <command> ... --json   (every command prints one JSON line)",
     "",
     "What is open and what you can do:",
     "  agents app ls --json                         every session, workspace and pane; `you` is your own pane",
-    "  agents app help [<topic>|<control-id>]       ls, open, review, workspace, controls, surface, panel, settings, window, agent",
-    "  agents app controls list --json              every control the app has, with what it does",
-    "  agents app controls invoke <control-id> [--pane <ref>] [--<argument> <value>]... --json",
+    "  agents app help [<topic>|<noun> <verb>]      ls, open, review, workspace, surface, panel, setting, window, commands",
+    "  agents app help commands                     every command the app has, with what it does",
+    "  agents app <noun> <verb> [--pane <ref>] [--<argument> <value>]... --json   runs one (agents app pane close --pane %5)",
     "",
     "Common commands (act on your own pane unless --pane names another; new panes come back as result.newPane):",
     "  agents app open <file.md|file.html|url> [--direction right|down] --json",
@@ -23,46 +24,55 @@ export function usage() {
     "  agents app surface send-text <text> --pane <ref> [--submit] --json",
     "  agents app surface send-key <key> --pane <ref> --json",
     "  agents app surface read-text --pane <ref> [--lines 80] --json",
-    "  agents app settings get [<key>] --json",
-    "  agents app settings set <key> <value> --json",
+    "  agents app help settings                     every setting with its key, type, allowed values and current value",
+    "  agents app setting <key> [--value <value>] --json",
     "  agents app panel show palette|switcher|open [--query <text>] [--activate] --json",
     "  agents app panel hide --json",
-    "  agents app window snapshot [--path window.png] [--window panel|settings] --json",
-    "  agents app window resize --width 1400 --height 900 --json",
+    "  agents app snapshot [--path window.png] [--window panel|settings] --json",
+    "  agents app resize --width 1400 --height 900 --json",
     "  agents app identify --json / capabilities --json / context --json (context: the user's focused pane)",
     "",
-    "Agents (workers and coordinators):",
-    "  agents app agent spawn <prompt> [--task <name>] --title <the user's words> [--parent <pane-ref>|--no-parent] [--placement auto|split|tab] [--axis horizontal|vertical] [--pane <pane-ref>] [--into <pane-ref>] [--cwd <dir>] [--profile <id>] [--model <model>] [--language <name>] [--launch-command <cmd>] [--program <dir>] [--startup-wait <seconds>] [--approved] [--dry-run] --json",
-    "  agents app agent respawn <task> [--why <why>] [--title <title>] [--replace|--into <pane-ref>] [--profile <id>] [--model <model>] [--launch-command <cmd>] [--startup-wait <seconds>] --json",
-    "  agents app project new --name <name> [--folder <dir>] [--goal <goal>] [--agent <command>] --json   (a project for the user: its coordinator starts on the goal in the agents' home, the goal marked as your words)",
-    "  agents app agent protocol --json",
-    "  agents app agent remind <text> --in 20m|--at 14:30 --json",
-    "  agents app agent watch --cmd <shell command> | --poll <shell command> [--every 60] [--until success|change] [--timeout 24h] [<label>] --json",
-    "  agents app agent watch --list | --cancel <id> --json",
-    "  agents app agent report <one-line status> [--done|--blocked] [--output <url|file>]... [--details-file <file>] --json   (no flag: progress, wakes nobody)",
-    "  agents app agent ask <question> [--to parent] [--timeout 50] --json   (asks your coordinator and waits for its answer)",
-    "  agents app agent ask --user <question> --json   (a question for the user; end your turn, it closes when they answer in your pane)",
-    "  agents app agent status [--all] --json",
-    "  agents app agent wait [<task>...] [--until all|any] [--timeout 1800] --json",
-    "  agents app agent send <text> | --file <file> --to parent|<task>|<pane-ref>|<agent uuid> [--mode queue|steer] [--id <message-id>] [--reply-to <message-id>] [--supersedes <message-id>] [--forward <user-message-id>|last]... --json   (always wakes the agent; --forward carries the user's own messages from the project chat, word for word, and the text is what you add)",
-    "  agents app agent delivery <message-id> [--cancel | --deliver-now] --json   (--deliver-now types a held message in now, unless the user is writing there)",
-    "  agents app agent close <task>... | --done --json   (a done thread you close stays ready for review; an unfinished one stays open, stopped)",
-    "  agents app agent resolve <task>... [--dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, an unfinished one only dropped or replaced; closes its pane if it has one)",
-    "  agents app agent notify <line> [--why waiting|done|failed] --json   (coordinator: this turn notifies the user with the line; every other turn is quiet)",
-    "  agents app agent quiet --json   (coordinator, also `agents quiet`: this turn ends without a word to the user; it never shows or notifies)",
-    "  agents app agent language <name> --json   (coordinator, also `agents program language <name>`: the language the user writes in, kept by the project)",
-    "  agents app agent steps <step>... [--done <n>] | --clear --json   (your thread's list of steps, whole each time, when you have no todo list of your own)",
-  "  agents app agent edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier posts to the user in place; also agents thread edit)",
-    "  agents app agent remove <task>... [--program <dir>] | --program <dir> --json   (deletes threads without a pane, or without tasks a whole program nobody leads; agents' own sessions stay)",
-    "  agents app agent reopen <task> [<why>] [--title <title>] [--program <dir>] [--pane <pane-ref>] [--dry-run] --json   (a done thread says it was reopened and why; its subagent starts in the agents' home when someone writes to it)",
-    "  agents app agent archive --program <dir> [--undo] --json   (the user's, from the app: stops a project's agents and puts it away; nothing of it is removed)",
-    "  agents app agent name <name> [--program <dir>] --json   (renames the project, when the user asks for it: its name is theirs)",
-    "  agents app agent title <task> <title> [--program <dir>] --json   (names a thread in the user's words: verb first, 3-6 words)",
-    "  agents app agent pane <%N> [--program <dir>] --json   (which thread a pane the user names is, or that it is none)",
-    "  agents app feedback <what happened> --command <command or tool> [--suggestion <text>] --json   (also agents feedback; only while Agents Next's development setting collects feedback on its tools)",
-    "  agents app mcp [--as <task|coordinator-<id>>]   (report, ask, send, status and delivery as MCP tools over stdio)",
-    "  agents app mcp --install-wrapper --json   (writes the stable launcher ~/.agents/agents-app/bin/agents-app-control)",
-    "  (agent commands find the agent that runs them by its process tree; --as <task|coordinator-<id>> names it where they cannot)",
+    "An agent's own work and its threads (post, report, ask, send, spawn, ...) are `agents <verb>`: agents --help.",
+  ].join("\n");
+}
+
+// What an agent runs for its own work and its threads: `agents <verb>`, for `agents --help` and
+// `agents <verb> --help` (only that verb's lines).
+const AGENT_USAGE = [
+  "  agents post <text> [--status <short status>] [--notify waiting|done|failed] [--attach <file>]... | --file <file> --json   (what the user reads, on your page)",
+  "  agents report <one-line status> [--done|--blocked] [--output <url|file>]... [--details-file <file>] --json   (to your coordinator; no flag: progress, wakes nobody)",
+  "  agents ask <question> [--to parent] [--timeout 50] --json   (asks your coordinator and waits for its answer)",
+  "  agents ask --user <question> --json   (a question for the user; end your turn, it closes when they answer in your pane)",
+  "  agents send <text> | --file <file> --to parent|<task>|<pane-ref>|<agent uuid> [--mode queue|steer] [--id <message-id>] [--reply-to <message-id>] [--supersedes <message-id>] [--forward <user-message-id>|last]... --json   (always wakes the agent; --forward carries the user's own messages from the project chat, word for word)",
+  "  agents steps <step>... [--done <n>] | --clear --json   (your thread's list of steps, whole each time, when you have no todo list of your own)",
+  "  agents edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier posts to the user in place)",
+  "  agents quiet --json   (coordinator: this turn ends without a word to the user; it never shows or notifies)",
+  "  agents notify <line> [--why waiting|done|failed] --json   (coordinator: this turn notifies the user with the line)",
+  "  agents resolve <task>... [--dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, an unfinished one only dropped or replaced)",
+  "  agents status [--all] --json",
+  "  agents wait [<task>...] [--until all|any] [--timeout 1800] --json",
+  "  agents spawn <prompt> [--task <name>] --title <the user's words> [--parent <pane-ref>|--no-parent] [--placement auto|split|tab] [--axis horizontal|vertical] [--pane <pane-ref>] [--into <pane-ref>] [--cwd <dir>] [--profile <id>] [--model <model>] [--language <name>] [--launch-command <cmd>] [--program <dir>] [--startup-wait <seconds>] [--approved] [--dry-run] --json",
+  "  agents respawn <task> [--why <why>] [--title <title>] [--replace|--into <pane-ref>] [--profile <id>] [--model <model>] [--launch-command <cmd>] [--startup-wait <seconds>] --json",
+  "  agents remind <text> --in 20m|--at 14:30 --json",
+  "  agents watch --cmd <shell command> | --poll <shell command> [--every 60] [--until success|change] [--timeout 24h] [<label>] --json",
+  "  agents watch --list | --cancel <id> --json",
+  "  agents close <task>... | --done --json   (a done thread you close stays ready for review; an unfinished one stays open, stopped)",
+  "  agents reopen <task> [<why>] [--title <title>] [--program <dir>] [--pane <pane-ref>] [--dry-run] --json   (a done thread says it was reopened and why)",
+  "  agents title <task> <title> [--program <dir>] --json   (names a thread in the user's words: verb first, 3-6 words)",
+  "  agents name <name> [--program <dir>] --json   (renames the project, when the user asks for it: its name is theirs)",
+  "  agents language <name> --json   (coordinator: the language the user writes in, kept by the project)",
+  "  agents delivery <message-id> [--cancel | --deliver-now] --json   (--deliver-now types a held message in now, unless the user is writing there)",
+  "  agents pane <%N> [--program <dir>] --json   (which thread a pane the user names is, or that it is none)",
+  "  agents feedback <what happened> --command <command or tool> [--suggestion <text>] --json   (only while Agents Next's development setting collects feedback on its tools)",
+  "  agents mcp [--as <task|coordinator-<id>>]   (the agents MCP server: post, report, ask, send and more as tools over stdio)",
+];
+
+export function agentUsage(verb = "") {
+  const lines = verb ? AGENT_USAGE.filter(line => line.startsWith(`  agents ${verb} `)) : AGENT_USAGE;
+  return [
+    "Usage: agents <verb> ... --json   (an agent's own work and its threads; every command prints one JSON line)",
+    ...(lines.length ? lines : AGENT_USAGE),
+    "  (they find the agent that runs them by its process tree; --as <task|coordinator-<id>> names it where they cannot)",
   ].join("\n");
 }
 

@@ -1,5 +1,5 @@
 // @ts-nocheck
-// agent notify: in a project only the coordinator notifies the user, and only for a turn it marks
+// agents notify: in a project only the coordinator notifies the user, and only for a turn it marks
 // (R7). A turn it does not mark is quiet; a wake it answers with nothing never notifies.
 //
 // The mark waits in <program>/.run/notify.json until the turn ends. A coordinator's ACP view host
@@ -19,17 +19,17 @@ import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js
 
 export async function runAgentNotify(command) {
   const params = command.params;
-  const record = ownCoordinationRecord(params, "agent notify");
+  const record = ownCoordinationRecord(params, "agents notify");
   if (record.role !== "coordinator") {
     fail(2, "notCoordinator", "Only the coordinator notifies the user. A thread stays quiet: its coordinator hears of it and decides whether to tell them.");
   }
   const program = recordedCoordinatorProgram(record);
   if (!program) fail(2, "noProgram", "This coordinator has no project yet.");
   const text = oneLine(command.text, 300);
-  if (!text) fail(64, "usage", "agent notify needs the line the user reads, in their language: agent notify \"auth-fix is done and its PR is up\" --why done.");
+  if (!text) fail(64, "usage", "agents notify needs the line the user reads, in their language: agent notify \"auth-fix is done and its PR is up\" --why done.");
   const why = params.why === undefined ? undefined : String(params.why).toLowerCase();
   if (why !== undefined && !NOTIFY_REASONS.includes(why)) {
-    fail(64, "usage", `agent notify --why is ${NOTIFY_REASONS.join(", ")}.`);
+    fail(64, "usage", `agents notify --why is ${NOTIFY_REASONS.join(", ")}.`);
   }
   const mark = markTurnNotify(program, { text, ...(why ? { why } : {}) });
   // The supervisor sets the mark for a coordinator that has no view host to take it.

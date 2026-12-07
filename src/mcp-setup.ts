@@ -1,5 +1,5 @@
 /**
- * The `agents` MCP server of Agents Next (`agents-app-control mcp`) in each harness's own config:
+ * The `agents` MCP server of Agents Next (`agents mcp`) in each harness's own config:
  * `agents setup --mcp` registers it, `agents uninstall --mcp` takes it out again, and
  * `agents doctor --mcp` reports it. The app runs these for its `agents-mcp` component, which the
  * user agrees to apart from the hooks.
@@ -17,7 +17,7 @@
  *   - Pi: `mcpServers.agents` in ~/.pi/agent/mcp.json, its tools declared to the model directly
  *
  * Only what we can recognise is ours: an entry named `agents` whose command is our
- * agents-app-control with the argument `mcp`, or Codex's table under our marker. A server of that
+ * launcher (~/.agents/<app>/bin/agents) with the argument `mcp`, or Codex's table under our marker. A server of that
  * name that is not ours is left alone and reported as kept. What carries no marker (Claude's
  * allow rule, a file or an object we created) is recorded in the manifest, and uninstall takes
  * back only that. A file that cannot be parsed is skipped and reported, never rewritten, and a
@@ -27,7 +27,8 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, accessS
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
 import { execFileSync } from "child_process";
-import { getAgentsHome, getSharedAppControlPath } from "./paths.js";
+import { getAgentsHome, getSharedCLIPath } from "./paths.js";
+import { ensureSharedCLI } from "./app-control/self.js";
 import { appendElement, insertMember, removeElement, removeMember } from "./json-text.js";
 import type { SetupResult } from "./setup.js";
 
@@ -38,14 +39,14 @@ const MCP_TIMEOUT_SECONDS = 660;
 export const CODEX_MCP_MARKER = "# added by agents setup";
 const CLAUDE_ALLOW_RULE = "mcp__agents";
 
-/** The app's stable launcher for agents-app-control: the same path across app updates, so the
+/** The app instance's stable launcher of the CLI (ensureSharedCLI): the same path across app updates, so the
  *  harnesses' config never changes and never asks for a new review. */
 export function mcpCommandPath(): string {
-  return process.env.AGENTS_MCP_COMMAND || getSharedAppControlPath();
+  return process.env.AGENTS_MCP_COMMAND || getSharedCLIPath();
 }
 
 function isOurCommand(command: unknown, args: unknown): boolean {
-  return typeof command === "string" && basename(command) === "agents-app-control"
+  return typeof command === "string" && basename(command) === "agents"
     && JSON.stringify(args ?? []) === JSON.stringify(MCP_ARGS);
 }
 
@@ -507,8 +508,10 @@ function commandReachable(command: string): boolean {
 /** Registers the server with every harness that is installed. `afterKiro` rewrites our Kiro
  *  agent, which allows the server's tools while the server is in Kiro's mcp.json. */
 export function setupMcp(afterKiro: () => void = () => {}): SetupResult[] {
+  // The launcher the harnesses run, written by this CLI for its app instance.
+  if (!process.env.AGENTS_MCP_COMMAND) ensureSharedCLI();
   if (!commandReachable(mcpCommandPath())) {
-    const detail = `${display(mcpCommandPath())} not found: Agents Next writes it; open the app with Agent Integration on`;
+    const detail = `${display(mcpCommandPath())} not found`;
     return ["claude", "codex", "kiro", "copilot", "opencode", "pi"].map((agent) => ({ agent, action: "skipped" as const, detail }));
   }
   const kiro = setupJsonEntry(kiroSpec());

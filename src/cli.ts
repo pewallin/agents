@@ -77,49 +77,64 @@ if (shouldRunCodexAppServerProxy(args, process.env)) {
   process.exit(await runCodexAppServerWebSocketProxy());
 }
 
-// agents-app-control: the app's control socket and the coordination of agents (src/app-control).
-// Every result is one JSON line on stdout, so nothing else of the CLI may run before it.
-if (firstArg === "app" || firstArg === "app-control") {
-  await (await import("./app-control/main.js")).runAppControl(args.slice(1));
+// Every result of these is one JSON line on stdout, so nothing else of the CLI may run before them.
+// `agents app ...`: drive Agents Next through its control socket (src/app-control).
+if (firstArg === "app") {
+  await (await import("./app-control/main.js")).runApp(args.slice(1));
   process.exit(0);
 }
-// An agent edits one of its own earlier posts to the user (`agents thread edit`, the same as
-// `agents app agent edit`; app-control/answer-edits.ts).
-if (firstArg === "thread" && args[1] === "edit") {
-  await (await import("./app-control/main.js")).runAppControl(["agent", "edit", ...args.slice(2)]);
+// An agent's own work and its threads: `agents post`, `agents report`, ... (src/app-control).
+// `agents report --agent <name>` is the hooks' state report (below), `agents watch` an agent's watch.
+const AGENT_VERBS = new Set([
+  "post", "report", "ask", "send", "steps", "edit", "quiet", "notify", "resolve", "status", "wait",
+  "spawn", "respawn", "remind", "watch", "close", "reopen", "title", "name", "language", "delivery",
+  "pane", "feedback", "mcp", "remove", "archive", "protocol", "supervise",
+]);
+if (AGENT_VERBS.has(firstArg) && !(firstArg === "report" && args.includes("--agent"))) {
+  await (await import("./app-control/main.js")).runAgentCommand(args);
   process.exit(0);
 }
-// A coordinator ends its turn without a word to the user (`agents quiet`), and sets the project's
-// language (`agents program language <name>`): app-control/quiet.ts, language.ts.
-// The user's message to a thread or the coordinator, through its record (threads rework, step 2).
-if (firstArg === "send" && args.includes("--from")) {
-  const { runRecordSend } = await import("./app-control/record-send.js");
+// The forms these replaced answer with the new one; nothing runs them any more.
+const movedForm = (form: string[], message: string) => {
+  const quote = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`);
+  const next = form.map(quote).join(" ");
+  process.stdout.write(`${JSON.stringify({ ok: false, error: { code: "moved", message: `${message} Run: ${next}`, try: next } })}\n`);
+  process.exit(64);
+};
+if (firstArg === "app-control") {
+  const rest = args.slice(1).filter((word) => word !== "--json");
+  movedForm(rest[0] === "agent" ? ["agents", ...rest.slice(1)] : ["agents", "app", ...rest], "agents-app-control is now `agents` (an agent's own work) and `agents app` (the app).");
+}
+if (firstArg === "thread" && args[1] === "edit") movedForm(["agents", "edit", ...args.slice(2)], "`agents thread edit` is now `agents edit`.");
+if (firstArg === "program" && args[1] === "language") movedForm(["agents", "language", ...args.slice(2)], "`agents program language` is now `agents language`.");
+// What the app runs for the user on a project's records (threads rework): the user's message to a
+// thread or the coordinator, resolving a thread, its settings, stopping or switching its agent, and
+// the stream of its records the app follows, locally or over SSH (src/app-control/record-send.ts,
+// record-watch.ts). Only the app can vouch for the user (AppUserAct).
+if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "watch"].includes(args[1])) {
+  const words = args.slice(2);
   const { outputResponse } = await import("./app-control/output.js");
-  outputResponse(await runRecordSend(args.slice(1)));
-  process.exit(0);
+  if (args[1] === "watch") {
+    const { runWatch, runWatchSession } = await import("./app-control/record-watch.js");
+    const value = (name: string) => { const at = words.indexOf(name); return at >= 0 ? words[at + 1] : undefined; };
+    const session = value("--session");
+    if (session) await runWatchSession(session, { once: words.includes("--once") });
+    else {
+      const program = value("--program");
+      if (!program) { console.error("agents project watch needs --program <dir> or --session <id>"); process.exit(64); }
+      await runWatch(program, { entries: words.includes("--entries"), once: words.includes("--once"), serve: words.includes("--serve") });
+    }
+    process.exit(0);
+  }
+  const records = await import("./app-control/record-send.js");
+  const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop, switch: records.runProjectSwitch }[args[1] as "send"];
+  outputResponse(await run(words));
 }
-if (firstArg === "resolve" && args.includes("--program")) {
-  const { runRecordResolve } = await import("./app-control/record-send.js");
+// A subagent's window in the agents' home, for the app (src/app-control/home.ts, record-send.ts).
+if (firstArg === "subagent-window") {
   const { outputResponse } = await import("./app-control/output.js");
-  outputResponse(await runRecordResolve(args.slice(1)));
-  process.exit(0);
-}
-if (firstArg === "post") {
-  await (await import("./app-control/main.js")).runAppControl(["agent", "post", ...args.slice(1)]);
-  process.exit(0);
-}
-if (firstArg === "quiet") {
-  await (await import("./app-control/main.js")).runAppControl(["agent", "quiet", ...args.slice(1)]);
-  process.exit(0);
-}
-if (firstArg === "program" && args[1] === "language") {
-  await (await import("./app-control/main.js")).runAppControl(["agent", "language", ...args.slice(2)]);
-  process.exit(0);
-}
-// What was clumsy with these tools, while Agents Next's development setting collects it.
-if (firstArg === "feedback") {
-  await (await import("./app-control/main.js")).runAppControl(args);
-  process.exit(0);
+  if (args.includes("--wake")) outputResponse(await (await import("./app-control/record-send.js")).runOpenAgent(args.slice(1)));
+  outputResponse((await import("./app-control/home.js")).runSubagentWindow(args.slice(1)));
 }
 
 // An agent pane's ACP web view: the host (`acp-session`, which codex-session starts for Codex)
@@ -162,7 +177,7 @@ if (firstArg === "acp-prompt") {
   process.exit(await runAcpPrompt(args.slice(1), getRuntimeTempDir()));
 }
 // The agents with an ACP view and how each gets it (agent-registry.ts), for Agents Next and its
-// agents-app-control, which keep no table of their own.
+// the agents CLI's app commands, which keep no table of their own.
 if (firstArg === "acp-agents") {
   const { ACP_VIEW_AGENTS } = await import("./agent-registry.js");
   console.log(JSON.stringify({ agents: ACP_VIEW_AGENTS }));
@@ -572,6 +587,7 @@ program
   .description("Monitor AI agent panes across tmux sessions")
   .version(agentsVersion());
 
+
 program
   .command("list")
   .alias("ls")
@@ -601,7 +617,7 @@ program
   });
 
 program
-  .command("runtime")
+  .command("runtime", { hidden: true })
   .description("Show reconciled runtime status for existing panes")
   .option("--json", "Output as JSON")
   .option("--pane <id>", "tmux pane ID to query", (value, prev: string[] = []) => [...prev, value], [])
@@ -656,7 +672,7 @@ program
   });
 
 const doneCommand = program
-  .command("done")
+  .command("done", { hidden: true })
   .description("Manage persisted Done events and pinned agent sessions");
 
 doneCommand
@@ -726,7 +742,7 @@ doneCommand
   });
 
 program
-  .command("bundle")
+  .command("bundle", { hidden: true })
   .description("Create an app-installable bundle directory for managed installs")
   .argument("<outDir>", "Output directory (must be empty or not yet exist)")
   .option("--json", "Output bundle metadata as JSON")
@@ -776,64 +792,11 @@ projectCommand
   .option("--folder <dir>", "Its folder (defaults to the current directory)")
   .option("--goal <goal>", "What it should work on, as the agent's words")
   .option("--agent <command>", "The agent its coordinator runs (defaults to the caller's, else claude)")
+  .option("--json", "Output as JSON (it always is)")
   .action(async (opts) => {
     const { runProjectNew } = await import("./app-control/record-send.js");
     const args = ["--name", opts.name, ...(opts.folder ? ["--folder", opts.folder] : []), ...(opts.goal ? ["--goal", opts.goal] : []), ...(opts.agent ? ["--agent", opts.agent] : [])];
     console.log(JSON.stringify(await runProjectNew(args)));
-  });
-
-// The agent, model and effort a project's coordinator, its workers or one thread runs (Project
-// Agent Settings): the user's choice, from the app (src/app-control/record-send.ts).
-projectCommand
-  .command("set")
-  .description("Set the agent, model or effort of a project's coordinator, its workers or one thread (the user's act, from Agents Next)")
-  .requiredOption("--program <dir>", "The project folder")
-  .option("--thread <task>", "One thread instead of the coordinator")
-  .option("--workers", "The project's workers instead of the coordinator")
-  .option("--agent <command>", "The agent's command, as in its profile")
-  .option("--follow", "The workers or the thread follow again instead of a choice of their own")
-  .option("--model <id>", "A model, or default")
-  .option("--effort <level>", "An effort, or default")
-  .action(async (opts) => {
-    const { runProjectSet } = await import("./app-control/record-send.js");
-    const args = ["--program", opts.program, ...(opts.thread ? ["--thread", opts.thread] : []), ...(opts.workers ? ["--workers"] : []),
-      ...(opts.agent ? ["--agent", opts.agent] : []), ...(opts.follow ? ["--follow"] : []),
-      ...(opts.model !== undefined ? ["--model", opts.model] : []), ...(opts.effort !== undefined ? ["--effort", opts.effort] : [])];
-    console.log(JSON.stringify(await runProjectSet(args)));
-  });
-projectCommand
-  .command("stop")
-  .description("Stop the running turn of a project's coordinator or one thread (the user's act, from Agents Next)")
-  .requiredOption("--program <dir>", "The project folder")
-  .option("--thread <task>", "One thread instead of the coordinator")
-  .action(async (opts) => {
-    const { runProjectStop } = await import("./app-control/record-send.js");
-    console.log(JSON.stringify(await runProjectStop(["--program", opts.program, ...(opts.thread ? ["--thread", opts.thread] : [])])));
-  });
-projectCommand
-  .command("switch")
-  .description("End the coordinator's or a thread's running agent (after its turn) so the next message starts the one its settings name")
-  .requiredOption("--program <dir>", "The project folder")
-  .option("--thread <task>", "One thread instead of the coordinator")
-  .action(async (opts) => {
-    const { runProjectSwitch } = await import("./app-control/record-send.js");
-    console.log(JSON.stringify(await runProjectSwitch(["--program", opts.program, ...(opts.thread ? ["--thread", opts.thread] : [])])));
-  });
-
-// A project's records as they change (threads rework, step 2): the one channel the app subscribes
-// to per open project, locally or over SSH (src/app-control/record-watch.ts).
-program
-  .command("watch")
-  .description("Stream a project's thread records: states, new entries and step lists, one JSON line each")
-  .option("--program <dir>", "The project folder")
-  .option("--session <id>", "A subagent's transcript instead: its session's log as the ACP view's updates")
-  .option("--entries", "Begin with every entry so far, not only each record's state")
-  .option("--once", "Stop after the beginning")
-  .action(async (opts) => {
-    const { runWatch, runWatchSession } = await import("./app-control/record-watch.js");
-    if (opts.session) return runWatchSession(opts.session, { once: Boolean(opts.once) });
-    if (!opts.program) { console.error("agents watch needs --program <dir> or --session <id>"); process.exit(64); }
-    await runWatch(opts.program, { entries: Boolean(opts.entries), once: Boolean(opts.once) });
   });
 
 // What an ACP session showed, from the session log its pane's host wrote (src/session-log.ts):
@@ -979,7 +942,7 @@ program
   });
 
 program
-  .command("session-file")
+  .command("session-file", { hidden: true })
   .description("Print the transcript file an agent's harness keeps of a session")
   .requiredOption("--agent <name>", "Agent (claude, codex, pi, kiro)")
   .requiredOption("--session <id>", "The agent's session id")
@@ -1235,11 +1198,11 @@ sessionCommand
   });
 
 const resurrect = program
-  .command("resurrect")
+  .command("resurrect", { hidden: true })
   .description("tmux-resurrect integration helpers");
 
 program
-  .command("codex-session")
+  .command("codex-session", { hidden: true })
   .description("Run Codex through a pane-local app server")
   .requiredOption("--command <command>", "Configured Codex command")
   .action((opts) => {
@@ -1335,7 +1298,7 @@ program
   });
 
 program
-  .command("report")
+  .command("report", { hidden: true })
   .description("Report agent state (called by agent hooks)")
   .requiredOption("--agent <name>", "Agent name (claude, copilot, pi, opencode, codex, kiro, hermes)")
   .option("--state <state>", "State: working, idle, approval, question, exited (the agent left the pane)")
@@ -1650,6 +1613,12 @@ program
     }
   });
 
+// The commands handled before Commander (an agent's verbs, the app), under lists of their own.
+if (args.length === 0 || ["--help", "-h", "help"].includes(firstArg)) {
+  const { agentUsage, usage } = await import("./app-control/output.js");
+  const appLines = usage().split("\n").filter((line) => line.startsWith("  agents app ")).slice(0, 4);
+  program.addHelpText("after", `\nAn agent's own work and its threads:\n${agentUsage().split("\n").slice(1).join("\n")}\n\nThe app (agents app help for more):\n${appLines.join("\n")}\n`);
+}
 if (args.length === 0) {
   program.help();
 } else {

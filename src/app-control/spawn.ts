@@ -2,7 +2,7 @@
 import { inHome, startSubagent } from "./home.js";
 import { freshPrompt, recordAgent } from "./record-send.js";
 import { agentOf, approvalsOf, effectiveSettings, workersSettings, writeSettings } from "./agent-settings.js";
-// agent spawn.
+// agents spawn.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -28,18 +28,18 @@ export async function runAgentSpawn(command, currentSocketPath) {
   const requestedPlacement = (params.placement || "auto").toLowerCase();
   const axis = (params.axis || "horizontal").toLowerCase();
   if (!["auto", "split", "tab"].includes(requestedPlacement)) {
-    fail(64, "usage", "agent spawn --placement must be 'auto', 'split' or 'tab'.");
+    fail(64, "usage", "agents spawn --placement must be 'auto', 'split' or 'tab'.");
   }
   if (!["horizontal", "vertical"].includes(axis)) {
-    fail(64, "usage", "agent spawn --axis must be 'horizontal' or 'vertical'.");
+    fail(64, "usage", "agents spawn --axis must be 'horizontal' or 'vertical'.");
   }
 
-  const sourcePane = resolveLocalSourcePane(params, "agent spawn");
+  const sourcePane = resolveLocalSourcePane(params, "agents spawn");
   // --into finishes a spawn in a pane that already exists, typically one a failed spawn left behind.
-  const intoPane = params.into ? resolveLocalSourcePane({ pane: params.into }, "agent spawn --into") : undefined;
+  const intoPane = params.into ? resolveLocalSourcePane({ pane: params.into }, "agents spawn --into") : undefined;
   const parentPane = params["no-parent"]
     ? undefined
-    : (params.parent ? resolveLocalSourcePane({ pane: params.parent }, "agent spawn --parent") : sourcePane);
+    : (params.parent ? resolveLocalSourcePane({ pane: params.parent }, "agents spawn --parent") : sourcePane);
   const respawn = command.respawn;
   // Spawns from one parent take turns from here until the new pane is marked as its child, so
   // that workers started together still share one split instead of each opening another.
@@ -112,7 +112,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
   const model = explicitModel || (!profile && stateAgent === launchAgent ? state?.modelId || state?.model : undefined);
   const taskFiles = task ? taskPaths(program, task) : undefined;
   // The thread's title in the user's words; a respawn keeps the one it has unless given another.
-  if (task && !respawn) requireTitle(params, command.prompt, "agent spawn");
+  if (task && !respawn) requireTitle(params, command.prompt, "agents spawn");
   const title = task ? threadTitle(params.title) : undefined;
   const language = task ? coordinatorLanguage(params, parentRecord) : undefined;
   const prompt = task
@@ -120,7 +120,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
     : command.prompt;
   let launchPlan;
   try {
-    // A reopened thread resumes its latest session as it was (agent reopen): no new prompt.
+    // A reopened thread resumes its latest session as it was (agents reopen): no new prompt.
     launchPlan = respawn?.resume
       ? { argv: respawn.resume.argv, agent: respawn.resume.agent }
       : buildNewAgentArgv(launchCommand, prompt, { model, explicitModel });

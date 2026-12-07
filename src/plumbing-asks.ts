@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 
 export interface PlumbingPlaces {
-  /** The agents CLI the subagent was told to run (the shared agents-app-control). */
+  /** The agents CLI the subagent was told to run (the shared launcher, ~/.agents/<app>/bin/agents). */
   cli: string;
   /** The project's folder (~/.agents/projects/<name>). */
   program: string;
@@ -159,16 +159,16 @@ export function isPlumbingAsk(toolCall: AskedToolCall | undefined, places: Plumb
 }
 
 /** The folders of the skills a subagent is pointed at, which it may read without asking: the
- *  app's skills as the shared CLI pins them (AGENTS_APP_CONTROL_SKILL_DIR, the app bundle's, which
+ *  app's skills as the shared CLI pins them (AGENTS_APP_SKILL_DIR, the app bundle's, which
  *  a coordinator's start names), and where this host finds them itself, each also through its links
- *  (~/.agents/skills/agents-app-control links into the bundle). */
+ *  (~/.agents/skills/agents-app links into the bundle). */
 export function skillFolders(cli: string, found: string | undefined = undefined, env: NodeJS.ProcessEnv = process.env): string[] {
   let pinned: string | undefined;
   try {
-    const line = /^export AGENTS_APP_CONTROL_SKILL_DIR=(.+)$/m.exec(fs.readFileSync(cli, "utf8"))?.[1]?.trim();
+    const line = /^export AGENTS_APP_SKILL_DIR=(.+)$/m.exec(fs.readFileSync(cli, "utf8"))?.[1]?.trim();
     pinned = line ? line.replace(/^'(.*)'$/s, "$1").replace(/'\\''/g, "'") : undefined;
   } catch { pinned = undefined; }
-  const skills = [pinned, env.AGENTS_APP_CONTROL_SKILL_DIR, found].filter((folder): folder is string => Boolean(folder));
+  const skills = [pinned, env.AGENTS_APP_SKILL_DIR, found].filter((folder): folder is string => Boolean(folder));
   const folders = skills.flatMap((folder) => {
     let real: string | undefined;
     try { real = fs.realpathSync(folder); } catch { real = undefined; }

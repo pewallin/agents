@@ -57,7 +57,7 @@ export async function inheritCoordinatorBackground(coordinatorPaneID, workerPane
 }
 
 // The skill that describes the whole CLI, for coordinators and workers to look up: the
-// agents-app-control skill whose launcher ran this command.
+// agents-app skill whose launcher ran this command.
 export function skillFile() {
   const directory = appControlSkillDirectory();
   return directory ? path.join(directory, "SKILL.md") : undefined;
@@ -82,7 +82,7 @@ export function envelopeFile() {
 
 export function protocolText(file, program, cli) {
   const text = readFileOr(file, "")
-    .replace(/`agents-app-control /g, `\`${shellQuote(cli)} `)
+    .replace(/`agents /g, `\`${shellQuote(cli)} `)
     .replace(/<program>/g, program);
   const instructions = userInstructions();
   return instructions ? `${text.trimEnd()}\n\n## The user's instructions\n\n${instructions}\n` : text;
@@ -215,7 +215,7 @@ export function takeOver(old, record, program) {
   }
   if (old.live) {
     const oldCLI = ensureSharedCLI();
-    enqueueMessage(program, old.uuid, `The agent in pane ${record.paneID} takes over as coordinator of ${program}; your workers report to it from now on. Bring ${memory} up to date for it, under these headings: Next task; Decisions (with the approaches you rejected, and why); Files; Current state (what each worker does and why); Open questions and risks. Then tell it with: ${shellQuote(oldCLI)} agent send "MEMORY.md is written" --to ${record.uuid}`, `Pane ${record.paneID} takes over as coordinator`, undefined, { event: { kind: "start" } });
+    enqueueMessage(program, old.uuid, `The agent in pane ${record.paneID} takes over as coordinator of ${program}; your workers report to it from now on. Bring ${memory} up to date for it, under these headings: Next task; Decisions (with the approaches you rejected, and why); Files; Current state (what each worker does and why); Open questions and risks. Then tell it with: ${shellQuote(oldCLI)} send "MEMORY.md is written" --to ${record.uuid}`, `Pane ${record.paneID} takes over as coordinator`, undefined, { event: { kind: "start" } });
     notifyApp(old.sessionName);
   }
   return {

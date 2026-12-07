@@ -1,5 +1,5 @@
 // @ts-nocheck
-// agent ask, cancelling messages and typing queued lines.
+// agents ask, cancelling messages and typing queued lines.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -23,7 +23,7 @@ import { parseDuration } from "./watch.js";
 import { postText } from "./post.js";
 import { isCoordinatorAddress } from "./home.js";
 
-// Exit status of an `agent ask` whose answer did not come in time: not a failure, the answer comes
+// Exit status of an `agents ask` whose answer did not come in time: not a failure, the answer comes
 // in the prompt.
 export const ASK_TIMEOUT_STATUS = 4;
 export const ASK_DEFAULT_TIMEOUT_MS = 50000;
@@ -32,14 +32,14 @@ export const ASK_MAX_TIMEOUT_MS = 10 * 60 * 1000;
 export async function runAgentAsk(command) {
   const params = command.params;
   const line = oneLine(command.text);
-  if (!line) fail(64, "usage", "agent ask requires the question.");
+  if (!line) fail(64, "usage", "agents ask requires the question.");
   // The user reads the whole question on the thread's page; the report keeps its one line.
   if (params.user) return askUser(params, line, postText(command.text));
-  const timeoutMs = params.timeout === undefined ? ASK_DEFAULT_TIMEOUT_MS : parseDuration(params.timeout, "agent ask --timeout");
-  if (timeoutMs > ASK_MAX_TIMEOUT_MS) fail(64, "usage", "agent ask --timeout is at most 10m: wait longer by ending your turn; the answer comes in your prompt.");
-  const record = ownCoordinationRecord(params, "agent ask");
+  const timeoutMs = params.timeout === undefined ? ASK_DEFAULT_TIMEOUT_MS : parseDuration(params.timeout, "agents ask --timeout");
+  if (timeoutMs > ASK_MAX_TIMEOUT_MS) fail(64, "usage", "agents ask --timeout is at most 10m: wait longer by ending your turn; the answer comes in your prompt.");
+  const record = ownCoordinationRecord(params, "agents ask");
   if (!record.task || !record.program) {
-    fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agent spawn' ask their coordinator.`);
+    fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agents spawn' ask their coordinator.`);
   }
   const records = coordinationPaneRecords();
   // A thread in a project's agents' home asks its project's coordinator, whichever runs: the
@@ -114,13 +114,13 @@ export async function runAgentAsk(command) {
   };
 }
 
-// `agent ask --user`: a question for the person the worker works for. The app shows it on the
+// `agents ask --user`: a question for the person the worker works for. The app shows it on the
 // worker's row and in Needs you; the worker ends its turn, and the question closes with the user's
 // next prompt in its pane or view.
 export function askUser(params, line, text = line) {
-  const record = ownCoordinationRecord(params, "agent ask --user");
+  const record = ownCoordinationRecord(params, "agents ask --user");
   if (!record.task || !record.program) {
-    fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agent spawn' ask with agent ask --user; ask the user in your reply.`);
+    fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agents spawn' ask with agents ask --user; ask the user in your reply.`);
   }
   writeOwnReport(record, "ask-user", line);
   const id = recordUserQuestion(record.program, record, line, text);
@@ -197,7 +197,7 @@ export function cancelMessage(program, record, why) {
   return view(record.state);
 }
 
-// What `agent send` and `agent delivery` show of a record.
+// What `agents send` and `agents delivery` show of a record.
 export function deliveryView(record) {
   if (!record) return undefined;
   const view = { messageId: record.id, mode: record.mode, state: record.state, to: record.task || record.pane, updatedAt: record.updatedAt };

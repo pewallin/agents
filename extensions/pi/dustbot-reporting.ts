@@ -277,7 +277,7 @@ function shouldSettleIdleFromActivityBoundary({
   return !!lastAssistantStopReason && TERMINAL_ASSISTANT_STOP_REASONS.has(lastAssistantStopReason);
 }
 
-// Steered messages (docs/steer-inbox.md): a coordinator's `agents-app-control agent send --mode
+// Steered messages (docs/steer-inbox.md): a coordinator's `agents send --mode
 // steer` puts a message in this pane's steer inbox; while a prompt runs, this extension takes it
 // and hands it to Pi with sendUserMessage(..., { deliverAs: "steer" }), which delivers it after
 // the current tool calls and before the next model call, inside the same run. Taking is a rename

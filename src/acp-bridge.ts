@@ -15,7 +15,7 @@ export interface AppControlTarget {
   tokenPath: string;
 }
 
-/** Where the app's control socket is, as agents-app-control finds it. */
+/** Where the app's control socket is, as the agents CLI finds it. */
 export function appControlTarget(env: NodeJS.ProcessEnv = process.env): AppControlTarget {
   const runtime = getAppRuntimeDir(env);
   return {

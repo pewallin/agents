@@ -10,18 +10,18 @@ import { ensurePaneUUID, readJSON, writeFileAtomic } from "./program.js";
 import { setWorkerReportState } from "./report.js";
 import { processAlive } from "./supervisor-control.js";
 
-// Questions. A worker's question for its coordinator (`agent ask`) keeps a record under the id of
-// the line that asks it, so an answer is threaded to it: `agent send --reply-to <id>`, or by
+// Questions. A worker's question for its coordinator (`agents ask`) keeps a record under the id of
+// the line that asks it, so an answer is threaded to it: `agents send --reply-to <id>`, or by
 // itself when the worker has one open question for the sender. A question for the user (`agent
 // ask --user`) has `to: "user"`: it wakes nobody, and closes with the user's next prompt in the
 // worker's pane or view (the supervisor sees it), or a coordinator's answer. States:
 //   open      asked, not answered yet
-//   answered  an answer went to the worker: to its waiting `agent ask`, queued or steered, or the
+//   answered  an answer went to the worker: to its waiting `agents ask`, queued or steered, or the
 //             user prompted it (`answer.via` "user")
 //   closed    the worker reported done or its thread was resolved before an answer came; a
 //             question for the coordinator also closes with the worker's pane. One for the user
 //             outlasts the pane: reopening the thread shows it again.
-// A blocking `agent ask` leaves <id>.wait beside the record while it waits. The answering send
+// A blocking `agents ask` leaves <id>.wait beside the record while it waits. The answering send
 // claims it by renaming it, and the ask gives up by renaming it too, so only one of them wins: an
 // answer either reaches the waiting ask or goes the usual way, never both and never neither.
 export function questionsDirectory(program) {

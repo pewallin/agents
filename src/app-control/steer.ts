@@ -216,7 +216,7 @@ export function steerInboxDirectory(paneID) {
 }
 
 export const HARNESS_NAMES = { claude: "Claude Code", pi: "Pi" };
-// How long `agent send` waits for the agent to take a message before it answers `offered`.
+// How long `agents send` waits for the agent to take a message before it answers `offered`.
 export const OFFER_WAIT_MS = 3000;
 
 export async function steerThroughInbox(program, target, id, line) {
@@ -296,7 +296,7 @@ export function followOffers(program, records) {
     const atPrompt = !target || (AT_PROMPT_STATES.has(status) && settledFor);
     const { record: updated, done, tell } = settleOffer(program, record, atPrompt);
     if (tell && updated.from && targets.has(updated.from)) {
-      const fallback = `${appControlCommandText()} agent send --to ${shellQuote(updated.task || updated.target)} --id ${updated.id} --mode queue --json`;
+      const fallback = `${appControlCommandText()} send --to ${shellQuote(updated.task || updated.target)} --id ${updated.id} --mode queue --json`;
       enqueueMessage(program, updated.from, `Message ${updated.id} to ${updated.task || updated.pane} was not steered and reached nobody: ${updated.reason}. To deliver it at the agent's prompt instead, run: ${fallback}`, `Message ${updated.id} was not steered`, undefined, { event: { kind: "note" } });
       supervisorLog(`message ${updated.id} was not steered: ${updated.reason}`);
     }

@@ -1,5 +1,5 @@
 // @ts-nocheck
-// agent resolve, agent reopen and agent remove: a thread is finished, taken up again, or taken
+// agents resolve, agents reopen and agents remove: a thread is finished, taken up again, or taken
 // out of the list.
 
 import fs from "node:fs";
@@ -43,13 +43,13 @@ export function resolveOutcome(program, task, params, who) {
   const report = readJSON(taskPaths(program, task).reportJSON, undefined);
   if (params["replaced-by"] !== undefined) {
     const by = String(params["replaced-by"]);
-    if (by === task) fail(64, "usage", "agent resolve --replaced-by names another thread.");
+    if (by === task) fail(64, "usage", "agents resolve --replaced-by names another thread.");
     knownTask(program, by);
     return { kind: "replaced", by, who };
   }
   if (params.dropped !== undefined) return { kind: "dropped", why: params.dropped === true ? undefined : String(params.dropped), who };
   if (isFinished(report)) return { kind: "done", who };
-  fail(2, "outcomeRequired", `${task} is not done. Say how it ends: agent resolve ${task} --dropped "<why>", or --replaced-by <task>. Closing its pane (agent close) keeps it open instead.`, { task });
+  fail(2, "outcomeRequired", `${task} is not done. Say how it ends: agent resolve ${task} --dropped "<why>", or --replaced-by <task>. Closing its pane (agents close) keeps it open instead.`, { task });
 }
 
 // A sub-worker ends with the thread it was part of: done with a done one, dropped otherwise.
@@ -63,7 +63,7 @@ function subWorkerOutcome(outcome, task) {
 // card asking the user to close it).
 export async function runAgentResolve(command) {
   const params = command.params;
-  const { program, own } = commandProgram(params, "agent resolve");
+  const { program, own } = commandProgram(params, "agents resolve");
   for (const task of command.tasks) knownTask(program, task);
   const who = closerOf(own);
   const outcomes = new Map(command.tasks.map(task => [task, resolveOutcome(program, task, params, who)]));
@@ -122,7 +122,7 @@ function stopAgents(program) {
 export async function runAgentArchive(command) {
   const params = command.params;
   await requireUserAct();
-  if (!params.program || params.program === true) fail(64, "usage", "agent archive needs --program <dir>.");
+  if (!params.program || params.program === true) fail(64, "usage", "agents archive needs --program <dir>.");
   const program = path.resolve(String(params.program));
   const meta = programMeta(program);
   if (!meta) fail(2, "programUnavailable", `No program ${program}.`);
@@ -141,8 +141,8 @@ export async function runAgentArchive(command) {
 // pane that runs the command.
 export async function runAgentRemove(command) {
   const params = command.params;
-  if (command.tasks.length === 0 && !params.program) fail(64, "usage", "agent remove needs task names, or --program <dir> to remove a whole program.");
-  const { program } = commandProgram(params, "agent remove");
+  if (command.tasks.length === 0 && !params.program) fail(64, "usage", "agents remove needs task names, or --program <dir> to remove a whole program.");
+  const { program } = commandProgram(params, "agents remove");
   if (!fs.existsSync(program)) fail(2, "programUnavailable", `No program ${program}.`);
   for (const task of command.tasks) knownTask(program, task);
   let records = coordinationPaneRecords().filter(record => record.program === program);
@@ -185,29 +185,29 @@ export function setThreadTitle(program, task, title) {
 
 export async function runAgentTitle(command) {
   const params = command.params;
-  const { program } = commandProgram(params, "agent title");
+  const { program } = commandProgram(params, "agents title");
   knownTask(program, command.task);
   const title = threadTitle(command.title);
   const record = setThreadTitle(program, command.task, title);
   return { id: requestID("cli"), ok: true, result: { program, task: command.task, title, pane: record ? localPaneRef(record.paneID) : undefined, ...titleWarning(title) } };
 }
 
-// Which thread the pane the user names is (agent pane %27): the thread, or that it is none.
+// Which thread the pane the user names is (agents pane %27): the thread, or that it is none.
 export function runAgentPane(command) {
-  const { program } = commandProgram(command.params, "agent pane");
+  const { program } = commandProgram(command.params, "agents pane");
   return { id: requestID("cli"), ok: true, result: lookUpPane(program, command.pane) };
 }
 
 // A program's name in the user's words, 2-4 words from their goal ("Security triage").
 export function programNameOf(text) {
   const name = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
-  if (!name) fail(64, "usage", "agent name needs a name, e.g. agent name \"Security triage\".");
+  if (!name) fail(64, "usage", "agents name needs a name, e.g. agent name \"Security triage\".");
   return name;
 }
 
 export async function runAgentName(command) {
   const params = command.params;
-  const { program } = commandProgram(params, "agent name");
+  const { program } = commandProgram(params, "agents name");
   const name = programNameOf(command.name);
   setProgramName(program, name);
   for (const record of coordinationPaneRecords().filter(candidate => candidate.program === program)) notifyApp(record.sessionName);
@@ -232,7 +232,7 @@ const NEW_CONVERSATION_NOTICE = "The earlier conversation could not be resumed; 
 function reopenParent(program, params, records) {
   const lead = records.find(record => record.program === program && coordinatorLeads(record));
   if (lead) return lead;
-  const pane = resolveLocalSourcePane(params, "agent reopen");
+  const pane = resolveLocalSourcePane(params, "agents reopen");
   const own = records.find(record => localPaneRef(record.paneID) === pane);
   if (!own) fail(2, "paneUnavailable", `Could not find pane '${pane}' in local tmux.`);
   return own;
@@ -245,7 +245,7 @@ function reopenParent(program, params, records) {
 export async function runAgentReopen(command, currentSocketPath) {
   const params = command.params;
   if (params.coordinator) fail(64, "usage", "A project opens from the app's picker; its coordinator starts when someone writes to it.");
-  const { program, own } = commandProgram(params, "agent reopen");
+  const { program, own } = commandProgram(params, "agents reopen");
   const files = knownTask(program, command.task);
   // --title names the thread as it opens again.
   if (params.title !== undefined && !params["dry-run"]) setThreadTitle(program, command.task, threadTitle(params.title));

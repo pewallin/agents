@@ -54,7 +54,7 @@ export type RecordEntry = EntryBase & (
   | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean }
 );
 
-/** The user's own message from the project chat that a coordinator's message passes on (agent send
+/** The user's own message from the project chat that a coordinator's message passes on (agents send
  *  --forward): their words as they wrote them, copied from the coordinator's record by its id, so a
  *  thread's page shows them as theirs, with the whole message the agent got one click away. */
 export interface ForwardedMessage { id: string; at: string; text: string; name?: string; files?: string[] }
@@ -262,7 +262,7 @@ export function latestStatus(entries: RecordEntry[]): { text: string; at: string
 }
 
 /** A row's one line, where the thread stands now, as plain text: the open question while it waits
- *  on the user; a notice about its subagent; else the status its agent last gave (`agent post
+ *  on the user; a notice about its subagent; else the status its agent last gave (`agents post
  *  --status`, or a report); else the first sentence of its last post. Nothing for a thread that
  *  has said nothing yet: its title says what it is for, its brief is not a status. */
 export function rowLine(entries: RecordEntry[]): string | undefined {

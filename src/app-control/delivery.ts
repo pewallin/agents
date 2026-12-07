@@ -125,7 +125,7 @@ export function noteDelivery(program, uuid, paneID, update, now) {
   if (update.delivered) {
     next.deliveredAt = at;
     next.delivered += update.delivered;
-    // Only the user's own words went in (agent send --from user): a turn of the user's.
+    // Only the user's own words went in (agents send --from user): a turn of the user's.
     if (update.byUser) next.byUser = true;
     supervisorLog(`delivered ${update.delivered} message(s) to ${paneID}`);
   } else if (previous.byUser) {
@@ -159,8 +159,8 @@ export function deliveryState(program, uuid) {
   };
 }
 
-// Delivery records. Each message has an id and a record of where it stands, which `agent send`
-// returns and `agent delivery <id>` shows. The states say only what is known:
+// Delivery records. Each message has an id and a record of where it stands, which `agents send`
+// returns and `agents delivery <id>` shows. The states say only what is known:
 //   queued        waits in the queue for the agent's prompt
 //   typing        claimed and being typed into the prompt
 //   delivered     typed into the prompt and submitted with Enter (the harness took it as input)

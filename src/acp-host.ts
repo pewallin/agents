@@ -14,7 +14,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { getBuildInfo, getSelfArgv, getSharedAppControlPath, getStateDir } from "./paths.js";
+import { getBuildInfo, getSelfArgv, getSharedCLIPath, getStateDir } from "./paths.js";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HostedSession, type HostedView } from "./acp-hosted-session.js";
 import { AcpLaunchSettingsApplier, type AcpLaunchSettings } from "./acp-launch-settings.js";
@@ -70,7 +70,7 @@ export interface AcpHostOptions {
   /** Called when what the view's clients see changes: a permission waits (with what it asks
    *  for), a prompt runs, or neither. */
   onActivity?: (state: "needs-you" | "working" | "idle", waitingOn?: string) => void;
-  /** Where the app's control socket is; defaults to the one agents-app-control uses. */
+  /** Where the app's control socket is; defaults to the one the agents CLI uses. */
   appControl?: AppControlTarget;
   /** Keep one agent process started ahead of the next client. */
   warmSpare?: boolean;
@@ -434,10 +434,10 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // nothing to say never notifies. A turn it ended with `agents quiet` is hidden and never
     // notifies, whatever its last message says (Kiro narrates even when told to end empty).
     // Quiet hides only a turn a wake began: an answer to the user's own message always shows (a
-    // Kiro that answered the user and then ran `agent quiet` hid its answer, 2026-12-02).
+    // Kiro that answered the user and then ran `agents quiet` hid its answer, 2026-12-02).
     const quietMarked = takeTurnQuiet(program, turn.startedAt);
     const quiet = quietMarked && woke !== undefined && woke.from !== "user";
-    if (quietMarked && !quiet) log("the coordinator ended a turn the user's message began with agent quiet; its answer shows");
+    if (quietMarked && !quiet) log("the coordinator ended a turn the user's message began with agents quiet; its answer shows");
     const marked = takeTurnNotify(program, turn.startedAt);
     const notify = marked && turn.reply.trim() && !quiet ? marked : undefined;
     if (marked && !notify) log(`the coordinator marked a turn to notify that ended ${quiet ? "quiet" : "without an answer"}; it stays quiet`);
@@ -672,7 +672,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     trackedPrompt(`${envelopeOpening({ kind: "note", from: "agents" })}
 The user does not see what you write in a turn, only what you post. In the turn that just ended you wrote this to them and did not post it:
 ${quoted}
-Post it now in your own words with \`agent post\` (add \`--notify waiting\` when you wait on them, and say what you wait for), or ask with \`agent ask --user\`. The post stands on its own: when they are to decide, include what the decision rests on (the plan, the options and your pick) or link the file or PR that holds it; never point at "above" or your session, which they cannot see. Post nothing else; if it is said already, end this turn without a word.
+Post it now in your own words with \`agents post\` (add \`--notify waiting\` when you wait on them, and say what you wait for), or ask with \`agents ask --user\`. The post stands on its own: when they are to decide, include what the decision rests on (the plan, the options and your pick) or link the file or PR that holds it; never point at "above" or your session, which they cannot see. Post nothing else; if it is said already, end this turn without a word.
 ${ENVELOPE_CLOSE}`);
     log(`asked ${own.task} to post what it wrote to the user (${unposted.length} piece${unposted.length === 1 ? "" : "s"})`);
   };
@@ -749,7 +749,7 @@ ${ENVELOPE_CLOSE}`);
   /** Where a subagent's own plumbing lives: its CLI, its project, the skills it reads. */
   const plumbingPlaces = (dir: string) => {
     const program = dir.includes(`${sep}tasks${sep}`) ? resolve(dir, "..", "..") : dir;
-    const cli = getSharedAppControlPath();
+    const cli = getSharedCLIPath();
     return { cli, program, readable: skillFolders(cli, appControlSkillDirectory()) };
   };
   const permissionCard = (askId: string, params: Record<string, unknown>) => {
