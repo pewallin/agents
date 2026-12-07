@@ -16,7 +16,7 @@ import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
   type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed";
@@ -272,7 +272,8 @@ export async function runWatch(program: string, options: { entries?: boolean; on
     } catch { /* the pages draw their links as plain text */ }
   }
   const seen = new Map<string, Watched>();
-  const emit = () => { for (const line of watchStep(program, seen, options)) write(JSON.stringify(line)); };
+  // Well formed, so the app reads every line, also of a record written before its writers were.
+  const emit = () => { for (const line of watchStep(program, seen, options)) write(wellFormedJSON(line)); };
   emit();
   if (options.once) return;
   // The app holds the stream's stdin open while it reads it: when the app goes, stdin ends and so
@@ -360,7 +361,7 @@ export function watchSessionStep(sessionId: string, seen: SessionWatched, root?:
 export async function runWatchSession(sessionId: string, options: { once?: boolean; intervalMs?: number; write?: (line: string) => void; root?: string } = {}): Promise<void> {
   const write = options.write ?? ((line: string) => process.stdout.write(`${line}\n`));
   const seen: SessionWatched = { offset: 0, rest: "", times: [], started: false };
-  const emit = () => { for (const line of watchSessionStep(sessionId, seen, options.root)) write(JSON.stringify(line)); };
+  const emit = () => { for (const line of watchSessionStep(sessionId, seen, options.root)) write(wellFormedJSON(line)); };
   emit();
   if (options.once) return;
   if (!process.stdin.isTTY) {

@@ -147,7 +147,7 @@ export function appendEntry(dir: string, input: RecordEntryInput, now = new Date
   const at = input.at ?? now.toISOString();
   const entry = { ...input, id: newID(PREFIX[input.kind], now), at } as RecordEntry;
   if ("text" in entry && typeof entry.text === "string") (entry as { text: string }).text = entry.text.replace(/\r\n?/g, "\n").trim();
-  withRecordLock(dir, () => fs.appendFileSync(path.join(dir, CONVERSATION_FILE), `${JSON.stringify(entry)}\n`, { mode: 0o600 }));
+  withRecordLock(dir, () => fs.appendFileSync(path.join(dir, CONVERSATION_FILE), `${wellFormedJSON(entry)}\n`, { mode: 0o600 }));
   return entry;
 }
 
@@ -286,8 +286,20 @@ export function failure(entries: RecordEntry[]): { outcome: TurnOutcome; why?: s
 
 // ---------------------------------------------------------------- runs
 
+/** Text with each lone surrogate (half of an emoji a slice cut through, such as a pane's last
+ *  words under a prompt with one) as U+FFFD: Foundation's JSON reader refuses a line that holds
+ *  one, and the app dropped a record's whole list of runs with it (its pages said None running). */
+export function wellFormed(text: string): string {
+  return text.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
+}
+
+/** JSON whose strings are all well formed (wellFormed). */
+export function wellFormedJSON(value: unknown): string {
+  return JSON.stringify(value, (_key, item) => (typeof item === "string" ? wellFormed(item) : item));
+}
+
 export function appendRun(dir: string, run: RunLine): RunLine {
-  withRecordLock(dir, () => fs.appendFileSync(path.join(dir, RUNS_FILE), `${JSON.stringify(run)}\n`, { mode: 0o600 }));
+  withRecordLock(dir, () => fs.appendFileSync(path.join(dir, RUNS_FILE), `${wellFormedJSON(run)}\n`, { mode: 0o600 }));
   return run;
 }
 

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendEntry, recordDir, writeSteps } from "./record.js";
-import { recordThreads, watchSessionStep, watchStep } from "./record-watch.js";
+import { recordThreads, runWatch, watchSessionStep, watchStep } from "./record-watch.js";
 
 let program: string;
 // The machine's own Kiro settings (its engine, its default model) are not read: HOME is the test's.
@@ -120,5 +120,22 @@ describe("a resolved thread", () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ title: "Old", resolved: "2026-11-30T10:00:00.000Z" }));
     expect(recordThreads(program).find((thread) => thread.task === "old")?.state).toBe("resolved");
+  });
+});
+
+describe("a record line with half an emoji", () => {
+  it("reaches the app whole: its runs are said with the half as a replacement character", async () => {
+    const { wellFormed, wellFormedJSON } = await import("./record.js");
+    const cut = "prompt ⛅ 🖥".slice(0, -1);
+    expect(wellFormed(cut)).toBe("prompt ⛅ �");
+    expect(wellFormed("ok 🖥")).toBe("ok 🖥");
+    expect(wellFormedJSON({ why: cut })).not.toMatch(/\\ud[89ab]/);
+    fs.writeFileSync(path.join(program, "runs.jsonl"), `${JSON.stringify({ id: "run-1", agent: "copilot", startedAt: "2026-12-07T17:34:54.165Z", why: `copilot ended: ${cut}` })}\n`);
+    const lines: string[] = [];
+    await runWatch(program, { once: true, write: (line) => lines.push(line) });
+    const runs = lines.find((line) => line.includes('"type":"runs"'))!;
+    expect(runs).not.toMatch(/\\ud[89ab]/);
+    expect(JSON.parse(runs).runs[0].why).toBe("copilot ended: prompt ⛅ �");
+    fs.rmSync(program, { recursive: true, force: true });
   });
 });

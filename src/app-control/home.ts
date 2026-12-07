@@ -463,7 +463,9 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
 function lastWords(pane) {
   const screen = runTMux(["capture-pane", "-p", "-J", "-t", pane, "-S", "-40"]) || "";
   const lines = screen.split("\n").map((line) => line.trim()).filter((line) => line && !/^Pane is dead/.test(line));
-  return lines.at(-1)?.slice(0, 200);
+  // Cut by characters, never through one (an emoji in a shell prompt).
+  const last = lines.at(-1);
+  return last === undefined ? undefined : Array.from(last).slice(0, 200).join("");
 }
 
 /** The lines queued for a pane's agent, as the supervisor last noted them (delivery.ts). */
