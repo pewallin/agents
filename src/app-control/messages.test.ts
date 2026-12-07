@@ -89,3 +89,17 @@ describe("a wake line", () => {
     fs.rmSync(program, { recursive: true, force: true });
   });
 });
+
+describe("typing queued lines into a pane", () => {
+  it("runs to the end: a line that reaches no pane waits again in the queue", async () => {
+    const { typeQueuedLines } = await import("./ask.js");
+    const { enqueueMessage, queueNames } = await import("./messages.js");
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "type-queued-"));
+    enqueueMessage(program, "u-1", "From the user: hej", "hej", "m-1", { event: { kind: "message", from: "user" } });
+    const names = queueNames(program, "u-1", ".txt");
+    expect(names).toHaveLength(1);
+    expect(typeQueuedLines(program, "u-1", { paneID: "%999999" }, names, undefined)).toBe(false);
+    expect(queueNames(program, "u-1", ".txt")).toEqual(names);
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+});
