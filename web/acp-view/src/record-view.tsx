@@ -477,7 +477,8 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return (
         <div className="record-notice" role="status">
           <span className="record-notice-text">{noticeText(item, now)}</span>
-          {item.run && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Agent</button>}
+          {/* Only an agent the record has (its run): a notice about none offers nothing to show. */}
+          {item.run && item.agent && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Agent</button>}
         </div>
       );
     case "failure":
