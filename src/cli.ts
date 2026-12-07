@@ -8,6 +8,7 @@ import type { AgentDoneRecordInput } from "./done.js";
 import { switchBack } from "./back.js";
 import { getBuildInfo, getRuntimeTempDir, getSelfArgv } from "./paths.js";
 import { insideTmux } from "./tmux-env.js";
+import { parseHookInput, planHook } from "./native-hook.js";
 import {
   runCodexAppServerWebSocketProxy,
   shouldRunCodexAppServerProxy,
@@ -1297,7 +1298,7 @@ program
     }
   });
 
-program
+const reportCommand = program
   .command("report", { hidden: true })
   .description("Report agent state (called by agent hooks)")
   .requiredOption("--agent <name>", "Agent name (claude, copilot, pi, opencode, codex, kiro, hermes)")
@@ -1322,7 +1323,9 @@ program
   .option("--reporter <id>", "Auxiliary reporter identity for contributor state")
   .option("--auxiliary", "Write an auxiliary contributor state instead of the primary session state")
   .option("--session <id>", "Session ID (reads from stdin if not provided)")
-  .action(async (opts) => {
+  .action(reportAction);
+
+async function reportAction(opts: any): Promise<void> {
     let session = opts.session;
     if (!session) {
       // Try reading session_id from stdin (hooks pipe JSON)
@@ -1457,6 +1460,28 @@ program
         spendUnit,
       });
     }
+}
+
+program
+  .command("hook <agent> <kind> [state]", { hidden: true })
+  .description("Run an agent hook natively (Windows; reads the hook's JSON from stdin)")
+  .action(async (agent: string, kind: string, state: string | undefined) => {
+    let text = "";
+    try {
+      const chunks: Buffer[] = [];
+      for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+      text = Buffer.concat(chunks).toString("utf-8");
+    } catch {}
+    const plan = planHook(agent, kind, state, parseHookInput(text), { env: process.env });
+    if (plan.report) {
+      try {
+        reportCommand.parseOptions(plan.report);
+        await reportAction(reportCommand.opts());
+      } catch (error) {
+        reportBinding.appendHooksLog(`${agent} ${kind} hook failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (plan.stdout) process.stdout.write(plan.stdout);
   });
 
 program

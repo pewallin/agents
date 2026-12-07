@@ -17,6 +17,7 @@ import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { execFileSync, spawn } from "child_process";
 import { findOnPath } from "./shell.js";
+import { nativeHookCommand } from "./native-hook.js";
 import { appendHooksLog } from "./report-binding.js";
 import { getAgentsHome, getLogsDir, getResourceRoot, getSelfArgv, getSetupHashPath, isCompiledBinary, isUninstalledBinary } from "./paths.js";
 import { doctorMcp, kiroMcpInstalled, setupMcp, uninstallMcp, type McpDoctorResult } from "./mcp-setup.js";
@@ -60,25 +61,32 @@ const STOP_HOOK_SCRIPT = join(EXTENSIONS_DIR, "claude", "stop-hook.sh");
 const COMPACT_HOOK_SCRIPT = join(EXTENSIONS_DIR, "claude", "compact-hook.sh");
 const STEER_HOOK_SCRIPT = join(EXTENSIONS_DIR, "claude", "steer-hook.sh");
 
+// Windows runs the hooks in this CLI (native-hook.ts): it has no bash and jq for the scripts.
+const NATIVE_HOOKS = process.platform === "win32";
+const claudeHook = (kind: string, script: string, state?: string) =>
+  NATIVE_HOOKS
+    ? nativeHookCommand(getSelfArgv(), state ? ["claude", kind, state] : ["claude", kind])
+    : state ? `${script} ${state}` : script;
+
 const CLAUDE_HOOKS = {
-  PreToolUse: [{ hooks: [{ type: "command", command: `${STATE_HOOK_SCRIPT} working` }] }],
-  UserPromptSubmit: [{ hooks: [{ type: "command", command: `${STATE_HOOK_SCRIPT} working` }] }],
+  PreToolUse: [{ hooks: [{ type: "command", command: claudeHook("state", STATE_HOOK_SCRIPT, "working") }] }],
+  UserPromptSubmit: [{ hooks: [{ type: "command", command: claudeHook("state", STATE_HOOK_SCRIPT, "working") }] }],
   // After each tool call: messages a coordinator steers into this turn (docs/steer-inbox.md).
-  PostToolUse: [{ hooks: [{ type: "command", command: STEER_HOOK_SCRIPT }] }],
-  Stop: [{ hooks: [{ type: "command", command: STOP_HOOK_SCRIPT }] }],
+  PostToolUse: [{ hooks: [{ type: "command", command: claudeHook("steer", STEER_HOOK_SCRIPT) }] }],
+  Stop: [{ hooks: [{ type: "command", command: claudeHook("stop", STOP_HOOK_SCRIPT) }] }],
   Notification: [
-    { matcher: "idle_prompt", hooks: [{ type: "command", command: `${STATE_HOOK_SCRIPT} idle` }] },
-    { matcher: "permission_prompt", hooks: [{ type: "command", command: `${STATE_HOOK_SCRIPT} approval` }] },
-    { matcher: "elicitation_dialog", hooks: [{ type: "command", command: `${STATE_HOOK_SCRIPT} question` }] },
+    { matcher: "idle_prompt", hooks: [{ type: "command", command: claudeHook("state", STATE_HOOK_SCRIPT, "idle") }] },
+    { matcher: "permission_prompt", hooks: [{ type: "command", command: claudeHook("state", STATE_HOOK_SCRIPT, "approval") }] },
+    { matcher: "elicitation_dialog", hooks: [{ type: "command", command: claudeHook("state", STATE_HOOK_SCRIPT, "question") }] },
   ],
   // The agent is there from its start (not first prompt) until its process ends. Compaction
   // restarts a session mid-work and /clear and /resume end one while Claude keeps running.
   // After a compaction, an agent that coordinates workers gets its protocol back.
   SessionStart: [
-    { matcher: "startup|resume|clear", hooks: [{ type: "command", command: `${STATE_HOOK_SCRIPT} idle` }] },
-    { matcher: "compact", hooks: [{ type: "command", command: COMPACT_HOOK_SCRIPT }] },
+    { matcher: "startup|resume|clear", hooks: [{ type: "command", command: claudeHook("state", STATE_HOOK_SCRIPT, "idle") }] },
+    { matcher: "compact", hooks: [{ type: "command", command: claudeHook("compact", COMPACT_HOOK_SCRIPT) }] },
   ],
-  SessionEnd: [{ matcher: "prompt_input_exit|logout|other", hooks: [{ type: "command", command: `${STATE_HOOK_SCRIPT} exited` }] }],
+  SessionEnd: [{ matcher: "prompt_input_exit|logout|other", hooks: [{ type: "command", command: claudeHook("state", STATE_HOOK_SCRIPT, "exited") }] }],
 };
 
 // Hook events from older versions that should be cleaned up on setup/uninstall
@@ -211,7 +219,7 @@ function setupClaude(): SetupResult {
   // Match inline `agents report` commands AND script references from extensions/claude/.
   const isOurHook = (h: any) => {
     const s = JSON.stringify(h);
-    return s.includes("agents report --agent claude") || s.includes("extensions/claude/") || s.includes("state-hook.sh");
+    return s.includes("agents report --agent claude") || s.includes("extensions/claude/") || s.includes("state-hook.sh") || s.includes(" hook claude ");
   };
   for (const event of [...Object.keys(CLAUDE_HOOKS), ...LEGACY_EVENTS]) {
     const hooks: any[] = settings.hooks[event] || [];
@@ -258,7 +266,7 @@ function uninstallClaude(): SetupResult {
 
   const isOurHook = (h: any) => {
     const s = JSON.stringify(h);
-    return s.includes("agents report --agent claude") || s.includes("extensions/claude/") || s.includes("state-hook.sh");
+    return s.includes("agents report --agent claude") || s.includes("extensions/claude/") || s.includes("state-hook.sh") || s.includes(" hook claude ");
   };
   let removed = false;
   for (const event of [...Object.keys(CLAUDE_HOOKS), ...LEGACY_EVENTS]) {
@@ -293,18 +301,23 @@ const CODEX_HOOKS_PATH = join(homedir(), ".codex", "hooks.json");
 const CODEX_REPORT_SCRIPT = join(EXTENSIONS_DIR, "codex", "report-state.sh");
 const CODEX_STOP_SCRIPT = join(EXTENSIONS_DIR, "codex", "stop-hook.sh");
 
+function codexHook(script: string, state?: string): string {
+  if (!NATIVE_HOOKS) return state ? `${script} ${state}` : script;
+  return nativeHookCommand(getSelfArgv(), state ? ["codex", "state", state] : ["codex", "stop"]);
+}
+
 function codexHookEntries(): Record<string, any[]> {
   return {
     UserPromptSubmit: [
       {
         suppressOutput: true,
-        hooks: [{ type: "command", command: `${CODEX_REPORT_SCRIPT} working` }],
+        hooks: [{ type: "command", command: codexHook(CODEX_REPORT_SCRIPT, "working") }],
       },
     ],
     Stop: [
       {
         suppressOutput: true,
-        hooks: [{ type: "command", command: CODEX_STOP_SCRIPT }],
+        hooks: [{ type: "command", command: codexHook(CODEX_STOP_SCRIPT) }],
       },
     ],
     // Present from start (not first prompt) until Codex closes; the script skips the
@@ -312,13 +325,13 @@ function codexHookEntries(): Record<string, any[]> {
     SessionStart: [
       {
         suppressOutput: true,
-        hooks: [{ type: "command", command: `${CODEX_REPORT_SCRIPT} started` }],
+        hooks: [{ type: "command", command: codexHook(CODEX_REPORT_SCRIPT, "started") }],
       },
     ],
     SessionEnd: [
       {
         suppressOutput: true,
-        hooks: [{ type: "command", command: `${CODEX_REPORT_SCRIPT} exited` }],
+        hooks: [{ type: "command", command: codexHook(CODEX_REPORT_SCRIPT, "exited") }],
       },
     ],
   };
@@ -330,7 +343,7 @@ function codexHooksConfig(): { hooks: Record<string, any[]> } {
 
 function isOurCodexHook(group: any): boolean {
   const s = JSON.stringify(group);
-  return s.includes("extensions/codex/") || s.includes("report-state.sh") || s.includes("stop-hook.sh") || s.includes("--agent codex");
+  return s.includes("extensions/codex/") || s.includes("report-state.sh") || s.includes("stop-hook.sh") || s.includes("--agent codex") || s.includes(" hook codex ");
 }
 
 const CODEX_HOOKS_FLAG = "hooks = true # added by agents setup";
@@ -1406,7 +1419,12 @@ export function setup(quiet: boolean = false): SetupResult[] {
   }
 
   writeHookRuntime();
-  const results = [setupClaude(), setupCodex(), setupCopilot(), setupPi(), setupOpencode(), setupKiro(), setupHermes()];
+  // Windows: Claude Code and Codex for now. The others link extensions (symlinks need admin
+  // rights there) or run shell scripts.
+  const notYet = (agent: string): SetupResult => ({ agent, action: "skipped", detail: "not on Windows yet" });
+  const results = NATIVE_HOOKS
+    ? [setupClaude(), setupCodex(), ...["copilot", "pi", "opencode", "kiro", "hermes"].map(notYet)]
+    : [setupClaude(), setupCodex(), setupCopilot(), setupPi(), setupOpencode(), setupKiro(), setupHermes()];
   saveSetupHash();
   return results;
 }

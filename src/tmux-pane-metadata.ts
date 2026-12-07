@@ -163,7 +163,9 @@ export function setTmuxPaneRestoredAgentMetadata(
 }
 
 export function parseTmuxPaneReportMetadata(raw: string): TmuxPaneReportMetadata {
-  const [paneCwd, commandId, commandContentKind, commandOwner, foregroundCommand, paneOwner, commandLaunch] = raw.split(REPORT_METADATA_SEPARATOR);
+  // psmux (tmux on Windows) prints a control character in display-message as its octal escape.
+  const text = raw.includes(REPORT_METADATA_SEPARATOR) ? raw : raw.split("\\037").join(REPORT_METADATA_SEPARATOR);
+  const [paneCwd, commandId, commandContentKind, commandOwner, foregroundCommand, paneOwner, commandLaunch] = text.split(REPORT_METADATA_SEPARATOR);
   return {
     ...(paneCwd ? { paneCwd } : {}),
     ...(paneOwner ? { paneOwner } : {}),

@@ -1,6 +1,6 @@
 import { basename } from "path";
 import { buildProcessTree, type ProcEntry, type ProcessTree } from "./scanner-discovery.js";
-import { exec } from "./shell.js";
+import { execFileCapture } from "./shell.js";
 
 // Codex's TUI uses a shared app-server daemon (`codex app-server --managed-daemon`) unless it is
 // started with --no-daemon or connected to an app-server of its own with --remote. The first Codex
@@ -73,7 +73,8 @@ export type CodexSharedAppServerReport =
 export function resolveCodexSharedAppServerReport(pid: number = process.pid): CodexSharedAppServerReport {
   const tree = buildProcessTree();
   if (!runsUnderCodexSharedAppServer(pid, tree)) return { shared: false };
-  const panes = exec("tmux list-panes -a -F '#{pane_id} #{pane_pid}' 2>/dev/null")
+  const listed = execFileCapture("tmux", ["list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"]);
+  const panes = (listed.status === 0 ? listed.stdout : "")
     .split("\n")
     .map((line) => line.trim().split(/\s+/))
     .filter(([paneId, pid]) => paneId?.startsWith("%") && pid)

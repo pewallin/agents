@@ -48,9 +48,13 @@ for (const target of targets) {
 const outdir = resolve(option("--outdir") ?? join(ROOT, "dist-bin"));
 
 // The ACP web view is plain static files, the same for every target.
-// With the Bun that runs this script, not npm: Vite needs a newer Node than a build host may
-// have, and Windows has no `npm` executable for execFileSync (only npm.cmd).
-execFileSync(process.execPath, ["--bun", join(ROOT, "node_modules", "vite", "bin", "vite.js"), "build", "--config", join("web", "acp-view", "vite.config.ts")], { cwd: ROOT, stdio: "inherit" });
+// On Windows with the Bun that runs this script: there is no `npm` executable for
+// execFileSync (only npm.cmd), and Vite needs a newer Node than a build PC may have.
+if (process.platform === "win32") {
+  execFileSync(process.execPath, ["--bun", join(ROOT, "node_modules", "vite", "bin", "vite.js"), "build", "--config", join("web", "acp-view", "vite.config.ts")], { cwd: ROOT, stdio: "inherit" });
+} else {
+  execFileSync("npm", ["run", "-s", "build:web"], { cwd: ROOT, stdio: "inherit" });
+}
 const ACP_VIEW = join(ROOT, "dist-web", "acp-view");
 
 const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"));

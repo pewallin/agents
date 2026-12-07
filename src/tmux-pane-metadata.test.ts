@@ -109,4 +109,11 @@ describe("tmux pane command metadata", () => {
       foregroundCommand: "zsh",
     });
   });
+
+  it("reads psmux's escaped separators", () => {
+    expect(parseTmuxPaneReportMetadata(["C:\\code\\app", "", "", "", "claude", "", ""].join("\\037"))).toEqual({
+      paneCwd: "C:\\code\\app",
+      foregroundCommand: "claude",
+    });
+  });
 });
