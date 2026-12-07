@@ -515,6 +515,8 @@ describe("the agents' home", () => {
     const dir = recordDir(program, "k");
     fs.mkdirSync(dir, { recursive: true });
     appendEntry(dir, { kind: "message", from: "user", text: "Hej" } as never);
+    // A run before it, which rested: the newest is the one that died.
+    fs.writeFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ id: "r0", agent: "kiro-cli", start: "fresh", startedAt: new Date(Date.now() - 60_000).toISOString(), endedAt: new Date(Date.now() - 30_000).toISOString() })}\n`);
     const script = path.join(root, "kiro-fails");
     fs.writeFileSync(script, "#!/bin/sh\necho 'kiro-cli: could not reach the server'\nexit 3\n", { mode: 0o755 });
     const dying = startSubagent(program, "k", { command: script, agent: "kiro-cli" });
@@ -532,7 +534,11 @@ describe("the agents' home", () => {
     const dir = recordDir(program, "w");
     fs.mkdirSync(dir, { recursive: true });
     appendEntry(dir, { kind: "message", from: "user", text: "Hej" } as never);
-    fs.writeFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: new Date().toISOString() })}\n`);
+    // An earlier run that ended, then the one started for the message (runs list newest first).
+    fs.writeFileSync(path.join(dir, "runs.jsonl"), [
+      { id: "r0", agent: "kiro-cli", start: "fresh", startedAt: new Date(Date.now() - 60_000).toISOString(), endedAt: new Date(Date.now() - 30_000).toISOString() },
+      { id: "r1", agent: "kiro-cli", start: "continued", startedAt: new Date().toISOString() },
+    ].map((run) => `${JSON.stringify(run)}\n`).join(""));
     expect(endGoneRuns(program, new Set())).toEqual(["r1"]);
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: "r1", outcome: "failed", why: "its window closed before it began" });
   });

@@ -216,7 +216,7 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
       const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run.id).at(-1);
       if (last?.phase === "start") appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "interrupted", why: `${agentName(run.agent)}'s window closed` });
       // The newest run, gone before it began on the message that waits: that start failed.
-      else if (unbegunMessage(readRecord(dir)) && readRuns(dir).at(-1)?.id === run.id) appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "failed", why: "its window closed before it began" });
+      else if (unbegunMessage(readRecord(dir)) && readRuns(dir)[0]?.id === run.id) appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "failed", why: "its window closed before it began" });
       updateRun(dir, run.id, { endedAt: now.toISOString(), why: "its window is gone" });
       noteNotices(program, dir, run.id, { agent: run.agent, ended: true }, now.getTime());
       ended.push(run.id);
@@ -486,7 +486,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
         // It ended before it began on the message it was started for (its agent never came up):
         // a start that failed, said in red under that message with how it ended (Peter,
         // 2026-12-07: the page said Working and listed no agent).
-        else if (unbegunMessage(entries) && readRuns(dir).at(-1)?.id === run) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "failed", why: `it ended before it began${status}${words ? `: ${words}` : ""}` });
+        else if (unbegunMessage(entries) && readRuns(dir)[0]?.id === run) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "failed", why: `it ended before it began${status}${words ? `: ${words}` : ""}` });
         updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: last?.phase === "start" ? `ended in its turn: ${why}` : why });
         noteNotices(program, dir, run, { agent, ended: true }, now);
       }
