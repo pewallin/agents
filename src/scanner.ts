@@ -1,7 +1,7 @@
 import { existsSync } from "fs";
 import { homedir } from "os";
 import { basename, join } from "path";
-import { exec, gitBranch } from "./shell.js";
+import { exec, execFileCapture, gitBranch } from "./shell.js";
 import { forgetStateBeforeProcessStart, getAgentStateEntry, readStateSnapshot, rebindStateSnapshotToExternalSession } from "./state.js";
 import type { ModelMetadata, ModelSource, StateSnapshot } from "./state.js";
 import { inferContextFromContent, inferModelFromContent, inferModelMetadataFromContent, runtimeStateFromAgent } from "./scanner-runtime.js";
@@ -354,9 +354,9 @@ export function runtimeStates(paneIds?: string[]): AgentRuntimeState[] {
     return scan().map(runtimeStateFromAgent);
   }
 
-  const raw = exec(
-    `tmux list-panes -a -F '${TMUX_SCAN_FORMAT}' 2>/dev/null`
-  );
+  // An argv, not a shell line: Windows' shell has no single quotes nor /dev/null.
+  const listed = execFileCapture("tmux", ["list-panes", "-a", "-F", TMUX_SCAN_FORMAT]);
+  const raw = listed.status === 0 ? listed.stdout : "";
   if (!raw) return [];
 
   const paneSet = new Set(paneIds);
@@ -440,9 +440,8 @@ export function runtimeStates(paneIds?: string[]): AgentRuntimeState[] {
 }
 
 function scanSync(options: { requireProcess?: boolean; excludeProcessIDs?: number[]; reporterProcessID?: number } = {}): AgentPane[] {
-  const raw = exec(
-    `tmux list-panes -a -F '${TMUX_SCAN_FORMAT}' 2>/dev/null`
-  );
+  const listed = execFileCapture("tmux", ["list-panes", "-a", "-F", TMUX_SCAN_FORMAT]);
+  const raw = listed.status === 0 ? listed.stdout : "";
   if (!raw) return [];
 
   // Build process tree once — replaces per-pane pgrep/ps calls

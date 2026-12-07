@@ -2,6 +2,7 @@ import { existsSync } from "fs";
 import { basename, join } from "path";
 import { getRuntimeTempDir } from "./paths.js";
 import { exec, execFileCapture, gitBranch } from "./shell.js";
+import { windowsProcesses } from "./windows-processes.js";
 
 // macOS `comm` is a truncated path (and can contain spaces). `ucomm` is the
 // executable name; keep full args separately for Node wrappers and session IDs.
@@ -76,7 +77,8 @@ function isInternalCodexSession(sessionId: string): boolean {
 
 export function findOpenCodexSessionIds(processIds: number[]): Map<number, string> {
   const pids = normalizedProcessIds(processIds);
-  if (pids.length === 0) return new Map();
+  // No lsof on Windows: a Codex pane's session comes from its hooks alone.
+  if (pids.length === 0 || process.platform === "win32") return new Map();
   const result = execFileCapture("lsof", ["-a", "-p", pids.join(","), "-Fn"]);
   return extractOpenCodexSessionIds(result.stdout, isInternalCodexSession);
 }
@@ -88,7 +90,12 @@ function normalizeProcessToken(token: string): string {
   return basename(trimmed).replace(/^-/, "");
 }
 
+// Windows' shells start with a long script on their command line (psmux's pwsh names
+// `Function:claude` in it): such a shell is no agent, whatever its arguments say.
+const WINDOWS_SHELL_PROCS = new Set(["pwsh", "powershell", "cmd"]);
+
 export function detectAgentProcess(comm: string, args: string): string | null {
+  if (WINDOWS_SHELL_PROCS.has(normalizeProcessToken(comm).toLowerCase().replace(/\.exe$/, ""))) return null;
   const rawTokens = [comm, ...args.trim().split(/\s+/)].filter(Boolean);
   const candidates: string[] = [];
 
@@ -189,21 +196,31 @@ function parseProcessTree(raw: string, now: number = Math.floor(Date.now() / 100
       ...(elapsed !== undefined ? { startedAt: now - elapsed } : {}),
     };
 
-    byPid.set(entry.pid, entry);
-    const siblings = children.get(entry.ppid);
-    if (siblings) siblings.push(entry.pid);
-    else children.set(entry.ppid, [entry.pid]);
-    if (entry.tty !== "??" && entry.tty !== "?") {
-      const list = byTty.get(entry.tty);
-      if (list) list.push(entry);
-      else byTty.set(entry.tty, [entry]);
-    }
+    addToTree({ byPid, children, byTty }, entry);
   }
 
   return { byPid, children, byTty };
 }
 
+function addToTree(tree: ProcessTree, entry: ProcEntry): void {
+  tree.byPid.set(entry.pid, entry);
+  const siblings = tree.children.get(entry.ppid);
+  if (siblings) siblings.push(entry.pid);
+  else tree.children.set(entry.ppid, [entry.pid]);
+  if (entry.tty !== "??" && entry.tty !== "?") {
+    const list = tree.byTty.get(entry.tty);
+    if (list) list.push(entry);
+    else tree.byTty.set(entry.tty, [entry]);
+  }
+}
+
 export function buildProcessTree(): ProcessTree {
+  // Windows has no ps: the processes come from the Win32 API (windows-processes.ts).
+  if (process.platform === "win32") {
+    const tree: ProcessTree = { byPid: new Map(), children: new Map(), byTty: new Map() };
+    for (const entry of windowsProcesses()) addToTree(tree, entry);
+    return tree;
+  }
   return parseProcessTree(exec(PROCESS_TREE_PS_COMMAND));
 }
 
