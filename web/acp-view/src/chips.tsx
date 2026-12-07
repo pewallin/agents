@@ -322,8 +322,10 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
     ? <StateMark state={workerState(worker)} />
     : thread
     ? <StateMark state={threadMark(thread.threadState)} />
-    : target.kind === "pane"
-    ? <span className={`live${state && BUSY_STATES.has(state) ? " work" : state && ASKING_STATES.has(state) ? " need" : state === "idle" || !state ? " idle" : ""}`} />
+    : target.kind === "pane" && state && BUSY_STATES.has(state)
+    ? <StateMark state="working" />
+    : target.kind === "pane" && state && ASKING_STATES.has(state)
+    ? <StateMark state="needs-you" />
     : <Icon kind={target.kind} />;
   const name = <>
     {mark}
@@ -619,7 +621,7 @@ function PanePeek({ id }: { id: string }) {
   const lines = value.text.split("\n").filter((line) => line.trim()).slice(-8);
   return (
     <>
-      <div className="peek-head"><span className="mono">{id}</span><span className="peek-dim">live</span></div>
+      <div className="peek-head"><span className="mono">{id}</span></div>
       <div className="peek-code term">{lines.map((line, index) => <div key={index}>{line}</div>)}</div>
     </>
   );

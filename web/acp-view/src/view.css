@@ -426,19 +426,15 @@ th, td { overflow-wrap: break-word; }
 .opt select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; font-size: var(--prose-small); }
 .ring { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--faint); font-size: calc(var(--fs) - 2.5px); font-variant-numeric: tabular-nums; margin-right: 6px; }
 .ring svg { width: 13px; height: 13px; }
-/* Send, Ink: the text colour with a faint sheen once there is something to send, grey before.
-   The arrow lifts on hover and flies off when it sends; while the agent works it is Stop. */
+/* Send, Ink: a flat circle in the text colour once there is something to send, grey before;
+   while the agent works it is Stop. The sent bubble shows that it went, so the button does not
+   perform. */
 .go { all: unset; cursor: pointer; box-sizing: border-box; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; position: relative;
-  background: var(--fg) linear-gradient(180deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, 0)); color: var(--ink-on);
-  box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .28), 0 1px 3px rgba(0, 0, 0, .25);
-  transition: background-color var(--duration-base), color var(--duration-base), box-shadow var(--duration-base), transform .1s; }
-.go svg { width: 13px; height: 13px; transition: transform var(--duration-base); }
-.go:not(.off):not(.stop):hover svg { transform: translateY(-1.5px); }
+  background: var(--fg); color: var(--ink-on);
+  transition: background-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out, transform var(--duration-fast) ease-out; }
+.go svg { width: 13px; height: 13px; }
 .go:not(.off):active { transform: scale(.92); }
-.go.fly svg { animation: fly var(--duration-slow) ease-in forwards; }
-@keyframes fly { to { transform: translateY(-12px); opacity: 0; } }
-.go.off { background: var(--tint2); color: var(--faint); box-shadow: none; }
-@media (prefers-reduced-motion: reduce) { .go.fly svg { animation: none; } }
+.go.off { background: var(--tint2); color: var(--faint); }
 .icon { all: unset; cursor: pointer; width: 26px; height: 26px; border-radius: var(--radius-md); display: grid; place-items: center; color: var(--dim); flex: none; }
 .icon:hover { background: var(--tint); }
 .icon.mic.rec { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
@@ -588,11 +584,6 @@ th, td { overflow-wrap: break-word; }
 .chip.split .pick:hover, .chip.split .st:hover { background: var(--tint2); }
 .chip.url .nm, .chip.bead .nm { font-family: inherit; font-size: inherit; }
 .chip.url .nm { color: var(--link); }
-.chip .live { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
-.chip .live.idle { background: var(--ok); }
-.chip .live.work { background: var(--acc); animation: pulse 1.4s ease-in-out infinite; }
-.chip .live.need { background: var(--orange); }
-@keyframes pulse { 50% { opacity: .35; } }
 .edits .files { align-items: center; }
 .edits .files .chip .nm { font-size: calc(var(--fs-mono) - .5px); }
 .edits .more { color: var(--dim); font-size: var(--prose-small); }

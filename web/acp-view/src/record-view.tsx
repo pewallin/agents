@@ -303,7 +303,7 @@ function Chev() {
   return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
-/** A post's footer: ✓ time, "edited"; right-click › Show Agent opens the transcript there. */
+/** A post's footer: its time, "edited"; right-click › Show Agent opens the transcript there. */
 /** A post's date and time in full, and how long its turn worked, for its time's tooltip (Peter,
  *  2026-12-05: "Worked" as a row of its own was detail; it belongs under the quiet time). */
 function footTitle(at: string, worked?: string, edited?: string): string {
@@ -324,7 +324,7 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
   }, [menu]);
   return (
     <div className="post-foot post-time" title={footTitle(item.at, worked, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
-      ✓ {clock(item.at)}{item.edited ? " · edited" : ""}
+      {clock(item.at)}{item.edited ? " · edited" : ""}
       {menu && run && (
         <div className="post-menu" role="menu">
           <button type="button" role="menuitem" onClick={() => { setMenu(false); act({ action: "transcript", task: data.task, run, at: item.at }); }}>Show Agent</button>

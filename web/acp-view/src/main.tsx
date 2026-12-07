@@ -360,7 +360,7 @@ function ErrorNotice({ title, error, agentName, onRetry, showsTerminal = false }
             <button type="button" className="link" onClick={() => { window.location.href = APP_ACTIONS.backToTerminal; }}>Show terminal</button>
           )}
           {hostGone && OPEN_REVIEW_BESIDE && (
-            <button type="button" className="link" onClick={() => { location.href = APP_ACTIONS.restartViewHost; }}>Restart view host</button>
+            <button type="button" className="link" onClick={() => { location.href = APP_ACTIONS.restartViewHost; }}>Restart view</button>
           )}
           {onRetry && <button type="button" className="link" onClick={onRetry}>Reconnect</button>}
           <button type="button" className="link" onClick={() => void copy()}>{copied ? "Copied" : "Copy diagnostics"}</button>
@@ -1997,7 +1997,7 @@ function MoreOptions({ options, session, agentId, children }: {
 function allowAllTitle(on: boolean): string {
   return on
     ? "Approvals: Allow all. Tool calls run without asking, as the agent's command says. Click to be asked again."
-    : "Approvals: Ask. The agent asks before each tool call. Click to allow them all, as -a does in the terminal.";
+    : "Approvals: Ask. The agent asks before each tool call. Click to allow them all.";
 }
 
 /** A shield, with a check while every tool call is allowed. */
@@ -2071,16 +2071,16 @@ function OutdatedHost({ agentName, typed }: { agentName: string; typed: boolean 
     window.location.href = APP_ACTIONS.restartViewHost;
   }, [action, host]);
   if (!host || !action || action === "restart-host") return null;
-  const title = `The view host runs agents CLI ${host.build}; this view is ${view}.`;
+  const title = `Running ${host.build}; this page is ${view}.`;
   return (
     <div className="outdated-host" role="status" title={title}>
       <span className="oh-text">
-        {action === "offer-host-restart" && "This view's host runs an earlier agents CLI."}
-        {action === "offer-agent-restart" && `${agentName}'s view host runs an earlier agents CLI.`}
-        {action === "say" && `${agentName}'s view host runs an earlier agents CLI: start ${agentName} again from Agents Next to update it.`}
+        {action === "offer-host-restart" && "This view is out of date."}
+        {action === "offer-agent-restart" && `${agentName}'s view is out of date.`}
+        {action === "say" && `${agentName}'s view is out of date: start ${agentName} again from Agents Next to update it.`}
       </span>
       {action === "offer-host-restart" && (
-        <button type="button" className="link" disabled={busy} title={busy ? `When ${agentName} is idle` : "Restart the view host; the agent keeps running"}
+        <button type="button" className="link" disabled={busy} title={busy ? `When ${agentName} is idle` : `Restarts the view; ${agentName} keeps working`}
           onClick={() => { writeTried(host.build); window.location.href = APP_ACTIONS.restartViewHost; }}>Update</button>
       )}
       {action === "offer-agent-restart" && (
@@ -2868,7 +2868,7 @@ function PageLine() {
         <a className="crumb-link count" href={threadHref()} title="Click: open beside · ⌥-click: as a tab">
           {needsYou && <StateMark state="needs-you" />}{count} {count === 1 ? "thread" : "threads"}
         </a>
-        <span className="crumb-sep notes" aria-hidden="true">·</span><a className="crumb-link notes" href={NOTES_HREF} title="Click: open the project's notes (MEMORY.md) beside · ⌥-click: as a tab · ⌘-click: open in its app">Notes</a>
+        <span className="crumb-sep notes" aria-hidden="true">·</span><a className="crumb-link notes" href={NOTES_HREF} title="Click: open the project's notes beside · ⌥-click: as a tab · ⌘-click: open in its app">Notes</a>
       </nav>
     );
   }
@@ -3003,7 +3003,7 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
         send({ type: "failed", failure: { title: "The session could not be opened", detail: errorDetail(reason) } });
       });
     session.closed.then(
-      () => { if (!cancelled) send({ type: "failed", failure: { title: `The connection to ${info.agent.name} closed`, detail: { message: "The host ended the connection or the agent exited." } } }); },
+      () => { if (!cancelled) send({ type: "failed", failure: { title: `The connection to ${info.agent.name} closed`, detail: { message: `The view lost its connection, or ${info.agent.name} exited.` } } }); },
       (reason: unknown) => { if (!cancelled) send({ type: "failed", failure: { title: `The connection to ${info.agent.name} broke`, detail: errorDetail(reason) } }); },
     );
     return () => { cancelled = true; };
