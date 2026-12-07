@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory } from "./acp-host.js";
+import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory, hookRefusal } from "./acp-host.js";
 
 // A stand-in agent: answers each JSON-RPC line with an echo of its method.
 const ECHO_AGENT = `
@@ -536,3 +536,12 @@ describe("withCurrentSession", () => {
   });
 });
 
+describe("a tool an erroring hook refused", () => {
+  it("is told apart from a tool that failed, and from a hook that decided to deny", () => {
+    const denied = "Denied by preToolUse hook from \"SDK\" (hook errored)";
+    expect(hookRefusal({ sessionUpdate: "tool_call_update", status: "failed", content: [{ type: "content", content: { type: "text", text: denied } }] })).toBe(denied);
+    expect(hookRefusal({ sessionUpdate: "tool_call_update", status: "failed", rawOutput: { message: `Error: ${denied}` } })).toBe(denied);
+    expect(hookRefusal({ sessionUpdate: "tool_call_update", status: "failed", content: [{ type: "content", content: { type: "text", text: "exit status 1" } }] })).toBeUndefined();
+    expect(hookRefusal({ sessionUpdate: "tool_call_update", status: "failed", content: [{ type: "content", content: { type: "text", text: "Denied by preToolUse hook: not on main" } }] })).toBeUndefined();
+  });
+});

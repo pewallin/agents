@@ -541,12 +541,17 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   /** When the agent last began a tool in this turn: text that ends a turn right after a post or a
    *  question (Claude sums up what it posted) is said already. */
   let lastToolAt = 0;
+  /** Why a hook refused its tools in this turn, when one errored: the turn then failed, whatever
+   *  the agent said after (Peter's work Mac, 2026-12-07: a stray Copilot hook errored, every tool
+   *  was denied, even \`agents post\`, and the page stayed silent). */
+  let hookRefused: string | undefined;
   const noteWriting = (line: string) => {
     if (!homeRun) return;
     const message = parseJson(line) as { method?: unknown; params?: { update?: Record<string, unknown> } } | undefined;
     const update = message?.method === "session/update" ? message.params?.update : undefined;
     if (!update) return;
     const kind = update.sessionUpdate;
+    if ((kind === "tool_call" || kind === "tool_call_update") && update.status === "failed") hookRefused ??= hookRefusal(update);
     if (kind === "agent_message_chunk") {
       const content = update.content as { type?: unknown; text?: unknown } | undefined;
       if (content?.type === "text" && typeof content.text === "string") writing += content.text;
@@ -628,8 +633,10 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome: failed ? "compact-failed" : "compacted", ...(failed && (turn.error ?? turn.stopReason) ? { why: String(turn.error ?? turn.stopReason).slice(0, 300) } : {}) });
       return;
     }
-    const outcome = turn.error || turn.stopReason === "refusal" ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
-    const why = login ? `${options.agent.name} is not logged in (${turn.error})` : turn.error ?? (outcome === "failed" ? turn.stopReason : undefined);
+    const refused = hookRefused;
+    hookRefused = undefined;
+    const outcome = turn.error || turn.stopReason === "refusal" || refused ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
+    const why = login ? `${options.agent.name} is not logged in (${turn.error})` : turn.error ?? (refused ? `a ${options.agent.name} hook errored and refused its tools: ${refused}` : outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}) });
     if (outcome === "ok" || outcome === "quiet") askToPost(dir, said, asked);
   };
@@ -2378,4 +2385,21 @@ export function turnWantsLogin(turn: { error?: string; errorCode?: number }): bo
   if (!turn.error) return false;
   if (turn.errorCode === ACP_AUTH_REQUIRED && /auth/i.test(turn.error)) return true;
   return /\b(authentication required|not (logged|signed) in|log(in|ged in)? (has )?expired|please (run )?\/?login|run \/login|sign in again|re-?authenticate)\b/i.test(turn.error);
+}
+
+/** The refusal of a tool call that a hook made because it errored ("Denied by preToolUse hook from
+ *  … (hook errored)"), from its update's text; undefined for any other failure. A hook that decided
+ *  to deny is the user's rule, not a fault. */
+export function hookRefusal(update: Record<string, unknown>): string | undefined {
+  const texts: string[] = [];
+  const visit = (value: unknown, depth: number) => {
+    if (depth > 6 || value == null) return;
+    if (typeof value === "string") texts.push(value);
+    else if (Array.isArray(value)) for (const item of value) visit(item, depth + 1);
+    else if (typeof value === "object") for (const item of Object.values(value as Record<string, unknown>)) visit(item, depth + 1);
+  };
+  visit(update.content, 0);
+  visit(update.rawOutput, 0);
+  const found = texts.map((text) => /Denied by [^\n]*?hook[^\n]*?\(hook errored\)/i.exec(text)?.[0]).find(Boolean);
+  return found?.slice(0, 200);
 }
