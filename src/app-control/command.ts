@@ -381,6 +381,12 @@ export function parseCommand(argv) {
     return { kind: "agent-title", task: positional[0], title: positional.slice(1).join(" "), params };
   }
 
+  if (command === "agent" && subcommand === "pane") {
+    const { positional, params } = parseOptions(rest);
+    if (positional.length !== 1) fail(64, "usage", "agent pane requires one pane id, e.g. agent pane %27.");
+    return { kind: "agent-pane", pane: positional[0], params };
+  }
+
   if (command === "agent" && subcommand === "reopen") {
     const { positional, params } = parseOptions(rest, new Set(["dry-run", "coordinator"]), new Set(["launch-command"]));
     if (positional.length === 0 && !params.coordinator) fail(64, "usage", "agent reopen requires a task name, then why if you like: agent reopen <task> \"<why>\"; or --coordinator --program <dir>.");

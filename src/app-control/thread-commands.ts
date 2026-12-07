@@ -20,6 +20,7 @@ import { isWorkerRecord } from "./spawn-support.js";
 import { coordinatorsFile, isFinished, markResolved, markUnresolved, readSessionLines, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
 import { agentResumeInvocation } from "../resume.js";
 import { oneLine } from "./processes.js";
+import { lookUpPane } from "./pane-lookup.js";
 
 // The program a thread command acts on: --program (the app names it), else the program of the
 // agent that runs the command.
@@ -189,6 +190,12 @@ export async function runAgentTitle(command) {
   const title = threadTitle(command.title);
   const record = setThreadTitle(program, command.task, title);
   return { id: requestID("cli"), ok: true, result: { program, task: command.task, title, pane: record ? localPaneRef(record.paneID) : undefined, ...titleWarning(title) } };
+}
+
+// Which thread the pane the user names is (agent pane %27): the thread, or that it is none.
+export function runAgentPane(command) {
+  const { program } = commandProgram(command.params, "agent pane");
+  return { id: requestID("cli"), ok: true, result: lookUpPane(program, command.pane) };
 }
 
 // A program's name in the user's words, 2-4 words from their goal ("Security triage").

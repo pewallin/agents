@@ -58,6 +58,7 @@ export function usage() {
     "  agents app agent archive --program <dir> [--undo] --json   (the user's, from the app: stops a project's agents and puts it away; nothing of it is removed)",
     "  agents app agent name <name> [--program <dir>] --json   (renames the project, when the user asks for it: its name is theirs)",
     "  agents app agent title <task> <title> [--program <dir>] --json   (names a thread in the user's words: verb first, 3-6 words)",
+    "  agents app agent pane <%N> [--program <dir>] --json   (which thread a pane the user names is, or that it is none)",
     "  agents app feedback <what happened> --command <command or tool> [--suggestion <text>] --json   (also agents feedback; only while Agents Next's development setting collects feedback on its tools)",
     "  agents app mcp [--as <task|coordinator-<id>>]   (report, ask, send, status and delivery as MCP tools over stdio)",
     "  agents app mcp --install-wrapper --json   (writes the stable launcher ~/.agents/agents-app/bin/agents-app-control)",
