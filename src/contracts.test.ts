@@ -7,7 +7,7 @@ import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { exec } from "./shell.js";
+import { exec, execFileCapture } from "./shell.js";
 import { appendRuntimeFocusRequest, appendRuntimeStateEvent } from "./runtime-events.js";
 import { listDoneProjection, recordDoneEvent, updateDoneProjection } from "./done.js";
 import { reportState } from "./state.js";
@@ -15,11 +15,16 @@ import { getSessionHistory, scan } from "./scanner.js";
 import { getHistoryFolders } from "./history-folders.js";
 
 // tmux, ps and git answer from the test.
-vi.mock(import("./shell.js"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  exec: vi.fn(() => ""),
-  gitBranch: vi.fn(() => "main"),
-}));
+vi.mock(import("./shell.js"), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    exec: vi.fn(() => ""),
+    // tmux's pane listing runs as an argument list; anything else still runs for real.
+    execFileCapture: vi.fn((...args: Parameters<typeof original.execFileCapture>) => original.execFileCapture(...args)),
+    gitBranch: vi.fn(() => "main"),
+  };
+});
 
 const contractsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "contracts");
 
@@ -159,6 +164,7 @@ describe("what the CLI writes fits the contracts", () => {
     environment.clear();
     vi.mocked(exec).mockReset();
     vi.mocked(exec).mockReturnValue("");
+    vi.mocked(execFileCapture).mockReset();
     rmSync(directory, { recursive: true, force: true });
   });
 
@@ -226,8 +232,11 @@ describe("what the CLI writes fits the contracts", () => {
   it("ls", () => {
     // One tmux pane whose shell runs Pi, with the state Pi's hooks reported.
     const fields = ["work:agents.0", "10", "Fix the login flow", "agents", "pi", "1779118660", "/dev/ttys011", "work:1", "%3", directory, "", "", "", "0", ""];
+    vi.mocked(execFileCapture).mockImplementation((command: string, args: string[]) =>
+      command === "tmux" && args[0] === "list-panes"
+        ? { status: 0, stdout: `${fields.join("\u001f")}\u001e`, stderr: "" }
+        : { status: 1, stdout: "", stderr: "" });
     vi.mocked(exec).mockImplementation((command: string) => {
-      if (command.startsWith("tmux list-panes")) return `${fields.join("\u001f")}\u001e`;
       if (command.startsWith("ps ")) {
         return [
           "10 1 01:00 zsh ttys011 0.0 1024 -zsh",
