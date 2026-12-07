@@ -193,6 +193,15 @@ export function deliveryLine(program, entries, reminder) {
   return envelopeLine(line, summary, file);
 }
 
+// The lines that go in now: when the user's own words wait among lines from agents (a coordinator
+// started on their message, with the threads' notes of its rest), theirs alone, with a start that
+// goes with them, so the turn is the user's and answers them; the rest go in when it ends.
+export function usersTurn(items) {
+  const theirs = item => item.entry?.event?.from === "user";
+  if (!items.some(theirs)) return items.map(item => item.name);
+  return items.filter(item => theirs(item) || item.entry?.event?.kind === "start").map(item => item.name);
+}
+
 export function pruneMessages(dir) {
   const cutoff = Date.now() - MESSAGE_KEEP_MS;
   try {

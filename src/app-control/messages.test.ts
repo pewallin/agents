@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseEnvelopeLine } from "../agent-envelope.js";
-import { deliveryLine, readQueued, threadEvent, wakeLine, wakeSummary } from "./messages.js";
+import { deliveryLine, readQueued, threadEvent, usersTurn, wakeLine, wakeSummary } from "./messages.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -48,6 +48,24 @@ describe("a coordinator's start with the user's first words", () => {
     expect(parseEnvelopeLine(deliveryLine(program, [start, goal, wake]))).toMatchObject({ kind: "messages", words: "data" });
     expect(parseEnvelopeLine(deliveryLine(program, [start]))).toMatchObject({ kind: "start", from: "agents" });
     fs.rmSync(program, { recursive: true, force: true });
+  });
+});
+
+describe("the user's message among the threads' notes", () => {
+  const note = (name: string) => ({ name, entry: { summary: `Worker ${name} answered the user`, text: "", event: { kind: "thread", thread: name, from: "agents" } } });
+  const said = { name: "2-u", entry: { summary: "du ska ha fått meddelande", text: "", event: { kind: "message", from: "user" } } };
+  const start = { name: "0-s", entry: { summary: "Coordinator", text: "", event: { kind: "start" } } };
+
+  it("goes in alone, so the turn is theirs and answers them, and the notes wait for the next", () => {
+    expect(usersTurn([note("1-a"), said, note("3-b")])).toEqual(["2-u"]);
+    expect(usersTurn([start, note("1-a"), said])).toEqual(["0-s", "2-u"]);
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
+    expect(parseEnvelopeLine(deliveryLine(program, [said.entry]))).toMatchObject({ from: "user", words: "verbatim" });
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+
+  it("leaves lines from agents alone together", () => {
+    expect(usersTurn([note("1-a"), note("3-b")])).toEqual(["1-a", "3-b"]);
   });
 });
 

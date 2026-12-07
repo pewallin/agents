@@ -7,7 +7,7 @@ import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
-import { RIDER_SUFFIX, deliveryReminder, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, waitsLine, wakeLine, wakeSummary } from "./messages.js";
+import { RIDER_SUFFIX, deliveryReminder, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeLine, wakeSummary } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -650,14 +650,16 @@ export async function runSupervisor(command) {
         noteDelivery(program, uuid, record.paneID, { queued: messages.length, waiting }, now);
         continue;
       }
+      // The user's words take a turn of their own: what waits from agents goes in once it ends.
+      const turn = usersTurn(messages.map(name => ({ name, entry: readQueued(path.join(dir, name)) })));
       // Whether only the user's own words go in (a thread's reply field): the turn they start is
       // the user's, and the worker's answer goes to its coordinator as a line of the thread.
-      const byUser = messages.every(name => readQueued(path.join(dir, name))?.event?.from === "user");
+      const byUser = turn.every(name => readQueued(path.join(dir, name))?.event?.from === "user");
       // Claimed one by one: a promote typing them in itself may have taken some.
-      if (!typeQueuedLines(program, uuid, record, messages, deliveryReminder(record))) continue;
+      if (!typeQueuedLines(program, uuid, record, turn, deliveryReminder(record))) continue;
       pane.deliveredAt = now;
-      pending -= messages.length;
-      noteDelivery(program, uuid, record.paneID, { queued: 0, delivered: messages.length, byUser }, now);
+      pending -= turn.length;
+      noteDelivery(program, uuid, record.paneID, { queued: messages.length - turn.length, delivered: turn.length, byUser }, now);
     }
 
     // New Project's goal, while no agent has begun on it and the coordinator's pane is there.

@@ -241,7 +241,8 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
   // with its Enter, answers it, and only the user does that.
   if (!hostsSession(record.paneID) && screenState(paneContent(record.paneID).text) === "choice") return false;
   const claimed = [];
-  for (const name of names) {
+  // The user's words take a turn of their own (usersTurn); the rest wait for the next.
+  for (const name of usersTurn(names.map(name => ({ name, entry: readQueued(path.join(dir, name)) })))) {
     try {
       fs.renameSync(path.join(dir, name), path.join(dir, `${name}.sending`));
     } catch {
@@ -255,8 +256,10 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
     claimed.push({ name, entry });
   }
   if (claimed.length === 0) return false;
+  // A turn of the user's words carries nothing from agents; riders and notes wait for the next.
+  const users = claimed.some(({ entry }) => entry.event?.from === "user");
   // Riders go with the first line that wakes the agent, after the lines themselves.
-  for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
+  for (const name of users ? [] : queueNames(program, uuid, RIDER_SUFFIX)) {
     try {
       fs.renameSync(path.join(dir, name), path.join(dir, `${name}.sending`));
     } catch {
@@ -267,7 +270,7 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
     else fs.rmSync(path.join(dir, `${name}.sending`), { force: true });
   }
   for (const { entry } of claimed) updateMessageRecord(program, entry.id, "typing", `into pane ${record.paneID}`);
-  const notes = queuedNotes(program, uuid);
+  const notes = users ? [] : queuedNotes(program, uuid);
   const line = deliveryLine(program, [...claimed.map(item => item.entry), ...notes.map(note => note.entry)], reminder);
   const hosted = hostsSession(record.paneID);
   // Whether it has shown itself: what is typed before that may go to a TUI that only starts.
