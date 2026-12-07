@@ -11,15 +11,26 @@
      data-wallpaper="true|false"    the backdrop shows the wallpaper through it
      data-tinted="true|false"       the pane has a colour of its own (links are then text)
      --app-text, --app-accent       the app's text and accent colours
-     --app-font-size                the "Agents and terminals" font size, in px
+     --app-reading-size, --app-font-reading, --app-reading-lh, --app-measure
+                                    Settings › Fonts' Reading: prose size, face, line height, length
+     --app-font-ui                  labels, rows and controls: the Reading face or the system's
+     --app-code-size, --app-font-code, --app-code-ligatures
+                                    its Terminal: code, paths and diffs, as in a terminal
    Opened in a browser, the page has a background of its own and follows the system. */
 /* BEGIN design tokens: written by scripts/design-tokens.py in pewallin/agents-next from
    docs/design-system/tokens.json. Change the tokens there and run the script; do not edit
    this block by hand. Light is the default; the app sets data-theme and data-wallpaper. */
 :root {
-  /* Text a point larger than the terminal's, code the terminal's size: they read alike. */
-  --fs-mono: var(--app-font-size, 12px);
-  --fs: calc(var(--fs-mono) + 1px);
+  /* Settings > Fonts: the Reading size and face (prose), the Terminal's (code, which reads
+     the same in a pane and on a page), and labels in the Reading face or the system's. */
+  --fs: var(--app-reading-size, 14px);
+  --fs-mono: var(--app-code-size, 12px);
+  --sans: var(--app-font-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif);
+  --reading: var(--app-font-reading, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif);
+  --mono: var(--app-font-code, "SF Mono", ui-monospace, Menlo, monospace);
+  --lh-reading: var(--app-reading-lh, 1.6);
+  --measure: var(--app-measure, 72ch);
+  --code-ligatures: var(--app-code-ligatures, none);
   --bg: #fcfcfd;
   --fg: var(--app-text, #1d1d1f);
   --fg2: #48484e;
@@ -69,8 +80,6 @@
   /* Link text: the accent toward the text colour, so it reads on any backdrop. */
   --link: color-mix(in srgb, var(--acc) 70%, var(--fg));
   --blur: blur(22px) saturate(1.4);
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
-  --mono: "SF Mono", ui-monospace, Menlo, monospace;
   --space-1: 2px; --space-2: 4px; --space-3: 6px; --space-4: 8px; --space-5: 12px; --space-6: 16px; --space-7: 24px;
   --radius-xs: 4px; --radius-sm: 6px; --radius-md: 8px; --radius-lg: 14px; --radius-full: 999px;
   --size-header: 24px; --size-row: 28px; --size-tab: 34px; --size-bar: 44px; --size-icon: 14px; --size-close: 9px;
@@ -143,7 +152,7 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body {
-  font: var(--fs)/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  font: var(--fs)/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
   background: var(--bg); color: var(--fg); overflow: hidden;
   /* The cursor says what the mouse can do: an I-beam over text that selects, a pointer over
@@ -182,7 +191,7 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
 /* The column grows with the type (about 900 px at 13 px) so wide panes use it: code, tables,
    the steps and your messages take its whole width, while running text stops at about 100
    characters a line, which still reads well. */
-.col { max-width: calc(var(--fs) * 70); margin: 0 auto; padding: 22px 26px var(--dock-space, 150px); display: flex; flex-direction: column; gap: 14px; }
+.col { max-width: calc(var(--measure) + 26px * 2); margin: 0 auto; padding: 22px 26px var(--dock-space, 150px); display: flex; flex-direction: column; gap: 14px; }
 .col > * { flex-shrink: 0; }
 .empty, .notice { color: var(--dim); }
 .coordinator-intro { display: flex; flex-direction: column; gap: 8px; max-width: 62ch; }
@@ -206,8 +215,11 @@ code { font: var(--fs-mono) var(--mono); background: var(--tint2); border-radius
 
 /* what the agent said */
 .say { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+/* Prose in the Reading face, at its line height; labels and rows around it stay in --sans. */
+.say, .you-body { font-family: var(--reading); line-height: var(--lh-reading); }
+code, pre, kbd, .say pre, [data-streamdown="code-block-body"] code { font-variant-ligatures: var(--code-ligatures); }
 .say p, .say ul, .say ol, .say h1, .say h2, .say h3, .say h4, .say blockquote, .say table { margin: 0; }
-.say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: 100ch; }
+.say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: var(--measure); }
 .say > div:not(.strip) > * + * { margin-top: 10px; }
 .say ul, .say ol { padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
 .say li::marker { color: var(--faint); }
@@ -228,7 +240,7 @@ th, td { overflow-wrap: break-word; }
 [data-streamdown="code-block"] { position: relative; background: var(--codebg); border-radius: var(--radius-md); margin: 0; box-shadow: 0 0 0 1px var(--hair); }
 /* Over the wallpaper, code and the field blur what is behind them, as the sidebar does. */
 :root[data-wallpaper="true"] [data-streamdown="code-block"], :root[data-wallpaper="true"] .say pre { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-[data-streamdown="code-block-header"] { position: absolute; top: 7px; right: 10px; font: calc(var(--fs) - 3px) -apple-system, system-ui, sans-serif; color: var(--faint); z-index: 1; transition: opacity var(--duration-fast); }
+[data-streamdown="code-block-header"] { position: absolute; top: 7px; right: 10px; font: calc(var(--fs) - 3px) var(--sans); color: var(--faint); z-index: 1; transition: opacity var(--duration-fast); }
 [data-streamdown="code-block-actions"] { position: absolute; top: 4px; right: 6px; z-index: 2; opacity: 0; transition: opacity var(--duration-fast); }
 [data-streamdown="code-block"]:hover [data-streamdown="code-block-actions"] { opacity: 1; }
 [data-streamdown="code-block"]:hover [data-streamdown="code-block-header"] { opacity: 0; }
@@ -360,7 +372,7 @@ th, td { overflow-wrap: break-word; }
 /* the field: floating */
 /* The field floats over the end of the conversation, which scrolls on under it. */
 .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 18px 14px; pointer-events: none; z-index: 3; }
-.dock .inner { max-width: calc(var(--fs) * 66); margin: 0 auto; display: flex; flex-direction: column; gap: 6px; position: relative; pointer-events: auto; }
+.dock .inner { max-width: var(--measure); margin: 0 auto; display: flex; flex-direction: column; gap: 6px; position: relative; pointer-events: auto; }
 /* In a narrow view the keys go under the time rather than breaking inside either. */
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 0 8px; font-size: calc(var(--fs) - 1.5px); color: var(--dim); }
 .status > span:not(.sp) { white-space: nowrap; }
@@ -492,8 +504,8 @@ th, td { overflow-wrap: break-word; }
 .fh .fn { color: var(--fg); font-weight: 500; flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .rf.shut .fh { border-bottom-color: transparent; }
 .ftag { flex: none; font-size: calc(var(--fs) - 3px); color: var(--dim); background: var(--tint); padding: 1px 6px; border-radius: var(--radius-xs); }
-.fempty { padding: 12px 18px; color: var(--faint); font-size: calc(var(--fs) - 1.5px); font-family: -apple-system, system-ui, sans-serif; }
-.rend { padding: 18px; text-align: center; color: var(--faint); font: var(--prose-caption) -apple-system, system-ui, sans-serif; }
+.fempty { padding: 12px 18px; color: var(--faint); font-size: calc(var(--fs) - 1.5px); font-family: var(--sans); }
+.rend { padding: 18px; text-align: center; color: var(--faint); font: var(--prose-caption) var(--sans); }
 .dv table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .dv td { padding: 0 10px 0 0; vertical-align: top; }
 /* Long lines wrap: a review beside an agent is narrow, and a line read in two parts beats one scrolled. */
@@ -514,12 +526,12 @@ th, td { overflow-wrap: break-word; }
 /* The words that changed in a line paired with one on the other side. */
 .dv tr.a .x { background: var(--add-x); border-radius: var(--radius-xs); }
 .dv tr.d .x { background: var(--del-x); border-radius: var(--radius-xs); }
-.dv tr.h td { color: var(--faint); padding: 6px 10px 2px 0; font-family: -apple-system, system-ui, sans-serif; font-size: var(--prose-caption); }
-.dv tr.gap td { color: var(--faint); background: var(--tint); font: calc(var(--fs) - 2.5px)/24px -apple-system, system-ui, sans-serif; cursor: pointer; user-select: none; }
+.dv tr.h td { color: var(--faint); padding: 6px 10px 2px 0; font-family: var(--sans); font-size: var(--prose-caption); }
+.dv tr.gap td { color: var(--faint); background: var(--tint); font: calc(var(--fs) - 2.5px)/24px var(--sans); cursor: pointer; user-select: none; }
 .dv tr.gap td.n { font-family: var(--mono); }
 .dv tr.gap:hover td { color: var(--fg2); background: var(--tint2); }
 .dv tr.cm td { padding: 6px 10px 10px 0; white-space: normal; }
-.cbox { max-width: 480px; background: var(--field); border-radius: var(--radius-lg); box-shadow: var(--shadow), 0 0 0 1px var(--hair); padding: 9px 12px; font: calc(var(--fs) - 0.5px)/1.5 -apple-system, system-ui, sans-serif; display: flex; flex-direction: column; gap: 6px; }
+.cbox { max-width: 480px; background: var(--field); border-radius: var(--radius-lg); box-shadow: var(--shadow), 0 0 0 1px var(--hair); padding: 9px 12px; font: calc(var(--fs) - 0.5px)/1.5 var(--sans); display: flex; flex-direction: column; gap: 6px; }
 .cbox.done { box-shadow: none; background: var(--tint); flex-direction: row; align-items: flex-start; }
 .cbox.done span { flex: 1; white-space: pre-wrap; }
 .cbox .cx { all: unset; cursor: pointer; color: var(--faint); font-size: 11px; line-height: 20px; visibility: hidden; }
@@ -930,7 +942,7 @@ button:disabled, select:disabled { cursor: default; }
 .crumb-link { color: var(--fg2); font: inherit; border: 0; background: transparent; text-decoration: none; cursor: pointer; border-radius: 4px; padding: 0 3px; margin: 0 -3px; }
 .crumb-link:hover { color: var(--fg); background: var(--tint); }
 .crumb-here { color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.crumb-bar { flex: none; width: 100%; max-width: calc(var(--fs) * 70); margin: 0 auto; padding: 8px 20px 4px 26px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.crumb-bar { flex: none; width: 100%; max-width: calc(var(--measure) + 26px * 2); margin: 0 auto; padding: 8px 20px 4px 26px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .crumb-bar .crumb { margin: 0; min-width: 0; }
 /* Width never takes the line: its words give way, the project's name first, Notes last of all. */
 .crumb-bar { container: pageline / inline-size; }
