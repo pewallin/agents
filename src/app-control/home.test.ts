@@ -59,6 +59,15 @@ describe("the agents' home", () => {
     expect(runningSubagent(twin, undefined)).toMatchObject({ run: theirs.run });
   });
 
+  it("never takes a window whose run its record does not have for its subagent, and closes it", () => {
+    const started = startSubagent(program, undefined, { command: "cat", agent: "copilot" });
+    // Its record loses the run (a start that went wrong before it was written, in an older CLI).
+    fs.rmSync(path.join(recordDir(program), "runs.jsonl"));
+    expect(runningSubagent(program, undefined)).toBeUndefined();
+    expect(homeTick(program, () => undefined)).toBe(0);
+    expect(tmux("list-windows", "-a", "-F", "#{window_id}").split("\n")).not.toContain(started.window);
+  });
+
   it("starts a thread's subagent in a window of its own, finds it, and rests it", () => {
     const started = startSubagent(program, "wi-03", { command: "cat", agent: "test", why: "the user wrote" });
     expect(runningSubagent(program, "wi-03")).toMatchObject({ window: started.window, run: started.run });

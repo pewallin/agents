@@ -99,9 +99,13 @@ export function runningSubagent(program, task) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`);
   if (!listing) return undefined;
   const own = task || "coordinator";
+  // Only a run its record has and that has not ended is its subagent: a window left by a start
+  // that went wrong once stood for the coordinator, which then never started (Peter's work Mac,
+  // 2026-12-07: "Its agent has not begun on the message").
+  const runs = readRuns(recordDir(program, task || undefined));
   for (const line of listing.split("\n")) {
     const [window, pane, windowTask, run, dead] = line.split("\t");
-    if (windowTask === own && run && dead !== "1") return { window, pane, run };
+    if (windowTask === own && run && dead !== "1" && runs.some((entry) => entry.id === run && !entry.endedAt)) return { window, pane, run };
   }
   return undefined;
 }
@@ -128,34 +132,43 @@ export function startSubagent(program, task, { command, agent, start = "fresh", 
   // runs now, else the project's coordinator address, delivered to whichever runs then.
   const coordinator = task ? runningSubagent(program, undefined) : undefined;
   const parent = task ? (coordinator && runTMux(["show-options", "-p", "-v", "-t", coordinator.pane, "@agents_uuid"])) || COORDINATOR_ADDRESS : undefined;
-  runTMux(["set-option", "-w", "-t", window, "remain-on-exit", "on"]);
-  runTMux(["set-option", "-w", "-t", window, "@agents_task", task || "coordinator"]);
-  runTMux(["set-option", "-w", "-t", window, RUN_OPTION, run]);
-  for (const [key, value] of [
-    ["@agents_program", program], ["@agents_task", task || ""], ["@agents_role", task ? "worker" : "coordinator"],
-    ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_uuid", uuid], ["@agents_parent", parent],
-    // What it runs, so a coordinator here starts its threads with the same agent.
-    ["@agents_command_launch", String(command).trim()], ["@agents_command_cwd", folder],
-  ]) {
-    if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
-  }
-  // Lines a run before it never took (it ended in its turn, was resolved or rested with the
-  // coordinator's message still held) go to this one, first: a held line was never read and
-  // silently lost (Peter's real use, 2026-12-05).
-  for (const earlier of readRuns(dir)) {
-    if (!earlier.uuid || earlier.uuid === uuid) continue;
-    const held = path.join(program, ".queue", earlier.uuid);
-    let names = [];
-    try { names = fs.readdirSync(held).filter((name) => name.endsWith(".txt")); } catch { continue; }
-    if (names.length === 0) continue;
-    const into = path.join(program, ".queue", uuid);
-    fs.mkdirSync(into, { recursive: true });
-    for (const name of names) {
-      try { fs.renameSync(path.join(held, name), path.join(into, name)); } catch { /* taken meanwhile */ }
-    }
-  }
-  runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
+  // Its run is recorded before its window says it is that run: a window with a run its record
+  // does not have is none of the record's (runningSubagent, homeTick).
   appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window, pane, uuid });
+  try {
+    runTMux(["set-option", "-w", "-t", window, "remain-on-exit", "on"]);
+    runTMux(["set-option", "-w", "-t", window, "@agents_task", task || "coordinator"]);
+    runTMux(["set-option", "-w", "-t", window, RUN_OPTION, run]);
+    for (const [key, value] of [
+      ["@agents_program", program], ["@agents_task", task || ""], ["@agents_role", task ? "worker" : "coordinator"],
+      ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_uuid", uuid], ["@agents_parent", parent],
+      // What it runs, so a coordinator here starts its threads with the same agent.
+      ["@agents_command_launch", String(command).trim()], ["@agents_command_cwd", folder],
+    ]) {
+      if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
+    }
+    // Lines a run before it never took (it ended in its turn, was resolved or rested with the
+    // coordinator's message still held) go to this one, first: a held line was never read and
+    // silently lost (Peter's real use, 2026-12-05).
+    for (const earlier of readRuns(dir)) {
+      if (!earlier.uuid || earlier.uuid === uuid) continue;
+      const held = path.join(program, ".queue", earlier.uuid);
+      let names = [];
+      try { names = fs.readdirSync(held).filter((name) => name.endsWith(".txt")); } catch { continue; }
+      if (names.length === 0) continue;
+      const into = path.join(program, ".queue", uuid);
+      fs.mkdirSync(into, { recursive: true });
+      for (const name of names) {
+        try { fs.renameSync(path.join(held, name), path.join(into, name)); } catch { /* taken meanwhile */ }
+      }
+    }
+    runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
+  } catch (error) {
+    // A start that went wrong leaves no window behind that would stand for its agent.
+    runTMux(["kill-window", "-t", window]);
+    updateRun(dir, run, { endedAt: new Date().toISOString(), why: `its start failed: ${error instanceof Error ? error.message : String(error)}` });
+    throw error;
+  }
   return { run, window, pane, home };
 }
 
@@ -507,6 +520,12 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     if (!run) continue;
     const task = windowTask && windowTask !== "coordinator" ? windowTask : undefined;
     const dir = recordDir(program, task);
+    // A window whose run its record does not have, or has ended, is no subagent of it: closed.
+    const runLine = readRuns(dir).find((entry) => entry.id === run);
+    if (!runLine || (runLine.endedAt && dead !== "1")) {
+      runTMux(["kill-window", "-t", window]);
+      continue;
+    }
     const entries = readRecord(dir);
     const turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
     const last = turns.at(-1);
