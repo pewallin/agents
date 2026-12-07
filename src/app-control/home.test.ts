@@ -88,6 +88,28 @@ describe("the agents' home", () => {
     expect(openCard(readRecord(dir))).toBeUndefined();
   });
 
+  it("has a thread's subagent's message to its coordinator that rests wait at its address, for one to start on", async () => {
+    const lead = startSubagent(program, undefined, { command: "cat", agent: "test" });
+    const leadUUID = tmux("show-options", "-p", "-v", "-t", lead.pane, "@agents_uuid");
+    const worker = startSubagent(program, "wi-04", { command: "cat", agent: "test" });
+    restSubagent(program, undefined);
+    // What it would start as the program's supervisor exits at once (a test starts none).
+    const savedEntry = process.argv[1];
+    fs.writeFileSync(path.join(root, "exits.js"), "");
+    process.argv[1] = path.join(root, "exits.js");
+    try {
+      const { runAgentSend } = await import("./send.js");
+      const sent = await runAgentSend({ params: { to: "parent", pane: worker.pane }, text: "We need a quicker way to load files in test." });
+      expect(sent.result).toMatchObject({ to: "parent", delivered: false, queued: true });
+      const queued = fs.readdirSync(path.join(program, ".queue", leadUUID));
+      expect(queued).toHaveLength(1);
+      // A line that starts a coordinator (not one it only takes note of).
+      expect(JSON.parse(fs.readFileSync(path.join(program, ".queue", leadUUID, queued[0]), "utf8")).event).toMatchObject({ kind: "message", thread: "wi-04" });
+    } finally {
+      process.argv[1] = savedEntry;
+    }
+  });
+
   it("has a thread's subagent tell the coordinator that runs, else the project's coordinator address", () => {
     const alone = startSubagent(program, "wi-03", { command: "cat", agent: "test" });
     expect(tmux("show-options", "-p", "-v", "-t", alone.pane, "@agents_parent")).toBe(COORDINATOR_ADDRESS);

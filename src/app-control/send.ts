@@ -120,6 +120,28 @@ export async function runAgentSend(command) {
   let resolvedTo;
   if (params.to === "parent") {
     target = own.parent ? records.find(record => record.uuid === own.parent) : undefined;
+    // A coordinator in the agents' home that rests (or ended) is not gone: its address takes the
+    // line, and the supervisor starts one on it (Peter's work Mac, 2026-12-07: a worker was told
+    // its coordinator's pane was gone and kept what it had to say in its report).
+    const { isCoordinatorAddress } = await import("./home.js");
+    if ((!target || target.dead) && !fromUser && own.parent && own.program && !params["dry-run"] && isCoordinatorAddress(own.program, own.parent)) {
+      if (!String(raw || "").trim()) fail(64, "usage", "agent send requires text or --file.");
+      const id = params.id || newMessageID();
+      const { line } = messageLine(own.program, own, { program: own.program }, raw, []);
+      if (params["no-wake"]) enqueueRider(own.program, own.parent, line, `Note from ${senderName(own)}`, id, { from: senderFrom(own), thread: own.task });
+      else enqueueMessage(own.program, own.parent, line, `Message from ${senderName(own)}`, id, { event: { kind: "message", from: senderFrom(own), thread: own.task } });
+      ensureSupervisor(own.program);
+      return {
+        id: requestID("cli"),
+        ok: true,
+        result: {
+          to: "parent", messageId: id, delivered: false, queued: true,
+          next: params["no-wake"]
+            ? "Your coordinator is not running now; the note goes with the next line it is given."
+            : "Your coordinator is not running now; one starts on your message and answers when its turn ends.",
+        },
+      };
+    }
     if (!target) fail(2, "paneUnavailable", own.parent ? "Your coordinator's pane is gone; nothing was sent. Report with agent report instead: it reaches whoever takes over." : "This pane has no coordinator (no @agents_parent); nothing was sent. Send to a task, pane or agent uuid instead.");
   } else if (isPaneRefText(params.to)) {
     target = records.find(record => record.paneID === paneIDFromRef(params.to));
