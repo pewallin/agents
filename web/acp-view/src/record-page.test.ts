@@ -490,3 +490,13 @@ describe("a message nothing has begun on", () => {
     expect(items[1]).toMatchObject({ reason: "unsent" });
   });
 });
+
+describe("a notice", () => {
+  it("stands no more once a turn has begun after it, or its run has ended, though its end was never written", () => {
+    const notice = e("notice", { notice: "unbegun-r0-1", reason: "unbegun", run: "r0", text: "Its agent has not begun on the message since 09:50" });
+    const runs = [{ id: "r1", agent: "copilot", start: "fresh" as const, startedAt: "2026-12-07T10:06:35.000Z" }];
+    expect(pageItems([e("message", { text: "Hej" }), notice], runs).some((item) => item.kind === "notice")).toBe(true);
+    expect(pageItems([e("message", { text: "Hej" }), notice, e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "ok" })], runs).some((item) => item.kind === "notice")).toBe(false);
+    expect(pageItems([e("message", { text: "Hej" }), notice], [{ id: "r0", agent: "copilot", start: "fresh" as const, startedAt: "2026-12-07T09:00:00.000Z", endedAt: "2026-12-07T10:00:00.000Z" }]).some((item) => item.kind === "notice")).toBe(false);
+  });
+});

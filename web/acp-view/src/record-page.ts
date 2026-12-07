@@ -442,7 +442,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   }
   // The notice that stands about a subagent: what keeps the work from going on.
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
-  const standing = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));
+  // A notice is about its run as it was: once a turn has begun since, or its run has ended, it no
+  // longer stands, whether or not its end was written (Peter, 2026-12-07: a notice of a window
+  // that was closed stayed under the conversation that went on after it).
+  const lastStart = entries.findLastIndex((entry) => entry.kind === "turn" && entry.phase === "start");
+  const standing = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? "")
+    && entries.indexOf(entry) > lastStart && !runs.find((run) => run.id === entry.run)?.endedAt);
   let notice: Extract<PageItem, { kind: "notice" }> | undefined = standing
     ? { kind: "notice", id: standing.id, at: standing.at, reason: standing.reason ?? "silent", text: standing.text ?? "", ...(standing.since ? { since: standing.since } : {}), ...(agentOf(standing.run) ? { agent: agentOf(standing.run) } : {}), ...(standing.run ? { run: standing.run } : {}) }
     : undefined;

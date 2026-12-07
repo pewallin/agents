@@ -180,11 +180,13 @@ export function openCard(entries: RecordEntry[]): Extract<RecordEntry, { kind: "
   return undefined;
 }
 
-/** The notice that stands now: the latest one opened and not ended. */
+/** The notice that stands now: the latest one opened and not ended, and none from before the last
+ *  turn began (it was about its run as it was then). */
 export function openNotice(entries: RecordEntry[]): Extract<RecordEntry, { kind: "notice" }> | undefined {
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended ? [entry.notice] : [])));
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index];
+    if (entry.kind === "turn" && entry.phase === "start") return undefined;
     if (entry.kind === "notice" && !entry.ended && !ended.has(entry.notice)) return entry;
   }
   return undefined;

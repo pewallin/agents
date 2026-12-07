@@ -524,6 +524,8 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     const runLine = readRuns(dir).find((entry) => entry.id === run);
     if (!runLine || (runLine.endedAt && dead !== "1")) {
       runTMux(["kill-window", "-t", window]);
+      // What was said about it stands no more.
+      noteNotices(program, dir, run, { agent: runLine?.agent, ended: true }, now);
       continue;
     }
     const entries = readRecord(dir);
