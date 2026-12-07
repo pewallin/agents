@@ -282,6 +282,84 @@ export function codexStop(input: Json, ctx: HookContext): HookPlan {
   return { report: args, stdout: "{}\n" };
 }
 
+// ── Kiro CLI ────────────────────────────────────────────────────────
+
+/** Kiro's text fields: a string, or parts with data, text or content (joined with `join`). */
+function kiroText(value: unknown, join: string | undefined): string | undefined {
+  if (typeof value === "string") return value;
+  const part = (item: any) => typeof item === "string" ? item : item && typeof item === "object" ? (item.data ?? item.text ?? item.content) : undefined;
+  if (Array.isArray(value)) {
+    const texts = value.map(part).filter((t): t is string => typeof t === "string" && t.length > 0);
+    if (texts.length === 0) return undefined;
+    return join === undefined ? texts[0] : texts.join(join);
+  }
+  if (value && typeof value === "object") {
+    const text = part(value);
+    return typeof text === "string" ? text : undefined;
+  }
+  return undefined;
+}
+
+function firstPresent(input: Json, keys: string[]): unknown {
+  for (const key of keys) if (input[key] !== undefined && input[key] !== null) return input[key];
+  return undefined;
+}
+
+/** extensions/kiro/report-state.sh. `v2` is the hook a v2 agent config embeds: Kiro v3 runs
+ *  those too, under PascalCase names, and the global v3 hook already reports them. */
+export function kiroReport(v2: boolean, input: Json, ctx: HookContext): HookPlan {
+  const event = first(input, ["hook_event_name", "hookEventName"]) ?? "";
+  if (v2 && ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"].includes(event)) return {};
+  const sessionId = first(input, ["session_id", "sessionId"]);
+  const tool = first(input, ["tool_name", "toolName"]) ?? "";
+  const prompt = kiroText(firstPresent(input, ["prompt", "user_prompt", "userPrompt", "input", "message"]), undefined)
+    || ctx.env.USER_PROMPT || "";
+  const assistant = kiroText(firstPresent(input, [
+    "assistant_response", "assistantResponse", "last_assistant_message", "lastAssistantMessage", "response",
+  ]), "\n") ?? "";
+
+  let state = "idle";
+  let detail = "";
+  let intent = "";
+  let clearDetail = false;
+  let preview = "";
+  let clearPreview = false;
+  switch (event) {
+    case "agentSpawn": case "SessionStart":
+      clearDetail = true;
+      break;
+    case "userPromptSubmit": case "UserPromptSubmit":
+      state = "working";
+      intent = firstLine(prompt, 160);
+      clearDetail = true;
+      clearPreview = true;
+      break;
+    case "preToolUse": case "postToolUse": case "PreToolUse": case "PostToolUse":
+      state = "working";
+      detail = tool.replace(/\s+/g, " ").trim().slice(0, 160);
+      break;
+    case "stop": case "Stop":
+      preview = oneLine(assistant, 320);
+      if (!preview) clearPreview = true;
+      if (nonEmptyLines(assistant).slice(-3).join("\n").includes("?")) {
+        state = "question";
+        detail = firstLine(assistant, 160);
+      } else {
+        clearDetail = true;
+      }
+      break;
+  }
+
+  const args = ["--agent", "kiro", "--state", state, "--session", paneSession(ctx.env)];
+  if (sessionId) args.push("--external-session-id", sessionId);
+  if (intent) args.push("--intent", intent, "--clear-detail");
+  else if (detail) args.push("--detail", detail);
+  else if (clearDetail) args.push("--clear-detail");
+  if (preview) args.push("--response-preview", preview);
+  else if (clearPreview) args.push("--clear-response-preview");
+  return { report: args };
+}
+
 // ── Dispatch ────────────────────────────────────────────────────────
 
 /** What `agents hook <agent> <kind> [state]` does with the hook's stdin. Unknown hooks do nothing. */
@@ -291,6 +369,10 @@ export function planHook(agent: string, kind: string, state: string | undefined,
     if (kind === "stop") return claudeStop(input, ctx);
     // steer (PostToolUse) and compact (SessionStart after a compaction) serve coordinator
     // threads, which Windows does not run yet.
+    return {};
+  }
+  if (agent === "kiro") {
+    if (kind === "report") return kiroReport(state === "v2", input, ctx);
     return {};
   }
   if (agent === "codex") {

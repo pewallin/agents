@@ -11,7 +11,7 @@
  * Also tracks context window usage via session.usage_info events.
  */
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
@@ -33,7 +33,24 @@ const HOOK_LIB = (() => {
   }
 })();
 
+// Windows has no bash for the hook library: run the CLI that `agents setup` recorded in
+// hook-runtime.env (a compiled agents.exe, or node and its cli.js), else `agents` on PATH.
+function windowsAgentsCommand(args) {
+  const home = process.env.AGENTS_HOME
+    || join(process.env.AGENTS_SHARED_HOME || join(homedir(), ".agents"), process.env.AGENTS_PRODUCT_DIRNAME || "agents-app");
+  let text = "";
+  try { text = readFileSync(join(home, "hook-runtime.env"), "utf-8"); } catch {}
+  const value = (key) => text.match(new RegExp(`^${key}='(.*)'\\r?$`, "m"))?.[1]?.replace(/'\\''/g, "'");
+  const bin = value("AGENTS_HOOK_BIN");
+  if (bin && existsSync(bin)) return [bin, args];
+  const node = value("AGENTS_HOOK_NODE");
+  const cli = value("AGENTS_HOOK_CLI");
+  if (node && cli && existsSync(node) && existsSync(cli)) return [node, [cli, ...args]];
+  return ["agents", args];
+}
+
 function agentsCommand(agent, args) {
+  if (process.platform === "win32") return windowsAgentsCommand(args);
   if (HOOK_LIB && existsSync(HOOK_LIB)) {
     return ["/bin/bash", ["-c", '. "$1"; shift; agents_hook_run "$@"', "agents-hook", HOOK_LIB, agent, ...args]];
   }

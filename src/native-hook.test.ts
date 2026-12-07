@@ -108,6 +108,39 @@ describe("codex hooks", () => {
   });
 });
 
+describe("kiro hooks", () => {
+  const ctx = { env: pane };
+
+  it("is idle when the agent spawns", () => {
+    expect(planHook("kiro", "report", undefined, { hook_event_name: "agentSpawn", session_id: "k1" }, ctx).report).toEqual([
+      "--agent", "kiro", "--state", "idle", "--session", "%7", "--external-session-id", "k1", "--clear-detail",
+    ]);
+  });
+
+  it("works on a prompt, with its first line as intent", () => {
+    expect(planHook("kiro", "report", undefined, { hook_event_name: "userPromptSubmit", prompt: [{ data: " fix  it \nnow" }] }, ctx).report).toEqual([
+      "--agent", "kiro", "--state", "working", "--session", "%7", "--intent", "fix it", "--clear-detail", "--clear-response-preview",
+    ]);
+  });
+
+  it("names the tool it runs", () => {
+    expect(planHook("kiro", "report", undefined, { hook_event_name: "preToolUse", tool_name: "fs_write" }, ctx).report).toEqual([
+      "--agent", "kiro", "--state", "working", "--session", "%7", "--detail", "fs_write",
+    ]);
+  });
+
+  it("asks when a stop ends with a question", () => {
+    expect(planHook("kiro", "report", undefined, { hook_event_name: "stop", assistant_response: [{ text: "Done." }, { text: "Push it?" }] }, ctx).report).toEqual([
+      "--agent", "kiro", "--state", "question", "--session", "%7", "--detail", "Done.", "--response-preview", "Done. Push it?",
+    ]);
+  });
+
+  it("leaves Kiro v3's runs of a v2 agent's hooks to the v3 hook", () => {
+    expect(planHook("kiro", "report", "v2", { hook_event_name: "UserPromptSubmit" }, ctx)).toEqual({});
+    expect(planHook("kiro", "report", "v2", { hook_event_name: "userPromptSubmit" }, ctx).report?.[3]).toBe("working");
+  });
+});
+
 describe("hook plumbing", () => {
   it("ignores input that is not a JSON object", () => {
     expect(parseHookInput("")).toEqual({});

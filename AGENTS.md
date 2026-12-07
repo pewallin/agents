@@ -27,7 +27,7 @@ src/
   workspace.ts      — tmux workspace creation (new-window + helper splits)
   pane-ops.ts       — switchToPane (through Agents Next, or this tmux client) for `agents ls`
   tmux-env.ts       — insideTmux()
-  native-hook.ts    — `agents hook <agent> <kind>`: the Claude and Codex hook scripts' work, in the
+  native-hook.ts    — `agents hook <agent> <kind>`: the Claude, Codex and Kiro hook scripts' work, in the
                       CLI, for Windows (no bash and jq there; `agents setup` wires these instead)
   windows-processes.ts — the process table on Windows (Toolhelp and NtQueryInformationProcess via bun:ffi)
   codex-session.ts  — a Codex pane's own app-server, shared live with its ACP view; starts its acp-session

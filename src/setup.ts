@@ -807,7 +807,7 @@ const KIRO_V3_HOOK_SPECS = [
 
 function kiroHookEntries(): Record<string, any[]> {
   const base = {
-    command: `AGENTS_KIRO_V2_HOOK=1 ${KIRO_REPORT_SCRIPT}`,
+    command: NATIVE_HOOKS ? nativeHookCommand(getSelfArgv(), ["kiro", "report", "v2"]) : `AGENTS_KIRO_V2_HOOK=1 ${KIRO_REPORT_SCRIPT}`,
     timeout_ms: 10000,
     max_output_size: 1024,
   };
@@ -880,7 +880,7 @@ function kiroV3HookConfig(): Record<string, any> {
       name: spec.name,
       trigger: spec.trigger,
       ...("matcher" in spec ? { matcher: spec.matcher } : {}),
-      action: { type: "command", command: KIRO_REPORT_SCRIPT },
+      action: { type: "command", command: NATIVE_HOOKS ? nativeHookCommand(getSelfArgv(), ["kiro", "report"]) : KIRO_REPORT_SCRIPT },
       timeout: 10,
     })),
   };
@@ -892,6 +892,7 @@ function isOurKiroAgentConfig(config: any): boolean {
     text.includes(KIRO_REPORT_SCRIPT)
     || text.includes("extensions/kiro/")
     || text.includes("--agent kiro")
+    || text.includes(" hook kiro ")
   );
 }
 
@@ -901,6 +902,7 @@ function isOurKiroV3HookConfig(config: any): boolean {
     text.includes(KIRO_REPORT_SCRIPT)
     || text.includes("extensions/kiro/report-state.sh")
     || text.includes("--agent kiro")
+    || text.includes(" hook kiro ")
   );
 }
 
@@ -1419,11 +1421,11 @@ export function setup(quiet: boolean = false): SetupResult[] {
   }
 
   writeHookRuntime();
-  // Windows: Claude Code and Codex for now. The others link extensions (symlinks need admin
-  // rights there) or run shell scripts.
+  // Windows: Claude Code, Codex and Kiro run hooks this CLI answers; Copilot's extension runs
+  // this CLI too. Pi, OpenCode and Hermes are not set up there yet.
   const notYet = (agent: string): SetupResult => ({ agent, action: "skipped", detail: "not on Windows yet" });
   const results = NATIVE_HOOKS
-    ? [setupClaude(), setupCodex(), ...["copilot", "pi", "opencode", "kiro", "hermes"].map(notYet)]
+    ? [setupClaude(), setupCodex(), setupCopilot(), setupKiro(), ...["pi", "opencode", "hermes"].map(notYet)]
     : [setupClaude(), setupCodex(), setupCopilot(), setupPi(), setupOpencode(), setupKiro(), setupHermes()];
   saveSetupHash();
   return results;
