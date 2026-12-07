@@ -47,14 +47,17 @@ describe("a page from the record", () => {
     const kinds = (items: PageItem[]) => items.map((item) => `${item.kind}${item.kind === "work" && item.working ? "*" : ""}`);
     const waiting = pageItems(entries);
     expect(kinds(waiting)).toEqual(["you", "work", "you", "work*"]);
-    const later = pageItems([...entries,
+    const taken = [...entries,
       e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-02T10:05:03.000Z"),
       e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:05:08.000Z"),
-      e("post", { text: "Svar" }, "2026-12-02T10:05:20.000Z"),
-    ]);
-    // The same row, in the same place, working all along; the answer above it.
+    ];
+    // The same row, in the same place, working all along.
+    expect(kinds(pageItems(taken))).toEqual(["you", "work", "you", "work*"]);
+    expect(pageItems(taken).at(-1)!.id).toBe(waiting.at(-1)!.id);
+    // Its answer ends that block; the work after it is a new one under it.
+    const later = pageItems([...taken, { ...e("post", { text: "Svar" }, "2026-12-02T10:05:20.000Z"), id: "p1" }]);
     expect(kinds(later)).toEqual(["you", "work", "you", "post", "work*"]);
-    expect(later.at(-1)!.id).toBe(waiting.at(-1)!.id);
+    expect(later.at(-1)!.id).toBe(`${waiting.at(-1)!.id}-p1`);
   });
 
   it("shows the files the user sent under their words, also while the send is pending", () => {
@@ -332,6 +335,37 @@ describe("a page's context gauge", () => {
   });
 });
 
+describe("a post in the turn under way", () => {
+  it("ends its Working block: a new one starts under the post, counted from it, the turn's start kept", () => {
+    const entries = [
+      { ...e("message", { from: "user", text: "kör", cid: "c1" }, "2026-12-07T09:00:00.000Z"), id: "m1" },
+      { ...e("turn", { run: "r1", phase: "start" }, "2026-12-07T09:00:01.000Z"), id: "t1" },
+    ];
+    const before = pageItems(entries);
+    expect(before.map((item) => item.id)).toEqual(["c1", "g-c1-work"]);
+    const post = { ...e("post", { text: "Halvvägs." }, "2026-12-07T09:02:00.000Z"), id: "p1" };
+    const after = pageItems([...entries, post]);
+    // The block before the post is not drawn on under it (its fold would hold what led up to the
+    // post); a new one, its own id so it starts folded, is last.
+    expect(after.map((item) => item.id)).toEqual(["c1", "p1", "g-c1-work-p1"]);
+    expect(after[2]).toMatchObject({ working: true, from: "2026-12-07T09:02:00.000Z", startedAt: "2026-12-07T09:00:00.000Z", turnAt: "2026-12-07T09:00:01.000Z", run: "r1" });
+    const second = { ...e("post", { text: "Klart." }, "2026-12-07T09:04:00.000Z"), id: "p2" };
+    const ended = pageItems([...entries, post, second, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-07T09:04:05.000Z")]);
+    expect(ended.map((item) => item.id)).toEqual(["c1", "p1", "p2", "g-c1-work-p2"]);
+    expect(ended[3]).toMatchObject({ working: false, endedAt: "2026-12-07T09:04:05.000Z", startedAt: "2026-12-07T09:00:00.000Z" });
+  });
+
+  it("leaves a turn that has ended as it was", () => {
+    const items = pageItems([
+      { ...e("message", { from: "user", text: "kör", cid: "c1" }), id: "m1" },
+      { ...e("turn", { run: "r1", phase: "start" }), id: "t1" },
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }),
+      { ...e("post", { text: "Efteråt." }), id: "p1" },
+    ]);
+    expect(items.map((item) => item.id)).toEqual(["c1", "p1", "g-c1-work"]);
+  });
+});
+
 describe("the order of a page as things arrive in any order", () => {
   // Each step: what the record has, what the page sent that the record has not. Rows once drawn
   // keep their order to each other, and one work row at most is working.
@@ -372,7 +406,7 @@ describe("the order of a page as things arrive in any order", () => {
     keepsOrder(steps);
     // The sent bubble is the recorded one, and each group's row keeps its id from first shown.
     expect(steps[0].map((item) => item.id)).toEqual(["c1", "g-c1-work"]);
-    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "p1", "p2", "g-c1-work", "c2", "g-c2-work"]);
+    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "p1", "p2", "g-c1-work-p2", "c2", "g-c2-work"]);
     expect(steps.at(-1)!.find((item) => item.id === "g-c2-work")).toMatchObject({ working: true });
   });
 
@@ -438,7 +472,7 @@ describe("the order of a page as things arrive in any order", () => {
     const steps = [draw([m1, t1]), draw([m1, t1, end1]), draw([m1, t1, end1, wake]), draw([m1, t1, end1, wake, post])];
     keepsOrder(steps);
     expect(steps[2].map((item) => item.id)).toEqual(["c1", "g-c1-work"]);
-    expect(steps[3].map((item) => item.id)).toEqual(["c1", "g-c1-work", "p1", "g-w1-work"]);
+    expect(steps[3].map((item) => item.id)).toEqual(["c1", "g-c1-work", "p1", "g-w1-work-p1"]);
   });
 });
 

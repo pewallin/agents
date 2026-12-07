@@ -286,7 +286,7 @@ function clockOf(at: string | number): string {
 export type PageItem =
   | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[] }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
-  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; endedAt?: string; working: boolean; woken?: boolean }
+  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
@@ -375,7 +375,13 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         break;
       case "post": {
         const edit = edits.get(entry.id);
-        current().content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...(entry.files?.length ? { files: entry.files } : {}) });
+        const group = current();
+        group.content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...(entry.files?.length ? { files: entry.files } : {}) });
+        // A post in the turn under way ends its Working block: the work after it is a new block
+        // under the post, folded, counted and with its steps from the post (Peter, 2026-12-07: an
+        // answer arriving with Working unfolded looked odd). The block before it, ended, goes as
+        // every ended one does; the turn's start stays its own, for how long the turn worked.
+        if (group === running && group.work?.working) group.work = { ...group.work, id: `${group.id}-work-${entry.id}`, from: entry.at };
         break;
       }
       case "turn":

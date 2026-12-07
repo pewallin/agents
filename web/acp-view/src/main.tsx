@@ -20,7 +20,7 @@ import { errorDetail } from "./errors";
 import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
-import { buildTurns, liveTurnIsSince, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
@@ -3512,15 +3512,18 @@ function useLiveTurn(): { turn?: Turn; cwd: string } {
   return { turn: turns.at(-1), cwd: transcript.cwd ?? "" };
 }
 
-function LivePanel() {
+function LivePanel({ from }: { from?: string }) {
   const { turn, cwd } = useLiveTurn();
   const detail = useMemo(() => ({ level: "steps" as DetailLevel, openOutput: () => {} }), []);
-  // Its steps and what it writes, as the ACP view's open Working fold shows them.
+  // Its steps and what it writes, as the ACP view's open Working fold shows them; a block that
+  // began at a post, only what came after it.
   if (!turn || turn.endedAt !== undefined) return <div className="trail live-turn"><p className="threads-empty">Nothing from its session yet.</p></div>;
+  const steps = stepsSince(turn.steps, from);
+  if (!steps.length && !turn.answer.length) return <div className="trail live-turn"><p className="threads-empty">Nothing since its post yet.</p></div>;
   return (
     <DetailContext.Provider value={detail}>
       <div className="trail live-turn">
-        {groupSteps(turn.steps, groupable, true).map((step) => step.type === "group"
+        {groupSteps(steps, groupable, true).map((step) => step.type === "group"
           ? <GroupLine key={step.id} group={step} cwd={cwd} />
           : <StepLine key={`${step.type}-${step.id}`} step={step} cwd={cwd} live />)}
         <LiveText items={turn.answer} />
@@ -3530,12 +3533,12 @@ function LivePanel() {
 }
 
 /** What the agent wrote to the user in the turn under way, outside the Working fold (turnSaid). */
-function LiveSaid({ since }: { since?: string }) {
+function LiveSaid({ since, from }: { since?: string; from?: string }) {
   const { turn } = useLiveTurn();
   // Only the turn this row stands for: until the session has it, its newest turn is the one before,
   // whose answer is on the page already (Peter, 2026-12-04: the last answer streamed in again as he
   // wrote).
-  const said = turn && turn.endedAt === undefined && liveTurnIsSince(turn, since) ? turnSaid(turn) : undefined;
+  const said = turn && turn.endedAt === undefined && liveTurnIsSince(turn, since) ? turnSaid({ steps: stepsSince(turn.steps, from), answer: turn.answer }) : undefined;
   // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
   // they scroll away from it).
   const ref = useRef<HTMLDivElement>(null);

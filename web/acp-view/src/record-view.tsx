@@ -256,7 +256,7 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
  *  subagent is on, in a word or two, and its steps live when the user unfolds them. The page is
  *  the authored layer; this is only a sign of life, and the session itself one click away. The
  *  ACP view's own parts draw it (main.tsx hands them in). */
-export interface LiveParts { Panel: ComponentType; Said?: ComponentType<{ since?: string }> }
+export interface LiveParts { Panel: ComponentType<{ from?: string }>; Said?: ComponentType<{ since?: string; from?: string }> }
 export const LiveContext = createContext<LiveParts | null>(null);
 
 function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; now: number }) {
@@ -267,14 +267,15 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   // fades: the class stays off every other row, whose shimmer it would replace.
   const drawnWorking = useRef(item.working);
   const flip = item.working !== drawnWorking.current ? " flip" : "";
-  const started = Date.parse(item.startedAt);
+  // A block that began at a post counts from it (record-page: a post ends its Working block).
+  const started = Date.parse(item.from ?? item.startedAt);
   // The step its host last said, of this turn only: one said before the turn began is the last
   // turn's.
   const said = useRecordPage((state) => state.data?.now);
   // A row whose turn has not started (its message waits) has no step; one that has, only steps
   // said since its turn began (its row may count from earlier, from when its message was taken up).
-  const turnAt = item.turnAt ? Date.parse(item.turnAt) : undefined;
-  const step = item.working && item.run && turnAt !== undefined && said && (!said.at || Date.parse(said.at) >= turnAt - 2000) && (!said.run || said.run === item.run) ? said.step : undefined;
+  const turnAt = item.from ? Date.parse(item.from) : item.turnAt ? Date.parse(item.turnAt) : undefined;
+  const step = item.working && item.run && turnAt !== undefined && said && (!said.at || Date.parse(said.at) >= turnAt - (item.from ? 0 : 2000)) && (!said.run || said.run === item.run) ? said.step : undefined;
   const text = item.working
     ? `Working ${minutes(now - started)}`
     : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
@@ -291,9 +292,9 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
         if (opened !== open) setOpen(opened);
       }}>
         <summary><span className="shim">{item.working ? <ShimmerText key="w" text={text} className={flip.trim()} /> : <span key="d" className={`txt${flip}`}>{text}</span>}</span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
-        {open && <live.Panel />}
+        {open && <live.Panel from={item.from} />}
       </details>
-      {live.Said && <live.Said since={item.turnAt ?? item.startedAt} />}
+      {live.Said && <live.Said since={item.turnAt ?? item.startedAt} from={item.from} />}
     </>
   );
 }

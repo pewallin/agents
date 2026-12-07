@@ -555,6 +555,17 @@ export function liveTurnIsSince(turn: Pick<Turn, "startedAt">, since: string | u
   return turn.startedAt !== undefined && turn.startedAt >= started - 5_000;
 }
 
+/** A turn's steps from `from` on (a record page's Working block that began at a post): those after
+ *  the last step that began before it. A step without a time (a remark) goes with the one before
+ *  it; without `from`, all of them. */
+export function stepsSince(steps: Step[], from: string | undefined): Step[] {
+  const at = from ? Date.parse(from) : NaN;
+  if (!Number.isFinite(at)) return steps;
+  const began = (step: Step) => (step.type === "tool" ? step.call.startedAt : step.type === "thought" ? step.startedAt : undefined);
+  const before = steps.findLastIndex((step) => { const time = began(step); return time !== undefined && time < at; });
+  return steps.slice(before + 1);
+}
+
 export function turnSaid(turn: Pick<Turn, "steps" | "answer">): { id: string; text: string; writing: boolean } | undefined {
   const said = (text: string) => text.length >= 160 || /\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s/.test(text);
   const answer = turn.answer.map((item) => item.text).join("").trim();

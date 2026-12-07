@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, liveTurnIsSince, turnSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, turnSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -409,5 +409,16 @@ describe("the live text under a work row", () => {
     expect(liveTurnIsSince({ startedAt: Date.parse("2026-12-04T14:58:00.000Z") }, since)).toBe(false);
     expect(liveTurnIsSince({}, since)).toBe(false);
     expect(liveTurnIsSince({ startedAt: 1 }, undefined)).toBe(true);
+  });
+});
+
+describe("a Working block that began at a post", () => {
+  const tool = (id: string, startedAt?: number) => ({ type: "tool" as const, id, call: { id, title: id, status: "completed" as const, content: [], locations: [], ...(startedAt !== undefined ? { startedAt } : {}) } });
+  const at = (second: number) => Date.parse(`2026-12-07T09:00:${String(second).padStart(2, "0")}.000Z`);
+  it("holds the steps after the last one that began before the post, a remark with the step before it", () => {
+    const steps = [tool("read", at(1)), { type: "remark" as const, id: "r1", text: "Now the post." }, tool("post", at(10)), { type: "remark" as const, id: "r2", text: "Next, the tests." }, tool("test", at(13))];
+    expect(stepsSince(steps, "2026-12-07T09:00:12.000Z").map((step) => step.id)).toEqual(["r2", "test"]);
+    expect(stepsSince(steps, "2026-12-07T09:00:30.000Z")).toEqual([]);
+    expect(stepsSince(steps, undefined)).toEqual(steps);
   });
 });
