@@ -35,6 +35,15 @@ export function socketWaitMs() {
 
 const SOCKET_RETRY_MS = 250;
 
+// How long a command waits for the app's answer once the app took its request. The app answers on
+// its main thread, which a question it shows (runModal: "tmux stopped", "Restore tmux
+// sessions?") holds until the user answers it; without a limit an agent's call hung for as long
+// (seen 2026-12-07). No handler of the app takes more than a few seconds.
+export function answerWaitMs() {
+  const value = Number(process.env.AGENTS_APP_ANSWER_WAIT_MS);
+  return Number.isFinite(value) && value > 0 ? value : 120_000;
+}
+
 // A connection the socket refused (or, once it refused, a socket that is gone while the app comes
 // back): nothing of the request reached the app, so it can be sent again.
 export function appIsAway(error, refusedBefore = false) {
@@ -68,31 +77,40 @@ export function requestID(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function sendRequest(currentSocketPath, request) {
+export function sendRequest(currentSocketPath, request, waitMs = answerWaitMs()) {
   return new Promise((resolve, reject) => {
     const client = net.createConnection({ path: currentSocketPath });
     let data = "";
     let connected = false;
+    let timer;
 
     client.setEncoding("utf8");
     client.on("connect", () => {
       connected = true;
       client.write(`${JSON.stringify(request)}\n`);
+      timer = setTimeout(() => {
+        const error = Object.assign(new Error(`the app took the request but gave no answer within ${Math.round(waitMs / 1000)} s`), { code: "ANSWER_TIMEOUT", connected: true });
+        client.destroy();
+        reject(error);
+      }, waitMs);
     });
     client.on("data", chunk => {
       data += chunk;
       const newline = data.indexOf("\n");
       if (newline >= 0) {
         const line = data.slice(0, newline);
+        clearTimeout(timer);
         client.end();
         resolve(line);
       }
     });
     client.on("error", error => {
+      clearTimeout(timer);
       error.connected = connected;
       reject(error);
     });
     client.on("end", () => {
+      clearTimeout(timer);
       if (!data.includes("\n")) {
         reject(new Error("socket closed before a newline response"));
       }
@@ -127,6 +145,13 @@ export async function requestAppControl(currentSocketPath, token, method, params
           }
         }
         continue;
+      }
+      if (error?.code === "ANSWER_TIMEOUT") {
+        fail(
+          2,
+          "appNotAnswering",
+          `Agents Next took the request but has not answered (${error.message}). It may be showing a question that waits for the user, or be busy. The request may still be carried out once it answers: check with \`agents app ls\` before sending it again.`
+        );
       }
       fail(
         2,

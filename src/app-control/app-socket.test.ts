@@ -6,7 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, test } from "vitest";
-import { appIsAway, requestAppControl } from "./app-socket.js";
+import { answerWaitMs, appIsAway, requestAppControl, sendRequest } from "./app-socket.js";
 
 const saved = { ...process.env };
 afterEach(() => {
@@ -69,4 +69,31 @@ test("only a connection that never reached the app counts as an app that is away
   assert.equal(appIsAway(Object.assign(new Error("gone"), { code: "ENOENT", connected: false }), true), true);
   assert.equal(appIsAway(Object.assign(new Error("reset"), { code: "ECONNRESET", connected: true })), false);
   assert.equal(appIsAway(Object.assign(new Error("refused"), { code: "ECONNREFUSED", connected: true })), false);
+});
+
+test("a request the app took but never answers ends with a clear error", async () => {
+  const dir = fs.mkdtempSync(path.join("/tmp", "as-"));
+  const socket = path.join(dir, "s.sock");
+  // An app whose main thread is held by a question: it accepts the connection and says nothing.
+  const server = net.createServer(() => {});
+  await new Promise<void>(resolve => server.listen(socket, () => resolve()));
+  try {
+    const started = Date.now();
+    await assert.rejects(sendRequest(socket, { id: "r", method: "window.snapshot", params: {} }, 300), (error: any) => error.code === "ANSWER_TIMEOUT" && error.connected === true);
+    assert.ok(Date.now() - started < 2000);
+    // Not an app that is away: the request reached it, so it is not sent again.
+    assert.equal(appIsAway(Object.assign(new Error("x"), { code: "ANSWER_TIMEOUT", connected: true })), false);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the answer wait can be set and falls back to two minutes", () => {
+  delete process.env.AGENTS_APP_ANSWER_WAIT_MS;
+  assert.equal(answerWaitMs(), 120_000);
+  process.env.AGENTS_APP_ANSWER_WAIT_MS = "5000";
+  assert.equal(answerWaitMs(), 5000);
+  process.env.AGENTS_APP_ANSWER_WAIT_MS = "nonsense";
+  assert.equal(answerWaitMs(), 120_000);
 });
