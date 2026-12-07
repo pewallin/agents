@@ -113,7 +113,7 @@ export function ensurePaneUUID(record) {
 }
 
 // Letters that do not come apart into a base letter and a mark, as ASCII ("Bygg tjänsteskelett
-// för WI-03" -> "bygg-tjansteskelett-for-wi-03", "Ærø" -> "aero").
+// för PH-03" -> "bygg-tjansteskelett-for-ph-03", "Ærø" -> "aero").
 const ASCII_LETTERS = { æ: "ae", ø: "o", œ: "oe", ß: "ss", ð: "d", đ: "d", þ: "th", ł: "l", ı: "i", ŋ: "ng" };
 
 export function slug(text, limit = 40) {

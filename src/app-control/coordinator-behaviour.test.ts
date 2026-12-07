@@ -129,7 +129,7 @@ describe("the project keeps the user's language", () => {
 
 describe("a thread's task name is a hidden slug of its title (C7)", () => {
   it("makes ASCII of a title in any language", () => {
-    expect(slug("Bygg tjänsteskelett för WI-03")).toBe("bygg-tjansteskelett-for-wi-03");
+    expect(slug("Bygg tjänsteskelett för PH-03")).toBe("bygg-tjansteskelett-for-ph-03");
     expect(slug("Ærø færge-økonomi")).toBe("aero-faerge-okonomi");
     expect(slug("Straße prüfen")).toBe("strasse-prufen");
   });

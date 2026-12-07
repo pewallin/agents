@@ -3312,9 +3312,9 @@ function specimenChange(path: string, added: number, removed: number): FileChang
 }
 
 const SPECIMEN_THREADS = [
-  { pane: "%5", task: "wi-01", threadTitle: "Build WI-01 Durable Task Scheduler", threadState: "done", status: "idle" },
-  { pane: "%6", task: "wi-03", threadTitle: "Build WI-03 service skeleton", threadState: "needs-you", status: "question" },
-  { pane: "%7", task: "wi-04", threadTitle: "Wire the PROD deploy job", threadState: "working", status: "working" },
+  { pane: "%5", task: "ph-01", threadTitle: "Build PH-01 job scheduler", threadState: "done", status: "idle" },
+  { pane: "%6", task: "ph-03", threadTitle: "Build PH-03 service skeleton", threadState: "needs-you", status: "question" },
+  { pane: "%7", task: "ph-04", threadTitle: "Wire the PROD deploy job", threadState: "working", status: "working" },
 ];
 
 const SPECIMEN_SESSION = { answerPermission: () => {} } as unknown as AcpSession;
@@ -3345,29 +3345,29 @@ function SpecimenFrame({ frame }: { frame: string }) {
     usePageSize.setState({ compact: params.get("compact") === "1" });
     const threads = SPECIMEN_THREADS.map(({ task, threadTitle, threadState, pane }) => ({ task, title: threadTitle, threadState, pane }));
     if (frame === "thread") {
-      useCoordination.setState({ role: "worker", task: "wi-03", threadTitle: "Build WI-03 service skeleton", programName: "Product domain", coordinator: { pane: "%2", task: undefined, title: "Product domain", status: "idle" }, workers: [], threads }, true);
+      useCoordination.setState({ role: "worker", task: "ph-03", threadTitle: "Build PH-03 service skeleton", programName: "Product hub", coordinator: { pane: "%2", task: undefined, title: "Product hub", status: "idle" }, workers: [], threads }, true);
       useOwnThread.setState({
         thread: {
-          task: "wi-03", program: "/p/product", title: "Build WI-03 service skeleton",
-          brief: "Build the item-creation service skeleton for WI-03.\n\nIt deploys to TEST and PROD with the pipeline in `deploy.yml`, and its README says how to run it.\n\nReport when the PROD job is approved.",
+          task: "ph-03", program: "/p/product", title: "Build PH-03 service skeleton",
+          brief: "Build the order service skeleton for PH-03.\n\nIt deploys to TEST and PROD with the pipeline in `deploy.yml`, and its README says how to run it.\n\nReport when the PROD job is approved.",
         },
       });
     } else if (frame === "threads") {
-      useThreadsList.setState({ fromApp: true, list: { program: "/p/product", name: "Product domain", threads: [
-        { task: "wi-03", title: "Build WI-03 service skeleton", mark: "waits", line: "Merge item-creation-service #3 and approve the PROD job.", at: specimenAgo(25), pane: "%6", place: "here" },
-        { task: "wi-04", title: "Wire the PROD deploy job", mark: "working", line: "Editing deploy.yml.", at: specimenAgo(3), pane: "%7", place: "Review" },
-        { task: "wi-05", title: "Write the runbook", mark: "idle", line: "Write the runbook for the scheduler's on-call.", at: specimenAgo(90) },
-        { task: "wi-01", title: "Build WI-01 Durable Task Scheduler", mark: "resolved", line: "DTS is private with two task hubs.", at: specimenAgo(8) },
+      useThreadsList.setState({ fromApp: true, list: { program: "/p/product", name: "Product hub", threads: [
+        { task: "ph-03", title: "Build PH-03 service skeleton", mark: "waits", line: "Merge order-service #3 and approve the PROD job.", at: specimenAgo(25), pane: "%6", place: "here" },
+        { task: "ph-04", title: "Wire the PROD deploy job", mark: "working", line: "Editing deploy.yml.", at: specimenAgo(3), pane: "%7", place: "Review" },
+        { task: "ph-05", title: "Write the runbook", mark: "idle", line: "Write the runbook for the scheduler's on-call.", at: specimenAgo(90) },
+        { task: "ph-01", title: "Build PH-01 job scheduler", mark: "resolved", line: "The scheduler runs with two queues.", at: specimenAgo(8) },
       ] } });
     } else {
-      useCoordination.setState({ role: "coordinator", programName: "Product domain", workers: SPECIMEN_THREADS, threads }, true);
+      useCoordination.setState({ role: "coordinator", programName: "Product hub", workers: SPECIMEN_THREADS, threads }, true);
     }
     return true;
   });
   if (frame === "threads") return <ThreadsPage program="/p/product" folder="" />;
   if (frame === "thread") {
     const turns = [
-      specimenTurn("t1", null, "The skeleton builds and its tests pass. I opened [item-creation-service #3](https://example.com/mr/3) and started the TEST deploy.", { from: SPECIMEN_AT - 300_000, to: SPECIMEN_AT - 120_000 }, [specimenChange("deploy.yml", 12, 2), specimenChange("src/main.ts", 48, 0)]),
+      specimenTurn("t1", null, "The skeleton builds and its tests pass. I opened [order-service #3](https://example.com/mr/3) and started the TEST deploy.", { from: SPECIMEN_AT - 300_000, to: SPECIMEN_AT - 120_000 }, [specimenChange("deploy.yml", 12, 2), specimenChange("src/main.ts", 48, 0)]),
       specimenTurn("t2", "Also add a health check.", "Writing the health check now, then the README", { from: Date.now() - 20_000 }),
     ];
     // The narrow frame shows its terminal's question.
@@ -3389,10 +3389,10 @@ function SpecimenFrame({ frame }: { frame: string }) {
     ],
   };
   const turns = [
-    specimenTurn("c1", '<agents-event kind="wake" thread="wi-01" from="agents" words="data">Worker wi-01 is done · read /p/product/messages/1.md</agents-event>',
-      "I checked it against its brief: DTS is private with two task hubs, and the app runs as a function app. It is ready for you to close.",
+    specimenTurn("c1", '<agents-event kind="wake" thread="ph-01" from="agents" words="data">Worker ph-01 is done · read /p/product/messages/1.md</agents-event>',
+      "I checked it against its brief: The scheduler runs with two queues, and the app runs as a function app. It is ready for you to close.",
       { from: SPECIMEN_AT - 28_000, to: SPECIMEN_AT }, [specimenChange("deploy.yml", 12, 2), specimenChange("product/MEMORY.md", 2, 1)]),
-    specimenTurn("c2", "Can WI-03 deploy now?", "Not yet. Worker wi-03 waits for two things from you: merge item-creation-service #3 and approve the PROD job in run 45993920777.", { from: SPECIMEN_AT + 114_000, to: SPECIMEN_AT + 120_000 }),
+    specimenTurn("c2", "Can PH-03 deploy now?", "Not yet. Worker ph-03 waits for two things from you: merge order-service #3 and approve the PROD job in run 4242.", { from: SPECIMEN_AT + 114_000, to: SPECIMEN_AT + 120_000 }),
     specimenTurn("c3", "Push the fix.", null, { from: Date.now() - 12_000 }),
   ];
   return (

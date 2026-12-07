@@ -69,29 +69,29 @@ describe("the agents' home", () => {
   });
 
   it("starts a thread's subagent in a window of its own, finds it, and rests it", () => {
-    const started = startSubagent(program, "wi-03", { command: "cat", agent: "test", why: "the user wrote" });
-    expect(runningSubagent(program, "wi-03")).toMatchObject({ window: started.window, run: started.run });
+    const started = startSubagent(program, "ph-03", { command: "cat", agent: "test", why: "the user wrote" });
+    expect(runningSubagent(program, "ph-03")).toMatchObject({ window: started.window, run: started.run });
     expect(runningSubagent(program, undefined)).toBeUndefined();
     expect(tmux("show-options", "-p", "-v", "-t", started.pane, "@agents_role")).toBe("worker");
-    expect(readRuns(recordDir(program, "wi-03"))).toEqual([expect.objectContaining({ id: started.run, agent: "test", start: "fresh", window: started.window })]);
-    expect(restSubagent(program, "wi-03")).toBe(true);
-    expect(runningSubagent(program, "wi-03")).toBeUndefined();
-    expect(readRuns(recordDir(program, "wi-03"))[0].endedAt).toEqual(expect.any(String));
+    expect(readRuns(recordDir(program, "ph-03"))).toEqual([expect.objectContaining({ id: started.run, agent: "test", start: "fresh", window: started.window })]);
+    expect(restSubagent(program, "ph-03")).toBe(true);
+    expect(runningSubagent(program, "ph-03")).toBeUndefined();
+    expect(readRuns(recordDir(program, "ph-03"))[0].endedAt).toEqual(expect.any(String));
   });
 
   it("closes what a subagent asked when it ends, so its thread no longer waits on the user", () => {
-    const started = startSubagent(program, "wi-03", { command: "cat", agent: "test" });
-    const dir = recordDir(program, "wi-03");
+    const started = startSubagent(program, "ph-03", { command: "cat", agent: "test" });
+    const dir = recordDir(program, "ph-03");
     appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", run: started.run, options: ["Allow"], text: "May it: ls?" } as never);
     expect(openCard(readRecord(dir))?.card).toBe("perm-1");
-    restSubagent(program, "wi-03");
+    restSubagent(program, "ph-03");
     expect(openCard(readRecord(dir))).toBeUndefined();
   });
 
   it("has a thread's subagent's message to its coordinator that rests wait at its address, for one to start on", async () => {
     const lead = startSubagent(program, undefined, { command: "cat", agent: "test" });
     const leadUUID = tmux("show-options", "-p", "-v", "-t", lead.pane, "@agents_uuid");
-    const worker = startSubagent(program, "wi-04", { command: "cat", agent: "test" });
+    const worker = startSubagent(program, "ph-04", { command: "cat", agent: "test" });
     restSubagent(program, undefined);
     // What it would start as the program's supervisor exits at once (a test starts none).
     const savedEntry = process.argv[1];
@@ -104,26 +104,26 @@ describe("the agents' home", () => {
       const queued = fs.readdirSync(path.join(program, ".queue", leadUUID));
       expect(queued).toHaveLength(1);
       // A line that starts a coordinator (not one it only takes note of).
-      expect(JSON.parse(fs.readFileSync(path.join(program, ".queue", leadUUID, queued[0]), "utf8")).event).toMatchObject({ kind: "message", thread: "wi-04" });
+      expect(JSON.parse(fs.readFileSync(path.join(program, ".queue", leadUUID, queued[0]), "utf8")).event).toMatchObject({ kind: "message", thread: "ph-04" });
     } finally {
       process.argv[1] = savedEntry;
     }
   });
 
   it("has a thread's subagent tell the coordinator that runs, else the project's coordinator address", () => {
-    const alone = startSubagent(program, "wi-03", { command: "cat", agent: "test" });
+    const alone = startSubagent(program, "ph-03", { command: "cat", agent: "test" });
     expect(tmux("show-options", "-p", "-v", "-t", alone.pane, "@agents_parent")).toBe(COORDINATOR_ADDRESS);
     const lead = startSubagent(program, undefined, { command: "cat", agent: "test" });
     const leadUUID = tmux("show-options", "-p", "-v", "-t", lead.pane, "@agents_uuid");
     expect(readRuns(recordDir(program))[0].uuid).toBe(leadUUID);
-    const next = startSubagent(program, "wi-04", { command: "cat", agent: "test" });
+    const next = startSubagent(program, "ph-04", { command: "cat", agent: "test" });
     expect(tmux("show-options", "-p", "-v", "-t", next.pane, "@agents_parent")).toBe(leadUUID);
     // A coordinator's subagent that rested is still the coordinator: what is sent to it finds the next.
     restSubagent(program, undefined);
     expect(isCoordinatorAddress(program, leadUUID)).toBe(true);
     expect(isCoordinatorAddress(program, COORDINATOR_ADDRESS)).toBe(true);
     expect(isCoordinatorAddress(program, tmux("show-options", "-p", "-v", "-t", next.pane, "@agents_uuid"))).toBe(false);
-    fs.writeFileSync(path.join(recordDir(program, "wi-04"), "task.json"), JSON.stringify({ parentUUID: "e7273378-6fa2-4dcb-8479-576931b7b60d" }));
+    fs.writeFileSync(path.join(recordDir(program, "ph-04"), "task.json"), JSON.stringify({ parentUUID: "e7273378-6fa2-4dcb-8479-576931b7b60d" }));
     expect(isCoordinatorAddress(program, "e7273378-6fa2-4dcb-8479-576931b7b60d")).toBe(true);
     expect(coordinatorFor(program)).toBeUndefined();
     const started = coordinatorFor(program, { start: true });
@@ -133,75 +133,75 @@ describe("the agents' home", () => {
   });
 
   it("wakes a thread's coordinator once when its turn ended interrupted or failed", () => {
-    const started = startSubagent(program, "wi-03", { command: "cat", agent: "test" });
-    const dir = recordDir(program, "wi-03");
+    const started = startSubagent(program, "ph-03", { command: "cat", agent: "test" });
+    const dir = recordDir(program, "ph-03");
     appendEntry(dir, { kind: "turn", run: started.run, phase: "start" } as never);
     const woken: string[][] = [];
     const wake = (uuid: string, text: string) => { woken.push([uuid, text]); };
-    expect(tellFailures(program, "wi-03", started.pane, readRecord(dir), wake)).toBe(false);
+    expect(tellFailures(program, "ph-03", started.pane, readRecord(dir), wake)).toBe(false);
     appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "interrupted", why: "Kiro exited in its turn (SIGKILL)" } as never);
-    expect(tellFailures(program, "wi-03", started.pane, readRecord(dir), wake)).toBe(true);
-    expect(tellFailures(program, "wi-03", started.pane, readRecord(dir), wake)).toBe(false);
+    expect(tellFailures(program, "ph-03", started.pane, readRecord(dir), wake)).toBe(true);
+    expect(tellFailures(program, "ph-03", started.pane, readRecord(dir), wake)).toBe(false);
     expect(woken).toEqual([[COORDINATOR_ADDRESS, expect.stringContaining("stopped unexpectedly in its turn: Kiro exited")]]);
   });
 
   it("steers the user's ⌥⏎ into a running subagent's turn through its host, and queues it when the host takes nothing", () => {
-    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
-    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
-    deliverToRecord(program, "wi-03", "Bygg det", { supervise: () => {} });
-    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "wi-03")!.pane, "@agents_uuid");
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    deliverToRecord(program, "ph-03", "Bygg det", { supervise: () => {} });
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "ph-03")!.pane, "@agents_uuid");
     const queued = () => fs.readdirSync(path.join(program, ".queue", uuid)).filter((name) => name.endsWith(".txt")).length;
     const before = queued();
     const steered: string[] = [];
     const into = (_program: string, _pane: string, text: string) => { steered.push(text); return "steered"; };
-    expect(deliverToRecord(program, "wi-03", "Inga nya beroenden", { supervise: () => {}, steer: true, steerHosted: into })).toMatchObject({ delivered: true, steered: "steered" });
+    expect(deliverToRecord(program, "ph-03", "Inga nya beroenden", { supervise: () => {}, steer: true, steerHosted: into })).toMatchObject({ delivered: true, steered: "steered" });
     expect(steered).toEqual([expect.stringContaining("Inga nya beroenden")]);
     expect(queued()).toBe(before);
-    expect(readRecord(recordDir(program, "wi-03")).at(-1)).toMatchObject({ kind: "message", from: "user", text: "Inga nya beroenden" });
-    expect(deliverToRecord(program, "wi-03", "Och testerna", { supervise: () => {}, steer: true, steerHosted: () => undefined })).not.toHaveProperty("steered");
+    expect(readRecord(recordDir(program, "ph-03")).at(-1)).toMatchObject({ kind: "message", from: "user", text: "Inga nya beroenden" });
+    expect(deliverToRecord(program, "ph-03", "Och testerna", { supervise: () => {}, steer: true, steerHosted: () => undefined })).not.toHaveProperty("steered");
     expect(queued()).toBe(before + 1);
   });
 
   it("copies a screenshot the user sent into the record and hands the agent its path", () => {
     // Peter, 2026-12-05: pasting a screenshot on a project's page did nothing.
-    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
-    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
     const shot = path.join(program, "Pasted-image.png");
     fs.writeFileSync(shot, "png");
-    deliverToRecord(program, "wi-03", "", { supervise: () => {}, files: [shot] });
-    const message = readRecord(recordDir(program, "wi-03")).at(-1) as { kind: string; text: string; files: string[] };
+    deliverToRecord(program, "ph-03", "", { supervise: () => {}, files: [shot] });
+    const message = readRecord(recordDir(program, "ph-03")).at(-1) as { kind: string; text: string; files: string[] };
     expect(message).toMatchObject({ kind: "message", from: "user", text: "" });
     expect(message.files).toHaveLength(1);
-    expect(message.files[0]).toMatch(new RegExp(`^${recordDir(program, "wi-03")}/files/[^/]+/Pasted-image\\.png$`));
+    expect(message.files[0]).toMatch(new RegExp(`^${recordDir(program, "ph-03")}/files/[^/]+/Pasted-image\\.png$`));
     expect(fs.readFileSync(message.files[0], "utf8")).toBe("png");
-    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "wi-03")!.pane, "@agents_uuid");
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "ph-03")!.pane, "@agents_uuid");
     const queued = fs.readdirSync(path.join(program, ".queue", uuid)).map((name) => fs.readFileSync(path.join(program, ".queue", uuid, name), "utf8")).join("\n");
     expect(queued).toContain(`@${message.files[0]}`);
   });
 
   it("tells the coordinator what the user writes in a thread", () => {
-    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
-    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
-    deliverToRecord(program, "wi-03", "Inga nya beroenden", { supervise: () => {} });
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    deliverToRecord(program, "ph-03", "Inga nya beroenden", { supervise: () => {} });
     const queued = fs.readdirSync(path.join(program, ".queue", COORDINATOR_ADDRESS)).map((name) => fs.readFileSync(path.join(program, ".queue", COORDINATOR_ADDRESS, name), "utf8")).join("\n");
-    expect(queued).toMatch(/Worker wi-03 got a message from the user: \\"Inga nya beroenden/);
+    expect(queued).toMatch(/Worker ph-03 got a message from the user: \\"Inga nya beroenden/);
   });
 
   it("delivers the user's message to a thread: starts its subagent in the home, then queues to it", () => {
-    fs.mkdirSync(recordDir(program, "wi-03"), { recursive: true });
-    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "task.json"), JSON.stringify({ agent: "cat" }));
-    fs.writeFileSync(path.join(recordDir(program, "wi-03"), "brief.md"), "# Task\n\n## Brief\n\nBuild it.\n");
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "brief.md"), "# Task\n\n## Brief\n\nBuild it.\n");
     const supervised: string[] = [];
-    const first = deliverToRecord(program, "wi-03", "Bygg det", { supervise: (dir: string) => supervised.push(dir) });
+    const first = deliverToRecord(program, "ph-03", "Bygg det", { supervise: (dir: string) => supervised.push(dir) });
     expect(first).toMatchObject({ delivered: true, started: true });
-    expect(readRecord(recordDir(program, "wi-03"))[0]).toMatchObject({ kind: "message", from: "user", text: "Bygg det" });
-    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "wi-03")!.pane, "@agents_uuid");
+    expect(readRecord(recordDir(program, "ph-03"))[0]).toMatchObject({ kind: "message", from: "user", text: "Bygg det" });
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "ph-03")!.pane, "@agents_uuid");
     const queued = fs.readdirSync(path.join(program, ".queue", uuid)).filter((name) => name.endsWith(".txt"));
     expect(queued).toHaveLength(2);
-    const second = deliverToRecord(program, "wi-03", "Och testerna", { supervise: (dir: string) => supervised.push(dir) });
+    const second = deliverToRecord(program, "ph-03", "Och testerna", { supervise: (dir: string) => supervised.push(dir) });
     expect(second).toMatchObject({ delivered: true, started: false, run: first.run });
     expect(supervised).toEqual([program, program]);
-    expect(freshPrompt(program, "wi-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
+    expect(freshPrompt(program, "ph-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
   });
 
   it("tells a carried-over coordinator where its earlier conversation and the project's context are", () => {
@@ -210,7 +210,7 @@ describe("the agents' home", () => {
     const prompt = freshPrompt(program, undefined);
     expect(prompt).toContain(`${path.join(program, "CONTEXT.md")}`);
     expect(prompt).toMatch(/before the threads rework[\s\S]*thread\.jsonl/);
-    expect(freshPrompt(program, "wi-03")).not.toMatch(/threads rework/);
+    expect(freshPrompt(program, "ph-03")).not.toMatch(/threads rework/);
   });
 
   it("does not take a project whose host wrote thread.jsonl after its record began for a carried-over one", () => {

@@ -8,14 +8,14 @@ import path from "node:path";
 describe("a message in a coordinator's thread", () => {
   it("says who wrote what in the line itself, its first 200 characters", () => {
     const long = "x".repeat(300);
-    const user = threadEvent("/p", "wi01-dts", "user", `Kan du ta med Safari också? ${long}`);
-    expect(user.summary.startsWith('Worker wi01-dts got a message from the user: "Kan du ta med Safari också? ')).toBe(true);
+    const user = threadEvent("/p", "ph01-jobs", "user", `Kan du ta med Safari också? ${long}`);
+    expect(user.summary.startsWith('Worker ph01-jobs got a message from the user: "Kan du ta med Safari också? ')).toBe(true);
     expect(user.summary.length).toBeLessThanOrEqual(260);
-    expect(user.event).toEqual({ kind: "thread", thread: "wi01-dts", from: "agents" });
-    expect(user.text).toContain("agents session-log --task wi01-dts --program /p --json");
-    const reply = threadEvent("/p", "wi01-dts", "worker", "Klart, Safari är med.");
-    expect(reply.summary).toBe('Worker wi01-dts answered the user: "Klart, Safari är med."');
-    expect(reply.event.from).toBe("worker:wi01-dts");
+    expect(user.event).toEqual({ kind: "thread", thread: "ph01-jobs", from: "agents" });
+    expect(user.text).toContain("agents session-log --task ph01-jobs --program /p --json");
+    const reply = threadEvent("/p", "ph01-jobs", "worker", "Klart, Safari är med.");
+    expect(reply.summary).toBe('Worker ph01-jobs answered the user: "Klart, Safari är med."');
+    expect(reply.event.from).toBe("worker:ph01-jobs");
   });
 
   it("keeps its preview when it waits in the queue", () => {

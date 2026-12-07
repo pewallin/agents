@@ -146,7 +146,7 @@ export function rehypePathRefs() {
 }
 
 /** Whether a task name links where it stands in the prose as a plain word: a name of more than one
- *  word (`wi01-dts`, `ios_tests`, `v2.notes`), never a common word such as "docs", which only links
+ *  word (`ph01-jobs`, `ios_tests`, `v2.notes`), never a common word such as "docs", which only links
  *  in backticks. */
 export function linksAsWord(task: string): boolean {
   return task.length >= 3 && /[-_.\d]/.test(task) && /[A-Za-z]/.test(task);

@@ -250,7 +250,7 @@ describe("what the user just sent", () => {
 
 describe("a thread page at rest", () => {
   it("says what the thread is for without the role line, where it stands, and why each subagent started in plain words", () => {
-    expect(briefGoal("\nROLE: worker\n\nGoal: build work item WI-07a.\n")).toBe("build work item WI-07a.");
+    expect(briefGoal("\nROLE: worker\n\nGoal: build work item PH-07a.\n")).toBe("build work item PH-07a.");
     expect(reportWord("blocked")).toBe("Blocked");
     expect(subagentLine({ id: "r", agent: "kiro-cli", start: "replaced", why: "its coordinator started it again", startedAt: "2026-12-03T10:00:00Z" })).toBe("Started again by the coordinator");
     expect(subagentLine({ id: "r", agent: "kiro-cli", start: "fresh", why: "the user wrote", startedAt: "2026-12-03T10:00:00Z" })).toBe("Started when you wrote");

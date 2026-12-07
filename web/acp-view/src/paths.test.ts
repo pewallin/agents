@@ -57,23 +57,23 @@ describe("the folders the agent worked in", () => {
 });
 
 describe("task names in prose", () => {
-  const tasks = new Set(["wi01-dts", "wi07a-brandgate", "docs"]);
+  const tasks = new Set(["ph01-jobs", "ph07a-signup", "docs"]);
   const found = (text: string) => taskTokens(text, tasks).map((token) => token.token);
 
   it("finds a task name as a whole word", () => {
-    expect(found("- wi01-dts: item-creation-service #3 merged; wi07a-brandgate asks you.")).toEqual(["wi01-dts", "wi07a-brandgate"]);
+    expect(found("- ph01-jobs: order-service #3 merged; ph07a-signup asks you.")).toEqual(["ph01-jobs", "ph07a-signup"]);
   });
 
   it("leaves names inside paths and longer names", () => {
-    expect(found("see notes/wi01-dts.md and wi01-dts-old, xwi01-dts")).toEqual([]);
+    expect(found("see notes/ph01-jobs.md and ph01-jobs-old, xph01-jobs")).toEqual([]);
   });
 
   it("links a one-word task only in backticks", () => {
     expect(linksAsWord("docs")).toBe(false);
-    expect(linksAsWord("wi01-dts")).toBe(true);
-    const tree = { type: "root", children: [{ type: "element", tagName: "p", children: [{ type: "text", value: "docs and wi01-dts" }] }] };
+    expect(linksAsWord("ph01-jobs")).toBe(true);
+    const tree = { type: "root", children: [{ type: "element", tagName: "p", children: [{ type: "text", value: "docs and ph01-jobs" }] }] };
     rehypeTaskRefs([...tasks])()(tree as never);
     const p = tree.children[0] as { children: Array<{ value?: string; properties?: Record<string, unknown> }> };
-    expect(p.children.map((child) => child.value ?? child.properties?.dataPathRef)).toEqual(["docs and ", "wi01-dts"]);
+    expect(p.children.map((child) => child.value ?? child.properties?.dataPathRef)).toEqual(["docs and ", "ph01-jobs"]);
   });
 });

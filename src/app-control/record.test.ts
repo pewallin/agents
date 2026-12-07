@@ -10,14 +10,14 @@ afterEach(() => { fs.rmSync(program, { recursive: true, force: true }); });
 
 describe("a thread's record", () => {
   it("keeps entries in order, reads after an id, and leaves no lock", () => {
-    const dir = recordDir(program, "wi-03");
+    const dir = recordDir(program, "ph-03");
     const message = appendEntry(dir, { kind: "message", from: "user", text: "  Bygg det\r\nnu ", via: "page" });
     const post = appendEntry(dir, { kind: "post", run: "run-1", text: "Jag börjar." });
     expect(readRecord(dir).map((entry) => entry.kind)).toEqual(["message", "post"]);
     expect(readRecord(dir)[0]).toMatchObject({ from: "user", text: "Bygg det\nnu" });
     expect(readRecord(dir, { after: message.id })).toEqual([post]);
     expect(fs.existsSync(path.join(dir, "record.lock"))).toBe(false);
-    expect(dir).toBe(path.join(program, "tasks", "wi-03"));
+    expect(dir).toBe(path.join(program, "tasks", "ph-03"));
     expect(recordDir(program)).toBe(program);
   });
 
