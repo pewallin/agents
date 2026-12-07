@@ -489,6 +489,10 @@ describe("the agents' home", () => {
     fs.mkdirSync(path.join(program, ".run", "messages"), { recursive: true });
     fs.writeFileSync(path.join(program, ".run", "messages", `${message.id}.json`), JSON.stringify({ id: message.id, state: "delivered" }));
     expect(unbegunMessage(readRecord(dir))?.message.id).toBe(message.id);
+    // Its agent could not open its session in the view: that is why.
+    noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: Date.now() }, Date.now());
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false, delivery, handoff: "Session is active in another process (PID 123)" }, sent + HELD_MS + 2000)).toEqual(["unbegun"]);
+    expect(openNotice(readRecord(dir))?.text).toMatch(/: Session is active in another process \(PID 123\)$/);
     // A turn began: it ends.
     appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
     noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: Date.now() }, Date.now());

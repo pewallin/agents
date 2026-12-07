@@ -15,6 +15,7 @@ import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
 import { paneRetry, retryText } from "./rate-limit.js";
+import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
@@ -319,7 +320,21 @@ function messageRecord(program, message) {
  *  (its TUI has the session, which the host does not see). */
 const BEGUN_STATES = new Set(["begun", "steered", "acknowledged", "answered"]);
 
-function unbegunCause(program, message, delivery) {
+/** Why a pane's agent could not open its session in the view, as its hand-off last said
+ *  (acp-handoff.ts status): undefined while it has none, or the view has its session. */
+function handoffError(pane) {
+  if (!pane) return undefined;
+  try {
+    const status = JSON.parse(fs.readFileSync(acpHostMetadataPath(acpHostRuntimeTempDir(), pane).replace(/\.json$/, ".status.json"), "utf8"));
+    return status?.phase !== "in-view" && typeof status?.error === "string" && status.error.trim() ? status.error.trim().slice(0, 200) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function unbegunCause(program, message, delivery, handoff) {
+  // Its agent could not open its session at all: that is why, whatever its queue says.
+  if (handoff) return handoff;
   const record = messageRecord(program, message);
   switch (record?.state) {
     case "notTaken": return "it did not take the message up";
@@ -354,7 +369,7 @@ function clock(ms) {
  * and ends by itself when that stops being so. `activityAt` is its window's last output (ms);
  * `delivery` the supervisor's note of the lines queued for it.
  */
-export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry, ended = false }, now = Date.now()) {
+export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry, handoff, ended = false }, now = Date.now()) {
   let notices = {};
   try { notices = JSON.parse(fs.readFileSync(noticesFile(program), "utf8")); } catch { /* none yet */ }
   const mine = notices[run] || {};
@@ -376,7 +391,7 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
   // in place of the page's Working row (which was only the page's own hope).
   const waits = !turnOpen && !card ? unbegunMessage(entries) : undefined;
   if (waits && now - waits.since >= BEGIN_MS && !BEGUN_STATES.has(messageRecord(program, waits.message)?.state)) {
-    const cause = unbegunCause(program, waits.message, delivery);
+    const cause = unbegunCause(program, waits.message, delivery, handoff);
     wanted.unbegun = { text: `${name} has not begun on the message since ${clock(waits.since)}${cause ? `: ${cause}` : ""}`, since: new Date(waits.since).toISOString() };
   }
   const heldSince = Date.parse(delivery?.waitingSince ?? "");
@@ -506,7 +521,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     noteTerminalWaits(program, dir, run, asked, now);
     // No output for long in its turn, or a message it cannot be given: said on its page.
     const turnOpen = last?.phase === "start";
-    noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined }, now);
+    noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined, handoff: hosted !== "1" ? handoffError(pane) : undefined }, now);
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
     // agent the settings name now.
     if (last?.phase !== "start" && readRuns(dir).find((entry) => entry.id === run)?.switchAfterTurn) {
