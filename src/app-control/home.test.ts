@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
@@ -647,6 +647,67 @@ describe("the agents' home", () => {
     expect(homeTick(program, remind, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
     expect(runningSubagent(program, "b")).toBeUndefined();
     expect(readRuns(bdir)[0].why).toMatch(/rested/);
+  });
+
+  it("compacts a large hosted coordinator before it rests, then rests it once that has ended", () => {
+    const dir = recordDir(program);
+    const started = startSubagent(program, undefined, { command: "cat", agent: "claude" });
+    tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+    const said = new Date(Date.now() - 2 * REST_IDLE_MS);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, said);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "quiet" }, said);
+    fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens: REST_COMPACT_TOKENS + 80_000, at: said.toISOString() }));
+    const asked: string[] = [];
+    const compact = (pane: string) => { asked.push(pane); return { state: "prompted" }; };
+    const idle = Date.now() + REST_IDLE_MS + 1000;
+    // Idle long enough to rest: it is asked to compact instead, and stays.
+    expect(homeTick(program, () => undefined, idle, undefined, undefined, compact)).toBe(1);
+    expect(asked).toEqual([started.pane]);
+    expect(runningSubagent(program, undefined)?.pane).toBe(started.pane);
+    // While that compaction has not begun, it is neither cut off nor asked again.
+    expect(homeTick(program, () => undefined, idle + 5000, undefined, undefined, compact)).toBe(1);
+    expect(asked).toHaveLength(1);
+    // Its host ends the compaction (the mark gone, the size from before it dropped): idle again
+    // for as long, it rests without another compaction.
+    const done = new Date(idle + 60_000);
+    fs.rmSync(path.join(dir, "compacting.json"));
+    fs.rmSync(path.join(dir, "usage.json"));
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, done);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "compacted" }, done);
+    expect(homeTick(program, () => undefined, idle + 120_000, undefined, undefined, compact)).toBe(1);
+    expect(homeTick(program, () => undefined, done.getTime() + REST_IDLE_MS + 1000, undefined, undefined, compact)).toBe(0);
+    expect(asked).toHaveLength(1);
+    expect(readRuns(dir)[0].why).toMatch(/rested/);
+  });
+
+  it("rests at once a coordinator that is small, not hosted, or whose compaction was not taken, and never compacts a thread", () => {
+    const rests = (task: string | undefined, setup: (dir: string, run: string, pane: string) => void, answer: false | object = { state: "prompted" }) => {
+      const dir = recordDir(program, task);
+      const started = startSubagent(program, task, { command: "cat", agent: "claude" });
+      setup(dir, started.run, started.pane);
+      appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "quiet" });
+      const asked: string[] = [];
+      const ticked = homeTick(program, () => undefined, Date.now() + REST_IDLE_MS + 1000, undefined, undefined, (pane: string) => { asked.push(pane); return answer; });
+      expect(runningSubagent(program, task)).toBeUndefined();
+      expect(fs.existsSync(path.join(dir, "compacting.json"))).toBe(false);
+      return { ticked, asked };
+    };
+    const big = (dir: string, run: string) => fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run, tokens: REST_COMPACT_TOKENS * 2, at: new Date().toISOString() }));
+    const hosted = (pane: string) => tmux("set-option", "-p", "-t", pane, "@agents_acp_hosted", "1");
+    expect(rests(undefined, (dir, run, pane) => { hosted(pane); fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run, tokens: 40_000 })); }).asked).toEqual([]);
+    expect(rests(undefined, (dir, run) => big(dir, run)).asked).toEqual([]);
+    expect(rests(undefined, (dir, run, pane) => { hosted(pane); big(dir, run); }, false).asked).toHaveLength(1);
+    expect(rests("wi-7", (dir, run, pane) => { fs.mkdirSync(dir, { recursive: true }); hosted(pane); big(dir, run); }).asked).toEqual([]);
+  });
+
+  it("does not rest an agent whose compaction the page asked for until it has had its time", () => {
+    const dir = recordDir(program, "wi-8");
+    const started = startSubagent(program, "wi-8", { command: "cat", agent: "claude" });
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" });
+    const at = Date.now() + REST_IDLE_MS + 1000;
+    fs.writeFileSync(path.join(dir, "compacting.json"), JSON.stringify({ run: started.run, at: new Date(at).toISOString() }));
+    expect(homeTick(program, () => undefined, at)).toBe(1);
+    expect(homeTick(program, () => undefined, at + COMPACT_WAIT_MS + 1000)).toBe(0);
   });
 
   it("counts idle from a subagent's start when its record has been quiet for longer", () => {
