@@ -458,3 +458,35 @@ describe("a compaction the user asked for", () => {
     expect(contextActionLine(fresh, { entries: [], runs: [{ id: "r2", agent: "kiro", startedAt: "2026-12-04T10:00:02.000Z" }] }, now)).toBeUndefined();
   });
 });
+
+describe("a message nothing has begun on", () => {
+  const sent = "2026-12-07T09:41:00.000Z";
+  const later = (ms: number) => Date.parse(sent) + ms;
+  it("says its agent has not begun, with why, in its Working row's place", () => {
+    const entries = [
+      e("message", { text: "Hej" }, sent),
+      e("notice", { notice: "unbegun-r1", reason: "unbegun", run: "r1", text: "Kiro has not begun on the message since 09:41: it has not said that it is ready", since: sent }, "2026-12-07T09:41:20.000Z"),
+    ];
+    const items = pageItems(entries, [{ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: sent }], later(25_000));
+    expect(items.map((item) => item.kind)).toEqual(["you", "notice"]);
+    expect(items[1]).toMatchObject({ reason: "unbegun", agent: "kiro-cli", run: "r1" });
+  });
+
+  it("says no agent runs for it once that has gone on for a while, and only then", () => {
+    const entries = [e("message", { text: "Hej" }, sent)];
+    expect(pageItems(entries, [], later(5_000)).map((item) => item.kind)).toEqual(["you", "work"]);
+    const items = pageItems(entries, [], later(25_000));
+    expect(items.map((item) => item.kind)).toEqual(["you", "notice"]);
+    expect((items[1] as Extract<PageItem, { kind: "notice" }>).text).toMatch(/^No agent has begun on the message since .+: none runs for this thread yet$/);
+    // One runs: it is starting, which its own notice says if it does not begin.
+    expect(pageItems(entries, [{ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: sent }], later(25_000)).map((item) => item.kind)).toEqual(["you", "work"]);
+  });
+
+  it("says a send the record has not had for a while has not reached its thread", () => {
+    const sends = [{ id: "c-1", text: "Hej", at: sent }];
+    expect(withPendingSends([], sends, later(5_000)).map((item) => item.kind)).toEqual(["you", "work"]);
+    const items = withPendingSends([], sends, later(16_000));
+    expect(items.map((item) => item.kind)).toEqual(["you", "notice"]);
+    expect(items[1]).toMatchObject({ reason: "unsent" });
+  });
+});

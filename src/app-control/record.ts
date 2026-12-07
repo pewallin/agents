@@ -59,9 +59,10 @@ export type RecordEntry = EntryBase & (
  *  thread's page shows them as theirs, with the whole message the agent got one click away. */
 export interface ForwardedMessage { id: string; at: string; text: string; name?: string; files?: string[] }
 
-/** Why the page says something about a subagent: it has said nothing for long (silent), or a
- *  message for it waits because nothing tells whether it is at its prompt (held). */
-export type NoticeReason = "silent" | "held";
+/** Why the page says something about a subagent: it has said nothing for long (silent), a
+ *  message for it waits because nothing tells whether it is at its prompt (held), its provider
+ *  makes it wait (limited), or it has not begun on a message for a while (unbegun). */
+export type NoticeReason = "silent" | "held" | "limited" | "unbegun";
 
 export type RecordEntryInput = RecordEntry extends infer E ? E extends RecordEntry ? Omit<E, "id" | "at"> & { at?: string } : never : never;
 

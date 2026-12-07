@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { COORDINATOR_ADDRESS, closeEndedWindows, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
@@ -470,6 +470,71 @@ describe("the agents' home", () => {
     // Held because it works: no notice of that kind.
     noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: now, delivery: { ...delivery, waiting: "the agent in pane %9 is working, not waiting at its prompt" } }, now);
     expect(openNotice(readRecord(dir))).toBeUndefined();
+  });
+
+  it("says on the page when its subagent has not begun on a message for a while, with why, and takes it back once a turn begins", () => {
+    const dir = recordDir(program, "u");
+    fs.mkdirSync(dir, { recursive: true });
+    const sent = Date.parse("2026-12-07T09:41:00Z");
+    appendEntry(dir, { kind: "message", from: "user", text: "Hej", at: new Date(sent).toISOString() } as never);
+    const message = readRecord(dir).at(-1)!;
+    const delivery = { queued: 1, waiting: "the agent in pane %9 is in an unknown state, not waiting at its prompt", waitingSince: new Date(sent).toISOString() };
+    // Starting takes a while: nothing said yet.
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false, delivery }, sent + BEGIN_MS - 1000)).toEqual([]);
+    // Then said, with why, in place of a held notice.
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false, delivery }, sent + HELD_MS + 1000)).toEqual(["unbegun"]);
+    expect(openNotice(readRecord(dir))).toMatchObject({ reason: "unbegun", run: "r1" });
+    expect(rowLine(readRecord(dir))).toMatch(/^Kiro has not begun on the message since \d\d:\d\d: it has not said that it is ready$/);
+    // Given to it, and nothing since.
+    fs.mkdirSync(path.join(program, ".run", "messages"), { recursive: true });
+    fs.writeFileSync(path.join(program, ".run", "messages", `${message.id}.json`), JSON.stringify({ id: message.id, state: "delivered" }));
+    expect(unbegunMessage(readRecord(dir))?.message.id).toBe(message.id);
+    // A turn began: it ends.
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+    noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: Date.now() }, Date.now());
+    expect(openNotice(readRecord(dir))).toBeUndefined();
+    expect(unbegunMessage(readRecord(dir))).toBeUndefined();
+  });
+
+  it("says a message it was given and never began on, and none for one its agent began in its terminal", () => {
+    const dir = recordDir(program, "g");
+    fs.mkdirSync(dir, { recursive: true });
+    const sent = Date.now() - BEGIN_MS - 1000;
+    appendEntry(dir, { kind: "message", from: "user", text: "Hej", at: new Date(sent).toISOString() } as never);
+    const id = readRecord(dir).at(-1)!.id;
+    fs.mkdirSync(path.join(program, ".run", "messages"), { recursive: true });
+    fs.writeFileSync(path.join(program, ".run", "messages", `${id}.json`), JSON.stringify({ id, state: "delivered" }));
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false })).toEqual(["unbegun"]);
+    expect(openNotice(readRecord(dir))?.text).toMatch(/: it was given the message and has not started on it$/);
+    fs.writeFileSync(path.join(program, ".run", "messages", `${id}.json`), JSON.stringify({ id, state: "begun" }));
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false })).toEqual([]);
+    expect(openNotice(readRecord(dir))).toBeUndefined();
+  });
+
+  it("calls a subagent that ended before it began on its message a failed start, with how it ended", () => {
+    const dir = recordDir(program, "k");
+    fs.mkdirSync(dir, { recursive: true });
+    appendEntry(dir, { kind: "message", from: "user", text: "Hej" } as never);
+    const script = path.join(root, "kiro-fails");
+    fs.writeFileSync(script, "#!/bin/sh\necho 'kiro-cli: could not reach the server'\nexit 3\n", { mode: 0o755 });
+    const dying = startSubagent(program, "k", { command: script, agent: "kiro-cli" });
+    for (let tries = 0; tries < 50 && tmux("display-message", "-p", "-t", dying.pane, "#{pane_dead}") !== "1"; tries++) execFileSync("sleep", ["0.1"]);
+    const told: string[] = [];
+    homeTick(program, () => undefined, Date.now(), undefined, (_uuid: string, text: string) => told.push(text));
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: dying.run, phase: "end", outcome: "failed", why: "it ended before it began with exit status 3: kiro-cli: could not reach the server" });
+    expect(told).toHaveLength(1);
+    // Ended once: not said again.
+    homeTick(program, () => undefined);
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn")).toHaveLength(1);
+  });
+
+  it("calls the newest run whose window went before it began a failed start", () => {
+    const dir = recordDir(program, "w");
+    fs.mkdirSync(dir, { recursive: true });
+    appendEntry(dir, { kind: "message", from: "user", text: "Hej" } as never);
+    fs.writeFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: new Date().toISOString() })}\n`);
+    expect(endGoneRuns(program, new Set())).toEqual(["r1"]);
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: "r1", outcome: "failed", why: "its window closed before it began" });
   });
 
   it("says a start that failed in the record", () => {

@@ -44,7 +44,7 @@ export interface RecordEntry {
   /** A notice about a subagent (no output for long, a message that cannot reach it): its id, why,
    *  since when, and whether this entry ends it. */
   notice?: string;
-  reason?: "silent" | "held";
+  reason?: NoticeReason;
   since?: string;
   ended?: boolean;
 }
@@ -225,8 +225,9 @@ export function settledSends(sends: PendingSend[], entries: RecordEntry[]): Pend
 
 /** The page with what it sent and the record does not have yet: a steered one in the turn under
  *  way, above its work row, as is an answer to its open question; any other at the end, as the group it opens, with that group's row
- *  (the ids its recorded entry will have, so nothing is drawn again when it lands). */
-export function withPendingSends(items: PageItem[], sends: PendingSend[]): PageItem[] {
+ *  (the ids its recorded entry will have, so nothing is drawn again when it lands). With `now`, a
+ *  send the record has not had for UNRECORDED_MS says so in its row's place. */
+export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: number): PageItem[] {
   if (!sends.length) return items;
   const shown = [...items];
   const runningWork = () => shown.findLastIndex((item) => item.kind === "work" && item.working);
@@ -240,7 +241,10 @@ export function withPendingSends(items: PageItem[], sends: PendingSend[]): PageI
     const joins = waiting || send.steer || shown.some((item) => item.kind === "card" && item.ask === "question");
     if (joins && at >= 0) { shown.splice(at, 0, bubble); continue; }
     shown.push(bubble);
-    if (at < 0) shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
+    // Not in the record after a while: the app has not handed it on (its CLI hangs, or failed
+    // without a word), which is said instead of a Working row that only hoped.
+    if (at < 0 && now !== undefined && now - Date.parse(send.at) >= UNRECORDED_MS) shown.push({ kind: "notice", id: `g-${send.id}-unsent`, at: send.at, reason: "unsent", text: `The message has not reached its thread since ${clockOf(send.at)}: the app has not handed it on` });
+    else if (at < 0) shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
   }
   return shown;
 }
@@ -264,6 +268,21 @@ if (typeof window !== "undefined") {
   });
 }
 
+/** Why a notice stands: no output for long (silent), a message held (held), a rate limit
+ *  (limited), a message not begun on (unbegun), or one the app has not handed on (unsent). */
+export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "unsent";
+
+/** How long a message may wait with no agent running for it before the page says so, and how
+ *  long the page's own send may go unrecorded (Peter, 2026-12-07: "Working" is only the page's hope;
+ *  after some seconds it must warn). */
+export const NO_AGENT_MS = 20_000;
+export const UNRECORDED_MS = 15_000;
+
+function clockOf(at: string | number): string {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export type PageItem =
   | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[] }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
@@ -273,7 +292,7 @@ export type PageItem =
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
-  | { kind: "notice"; id: string; at: string; reason: "silent" | "held" | "limited"; text: string; since?: string; agent?: string; run?: string };
+  | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string };
 
 /**
  * The conversation as the page draws it. A quiet turn leaves nothing; a turn that posts nothing
@@ -291,7 +310,7 @@ export type PageItem =
  * for its life: a group's work row is `<group>-work`, a bubble the page sent keeps its `cid`.
  * A quiet turn leaves nothing; a turn nothing began (a wake) shows its row only once it posted.
  */
-export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageItem[] {
+export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number): PageItem[] {
   const edits = new Map<string, RecordEntry>();
   const answered = new Map<string, RecordEntry>();
   for (const entry of entries) {
@@ -421,6 +440,21 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   for (const group of groups) {
     if (group.work?.working && group.work.run && runs.find((run) => run.id === group.work!.run)?.endedAt) group.work.working = false;
   }
+  // The notice that stands about a subagent: what keeps the work from going on.
+  const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
+  const standing = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));
+  let notice: Extract<PageItem, { kind: "notice" }> | undefined = standing
+    ? { kind: "notice", id: standing.id, at: standing.at, reason: standing.reason ?? "silent", text: standing.text ?? "", ...(standing.since ? { since: standing.since } : {}), ...(agentOf(standing.run) ? { agent: agentOf(standing.run) } : {}), ...(standing.run ? { run: standing.run } : {}) }
+    : undefined;
+  // A message nothing has begun on is said as such in its row's place, not as work: its agent has
+  // not begun on it (said with why), or no agent runs for it at all (Peter, 2026-12-07: Working for
+  // minutes while the thread listed no agent).
+  const waitingWork = pending?.work && !pending.work.run && pending.work.working ? pending.work : undefined;
+  if (waitingWork && notice?.reason === "unbegun") pending!.work = undefined;
+  else if (waitingWork && !notice && now !== undefined && runs.every((run) => run.endedAt) && now - Date.parse(waitingWork.startedAt) >= NO_AGENT_MS) {
+    pending!.work = undefined;
+    notice = { kind: "notice", id: `${pending!.id}-no-agent`, at: waitingWork.startedAt, reason: "unbegun", text: `No agent has begun on the message since ${clockOf(waitingWork.startedAt)}: none runs for this ${runs.length ? "thread now" : "thread yet"}` };
+  }
   const items: PageItem[] = [];
   for (const group of groups) {
     items.push(...group.openers, ...group.content);
@@ -441,10 +475,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = []): PageI
   // At most one orange card: the latest open one.
   const cards = items.filter((item) => item.kind === "card" && !item.answered);
   for (const card of cards.slice(0, -1)) items.splice(items.indexOf(card), 1);
-  // The notice that stands about a subagent, last: what keeps the work from going on.
-  const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
-  const notice = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? ""));
-  if (notice) items.push({ kind: "notice", id: notice.id, at: notice.at, reason: notice.reason ?? "silent", text: notice.text ?? "", ...(notice.since ? { since: notice.since } : {}), ...(agentOf(notice.run) ? { agent: agentOf(notice.run) } : {}), ...(notice.run ? { run: notice.run } : {}) });
+  // The notice, last.
+  if (notice) items.push(notice);
   return items;
 }
 

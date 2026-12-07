@@ -215,7 +215,10 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
       // A turn it was in ends with it, said on its page, so the page never shows it working on.
       const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run.id).at(-1);
       if (last?.phase === "start") appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "interrupted", why: `${agentName(run.agent)}'s window closed` });
+      // The newest run, gone before it began on the message that waits: that start failed.
+      else if (unbegunMessage(readRecord(dir)) && readRuns(dir).at(-1)?.id === run.id) appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "failed", why: "its window closed before it began" });
       updateRun(dir, run.id, { endedAt: now.toISOString(), why: "its window is gone" });
+      noteNotices(program, dir, run.id, { agent: run.agent, ended: true }, now.getTime());
       ended.push(run.id);
     }
   }
@@ -285,6 +288,56 @@ function agentName(agent) {
 export const SILENT_MS = 10 * 60 * 1000;
 /** A message for a subagent that has not said whether it is at its prompt this long: a notice. */
 export const HELD_MS = 60 * 1000;
+/** A message its subagent has not begun on this long: the page says so, with why where it is
+ *  known (Peter, 2026-12-07: a Kiro that never started showed Working for minutes, and nothing else). */
+export const BEGIN_MS = 20 * 1000;
+
+/**
+ * The message a record's subagent has not begun on: the first one written (by the user, or the
+ * coordinator) after the last turn began, unless a start failed after it, with when its wait began
+ * (the end of the turn it waited for, when that came later). Undefined when every message was begun on.
+ */
+export function unbegunMessage(entries) {
+  const lastStart = entries.findLastIndex((entry) => entry.kind === "turn" && entry.phase === "start");
+  const after = entries.slice(lastStart + 1);
+  const at = after.findIndex((entry) => (entry.kind === "message" || (entry.kind === "answer" && (entry.text || entry.files?.length))) && !entry.steer);
+  if (at < 0) return undefined;
+  const ends = after.filter((entry) => entry.kind === "turn" && entry.phase === "end");
+  if (after.slice(at + 1).some((entry) => entry.kind === "turn" && entry.phase === "end" && ["failed", "interrupted"].includes(entry.outcome))) return undefined;
+  const message = after[at];
+  const since = Math.max(Date.parse(message.at) || 0, Date.parse(ends.at(-1)?.at ?? "") || 0);
+  return { message, since };
+}
+
+/** Why a message has not reached its subagent's work, in a few words, from where its delivery
+ *  stands (its message record, else the queue's note); undefined when nothing says. */
+function messageRecord(program, message) {
+  try { return message?.id ? JSON.parse(fs.readFileSync(path.join(program, ".run", "messages", `${message.id}.json`), "utf8")) : undefined; } catch { return undefined; }
+}
+
+/** States of a message record that say its agent began on it, though no turn of its was recorded
+ *  (its TUI has the session, which the host does not see). */
+const BEGUN_STATES = new Set(["begun", "steered", "acknowledged", "answered"]);
+
+function unbegunCause(program, message, delivery) {
+  const record = messageRecord(program, message);
+  switch (record?.state) {
+    case "notTaken": return "it did not take the message up";
+    case "delivered": return "it was given the message and has not started on it";
+    case "typing": return "the message is being given to it";
+    case "undelivered": return "its window went before it was given the message";
+    default: break;
+  }
+  if (!(Number(delivery?.queued) > 0)) return undefined;
+  const waiting = String(delivery.waiting ?? "");
+  if (/unknown state/.test(waiting)) return "it has not said that it is ready";
+  const status = /is (attention|question), not waiting/.exec(waiting);
+  if (status) return "it waits on a question in its terminal";
+  const other = /is (\S+), not waiting at its prompt/.exec(waiting);
+  if (other) return `it is ${other[1]}`;
+  if (/is typing|unsent draft/.test(waiting)) return "someone is typing in its terminal";
+  return undefined;
+}
 
 function noticesFile(program) {
   return path.join(program, ".run", "home-notices.json");
@@ -301,7 +354,7 @@ function clock(ms) {
  * and ends by itself when that stops being so. `activityAt` is its window's last output (ms);
  * `delivery` the supervisor's note of the lines queued for it.
  */
-export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry }, now = Date.now()) {
+export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry, ended = false }, now = Date.now()) {
   let notices = {};
   try { notices = JSON.parse(fs.readFileSync(noticesFile(program), "utf8")); } catch { /* none yet */ }
   const mine = notices[run] || {};
@@ -319,12 +372,21 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
   } else if (turnOpen && !card && activityAt && now - activityAt >= SILENT_MS) {
     wanted.silent = { text: `No output from ${name} since ${clock(activityAt)}`, since: new Date(activityAt).toISOString() };
   }
+  // A message it has not begun on for a while, its turn not under way: said with why where known,
+  // in place of the page's Working row (which was only the page's own hope).
+  const waits = !turnOpen && !card ? unbegunMessage(entries) : undefined;
+  if (waits && now - waits.since >= BEGIN_MS && !BEGUN_STATES.has(messageRecord(program, waits.message)?.state)) {
+    const cause = unbegunCause(program, waits.message, delivery);
+    wanted.unbegun = { text: `${name} has not begun on the message since ${clock(waits.since)}${cause ? `: ${cause}` : ""}`, since: new Date(waits.since).toISOString() };
+  }
   const heldSince = Date.parse(delivery?.waitingSince ?? "");
-  if (!card && Number(delivery?.queued) > 0 && /unknown state/.test(delivery?.waiting ?? "") && now - heldSince >= HELD_MS) {
+  if (!card && !wanted.unbegun && Number(delivery?.queued) > 0 && /unknown state/.test(delivery?.waiting ?? "") && now - heldSince >= HELD_MS) {
     wanted.held = { text: `A message waits for ${name}: it has not said whether it is at its prompt since ${clock(heldSince)}`, since: new Date(heldSince).toISOString() };
   }
+  // A run that ended keeps none: what it said stands no more.
+  if (ended) for (const reason of Object.keys(wanted)) delete wanted[reason];
   let changed = false;
-  for (const reason of ["silent", "held", "limited"]) {
+  for (const reason of ["silent", "held", "limited", "unbegun"]) {
     const open = mine[reason];
     if (wanted[reason] && !open) {
       const notice = `${reason}-${run}-${now}`;
@@ -421,7 +483,12 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
         const words = lastWords(pane);
         const why = `${agentName(agent)} ended${status}${words ? `: ${words}` : ""}`;
         if (last?.phase === "start") appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why });
+        // It ended before it began on the message it was started for (its agent never came up):
+        // a start that failed, said in red under that message with how it ended (Peter,
+        // 2026-12-07: the page said Working and listed no agent).
+        else if (unbegunMessage(entries) && readRuns(dir).at(-1)?.id === run) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "failed", why: `it ended before it began${status}${words ? `: ${words}` : ""}` });
         updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: last?.phase === "start" ? `ended in its turn: ${why}` : why });
+        noteNotices(program, dir, run, { agent, ended: true }, now);
       }
       tellFailures(program, task, pane, readRecord(dir).filter((entry) => entry.kind !== "turn" || entry.run === run), wake, now);
       continue;

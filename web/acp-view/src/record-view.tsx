@@ -1033,11 +1033,14 @@ export function RecordApp({ threads }: { threads?: number }) {
     const left = settledSends(sends, data.entries);
     if (left.length !== sends.length) usePendingSends.setState({ sends: left });
   }, [data, sends]);
+  // Whether a wait has gone on too long is seen every few seconds, not every one.
+  const slowClock = Math.floor(now / 5000);
   const items = useMemo(() => {
     if (!data) return [];
     // What it sent and the record has not yet, where the record will draw it (withPendingSends).
-    return withPendingSends(pageItems(data.entries, data.runs), settledSends(sends.filter((send) => send.task === data.task), data.entries));
-  }, [data, sends]);
+    const at = Date.now();
+    return withPendingSends(pageItems(data.entries, data.runs, at), settledSends(sends.filter((send) => send.task === data.task), data.entries), at);
+  }, [data, sends, slowClock]);
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
   // A turn's row shows only while it works; once it has ended, how long it worked is in the
   // tooltip of the time under its posts (Peter, 2026-12-05).
