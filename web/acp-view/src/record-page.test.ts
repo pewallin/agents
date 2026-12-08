@@ -549,9 +549,37 @@ describe("a message nothing has begun on", () => {
     expect(pageItems(entries, [], later(5_000)).map((item) => item.kind)).toEqual(["you", "work"]);
     const items = pageItems(entries, [], later(25_000));
     expect(items.map((item) => item.kind)).toEqual(["you", "notice"]);
-    expect((items[1] as Extract<PageItem, { kind: "notice" }>).text).toMatch(/^No agent has begun on the message since .+: none runs for this thread yet$/);
+    expect((items[1] as Extract<PageItem, { kind: "notice" }>).text).toMatch(/^Nothing has started on your message since .+: no agent runs for this thread\. Open one under Agents to go on$/);
     // One runs: it is starting, which its own notice says if it does not begin.
     expect(pageItems(entries, [{ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: sent }], later(25_000)).map((item) => item.kind)).toEqual(["you", "work"]);
+  });
+
+  it("says nothing of a thread whose agent rests, nor of another agent's message", () => {
+    const run = { id: "r1", agent: "kiro-cli", start: "fresh" as const, startedAt: sent, endedAt: "2026-12-07T09:40:00.000Z" };
+    // Peter, 2026-12-08: an agent that rests is no news.
+    const resting = [e("message", { text: "Hej" }, "2026-12-07T09:30:00.000Z"), e("turn", { run: "r1", phase: "start" }, "2026-12-07T09:30:01.000Z"), e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-07T09:39:00.000Z")];
+    expect(pageItems(resting, [run], later(600_000)).some((item) => item.kind === "notice")).toBe(false);
+    // The coordinator's message nothing started on: no warning, and no Working row that never ends.
+    const relayed = [e("message", { from: "coordinator", text: "FYI" }, sent)];
+    expect(pageItems(relayed, [run], later(25_000)).map((item) => item.kind)).toEqual(["relay"]);
+  });
+
+  it("takes a message written while a turn ran into that turn when no turn starts after it", () => {
+    const run = { id: "r1", agent: "claude", start: "fresh" as const, startedAt: sent, endedAt: "2026-12-07T10:00:00.000Z" };
+    const entries = [
+      e("message", { text: "Bygg det" }, "2026-12-07T09:30:00.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-07T09:30:01.000Z"),
+      e("message", { from: "coordinator", text: "Från en annan tråd: tänk på X" }, "2026-12-07T09:35:00.000Z"),
+      e("post", { text: "Klart" }, "2026-12-07T09:50:00.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-07T09:50:10.000Z"),
+    ];
+    // Until a while has passed it waits its turn, as any message does (an ACP agent starts one for it).
+    expect(pageItems(entries, [run], Date.parse("2026-12-07T09:50:15.000Z")).filter((item) => item.kind === "work" && item.working)).toHaveLength(1);
+    const items = pageItems(entries, [run], later(3_600_000));
+    expect(items.some((item) => item.kind === "notice" || (item.kind === "work" && item.working))).toBe(false);
+    // A turn that does start on it after takes it as before.
+    const next = [...entries, e("turn", { run: "r1", phase: "start" }, "2026-12-07T09:50:11.000Z")];
+    expect(pageItems(next, [{ ...run, endedAt: undefined }], later(3_600_000)).filter((item) => item.kind === "work" && item.working)).toHaveLength(1);
   });
 
   it("says a send the record has not had for a while has not reached its thread", () => {

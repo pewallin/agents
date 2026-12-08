@@ -353,7 +353,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
 
   type Work = Extract<PageItem, { kind: "work" }>;
-  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; failed?: boolean }
+  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; failed?: boolean; during?: Group; taken?: boolean }
   const groups: Group[] = [];
   let running: Group | undefined;
   let pending: Group | undefined;
@@ -373,7 +373,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     const said = (item: PageItem) => {
       // Into the turn under way only when steered there; else it opens (or joins) the next group.
       if (running && entry.steer) running.content.push(item);
-      else (pending ??= open(entry.cid ?? entry.id)).openers.push(item);
+      else {
+        pending ??= open(entry.cid ?? entry.id);
+        pending.openers.push(item);
+        // Written while a turn ran: an agent that takes it into that turn starts none for it.
+        if (running && !running.work?.woken) pending.during ??= running;
+      }
     };
     switch (entry.kind) {
       case "message":
@@ -437,6 +442,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
             if (entry.outcome === "quiet" || entry.outcome === "compacted" || entry.outcome === "compact-failed" || (group.work.woken && !posted && entry.outcome === "ok")) group.work = undefined;
           }
           if (group) running = undefined;
+          // A message written while this turn ran, and no turn started on since, was taken into it
+          // (an agent reads what is typed while it works) once none starts for a while; until then
+          // its row shows as for any message waiting its turn (Peter, 2026-12-08: a coordinator's
+          // message taken mid-turn showed as never begun once the agent rested).
+          if (group && pending?.during === group) pending.taken = true;
           const into = group ?? pending ?? current();
           // A start that failed belongs to the message that was to start it.
           if (!group && pending) pending.failed = true;
@@ -488,12 +498,17 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     : undefined;
   // A message nothing has begun on is said as such in its row's place, not as work: its agent has
   // not begun on it (said with why), or no agent runs for it at all (Peter, 2026-12-07: Working for
-  // minutes while the thread listed no agent).
+  // minutes while the thread listed no agent). A thread whose agent rests is no news: only what the
+  // user wrote here and nothing started on is said, with what to do (Peter, 2026-12-08); another
+  // agent's message nothing started on only loses its Working row.
   const waitingWork = pending?.work && !pending.work.run && pending.work.working ? pending.work : undefined;
   if (waitingWork && notice?.reason === "unbegun") pending!.work = undefined;
   else if (waitingWork && !notice && now !== undefined && runs.every((run) => run.endedAt) && now - Date.parse(waitingWork.startedAt) >= NO_AGENT_MS) {
     pending!.work = undefined;
-    notice = { kind: "notice", id: `${pending!.id}-no-agent`, at: waitingWork.startedAt, reason: "unbegun", text: `No agent has begun on the message since ${clockOf(waitingWork.startedAt)}: none runs for this ${runs.length ? "thread now" : "thread yet"}` };
+    // Written while the turn before ran, and none started since: that turn took it.
+    if (!pending!.taken && pending!.openers.some((item) => item.kind === "you")) {
+      notice = { kind: "notice", id: `${pending!.id}-no-agent`, at: waitingWork.startedAt, reason: "unbegun", text: `Nothing has started on your message since ${clockOf(waitingWork.startedAt)}: no agent runs for this thread. Open one under Agents to go on` };
+    }
   }
   const items: PageItem[] = [];
   for (const group of groups) {
