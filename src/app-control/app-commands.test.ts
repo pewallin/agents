@@ -108,5 +108,7 @@ describe("agents app commands", () => {
     expect(whatHappened("pane.close", { pane: "local:%5" }, { closed: true }))
       .toEqual({ command: "pane.close", made: [], changed: { "local:%5": { closed: true } } });
     expect(whatHappened("pane.zoom", {}, {})).toEqual({ command: "pane.zoom", made: [], changed: {} });
+    expect(whatHappened("pane.zoom", { pane: "local:%3" }, { output: "pane=local:%3 zoomed=true", pane: "local:%3" }))
+      .toEqual({ command: "pane.zoom", made: [], changed: { "local:%3": { zoomed: true } } });
   });
 });

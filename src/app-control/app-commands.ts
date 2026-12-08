@@ -147,6 +147,9 @@ export function whatHappened(controlID, params, result) {
   const changed = {};
   if (controlID === "pane.close" && params.pane) changed[params.pane] = { closed: result.closed === true };
   if (controlID === "workspace.rename" && params.pane && params.name !== undefined) changed[params.pane] = { workspaceName: params.name };
+  // The app says how a zoom left the pane (`pane=local:%3 zoomed=true`).
+  const zoomed = controlID === "pane.zoom" && /\bzoomed=(true|false)\b/.exec(result.output ?? "");
+  if (zoomed) changed[result.pane ?? params.pane] = { zoomed: zoomed[1] === "true" };
   return { command: controlID, made, changed };
 }
 
