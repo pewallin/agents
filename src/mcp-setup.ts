@@ -26,7 +26,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync, accessSync, constants } from "fs";
 import { homedir } from "os";
 import { basename, dirname, join } from "path";
-import { execFileSync } from "child_process";
+import { execFileSync, execSync } from "child_process";
 import { getAgentsHome, getSharedCLIPath } from "./paths.js";
 import { ensureSharedCLI } from "./app-control/self.js";
 import { appendElement, insertMember, removeElement, removeMember } from "./json-text.js";
@@ -42,11 +42,21 @@ const CLAUDE_ALLOW_RULE = "mcp__agents";
 /** The app instance's stable launcher of the CLI (ensureSharedCLI): the same path across app updates, so the
  *  harnesses' config never changes and never asks for a new review. */
 export function mcpCommandPath(): string {
-  return process.env.AGENTS_MCP_COMMAND || getSharedCLIPath();
+  return process.env.AGENTS_MCP_COMMAND || (process.platform === "win32" ? windowsCommandPath() : getSharedCLIPath());
+}
+
+/** Windows has no shell launcher for the harnesses to run: the agents.exe that runs this, which
+ *  the Windows app installs at one path across its updates (it also names it in AGENTS_MCP_COMMAND). */
+function windowsCommandPath(): string {
+  return isAgentsExecutable(process.execPath) ? process.execPath : getSharedCLIPath();
+}
+
+export function isAgentsExecutable(command: string): boolean {
+  return /^agents(\.exe)?$/i.test(basename(command.replace(/\\/g, "/")));
 }
 
 function isOurCommand(command: unknown, args: unknown): boolean {
-  return typeof command === "string" && basename(command) === "agents"
+  return typeof command === "string" && isAgentsExecutable(command)
     && JSON.stringify(args ?? []) === JSON.stringify(MCP_ARGS);
 }
 
@@ -286,7 +296,14 @@ function claudeSettingsPath(): string {
 }
 
 function runClaude(args: string[]): void {
-  execFileSync(claudeBinary(), args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], timeout: 30000 });
+  const options = { encoding: "utf-8" as const, stdio: ["ignore", "pipe", "pipe"] as any, timeout: 30000 };
+  try {
+    execFileSync(claudeBinary(), args, options);
+  } catch (error: any) {
+    // Windows runs only an .exe without a shell; npm installs claude as claude.cmd.
+    if (process.platform !== "win32" || error?.code !== "ENOENT" || process.env.AGENTS_CLAUDE_BIN) throw error;
+    execSync(`claude.cmd ${args.map((a) => `"${a}"`).join(" ")}`, options);
+  }
 }
 
 function claudeServerState(): "ours" | "foreign" | "missing" | "unreadable" {
@@ -509,7 +526,7 @@ function commandReachable(command: string): boolean {
  *  agent, which allows the server's tools while the server is in Kiro's mcp.json. */
 export function setupMcp(afterKiro: () => void = () => {}): SetupResult[] {
   // The launcher the harnesses run, written by this CLI for its app instance.
-  if (!process.env.AGENTS_MCP_COMMAND) ensureSharedCLI();
+  if (!process.env.AGENTS_MCP_COMMAND && process.platform !== "win32") ensureSharedCLI();
   if (!commandReachable(mcpCommandPath())) {
     const detail = `${display(mcpCommandPath())} not found`;
     return ["claude", "codex", "kiro", "copilot", "opencode", "pi"].map((agent) => ({ agent, action: "skipped" as const, detail }));
