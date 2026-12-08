@@ -57,6 +57,9 @@ export function pathTokens(text: string): TextToken[] {
     while (upper > lower && ".,-".includes(text[upper - 1])) upper -= 1;
     // A path inside a URL is the URL's.
     if (lower >= 1 && text[lower - 1] === ":" && text[lower] === "/") continue;
+    // A device (/dev/null) is no file to open, nor is what a command written as prose redirects
+    // to or from (`> out.log`, `2>/dev/null`): it is the command's (Peter, 2026-12-08).
+    if (/^\/dev\//.test(text.slice(lower, upper)) || /[<>]\s*$/.test(text.slice(Math.max(0, lower - 3), lower))) continue;
     if (upper - lower < 3) continue;
     const token = text.slice(lower, upper);
     if (!looksLikePath(token)) continue;

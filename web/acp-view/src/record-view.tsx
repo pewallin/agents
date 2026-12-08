@@ -192,23 +192,23 @@ function ResolvedBar({ task }: { task: string }) {
   );
 }
 
-/** Another agent's message to this one (its coordinator's): one quiet row, closed, that opens to
- *  the whole message, like the brief (Peter, 2026-12-04: there to debug, not to read). */
+/** Another agent's message to this one (its coordinator's): one quiet line, folded, that opens to
+ *  the whole message under it (Peter, 2026-12-08: a cut-off preview of agent-to-agent text is
+ *  noise; it is there for the curious, like the brief). What is above never moves. */
 function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
-  // A coordinator's own message (no words of the user's in it): a quote in the user's bubble style,
-  // quieter, a few lines until clicked (Peter, 2026-12-06); never a bare "Coordinator ›".
   const [open, setOpen] = useState(false);
   const note = item.text.trim();
+  if (!note) return null;
+  const from = item.who === "Coordinator" ? "coordinator" : item.who;
   return (
-    <div className="record-relay">
-      {note && (
-        <div className="relay-cite">
-          <div className="relay-label" title={clock(item.at)}>{item.who}</div>
-          <div className={`relay-note${open ? " open" : ""}`} role="button" tabIndex={0} aria-expanded={open}
-            onClick={(event) => { if (!window.getSelection()?.toString() && !(event.target as HTMLElement).closest("a, .chip")) setOpen(!open); }}
-            onKeyDown={(event) => { if (event.key === "Enter") setOpen(!open); }}>
-            <Suspense fallback={<p className="plain">{note}</p>}><Markdown text={note} streaming={false} /></Suspense>
-          </div>
+    <div className={`record-relay${open ? " open" : ""}`}>
+      <button type="button" className="relay-line" aria-expanded={open} title={clock(item.at)} onClick={() => setOpen(!open)}>
+        <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
+        Message from {from} {open ? "‹" : "›"}
+      </button>
+      {open && (
+        <div className="relay-note">
+          <Suspense fallback={<p className="plain">{note}</p>}><Markdown text={note} streaming={false} /></Suspense>
         </div>
       )}
     </div>

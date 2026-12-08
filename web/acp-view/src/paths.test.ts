@@ -11,6 +11,12 @@ describe("paths in prose", () => {
     expect(tokens("See src/main.tsx:42 and web/view.css:3:7, then pane %12.")).toEqual(["src/main.tsx:42", "web/view.css:3:7", "%12"]);
   });
 
+  it("leaves out devices and what a command in prose redirects to", () => {
+    expect(tokens("echo x | gpg --clearsign > /dev/null && echo ok")).toEqual([]);
+    expect(tokens("make 2>/tmp/err.log then read docs/notes.md")).toEqual(["docs/notes.md"]);
+    expect(tokens("sort < input.txt")).toEqual([]);
+  });
+
   it("leaves out sentences, numbers, URLs and percentages", () => {
     expect(tokens("It took 1.5 s and 50% of the time, version 2.7.1.")).toEqual([]);
     expect(tokens("Read https://example.com/docs/a.md first.")).toEqual([]);

@@ -1063,14 +1063,15 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-status.blocked .record-status-word, .record-status.ask-user .record-status-word { color: var(--orange); }
 .record-status-at { color: var(--faint); font-size: calc(var(--fs) - 1.5px); }
 .record-brief { color: var(--fg2); }
-.record-relay { display: flex; flex-direction: column; gap: 10px; }
-/* A coordinator's relay, as Claude shows one: the user's words in their bubble, the note as a quote
-   in the same style, quieter, a few lines until clicked. */
-.relay-cite { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.relay-label { color: var(--dim); font-size: calc(var(--fs) - 1.5px); padding: 0 6px; }
-.relay-note { max-width: 84%; box-sizing: border-box; border-radius: var(--radius-lg); padding: 8px 13px; background: color-mix(in srgb, var(--you) 45%, transparent);
-  color: var(--fg2); cursor: pointer; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-.relay-note.open { display: block; cursor: default; }
+/* Another agent's message to this one: one quiet line on the user's side, folded; open, the whole
+   message under it in a quieter bubble than the user's own. */
+.record-relay { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.relay-line { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border: 0; background: none; font: inherit;
+  font-size: calc(var(--fs) - 1.5px); color: var(--dim); cursor: pointer; border-radius: var(--radius-sm); }
+.relay-line:hover, .record-relay.open .relay-line { color: var(--fg2); }
+.relay-line:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.relay-mark { width: 12px; height: 12px; flex: none; }
+.relay-note { max-width: 84%; box-sizing: border-box; border-radius: var(--radius-lg); padding: 8px 13px; background: color-mix(in srgb, var(--you) 45%, transparent); color: var(--fg2); }
 .relay-note p { margin: 0 0 6px; } .relay-note p:last-child { margin-bottom: 0; }
 /* The user's words the coordinator forwarded: their bubble, marked, opening to what the agent got. */
 .record-forwarded { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
