@@ -1,5 +1,6 @@
 import { deriveModelDisplay, getAgentStateEntry, getAgentStateProvenance } from "./state.js";
 import { inferContextFromContent, inferModelMetadataFromContent, readCodexTokenUsageFromSession } from "./scanner-runtime.js";
+import { readCopilotSessionUsage } from "./copilot-session-usage.js";
 import { readKiroSessionUsage } from "./kiro-session-usage.js";
 import type { ModelMetadata, StateSnapshot } from "./state.js";
 import type { AgentRuntimeState } from "./scanner-types.js";
@@ -104,8 +105,12 @@ export function stateTokens(agent: string, paneId?: string, snapshot?: StateSnap
  */
 export function paneSessionUsage(agent: string, paneId: string | undefined, sessionId?: string, snapshot?: StateSnapshot): StateUsage {
   const stored = stateTokens(agent, paneId, snapshot);
-  if (agent.toLowerCase() !== "kiro") return stored;
-  const sessionUsage = readKiroSessionUsage(sessionId ?? stateExternalSessionId(agent, paneId, snapshot));
+  const name = agent.toLowerCase();
+  if (name !== "kiro" && name !== "copilot") return stored;
+  // Copilot's extension reports them for its TUI only: an ACP view's Copilot has its session file.
+  const sessionUsage = name === "kiro"
+    ? readKiroSessionUsage(sessionId ?? stateExternalSessionId(agent, paneId, snapshot))
+    : readCopilotSessionUsage(sessionId ?? stateExternalSessionId(agent, paneId, snapshot));
   return {
     ...(stored.contextTokens !== undefined ? { contextTokens: stored.contextTokens, ...(stored.contextMax !== undefined ? { contextMax: stored.contextMax } : {}) }
       : sessionUsage.contextTokens !== undefined ? { contextTokens: sessionUsage.contextTokens, contextMax: sessionUsage.contextMax } : {}),

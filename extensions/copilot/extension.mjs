@@ -141,8 +141,14 @@ function handleSessionEvent(event) {
     }
     case "session.usage_record": {
       // Newer CLIs record each call this way too; count it only where assistant.usage is absent.
-      const nanoAiu = event.data?.totalNanoAiu ?? event.data?.copilotUsage?.totalNanoAiu ?? event.data?.total_nano_aiu;
+      // Copilot 1.x writes the call under usage: { inputTokens, maxPromptTokens, copilotUsage }.
+      const usage = event.data?.usage ?? event.data;
+      const nanoAiu = usage?.copilotUsage?.totalNanoAiu ?? event.data?.totalNanoAiu ?? event.data?.total_nano_aiu;
       if (!sawAssistantUsage && typeof nanoAiu === "number") spendNanoAiu = (spendNanoAiu ?? 0) + nanoAiu;
+      if (typeof usage?.inputTokens === "number" && typeof usage?.maxPromptTokens === "number" && usage.maxPromptTokens > 0) {
+        contextTokens = usage.inputTokens;
+        contextMax = usage.maxPromptTokens;
+      }
       break;
     }
     case "permission.requested":
