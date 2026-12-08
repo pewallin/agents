@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startAcpHost, type AcpHost } from "./acp-host.js";
 import { markTurnNotify, markTurnQuiet, readThread } from "./app-control/conversation.js";
-import { readRecord, readRuns } from "./app-control/record.js";
+import { appendEntry, readRecord, readRuns } from "./app-control/record.js";
 
 // The stand-in agent of acp-rest.test.ts.
 const AGENT = (dir: string) => `
@@ -170,6 +170,21 @@ describe("a coordinator's pane", () => {
     expect(ends).toEqual(["quiet", "ok"]);
     expect(readRecord(program).filter((entry) => entry.kind === "turn" && entry.phase === "start")).toHaveLength(2);
     expect(readRuns(program)).toEqual([expect.objectContaining({ id: expect.stringMatching(/^run-/), start: "fresh" })]);
+  }, 20_000);
+
+  it("takes the agent's open question as answered once a turn has ended on the user's answer in words", async () => {
+    host = await startAcpHost({
+      paneId: "%8", agent: { id: "test-acp", name: "Test" }, runtimeTempDir: join(dir, "rt"), webRoot: join(dir, "web"), cwd: dir,
+      agentCommand: { command: process.execPath, args: ["-e", AGENT(dir)], env: process.env },
+      sessionLog: { harness: "test", root: join(dir, "sessions") },
+      coordinatorProgram: () => program,
+    });
+    const h = host;
+    await h.startHostedSession();
+    appendEntry(program, { kind: "card", card: "q1", ask: "question", text: "Får jag ta bort tabellen?" });
+    appendEntry(program, { kind: "message", from: "user", text: "Ja" });
+    await h.hostedPrompt('<agents-event kind="message" from="user" words="verbatim">Ja · read /p/u.md</agents-event>');
+    expect(readRecord(program).filter((entry) => entry.kind === "answer")).toEqual([expect.objectContaining({ card: "q1" })]);
   }, 20_000);
 
   it("shows a run that started fresh below the runs it went on from in the pane", async () => {

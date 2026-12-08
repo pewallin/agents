@@ -29,7 +29,7 @@ import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader, type TerminalQuestion } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
-import { appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
+import { answeredInWords, appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
@@ -658,6 +658,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const outcome = turn.error || turn.stopReason === "refusal" || refused ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = login ? `${options.agent.name} is not logged in (${turn.error})` : turn.error ?? (refused ? `a ${options.agent.name} hook errored and refused its tools: ${refused}` : outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}) });
+    // A question the agent has had the user's answer to in words is answered: it no longer waits.
+    const answered = answeredInWords(readRecord(dir));
+    if (answered) appendEntry(dir, { kind: "answer", card: answered.card });
     if (outcome === "ok" || outcome === "quiet") askToPost(dir, said, asked);
   };
   /** What the agent wrote to the user in its turn and posted nothing after (Peter, 2026-12-04: a

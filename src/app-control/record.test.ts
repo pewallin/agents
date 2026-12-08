@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendEntry, appendRun, failure, newRunID, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, shownPosts, updateRun, writeSteps } from "./record.js";
+import { answeredInWords, appendEntry, appendRun, failure, newRunID, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, shownPosts, updateRun, writeSteps } from "./record.js";
 
 let program: string;
 beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "record-")); });
@@ -26,6 +26,32 @@ describe("a thread's record", () => {
     const post = appendEntry(dir, { kind: "post", text: "Fel." });
     appendEntry(dir, { kind: "edit", post: post.id, text: "Rätt." });
     expect(shownPosts(readRecord(dir))).toEqual([expect.objectContaining({ id: post.id, text: "Rätt.", edited: expect.any(String) })]);
+  });
+
+  it("takes a question as answered once its agent had the user's answer in words and a turn ended since", () => {
+    const dir = recordDir(program, "w");
+    const entry = (input: Parameters<typeof appendEntry>[1]) => appendEntry(dir, input);
+    entry({ kind: "turn", run: "r1", phase: "start" });
+    entry({ kind: "card", card: "q1", ask: "question", text: "Får jag ta bort den gamla tabellen?" });
+    entry({ kind: "turn", run: "r1", phase: "end", outcome: "ok" });
+    // The coordinator's own words answer nothing; the user's, passed on, do once a turn took them.
+    entry({ kind: "message", from: "coordinator", text: "Vänta lite" });
+    expect(answeredInWords(readRecord(dir))).toBeUndefined();
+    entry({ kind: "message", from: "coordinator", text: "Från användaren: ja", forwarded: [{ id: "m-1", at: new Date().toISOString(), text: "ja" }] });
+    expect(answeredInWords(readRecord(dir))).toBeUndefined();
+    entry({ kind: "turn", run: "r1", phase: "start" });
+    entry({ kind: "turn", run: "r1", phase: "end", outcome: "failed", why: "nätet" });
+    expect(answeredInWords(readRecord(dir))).toBeUndefined();
+    entry({ kind: "turn", run: "r1", phase: "start" });
+    entry({ kind: "post", text: "Tack för ditt ja, tabellen är borta." });
+    entry({ kind: "turn", run: "r1", phase: "end", outcome: "ok" });
+    expect(answeredInWords(readRecord(dir))?.card).toBe("q1");
+    // A permission is never answered so.
+    const other = recordDir(program, "p");
+    appendEntry(other, { kind: "card", card: "p1", ask: "permission", text: "May it: Run rm?" });
+    appendEntry(other, { kind: "message", from: "user", text: "ja" });
+    appendEntry(other, { kind: "turn", run: "r1", phase: "end", outcome: "ok" });
+    expect(answeredInWords(readRecord(other))).toBeUndefined();
   });
 
   it("knows its state from the record alone", () => {

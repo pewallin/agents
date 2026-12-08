@@ -187,6 +187,22 @@ export function openCard(entries: RecordEntry[]): Extract<RecordEntry, { kind: "
   return undefined;
 }
 
+/**
+ * The open question its agent had the user's answer to in words, in a turn that has ended since:
+ * the user's own message after it, or the coordinator's passing on the user's words (--forward).
+ * It is answered, though nobody answered the card itself (Peter, 2026-12-08: a thread that thanked
+ * him for his yes stayed under Needs you). A permission, or a wait in a terminal, is never answered
+ * so: its host or its terminal says when it is.
+ */
+export function answeredInWords(entries: RecordEntry[]): Extract<RecordEntry, { kind: "card" }> | undefined {
+  const card = openCard(entries);
+  if (!card || card.ask === "permission" || card.terminal) return undefined;
+  const after = entries.slice(entries.indexOf(card) + 1);
+  const reply = after.findIndex((entry) => entry.kind === "message" && (entry.from === "user" || (entry.from === "coordinator" && Boolean(entry.forwarded?.length))));
+  if (reply < 0) return undefined;
+  return after.slice(reply + 1).some((entry) => entry.kind === "turn" && entry.phase === "end" && (entry.outcome === "ok" || entry.outcome === "quiet")) ? card : undefined;
+}
+
 /** The notice that stands now: the latest one opened and not ended, and none from before the last
  *  turn began (it was about its run as it was then). */
 export function openNotice(entries: RecordEntry[]): Extract<RecordEntry, { kind: "notice" }> | undefined {
