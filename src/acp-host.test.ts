@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory, hookRefusal } from "./acp-host.js";
+import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, keptCost, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory, hookRefusal } from "./acp-host.js";
 
 // A stand-in agent: answers each JSON-RPC line with an echo of its method.
 const ECHO_AGENT = `
@@ -543,5 +543,21 @@ describe("a tool an erroring hook refused", () => {
     expect(hookRefusal({ sessionUpdate: "tool_call_update", status: "failed", rawOutput: { message: `Error: ${denied}` } })).toBe(denied);
     expect(hookRefusal({ sessionUpdate: "tool_call_update", status: "failed", content: [{ type: "content", content: { type: "text", text: "exit status 1" } }] })).toBeUndefined();
     expect(hookRefusal({ sessionUpdate: "tool_call_update", status: "failed", content: [{ type: "content", content: { type: "text", text: "Denied by preToolUse hook: not on main" } }] })).toBeUndefined();
+  });
+});
+
+describe("keptCost", () => {
+  it("gives a usage update without cost the run's last cost, never another run's", () => {
+    const dir = mkdtempSync(join(tmpdir(), "acp-host-cost-"));
+    try {
+      expect(keptCost(dir, "run-a")).toBeUndefined();
+      writeFileSync(join(dir, "usage.json"), JSON.stringify({ run: "run-a", tokens: 39000, cost: { amount: 0.26, currency: "USD" } }));
+      expect(keptCost(dir, "run-a")).toEqual({ amount: 0.26, currency: "USD" });
+      expect(keptCost(dir, "run-b")).toBeUndefined();
+      writeFileSync(join(dir, "usage.json"), JSON.stringify({ run: "run-a", tokens: 39500 }));
+      expect(keptCost(dir, "run-a")).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -295,6 +295,18 @@ export function isPromptLine(line: string): boolean {
   return parseMessage(line)?.method === "session/prompt";
 }
 
+/** The cost a record's usage.json last gave its run `run`: kept by an update without one (Claude's
+ *  in a turn), never another run's. */
+export function keptCost(dir: string, run: string): { amount: number; currency: string } | undefined {
+  try {
+    const usage = JSON.parse(readFileSync(join(dir, "usage.json"), "utf8")) as { run?: unknown; cost?: { amount?: unknown; currency?: unknown } };
+    const cost = usage.cost;
+    return usage.run === run && cost && typeof cost.amount === "number" && typeof cost.currency === "string" ? { amount: cost.amount, currency: cost.currency } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Notes when the user sent a prompt from the pane's view, for the coordination supervisor: a
  *  worker's question for the user closes with their next prompt. Lines the host sends itself (a
  *  worker's brief, a coordinator's message) do not pass here. */
@@ -697,7 +709,12 @@ ${ENVELOPE_CLOSE}`);
   const noteUsage = (sessionId: string, tokens: number, size?: number, cost?: { amount: number; currency: string }) => {
     const dir = ownRecord();
     if (!dir || !homeRun || (!(tokens > 0) && !cost)) return;
-    writeFileSync(join(dir, "usage.json"), `${JSON.stringify({ run: runOf(sessionId), tokens, ...(size && size > 0 ? { size } : {}), ...(cost ? { cost } : {}), at: new Date().toISOString() })}\n`);
+    const run = runOf(sessionId);
+    // Claude reports its cost with a turn's result only: the updates between keep the run's last
+    // cost, as the ACP view does, so the field's figures never lose it while a turn runs (and
+    // the row beside them never shifts).
+    const kept = cost ?? keptCost(dir, run);
+    writeFileSync(join(dir, "usage.json"), `${JSON.stringify({ run, tokens, ...(size && size > 0 ? { size } : {}), ...(kept ? { cost: kept } : {}), at: new Date().toISOString() })}\n`);
   };
   const noteNow = (line: string) => {
     if (!homeRun) return;

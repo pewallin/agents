@@ -1144,6 +1144,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A project page's settings chips (record-view.tsx useRowFold): never cut short. A chip the field
    has no room for goes under ⋯, measured where it stands but out of the layout, so the row changes
    only at the width where a whole chip no longer fits. */
+.record-page .box .row .figures { display: inline-flex; align-items: center; justify-content: flex-end; }
 .record-page .box .row .settings-chips { position: relative; display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; }
 .record-page .box .row .settings-chips .opt { flex: none; min-width: auto; }
 .record-page .box .row .settings-chips .more { flex: none; }

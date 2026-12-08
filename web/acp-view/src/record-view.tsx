@@ -628,6 +628,30 @@ function CardRow({ label, value, title, current, inherit, children, onChange }: 
 const KEEP = ["agent", "approvals", "model", "effort"];
 const GAP = 4;
 
+/** The field's figures keep the widest room they have had on this page: figures that shrink (a
+ *  turn's before its cost comes, none yet at a new run's start) would hand their room to the
+ *  chips, which unfold and move Manual and the mic under the pointer, and fold back when the
+ *  figures grow (Peter's rule: nothing moves under the pointer). The figures sit at the slot's end. */
+function FiguresSlot({ children }: { children: ReactNode }) {
+  const slot = useRef<HTMLSpanElement>(null);
+  const widest = useRef(0);
+  const fit = (fresh: boolean) => {
+    const element = slot.current;
+    if (!element) return;
+    element.style.minWidth = "";
+    widest.current = fresh ? element.offsetWidth : Math.max(widest.current, element.offsetWidth);
+    element.style.minWidth = `${widest.current}px`;
+  };
+  useLayoutEffect(() => fit(false));
+  // A narrower window shows the figures shorter (the ring alone): they start their room again.
+  useEffect(() => {
+    const resized = () => fit(true);
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
+  return <span ref={slot} className="figures">{children}</span>;
+}
+
 /** Which chips of the row fit the field, measured (chips are never cut short): all, with the
  *  coordinator's Workers chip whole; else as many as fit in KEEP's order beside ⋯, the rest under
  *  it. Chips that do not fit stay measurable, out of the layout. */
@@ -971,10 +995,12 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
             </button>
           )}
           {/* As in the ACP view: how full its context is, and its spend, beside Send. */}
-          {large || acting
-            ? <ContextUsage usage={usage ?? { used: data.usage?.tokens ?? 0, size: 0 }} acting={acting}
-                act={(kind) => { setContextAction({ kind, at: new Date().toISOString() }); act({ action: kind, task: data.task }); }} />
-            : usage && <Usage usage={usage} />}
+          <FiguresSlot>
+            {large || acting
+              ? <ContextUsage usage={usage ?? { used: data.usage?.tokens ?? 0, size: 0 }} acting={acting}
+                  act={(kind) => { setContextAction({ kind, at: new Date().toISOString() }); act({ action: kind, task: data.task }); }} />
+              : usage && <Usage usage={usage} />}
+          </FiguresSlot>
           {/* As in the ACP view: Stop while the agent works and nothing is typed, else Send. */}
           {busy && !ready
             ? <button className="go stop" type="button" aria-label="Stop" title="Stop the turn"
