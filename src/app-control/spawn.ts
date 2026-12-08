@@ -242,7 +242,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
       await requestAppControl(currentSocketPath, token, "control.list", { context: "focused-pane" }, "cli"),
       "controls list"
     );
-    const controlID = placement === "tab" ? "workspace.create-local-tab" : "workspace.split-active-pane";
+    const controlID = placement === "tab" ? "pane.new-tab" : "pane.split";
     const invokeParams = placement === "tab"
       ? { id: controlID, pane: placementPane }
       : { id: controlID, pane: sourcePane, axis };

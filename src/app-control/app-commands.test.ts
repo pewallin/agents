@@ -14,22 +14,22 @@ describe("agents app commands", () => {
   });
 
   it("turns a direction into a split", () => {
-    expect(normalizeControlParams("workspace.open-web-page", { url: "localhost:3000", direction: "down" }))
+    expect(normalizeControlParams("web.open", { url: "localhost:3000", direction: "down" }))
       .toEqual({ url: "localhost:3000", axis: "vertical", placement: "split" });
-    expect(normalizeControlParams("workspace.split-active-pane", { direction: "right" })).toEqual({ axis: "horizontal" });
+    expect(normalizeControlParams("pane.split", { direction: "right" })).toEqual({ axis: "horizontal" });
   });
 
   it("resolves paths where the command runs", () => {
-    expect(normalizeControlParams("workspace.open-file-preview", { path: "README.md" }).path).toBe(path.resolve("README.md"));
-    expect(normalizeControlParams("workspace.create", { cwd: "~/src" }).cwd).toBe(path.join(os.homedir(), "src"));
+    expect(normalizeControlParams("file.open", { path: "README.md" }).path).toBe(path.resolve("README.md"));
+    expect(normalizeControlParams("workspace.new", { cwd: "~/src" }).cwd).toBe(path.join(os.homedir(), "src"));
   });
 
   it("parses the commands an agent reaches for", () => {
     expect(parseCommand(["ls"])).toEqual({ kind: "ls" });
     expect(parseCommand(["open", "README.md", "--direction", "right"]))
-      .toEqual({ kind: "invoke", controlID: "workspace.open-file-preview", params: { direction: "right", path: "README.md" } });
-    expect(parseCommand(["open", "localhost:8080"]).controlID).toBe("workspace.open-web-page");
-    expect(parseCommand(["open", "https://example.com"]).controlID).toBe("workspace.open-web-page");
+      .toEqual({ kind: "invoke", controlID: "file.open", params: { direction: "right", path: "README.md" } });
+    expect(parseCommand(["open", "localhost:8080"]).controlID).toBe("web.open");
+    expect(parseCommand(["open", "https://example.com"]).controlID).toBe("web.open");
     expect(parseCommand(["workspace", "rename", "Shop work"]))
       .toEqual({ kind: "invoke", controlID: "workspace.rename", params: { name: "Shop work" } });
     expect(parseCommand(["workspace", "new", "--cwd", "../api", "--name", "API"]))
@@ -50,7 +50,7 @@ describe("agents app commands", () => {
 
   it("runs any app command as <noun> <verb>, settings as setting <key>", () => {
     expect(parseCommand(["pane", "close", "--pane", "%5"])).toEqual({ kind: "invoke", controlID: "pane.close", params: { pane: "%5" } });
-    expect(parseCommand(["pane", "toggle-zoom"])).toEqual({ kind: "invoke", controlID: "pane.toggle-zoom", params: {} });
+    expect(parseCommand(["pane", "zoom"])).toEqual({ kind: "invoke", controlID: "pane.zoom", params: {} });
     expect(parseCommand(["setting"])).toEqual({ kind: "socket", method: "settings.get", params: {} });
     expect(parseCommand(["setting", "terminal.theme"])).toEqual({ kind: "socket", method: "settings.get", params: { key: "terminal.theme" } });
     expect(parseCommand(["setting", "terminal.theme", "--value", "light"]))
@@ -73,6 +73,11 @@ describe("agents app commands", () => {
     expect(movedAppCommand(["feedback", "x"]).try).toBe("agents feedback x");
     expect(movedAppCommand(["pane", "close"])).toBeUndefined();
     expect(movedAppCommand(["ls"])).toBeUndefined();
+    expect(movedAppCommand(["workspace", "split", "--direction", "right", "--json"]).try).toBe("agents app pane split --direction right");
+    expect(movedAppCommand(["workspace", "tab"]).try).toBe("agents app pane new-tab");
+    expect(movedAppCommand(["surface", "read-text", "--pane", "%1"]).try).toBe("agents app surface read --pane %1");
+    expect(movedAppCommand(["workspace", "open-file-preview", "--path", "a.md"]).try).toBe("agents app file open --path a.md");
+    expect(movedAppCommand(["pane", "zoom"])).toBeUndefined();
   });
 
   it("helps from the bundled catalog while the app is not running", async () => {
@@ -82,10 +87,10 @@ describe("agents app commands", () => {
       const noSocket = path.join(os.tmpdir(), `agents-no-app-${process.pid}.sock`);
       const all = await commandsHelp(noSocket);
       expect(all).toContain("The app is not running");
-      expect(all).toMatch(/agents app workspace split-active-pane +Split Active Pane/);
+      expect(all).toMatch(/agents app pane split +Split Pane/);
       expect(all).not.toContain("setting.");
-      const one = await controlHelp(noSocket, "workspace.create-local-tab");
-      expect(one).toContain("workspace.create-local-tab: Create Local Tab");
+      const one = await controlHelp(noSocket, "pane.new-tab");
+      expect(one).toContain("pane.new-tab: New Pane Tab");
       expect(one).toContain("--beside");
     } finally {
       if (token !== undefined) process.env.AGENTS_APP_TOKEN = token;

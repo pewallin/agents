@@ -23,17 +23,16 @@ export function ownPane() {
 
 // Controls that open a pane, and say which one in `newPane`.
 const CREATES_PANE = new Set([
-  "workspace.create-local-tab",
-  "workspace.split-active-pane",
-  "workspace.open-markdown-preview",
-  "workspace.open-file-preview",
-  "workspace.open-web-page",
-  "workspace.create",
+  "pane.new-tab",
+  "pane.split",
+  "file.open",
+  "web.open",
+  "workspace.new",
 ]);
 
 // Controls whose `pane` is what they act on: they take the caller's own pane when it is left out.
 // Typing into a pane and reading one always name it (`surface ...`).
-const NEEDS_NAMED_PANE = new Set(["surface.send-text", "surface.send-key", "surface.read-text"]);
+const NEEDS_NAMED_PANE = new Set(["surface.send-text", "surface.send-key", "surface.read"]);
 
 // "right" and "down" as the app says them: a split's axis.
 const DIRECTIONS = { right: "horizontal", down: "vertical" };
@@ -89,12 +88,12 @@ export function normalizeControlParams(controlID, params) {
     }
     delete result.direction;
     result.axis = axis;
-    if (controlID !== "workspace.split-active-pane") result.placement = "split";
+    if (controlID !== "pane.split") result.placement = "split";
   }
-  if (controlID === "workspace.create" && typeof result.cwd === "string") {
+  if (controlID === "workspace.new" && typeof result.cwd === "string") {
     result.cwd = path.resolve(result.cwd.replace(/^~(?=$|\/)/, os.homedir()));
   }
-  if (["workspace.open-file-preview", "workspace.open-markdown-preview"].includes(controlID) && typeof result.path === "string") {
+  if (controlID === "file.open" && typeof result.path === "string") {
     // A path relative to where the command runs, as a shell would read it, not to the target pane.
     result.path = path.resolve(result.path.replace(/^~(?=$|\/)/, os.homedir()));
   }
@@ -105,7 +104,7 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   const token = readToken(currentSocketPath);
   const params = normalizeControlParams(controlID, rawParams);
   if (NEEDS_NAMED_PANE.has(controlID) && !params.pane) {
-    fail(64, "usage", `${controlID} needs --pane: the pane to ${controlID === "surface.read-text" ? "read" : "type into"} (\`agents app ls\` lists them).`);
+    fail(64, "usage", `${controlID} needs --pane: the pane to ${controlID === "surface.read" ? "read" : "type into"} (\`agents app ls\` lists them).`);
   }
   const self = ownPane();
   if (!params.pane && self && !NEEDS_NAMED_PANE.has(controlID)) {
@@ -133,7 +132,7 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
     result.closed = await waitForPaneGone(params.pane);
     if (!result.closed) result.note = "The pane is still open: the app is asking the user whether to close it (an agent pane, the last pane of a session).";
   }
-  if (controlID === "surface.read-text" && typeof result.output === "string") {
+  if (controlID === "surface.read" && typeof result.output === "string") {
     result.output = result.output.replace(/\s+$/, "");
   }
   return { ...response, result };
@@ -161,7 +160,7 @@ async function placeOf(currentSocketPath, token, pane, settled = () => true) {
 }
 
 // A pane opened to show a page or a file is a terminal for a moment, until the app has its view.
-const SHOWS_PAGE = new Set(["workspace.open-markdown-preview", "workspace.open-file-preview", "workspace.open-web-page"]);
+const SHOWS_PAGE = new Set(["file.open", "web.open"]);
 
 // `ls`: every session, workspace and pane, the caller's own pane marked.
 export async function listState(currentSocketPath) {
@@ -188,7 +187,7 @@ export async function listState(currentSocketPath) {
 // `workspace new`: a workspace with a terminal, in a folder and with a name if given.
 export async function createWorkspace(currentSocketPath, params) {
   const { name, ...rest } = params;
-  const created = await invokeControl(currentSocketPath, "workspace.create", rest);
+  const created = await invokeControl(currentSocketPath, "workspace.new", rest);
   if (created.ok === false || name === undefined) return created;
   if (!created.result.newPane) {
     fail(1, "paneNotFound", "The app made the workspace, but its pane did not show up in time to name it; name it with `agents app workspace rename <name> --pane <pane>`.");
@@ -217,7 +216,7 @@ export async function openReview(currentSocketPath, params) {
   const placement = params.placement || (params.direction ? undefined : "split");
   const open = { url, ...(placement ? { placement } : {}), ...(params.direction ? { direction: params.direction } : { axis: params.axis || "horizontal" }) };
   if (params.pane) open.pane = params.pane;
-  const response = await invokeControl(currentSocketPath, "workspace.open-web-page", open);
+  const response = await invokeControl(currentSocketPath, "web.open", open);
   if (response.ok === false) return response;
   const files = reviewFiles({ cwd, base: params.base, commit: params.commit, paths: [].concat(params.path || []) });
   const compared = params.commit ? `commit ${params.commit}` : params.base ? `against ${params.base}` : "uncommitted (against HEAD)";
@@ -237,7 +236,7 @@ const HELP = {
   ],
   commands: [
     "agents app help commands                           every command the app has, with what it does",
-    "agents app <noun> <verb> [--<argument> <value>]... --json   runs one (pane close, pane toggle-zoom, ...)",
+    "agents app <noun> <verb> [--<argument> <value>]... --json   runs one (pane close, pane zoom, ...)",
     "agents app help <noun> <verb>                      one command in full, with its arguments",
     "Commands that take --pane act on your own pane when you leave it out. Commands that open a pane",
     "answer with its ref in result.newPane; pane close answers result.closed once it is gone.",
@@ -246,8 +245,8 @@ const HELP = {
   workspace: [
     "agents app workspace new [--cwd <dir>] [--name <name>] [--pane <ref>] --json   a new workspace with a terminal; answers newPane",
     "agents app workspace rename <name> [--pane <ref>] --json                         names the workspace of --pane (your own)",
-    "agents app workspace tab [--pane <ref>] --json                                   a terminal as a tab in your pane's place",
-    "agents app workspace split [--direction right|down] [--pane <ref>] --json        a terminal beside your pane",
+    "agents app pane new-tab [--pane <ref>] --json                                    a terminal as a tab in your pane's place",
+    "agents app pane split [--direction right|down] [--pane <ref>] --json             a terminal beside your pane",
   ],
   review: [
     "agents app review [--cwd <repo>] [--base <rev> | --commit <sha>] [--path <file>]... [--direction right|down | --placement local-tab] --json",
@@ -262,8 +261,8 @@ const HELP = {
   surface: [
     "agents app surface send-text <text> --pane <ref> [--submit] --json   types into a terminal pane (Return with --submit)",
     "agents app surface send-key <key> --pane <ref> --json               enter, escape, tab, backspace, up, down, left, right, ctrl-c",
-    "agents app surface read-text --pane <ref> [--lines 80] --json        the last lines the pane shows",
-    "Name the pane: `agents app ls` lists them. Check a pane is at a prompt (read-text) before typing a command into it.",
+    "agents app surface read --pane <ref> [--lines 80] --json        the last lines the pane shows",
+    "Name the pane: `agents app ls` lists them. Check a pane is at a prompt (surface read) before typing a command into it.",
   ],
   panel: [
     "agents app panel show palette|switcher|open [--query <text>] [--activate] --json",

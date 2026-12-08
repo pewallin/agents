@@ -1,6 +1,6 @@
 // What an agent pane's ACP host does with the app and the pane's tmux, for its web view:
 //   - opens a review of the agent's changes as a pane beside it, through Agents Next's app-control
-//     socket (`workspace.open-web-page`, placed in a split);
+//     socket (`web.open`, placed in a split);
 //   - lists the panes of its tmux session for the view's @ menu and reads what one of them shows;
 //   - relays a review page's comments back to the view that asked for the review.
 import { execFile } from "node:child_process";
@@ -67,7 +67,7 @@ export function appControlRequest(
 /** Opens a web page beside the pane: a tab in the slot right of it, or a split on the right. */
 export async function openPageBeside(target: AppControlTarget, paneId: string, url: string): Promise<void> {
   await appControlRequest(target, "control.invoke", {
-    id: "workspace.open-web-page",
+    id: "web.open",
     pane: `local:${paneId}`,
     url,
     // As Codex opens things: a tab in the slot right of the pane, or a split on the right.

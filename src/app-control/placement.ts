@@ -194,11 +194,11 @@ export async function runWorkspacePlacement(command, currentSocketPath) {
   const placement = command.placement;
   const axis = (params.axis || "horizontal").toLowerCase();
   if (placement === "split" && !["horizontal", "vertical"].includes(axis)) {
-    fail(64, "usage", "workspace split --axis must be 'horizontal' or 'vertical'.");
+    fail(64, "usage", "pane split --axis must be 'horizontal' or 'vertical'.");
   }
 
   const sourcePane = resolveLocalSourcePane(params, `workspace ${placement}`);
-  const controlID = placement === "tab" ? "workspace.create-local-tab" : "workspace.split-active-pane";
+  const controlID = placement === "tab" ? "pane.new-tab" : "pane.split";
   const invokeParams = placement === "tab"
     ? { id: controlID, pane: sourcePane }
     : { id: controlID, pane: sourcePane, axis };

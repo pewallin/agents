@@ -37,7 +37,7 @@ export function paneBackgroundStyle(paneID) {
 // already have. The app picks the color: it knows the palette and every pane's background.
 export async function giveCoordinatorBackground(paneID, predecessorPaneID) {
   const inherited = predecessorPaneID ? paneBackgroundStyle(predecessorPaneID) : undefined;
-  const result = await appRequestIfRunning("control.invoke", { id: "pane.set-terminal-background", pane: localPaneRef(paneID), style: inherited || "unused" });
+  const result = await appRequestIfRunning("control.invoke", { id: "pane.terminal-background", pane: localPaneRef(paneID), style: inherited || "unused" });
   if (!result) return undefined;
   return inherited || JSON.stringify(result).match(/style=([A-Za-z]+)/)?.[1];
 }
@@ -48,7 +48,7 @@ export async function inheritCoordinatorBackground(coordinatorPaneID, workerPane
   // Without the app the worker keeps the default background. A pane the app has only just
   // placed can be refused for a moment.
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    const result = await appRequestIfRunning("control.invoke", { id: "pane.set-terminal-background", pane: localPaneRef(workerPane), style });
+    const result = await appRequestIfRunning("control.invoke", { id: "pane.terminal-background", pane: localPaneRef(workerPane), style });
     if (result) return style;
     if (!fs.existsSync(socketPath())) return undefined;
     await sleep(300);

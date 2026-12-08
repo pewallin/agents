@@ -60,7 +60,7 @@ function helpRequest(argv) {
   if (!argv.includes("--help") && !argv.includes("-h")) return undefined;
   const words = argv.filter(token => !token.startsWith("-"));
   if (words[0] === "agent") return { kind: "help", topic: `agent:${words[1] ?? ""}` };
-  // A command of its own topic (workspace split, surface send-text) has its topic's help.
+  // A command of its own topic (pane split, surface send-text) has its topic's help.
   return { kind: "help", topic: helpTopics().includes(words[0]) ? words[0] : words.slice(0, 2).join(".") };
 }
 
@@ -91,8 +91,28 @@ export function movedAppCommand(argv) {
   if (command === "settings" && subcommand === "set") return moved(["agents", "app", "setting", rest[0] ?? "<key>", "--value", rest[1] ?? "<value>"], "Settings are `agents app setting <key> [--value <value>]` now.");
   if (command === "settings") return moved(rest[0] ? ["agents", "app", "setting", rest[0]] : ["agents", "app", "help", "settings"], "Settings are `agents app setting <key> [--value <value>]` now.");
   if (command === "project") return moved(["agents", ...words], `\`agents app project\` is now \`agents project\`.`);
+  const renamed = RENAMED_COMMANDS[`${command} ${subcommand}`];
+  if (renamed) return moved(["agents", "app", ...renamed.split(" "), ...words.slice(2)], `\`agents app ${command} ${subcommand}\` is \`agents app ${renamed}\` now.`);
   return undefined;
 }
+
+// The app's commands that took the catalog's names (contracts/commands.json), by their old form.
+const RENAMED_COMMANDS = {
+  "workspace tab": "pane new-tab",
+  "workspace split": "pane split",
+  "workspace create-local-tab": "pane new-tab",
+  "workspace split-active-pane": "pane split",
+  "workspace select-next-local-tab": "pane next-tab",
+  "workspace select-previous-local-tab": "pane previous-tab",
+  "workspace open-markdown-preview": "file open",
+  "workspace open-file-preview": "file open",
+  "workspace open-web-page": "web open",
+  "workspace create": "workspace new",
+  "pane set-terminal-background": "pane terminal-background",
+  "pane toggle-zoom": "pane zoom",
+  "app show-welcome": "app welcome",
+  "surface read-text": "surface read",
+};
 
 export function parseCommand(argv) {
   const [command, subcommand, ...rest] = argv;
@@ -119,8 +139,8 @@ export function parseCommand(argv) {
     const target = positional[0];
     const isURL = /^[a-z][a-z0-9+.-]*:/i.test(target) && !/^[a-z]:\\/i.test(target) || /^localhost(:\d+)?(\/|$)/.test(target);
     return isURL
-      ? { kind: "invoke", controlID: "workspace.open-web-page", params: { ...params, url: target } }
-      : { kind: "invoke", controlID: "workspace.open-file-preview", params: { ...params, path: target } };
+      ? { kind: "invoke", controlID: "web.open", params: { ...params, url: target } }
+      : { kind: "invoke", controlID: "file.open", params: { ...params, path: target } };
   }
 
   if (command === "review") {
@@ -184,12 +204,12 @@ export function parseCommand(argv) {
     return { kind: "invoke", controlID: "surface.send-key", params: { ...params, key } };
   }
 
-  if (command === "surface" && subcommand === "read-text") {
+  if (command === "surface" && subcommand === "read") {
     const { positional, params } = parseOptions(rest);
     if (positional.length > 0) {
-      fail(64, "usage", "surface read-text does not accept positional arguments.");
+      fail(64, "usage", "surface read does not accept positional arguments.");
     }
-    return { kind: "invoke", controlID: "surface.read-text", params };
+    return { kind: "invoke", controlID: "surface.read", params };
   }
 
   if (command === "panel" && subcommand === "show") {
@@ -243,18 +263,18 @@ export function parseCommand(argv) {
     return { kind: "socket", method: "window.resize", params: { width, height } };
   }
 
-  if (command === "workspace" && subcommand === "tab") {
+  if (command === "pane" && subcommand === "new-tab") {
     const { positional, params } = parseOptions(rest, new Set(["dry-run"]));
     if (positional.length > 0) {
-      fail(64, "usage", "workspace tab does not accept positional arguments.");
+      fail(64, "usage", "pane new-tab does not accept positional arguments.");
     }
     return { kind: "workspace-placement", placement: "tab", params };
   }
 
-  if (command === "workspace" && subcommand === "split") {
+  if (command === "pane" && subcommand === "split") {
     const { positional, params } = parseOptions(rest, new Set(["dry-run"]));
     if (positional.length > 0) {
-      fail(64, "usage", "workspace split does not accept positional arguments.");
+      fail(64, "usage", "pane split does not accept positional arguments.");
     }
     if (params.direction !== undefined) {
       const axis = { right: "horizontal", down: "vertical" }[String(params.direction).toLowerCase()];

@@ -3,10 +3,10 @@
   "version": 1,
   "commands": [
     {
-      "id": "workspace.create-local-tab",
-      "title": "Create Local Tab",
+      "id": "pane.new-tab",
+      "title": "New Pane Tab",
       "summary": "Opens a new terminal as a tab in the pane's place.",
-      "subject": "workspace",
+      "subject": "pane",
       "args": [
         {
           "name": "pane",
@@ -46,10 +46,10 @@
       "handler": "app"
     },
     {
-      "id": "workspace.split-active-pane",
-      "title": "Split Active Pane",
+      "id": "pane.split",
+      "title": "Split Pane",
       "summary": "Splits the pane: a new terminal to its right (horizontal) or below it (vertical).",
-      "subject": "workspace",
+      "subject": "pane",
       "args": [
         {
           "name": "pane",
@@ -89,10 +89,10 @@
       "handler": "app"
     },
     {
-      "id": "workspace.select-next-local-tab",
-      "title": "Select Next Local Tab",
+      "id": "pane.next-tab",
+      "title": "Next Pane Tab",
       "summary": "Shows the next tab of the focused pane's place.",
-      "subject": "workspace",
+      "subject": "pane",
       "args": [],
       "consent": {
         "agent": "own"
@@ -106,10 +106,10 @@
       "handler": "app"
     },
     {
-      "id": "workspace.select-previous-local-tab",
-      "title": "Select Previous Local Tab",
+      "id": "pane.previous-tab",
+      "title": "Previous Pane Tab",
       "summary": "Shows the previous tab of the focused pane's place.",
-      "subject": "workspace",
+      "subject": "pane",
       "args": [],
       "consent": {
         "agent": "own"
@@ -123,59 +123,10 @@
       "handler": "app"
     },
     {
-      "id": "workspace.open-markdown-preview",
-      "title": "Open Markdown Preview",
-      "summary": "Opens a Markdown file as a rendered preview.",
-      "subject": "workspace",
-      "args": [
-        {
-          "name": "path",
-          "kind": "text",
-          "required": true,
-          "summary": "The file, absolute or relative to the pane's folder."
-        },
-        {
-          "name": "pane",
-          "kind": "ref:pane",
-          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
-        },
-        {
-          "name": "placement",
-          "kind": "choice",
-          "values": [
-            "preview-local-tab",
-            "local-tab",
-            "split",
-            "beside"
-          ],
-          "summary": "Where it opens: local-tab (default) as a tab in the pane's place, split beside the pane (with axis), beside as a tab of the pane next to it (else a split to the right)."
-        },
-        {
-          "name": "axis",
-          "kind": "choice",
-          "values": [
-            "horizontal",
-            "vertical"
-          ],
-          "summary": "horizontal puts the new pane to the right, vertical below."
-        }
-      ],
-      "consent": {
-        "agent": "free"
-      },
-      "places": {
-        "palette": true
-      },
-      "platforms": [
-        "mac"
-      ],
-      "handler": "app"
-    },
-    {
-      "id": "workspace.open-file-preview",
+      "id": "file.open",
       "title": "Open File Preview",
       "summary": "Opens a Markdown or HTML file as a rendered preview.",
-      "subject": "workspace",
+      "subject": "file",
       "args": [
         {
           "name": "path",
@@ -221,10 +172,10 @@
       "handler": "app"
     },
     {
-      "id": "workspace.open-web-page",
+      "id": "web.open",
       "title": "Open Web Page",
       "summary": "Opens a web page (a URL, localhost:3000, about:blank) in a browser pane.",
-      "subject": "workspace",
+      "subject": "web",
       "args": [
         {
           "name": "url",
@@ -270,8 +221,8 @@
       "handler": "app"
     },
     {
-      "id": "pane.set-terminal-background",
-      "title": "Set Terminal Background",
+      "id": "pane.terminal-background",
+      "title": "Terminal Background",
       "summary": "Colors a terminal pane's background.",
       "subject": "pane",
       "args": [
@@ -336,8 +287,8 @@
       "handler": "app"
     },
     {
-      "id": "pane.toggle-zoom",
-      "title": "Toggle Zoom",
+      "id": "pane.zoom",
+      "title": "Toggle Pane Zoom",
       "summary": "Zooms the pane to fill its workspace, or ends the zoom; output says pane=<ref> zoomed=true or false. Disabled for a pane alone in its workspace: it fills it already.",
       "subject": "pane",
       "args": [
@@ -545,7 +496,7 @@
       "handler": "app"
     },
     {
-      "id": "workspace.create",
+      "id": "workspace.new",
       "title": "New Workspace",
       "summary": "Opens a new workspace (a tmux window) with a terminal in the pane's session; it is shown and focused.",
       "subject": "workspace",
@@ -630,7 +581,7 @@
       "handler": "app"
     },
     {
-      "id": "app.show-welcome",
+      "id": "app.welcome",
       "title": "Welcome to Agents Next",
       "summary": "Shows the Welcome page: goes to its tab, or opens it as a tab beside the focused pane.",
       "subject": "app",
@@ -721,7 +672,7 @@
       "handler": "app"
     },
     {
-      "id": "surface.read-text",
+      "id": "surface.read",
       "title": "Read Text",
       "summary": "Reads the last lines a terminal pane shows.",
       "subject": "pane",
