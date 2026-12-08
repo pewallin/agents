@@ -373,7 +373,8 @@ export function unbegunMessage(entries) {
 /** Why a message has not reached its subagent's work, in a few words, from where its delivery
  *  stands (its message record, else the queue's note); undefined when nothing says. */
 function messageRecord(program, message) {
-  try { return message?.id ? JSON.parse(fs.readFileSync(path.join(program, ".run", "messages", `${message.id}.json`), "utf8")) : undefined; } catch { return undefined; }
+  const id = message?.delivery ?? message?.id;
+  try { return id ? JSON.parse(fs.readFileSync(path.join(program, ".run", "messages", `${id}.json`), "utf8")) : undefined; } catch { return undefined; }
 }
 
 /** States of a message record that say its agent began on it, though no turn of its was recorded

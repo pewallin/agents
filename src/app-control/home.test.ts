@@ -562,6 +562,32 @@ describe("the agents' home", () => {
     expect(openNotice(readRecord(dir))).toBeUndefined();
   });
 
+  it("says nothing of the coordinator's message steered into the turn under way, which its agent answered in that turn", () => {
+    const dir = recordDir(program, "st");
+    fs.mkdirSync(dir, { recursive: true });
+    const start = Date.now() - 5 * 60_000;
+    appendEntry(dir, { kind: "message", from: "coordinator", text: "Gör planen", via: "agents send", at: new Date(start).toISOString() } as never);
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "start", at: new Date(start + 1000).toISOString() } as never);
+    appendEntry(dir, { kind: "message", from: "coordinator", text: "Ta med testerna", via: "agents send", delivery: "m-st-1", steer: true, at: new Date(start + 60_000).toISOString() } as never);
+    appendEntry(dir, { kind: "post", text: "Klart", at: new Date(start + 120_000).toISOString() } as never);
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok", at: new Date(start + 121_000).toISOString() } as never);
+    expect(unbegunMessage(readRecord(dir))).toBeUndefined();
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false })).toEqual([]);
+  });
+
+  it("reads a sent message's delivery from its message record, not its entry's id", () => {
+    const dir = recordDir(program, "dl");
+    fs.mkdirSync(dir, { recursive: true });
+    const sent = Date.now() - BEGIN_MS - 1000;
+    appendEntry(dir, { kind: "message", from: "coordinator", text: "Gör planen", via: "agents send", delivery: "m-dl-1", at: new Date(sent).toISOString() } as never);
+    fs.mkdirSync(path.join(program, ".run", "messages"), { recursive: true });
+    fs.writeFileSync(path.join(program, ".run", "messages", "m-dl-1.json"), JSON.stringify({ id: "m-dl-1", state: "delivered" }));
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false })).toEqual(["unbegun"]);
+    expect(openNotice(readRecord(dir))?.text).toMatch(/: it was given the message and has not started on it$/);
+    fs.writeFileSync(path.join(program, ".run", "messages", "m-dl-1.json"), JSON.stringify({ id: "m-dl-1", state: "begun" }));
+    expect(noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: false })).toEqual([]);
+  });
+
   it("calls a subagent that ended before it began on its message a failed start, with how it ended", () => {
     const dir = recordDir(program, "k");
     fs.mkdirSync(dir, { recursive: true });

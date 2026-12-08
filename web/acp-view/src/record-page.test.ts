@@ -456,6 +456,19 @@ describe("the order of a page as things arrive in any order", () => {
     expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "c4", "g-c1-work"]);
   });
 
+  it("puts the coordinator's message steered into the turn under way in that turn, and leaves no row waiting after it", () => {
+    const m1 = id(e("message", { from: "coordinator", text: "Gör planen", via: "agents send" }, at(0)), "m1");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
+    const m2 = id(e("message", { from: "coordinator", text: "Ta med testerna", via: "agents send", steer: true }, at(2)), "m2");
+    const p1 = id(e("post", { text: "Klart" }, at(3)), "p1");
+    const end = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(4)), "e1");
+    const steps = [draw([m1, t1]), draw([m1, t1, m2]), draw([m1, t1, m2, p1]), draw([m1, t1, m2, p1, end])];
+    keepsOrder(steps);
+    expect(steps[1].map((item) => item.id)).toEqual(["m1", "m2", "g-m1-work"]);
+    expect(steps[1].find((item) => item.id === "g-m1-work")).toMatchObject({ working: true });
+    expect(steps.at(-1)!.some((item) => item.kind === "work" && item.working)).toBe(false);
+  });
+
   it("keeps a question answered after its turn where it was asked, and nothing above the answer moves", () => {
     const m1 = id(e("message", { from: "user", text: "Planera", cid: "c1" }, at(0)), "m1");
     const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");

@@ -270,9 +270,16 @@ export async function runAgentSend(command) {
     // An agent's message to a thread of the record model is on the thread's page too, folded (Peter,
     // 2026-12-04: what the coordinator told a worker, for debugging). Once per message: a retry of
     // the same --id is in already.
-    if (!fromUser && !existing && target.task && String(raw || "").trim() && fs.existsSync(path.join(recordDir(program, target.task), "runs.jsonl"))) {
-      appendEntry(recordDir(program, target.task), { kind: "message", from: own.role === "coordinator" ? "coordinator" : "agent", who: senderName(own), text: String(raw).trim(), via: "agents send", ...(forwarded.length ? { forwarded } : {}) });
-    }
+    // Written once it is known how it went: one steered into the turn under way is in that turn
+    // (`steer`), not a message waiting for the next (Peter, 2026-12-08: a Kiro thread answered the
+    // coordinator's steered message in its turn, and the page said it had not begun on it). A steer
+    // that was not sent leaves nothing; a retry of it writes it. `delivery` is its message record.
+    let paged = !(!fromUser && target.task && String(raw || "").trim() && fs.existsSync(path.join(recordDir(program, target.task), "runs.jsonl")));
+    const onPage = (steered = false) => {
+      if (paged) return;
+      paged = true;
+      appendEntry(recordDir(program, target.task), { kind: "message", from: own.role === "coordinator" ? "coordinator" : "agent", who: senderName(own), text: String(raw).trim(), via: "agents send", delivery: id, ...(steered ? { steer: true } : {}), ...(forwarded.length ? { forwarded } : {}) });
+    };
     // What the result says of the threading.
     const threaded = result => ({
       ...result,
@@ -296,6 +303,7 @@ export async function runAgentSend(command) {
     // A blocking `agents ask` that still waits takes the answer itself: the worker goes on in the
     // same turn, and nothing is typed into its prompt.
     if (question?.blocking && claimWaitingAsk(program, question.id)) {
+      onPage(true);
       const handed = writeMessageRecord(program, { ...record, mode: "ask" }, "answered", `handed to the waiting agent ask in pane ${target.paneID}`, { reason: undefined });
       writeQuestion(program, {
         ...question,
@@ -327,6 +335,7 @@ export async function runAgentSend(command) {
           queued: ["steered", `queued through the ACP host of pane ${target.paneID}: the agent takes no steering, so it is the agent's next prompt`],
         }[hostedSteer.state] || ["steered", `prompted through the ACP host of pane ${target.paneID}`];
         const done = writeMessageRecord(program, steering, how[0], how[1], { harness: "acp", reason: undefined });
+        onPage(["steered", "acknowledged", "offered"].includes(hostedSteer.state));
         supervisorLogTo(program, `steered message ${id} into ${target.paneID} through its ACP host (${hostedSteer.state})`);
         answered("steer");
         return { id: requestID("cli"), ok: true, result: threaded({ ...deliveryView(done), task: target.task, file, delivered: true }) };
@@ -345,6 +354,7 @@ export async function runAgentSend(command) {
       }
       if (outcome.inbox) {
         const done = writeMessageRecord(program, steering, outcome.state, outcome.detail, { harness: outcome.harness, inbox: outcome.inbox, reason: undefined });
+        onPage(true);
         if (outcome.state === "offered" || (outcome.state === "steered" && outcome.harness !== "claude")) {
           followOffer(program, id);
           ensureSupervisor(program);
@@ -368,11 +378,13 @@ export async function runAgentSend(command) {
       const done = writeMessageRecord(program, steering, outcome.state, outcome.state === "acknowledged"
         ? `Codex lists it as input of turn ${outcome.turnId}`
         : `Codex accepted it into turn ${outcome.turnId}`, { turnId: outcome.turnId, threadId: outcome.threadId, harness: "codex", reason: undefined });
+      onPage(true);
       supervisorLogTo(program, `steered message ${id} into ${target.paneID} (turn ${outcome.turnId}, ${outcome.state})`);
       answered("steer");
       return { id: requestID("cli"), ok: true, result: threaded({ ...deliveryView(done), task: target.task, file, delivered: true, repeated: outcome.repeated || undefined }) };
     }
 
+    onPage();
     // Information only: it waits for the next line that goes to the agent and rides along.
     if (!wake) {
       enqueueRider(program, targetUUID, line, `Note from ${senderName(own)}`, id, { from: senderFrom(own), thread: target.task || own.task });
