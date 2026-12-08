@@ -24,7 +24,7 @@ import { readPlanFile, threadStepsPath } from "../acp-plan.js";
 import { programDirectories } from "./coordinator.js";
 import { agentNameFromLaunchCommand, shellQuote } from "./launch.js";
 import { fail } from "./output.js";
-import { coordinationPaneRecords, coordinatorLeads, programMeta, programName, readJSON, recordCoordinatorFolders, runGit, taskPaths, writeFileAtomic } from "./program.js";
+import { coordinationPaneRecords, coordinatorLeads, programMeta, programName, programsRoot, readJSON, recordCoordinatorFolders, runGit, taskPaths, writeFileAtomic } from "./program.js";
 import { briefSummary, isRoleLine, lastWorkerReport, workerStatus } from "./report.js";
 import { isWorkerRecord } from "./spawn-support.js";
 import { agentStatuses } from "./supervisor-control.js";
@@ -179,6 +179,32 @@ export function isFinished(report) {
 // own sessions are not touched: they stay in each agent's history.
 export function removeProgram(program) {
   fs.rmSync(program, { recursive: true, force: true });
+}
+
+// Why a whole program may not be deleted, or undefined when it may (Delete Project, Peter
+// 2026-12-08): only an archived project, only its own folder strictly inside the projects folder,
+// and never a folder that is or holds the project's working folder or its repo. Paths are compared
+// resolved, so a link or ".." cannot point the delete elsewhere.
+export function programDeleteRefusal(program, root = programsRoot()) {
+  const resolved = (file) => {
+    try { return fs.realpathSync(file); } catch { return undefined; }
+  };
+  const inside = (child, parent) => {
+    const relative = path.relative(parent, child);
+    return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+  };
+  const real = resolved(program);
+  const realRoot = resolved(root);
+  if (!real || !realRoot || !inside(real, realRoot)) return { code: "notInProjects", message: `${program} is not inside the projects folder ${root}; nothing was deleted.` };
+  const meta = programMeta(real);
+  if (!meta?.archived) return { code: "notArchived", message: `${programName(real)} is not archived; archive it before deleting it.` };
+  for (const kept of [meta.folder, meta.repo]) {
+    const keptReal = typeof kept === "string" && kept ? resolved(kept) ?? path.resolve(kept) : undefined;
+    if (keptReal && (keptReal === real || inside(keptReal, real))) {
+      return { code: "holdsWorkFolder", message: `${program} holds the project's working folder ${kept}; nothing was deleted.` };
+    }
+  }
+  return undefined;
 }
 
 export function removeThread(program, task) {

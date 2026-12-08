@@ -17,7 +17,7 @@ import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { runAgentSpawn } from "./spawn.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { coordinatorsFile, isFinished, markResolved, markUnresolved, readSessionLines, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
+import { coordinatorsFile, isFinished, markResolved, markUnresolved, readSessionLines, programDeleteRefusal, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
 import { agentResumeInvocation } from "../resume.js";
 import { oneLine } from "./processes.js";
 import { lookUpPane } from "./pane-lookup.js";
@@ -145,6 +145,12 @@ export async function runAgentRemove(command) {
   const { program } = commandProgram(params, "agents remove");
   if (!fs.existsSync(program)) fail(2, "programUnavailable", `No program ${program}.`);
   for (const task of command.tasks) knownTask(program, task);
+  // A whole program goes only when it is an archived project's own folder under the projects
+  // folder; the check comes before any agent stops.
+  if (command.tasks.length === 0) {
+    const refusal = programDeleteRefusal(program);
+    if (refusal) fail(2, refusal.code, refusal.message);
+  }
   let records = coordinationPaneRecords().filter(record => record.program === program);
   // Delete Project (the user's, from the app): its agents stop first, the coordinator and its
   // threads, parked ones too; a parked session goes with its last window.
@@ -162,7 +168,7 @@ export async function runAgentRemove(command) {
     const lead = records.find(coordinatorLeads);
     if (lead) fail(2, "programLed", `The coordinator in pane ${localPaneRef(lead.paneID)} still leads ${programName(program)}; close its pane first.`);
     const name = programName(program);
-    removeProgram(program);
+    removeProgram(fs.realpathSync(program));
     return { id: requestID("cli"), ok: true, result: { program, name, removed: "program", threads: tasks.length } };
   }
   for (const task of command.tasks) removeThread(program, task);

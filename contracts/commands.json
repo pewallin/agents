@@ -1433,24 +1433,6 @@
       "handler": "menu"
     },
     {
-      "id": "project.close",
-      "title": "Close Project",
-      "summary": "Closes the project's workspace; its threads stay.",
-      "subject": "project",
-      "args": [],
-      "consent": {
-        "agent": "asks"
-      },
-      "places": {
-        "palette": true,
-        "menuBar": "File"
-      },
-      "platforms": [
-        "mac"
-      ],
-      "handler": "menu"
-    },
-    {
       "id": "project.archive",
       "title": "Archive Project…",
       "summary": "Moves the project to Archived, after asking.",

@@ -9,7 +9,7 @@ import { writeTaskMeta } from "./briefs.js";
 import { effectiveStatus, permissionSummary, screenState } from "./delivery.js";
 import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
-  appendSessionLine, derivedTitle, folderPrograms, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
+  appendSessionLine, derivedTitle, folderPrograms, programDeleteRefusal, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
   isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
 } from "./threads.js";
@@ -307,6 +307,44 @@ test("a removed thread or program is deleted and leaves the list", () => {
   assert.deepEqual(programThreads(program, [], new Map(), () => null).threads.map(entry => entry.task), ["b"]);
   removeProgram(program);
   assert.equal(fs.existsSync(program), false);
+});
+
+test("Delete Project takes only an archived project's own folder under the projects folder", () => {
+  // A scratch projects folder and a scratch working folder: nothing real is ever looked at.
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "delete-guard-"));
+  const root = path.join(scratch, "projects");
+  const work = path.join(scratch, "repo");
+  fs.mkdirSync(root);
+  fs.mkdirSync(work);
+  const project = (name: string, meta: Record<string, unknown>) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "program.json"), JSON.stringify(meta));
+    return dir;
+  };
+  const archived = project("shop", { folder: work, repo: work, archived: true });
+  assert.equal(programDeleteRefusal(archived, root), undefined);
+
+  // Not archived: it stays.
+  assert.equal(programDeleteRefusal(project("live", { folder: work }), root)?.code, "notArchived");
+  // The projects folder itself, a folder outside it, or a way out of it by ".." or a link.
+  assert.equal(programDeleteRefusal(root, root)?.code, "notInProjects");
+  fs.writeFileSync(path.join(work, "program.json"), JSON.stringify({ folder: work, archived: true }));
+  assert.equal(programDeleteRefusal(work, root)?.code, "notInProjects");
+  assert.equal(programDeleteRefusal(path.join(root, "..", "repo"), root)?.code, "notInProjects");
+  fs.symlinkSync(work, path.join(root, "linked"));
+  assert.equal(programDeleteRefusal(path.join(root, "linked"), root)?.code, "notInProjects");
+  assert.equal(programDeleteRefusal(path.join(root, "missing"), root)?.code, "notInProjects");
+  // A project whose working folder lies inside its own folder keeps both.
+  const holding = project("holding", { archived: true });
+  fs.mkdirSync(path.join(holding, "checkout"));
+  fs.writeFileSync(path.join(holding, "program.json"), JSON.stringify({ folder: path.join(holding, "checkout"), archived: true }));
+  assert.equal(programDeleteRefusal(holding, root)?.code, "holdsWorkFolder");
+
+  removeProgram(fs.realpathSync(archived));
+  assert.equal(fs.existsSync(archived), false);
+  assert.equal(fs.existsSync(work), true);
+  fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 test("a folder lists only the programs made for it, never one whose workers ran in it or below it", () => {
