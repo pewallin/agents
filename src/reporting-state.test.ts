@@ -6,7 +6,7 @@ import {
   normalizeIntent,
   responsePreview,
   shouldSettleIdleAfterAgentEnd,
-} from "../extensions/pi/dustbot-reporting";
+} from "../extensions/pi/extension";
 
 describe("normalizeIntent", () => {
   it("collapses whitespace and bounds prompt intent for display", () => {
@@ -42,7 +42,7 @@ describe("responsePreview", () => {
 
 describe("Pi reporter pane ownership", () => {
   it("delegates tmux metadata ownership to the agents launcher", () => {
-    const source = readFileSync(new URL("../extensions/pi/dustbot-reporting.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../extensions/pi/extension.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/execFile\(\s*["']tmux["']/);
     expect(source).not.toContain("set-option");
   });

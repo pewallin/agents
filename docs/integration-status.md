@@ -34,7 +34,7 @@ The current model is:
 
 ### Pi
 
-- Pi now has a stronger built-in reporter in `extensions/pi/dustbot-reporting.ts`
+- Pi now has a stronger built-in reporter in `extensions/pi/extension.ts`
 - The reporter tracks:
   - prompt lifecycle via `agent_start` / `agent_end`
   - active streaming via `message_update`

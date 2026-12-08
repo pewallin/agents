@@ -620,7 +620,7 @@ function setupPi(): SetupResult {
   }
 
   const target = join(piExtDir, "agents-reporting.ts");
-  const source = join(EXTENSIONS_DIR, "pi", "dustbot-reporting.ts");
+  const source = join(EXTENSIONS_DIR, "pi", "extension.ts");
 
   if (!existsSync(source)) {
     return { agent: "pi", action: "skipped", detail: "extension source not found in repo" };
@@ -1663,7 +1663,7 @@ function doctorPi(spec: AgentIntegrationSpec): DoctorResult {
   }
 
   const target = join(piDir, "extensions", "agents-reporting.ts");
-  const source = join(EXTENSIONS_DIR, "pi", "dustbot-reporting.ts");
+  const source = join(EXTENSIONS_DIR, "pi", "extension.ts");
   if (!existsSync(target)) {
     return doctorResult(spec, "not-installed", `${target} not found`, []);
   }
@@ -1915,7 +1915,7 @@ function computeSetupHash(): string {
   h.update("kiro-default-agent-v1");
   // Extension links to another checkout are moved to this CLI's since v1: a CLI with it sets up again.
   h.update("extension-links-v1");
-  for (const ext of ["lib/agents-hook.sh", "lib/coordinator-reminder.sh", "claude/state-hook.sh", "claude/stop-hook.sh", "claude/prompt-hook.sh", "claude/compact-hook.sh", "codex/report-state.sh", "codex/stop-hook.sh", "copilot/extension.mjs", "pi/dustbot-reporting.ts", "opencode/index.mjs", "kiro/report-state.sh", "hermes/report-state.sh"]) {
+  for (const ext of ["lib/agents-hook.sh", "lib/coordinator-reminder.sh", "claude/state-hook.sh", "claude/stop-hook.sh", "claude/prompt-hook.sh", "claude/compact-hook.sh", "codex/report-state.sh", "codex/stop-hook.sh", "copilot/extension.mjs", "pi/extension.ts", "opencode/index.mjs", "kiro/report-state.sh", "hermes/report-state.sh"]) {
     const p = join(EXTENSIONS_DIR, ext);
     try { h.update(readFileSync(p)); } catch {}
   }

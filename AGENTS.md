@@ -48,7 +48,7 @@ src/
 extensions/
   codex/             — Codex hook scripts (wired via ~/.codex/hooks.json)
   copilot/           — Copilot CLI extension (extension.mjs, uses SDK events)
-  pi/                — Pi extension (TypeScript, lives in dustbot repo)
+  pi/                — Pi extension (TypeScript)
   opencode/          — OpenCode plugin (index.mjs, installed as npm package)
   kiro/              — Kiro CLI hook script (wired via ~/.kiro/agents/agents-reporting.json and Kiro's default agent setting when unset)
 

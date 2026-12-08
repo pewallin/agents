@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createSteerInbox, steerInboxDirectory } from "../extensions/pi/dustbot-reporting";
+import { createSteerInbox, steerInboxDirectory } from "../extensions/pi/extension";
 
 const directories: string[] = [];
 afterEach(() => {

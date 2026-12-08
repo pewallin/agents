@@ -100,7 +100,7 @@ Plan:
 
 ### Pi
 Best source:
-- extension context in `extensions/pi/dustbot-reporting.ts`
+- extension context in `extensions/pi/extension.ts`
 
 Observed live source:
 - `ctx.model` currently exposes model info
@@ -189,7 +189,7 @@ Core:
 
 Hooks / extensions:
 - `extensions/opencode/index.mjs`
-- `extensions/pi/dustbot-reporting.ts`
+- `extensions/pi/extension.ts`
 - `extensions/copilot/extension.mjs`
 - `extensions/codex/report-state.sh`
 - `extensions/codex/stop-hook.sh`

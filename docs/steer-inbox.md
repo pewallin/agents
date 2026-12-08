@@ -41,7 +41,7 @@ CLI's supervisor then withdraws the message.
 
 ## Pi
 
-The reporting extension (`extensions/pi/dustbot-reporting.ts`) writes `harness.json` at session
+The reporting extension (`extensions/pi/extension.ts`) writes `harness.json` at session
 start. While a run is in progress, it checks the inbox every 500 ms. It takes each message and
 calls `pi.sendUserMessage(text, { deliverAs: "steer" })`, which Pi delivers after the current
 tool calls and before the next model call. It acks `steered` at once, and `acknowledged` when the
