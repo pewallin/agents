@@ -54,7 +54,10 @@ export function asDescriptor(command) {
   };
 }
 
-// The app's commands from the catalog: everything but the settings, which `help settings` lists.
+// The app's commands from the catalog: everything but the settings, which `help settings` lists,
+// and the commands only a menu item in the app runs so far (handler "menu"): no agent can run those.
 export function catalogDescriptors() {
-  return (catalogCommands() || []).filter(command => !command.id.startsWith("setting.")).map(asDescriptor);
+  return (catalogCommands() || [])
+    .filter(command => !command.id.startsWith("setting.") && command.handler !== "menu")
+    .map(asDescriptor);
 }

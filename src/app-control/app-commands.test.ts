@@ -89,6 +89,8 @@ describe("agents app commands", () => {
       expect(all).toContain("The app is not running");
       expect(all).toMatch(/agents app pane split +Split Pane/);
       expect(all).not.toContain("setting.");
+      // Only a menu item in the app runs these yet.
+      expect(all).not.toContain("agent.stop-turn");
       const one = await controlHelp(noSocket, "pane.new-tab");
       expect(one).toContain("pane.new-tab: New Pane Tab");
       expect(one).toContain("--beside");
