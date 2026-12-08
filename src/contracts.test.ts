@@ -118,7 +118,8 @@ function expectValid(value: unknown, schema: Schema): void {
 }
 
 function readExample(name: string): unknown[] {
-  const file = readdirSync(contractsDir).find((entry) => entry.startsWith(`${name}.example.`))!;
+  // The command catalog is its own example: it is data, not an output of the CLI.
+  const file = readdirSync(contractsDir).find((entry) => entry.startsWith(`${name}.example.`)) ?? `${name}.json`;
   const text = readFileSync(join(contractsDir, file), "utf8");
   return file.endsWith(".jsonl") ? text.trim().split("\n").map((line) => JSON.parse(line)) : [JSON.parse(text)];
 }
@@ -128,8 +129,8 @@ const contracts = readdirSync(contractsDir)
   .map((entry) => entry.replace(/\.schema\.json$/, ""));
 
 describe("contracts", () => {
-  it("has the five the app reads", () => {
-    expect(contracts.sort()).toEqual(["done", "history", "history-folders", "ls", "runtime-state-event"]);
+  it("has the five the app reads, and the command catalog", () => {
+    expect(contracts.sort()).toEqual(["commands", "done", "history", "history-folders", "ls", "runtime-state-event"]);
   });
 
   for (const name of contracts) {

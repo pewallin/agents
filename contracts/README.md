@@ -11,6 +11,11 @@ Schema and an example here:
 | `agents history --json` | `history.schema.json` | `AgentSessionHistoryParser` |
 | `agents history --folders --json` | `history-folders.schema.json` | `AgentHistoryFolders` |
 
+The other way round, `commands.json` (schema `commands.schema.json`) is the command catalog: every
+command the app runs for the user and for agents (docs/agent-control-build-spec.md in the app).
+The app writes its Swift from it with `scripts/commands.py` (`CommandCatalogTests`); the CLI keeps
+the copy for help when the app is not running. It is its own example.
+
 The same folder is in the app repository (pewallin/agents-next, `contracts/`) and must stay
 identical: a release of the app refuses to bundle a CLI whose `contracts/` differs.
 

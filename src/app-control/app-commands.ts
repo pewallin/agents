@@ -2,9 +2,11 @@
 // The app as an agent drives it: what is open (`ls`), help per command, and controls that act on
 // the agent's own pane unless told otherwise, say which pane they made and wait for a close.
 
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readToken, requestAppControl } from "./app-socket.js";
+import { catalogCommand, catalogDescriptors } from "./catalog.js";
 import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef, paneOfProcessTree, runTMux, runsUnderDetachedCodex } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -107,9 +109,12 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   }
   const self = ownPane();
   if (!params.pane && self && !NEEDS_NAMED_PANE.has(controlID)) {
-    const list = await requestAppControl(currentSocketPath, token, "control.list", {}, "cli");
-    const descriptor = (list.result || []).find(control => control.id === controlID);
-    if (descriptor?.arguments?.some(argument => argument.name === "pane")) params.pane = self;
+    const known = catalogCommand(controlID);
+    const takesPane = known
+      ? (known.args || []).some(argument => argument.name === "pane")
+      : ((await requestAppControl(currentSocketPath, token, "control.list", {}, "cli")).result || [])
+          .find(control => control.id === controlID)?.arguments?.some(argument => argument.name === "pane");
+    if (takesPane) params.pane = self;
   }
   const before = CREATES_PANE.has(controlID) ? paneSet() : undefined;
   const response = await requestAppControl(currentSocketPath, token, "control.invoke", { ...params, id: controlID }, "cli");
@@ -284,29 +289,43 @@ export function topicHelp(topic) {
   return HELP[topic] ? HELP[topic].join("\n") : undefined;
 }
 
-// `help commands`: every command the running app has, as an agent runs it.
-export async function commandsHelp(currentSocketPath) {
+// The app's commands as it lists them, or, while it is not running, from the catalog bundled with
+// agents (then nothing says what is disabled now).
+async function listedCommands(currentSocketPath) {
+  if (!process.env.AGENTS_APP_TOKEN && !fs.existsSync(currentSocketPath)) {
+    const descriptors = catalogDescriptors();
+    if (descriptors.length) return { offline: true, descriptors };
+  }
   const token = readToken(currentSocketPath);
   const response = await requestAppControl(currentSocketPath, token, "control.list", {}, "cli");
-  if (response.ok === false) return `The app did not list its commands: ${response.error?.message ?? "no answer"}.`;
-  const rows = (response.result || []).map(control => {
+  if (response.ok === false) return { error: response.error?.message ?? "no answer" };
+  return { descriptors: response.result || [] };
+}
+
+const OFFLINE_NOTE = "The app is not running: these are the commands of the catalog bundled with agents. Start Agents Next to run them.";
+
+// `help commands`: every command the app has, as an agent runs it.
+export async function commandsHelp(currentSocketPath) {
+  const listed = await listedCommands(currentSocketPath);
+  if (listed.error) return `The app did not list its commands: ${listed.error}.`;
+  const rows = listed.descriptors.map(control => {
     const dot = control.id.indexOf(".");
     const form = `agents app ${control.id.slice(0, dot)} ${control.id.slice(dot + 1)}`;
     return `${form.padEnd(48)} ${control.title}${control.summary ? `: ${control.summary}` : ""}${control.isEnabled === false && control.disabledReason ? ` (now: ${control.disabledReason})` : ""}`;
   });
-  return [...rows, "", "agents app help <noun> <verb> explains one, with its arguments."].join("\n");
+  return [...(listed.offline ? [OFFLINE_NOTE, ""] : []), ...rows, "", "agents app help <noun> <verb> explains one, with its arguments."].join("\n");
 }
 
-// `help <noun> <verb>`: the command as the running app describes it.
+// `help <noun> <verb>`: the command as the app describes it.
 export async function controlHelp(currentSocketPath, controlID) {
-  const token = readToken(currentSocketPath);
-  const response = await requestAppControl(currentSocketPath, token, "control.list", {}, "cli");
-  const descriptor = (response.result || []).find(control => control.id === controlID);
+  const listed = await listedCommands(currentSocketPath);
+  const descriptors = listed.descriptors || [];
+  const descriptor = descriptors.find(control => control.id === controlID);
   if (!descriptor) {
-    const ids = (response.result || []).map(control => control.id).join(", ");
+    const ids = descriptors.map(control => control.id).join(", ");
     return `No command '${controlID.replace(".", " ")}'. The app's commands (agents app help commands): ${ids}.`;
   }
-  const lines = [`${descriptor.id}: ${descriptor.title}`];
+  const lines = [...(listed.offline ? [OFFLINE_NOTE, ""] : []), `${descriptor.id}: ${descriptor.title}`];
   if (descriptor.summary) lines.push(descriptor.summary);
   if (!descriptor.isEnabled && descriptor.disabledReason) lines.push(`Disabled now for the focused pane: ${descriptor.disabledReason}`);
   lines.push("", "Arguments:");

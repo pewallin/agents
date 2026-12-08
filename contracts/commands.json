@@ -1,0 +1,1588 @@
+{
+  "$schema": "./commands.schema.json",
+  "version": 1,
+  "commands": [
+    {
+      "id": "workspace.create-local-tab",
+      "title": "Create Local Tab",
+      "summary": "Opens a new terminal as a tab in the pane's place.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "spawnID",
+          "kind": "text",
+          "summary": "An id of your own, set on the new pane as @agents_spawn_id so you can find it."
+        },
+        {
+          "name": "acpAgent",
+          "kind": "bool",
+          "summary": "true when the new pane will run an agent that should open in its ACP view."
+        },
+        {
+          "name": "beside",
+          "kind": "bool",
+          "summary": "true puts the tab in the place right of the pane (its own place when nothing is there)."
+        },
+        {
+          "name": "background",
+          "kind": "bool",
+          "summary": "true adds the tab at the end, not selected, and nothing takes the focus."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.split-active-pane",
+      "title": "Split Active Pane",
+      "summary": "Splits the pane: a new terminal to its right (horizontal) or below it (vertical).",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "spawnID",
+          "kind": "text",
+          "summary": "An id of your own, set on the new pane as @agents_spawn_id so you can find it."
+        },
+        {
+          "name": "acpAgent",
+          "kind": "bool",
+          "summary": "true when the new pane will run an agent that should open in its ACP view."
+        },
+        {
+          "name": "axis",
+          "kind": "choice",
+          "required": true,
+          "values": [
+            "horizontal",
+            "vertical"
+          ],
+          "summary": "horizontal puts the new pane to the right, vertical below."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.select-next-local-tab",
+      "title": "Select Next Local Tab",
+      "summary": "Shows the next tab of the focused pane's place.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.select-previous-local-tab",
+      "title": "Select Previous Local Tab",
+      "summary": "Shows the previous tab of the focused pane's place.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.open-markdown-preview",
+      "title": "Open Markdown Preview",
+      "summary": "Opens a Markdown file as a rendered preview.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "path",
+          "kind": "text",
+          "required": true,
+          "summary": "The file, absolute or relative to the pane's folder."
+        },
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "placement",
+          "kind": "choice",
+          "values": [
+            "preview-local-tab",
+            "local-tab",
+            "split",
+            "beside"
+          ],
+          "summary": "Where it opens: local-tab (default) as a tab in the pane's place, split beside the pane (with axis), beside as a tab of the pane next to it (else a split to the right)."
+        },
+        {
+          "name": "axis",
+          "kind": "choice",
+          "values": [
+            "horizontal",
+            "vertical"
+          ],
+          "summary": "horizontal puts the new pane to the right, vertical below."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.open-file-preview",
+      "title": "Open File Preview",
+      "summary": "Opens a Markdown or HTML file as a rendered preview.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "path",
+          "kind": "text",
+          "required": true,
+          "summary": "The file, absolute or relative to the pane's folder."
+        },
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "placement",
+          "kind": "choice",
+          "values": [
+            "preview-local-tab",
+            "local-tab",
+            "split",
+            "beside"
+          ],
+          "summary": "Where it opens: local-tab (default) as a tab in the pane's place, split beside the pane (with axis), beside as a tab of the pane next to it (else a split to the right)."
+        },
+        {
+          "name": "axis",
+          "kind": "choice",
+          "values": [
+            "horizontal",
+            "vertical"
+          ],
+          "summary": "horizontal puts the new pane to the right, vertical below."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.open-web-page",
+      "title": "Open Web Page",
+      "summary": "Opens a web page (a URL, localhost:3000, about:blank) in a browser pane.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "url",
+          "kind": "text",
+          "required": true,
+          "summary": "An address: https://example.com, localhost:3000, about:blank."
+        },
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "placement",
+          "kind": "choice",
+          "values": [
+            "preview-local-tab",
+            "local-tab",
+            "split",
+            "beside"
+          ],
+          "summary": "Where it opens: local-tab (default) as a tab in the pane's place, split beside the pane (with axis), beside as a tab of the pane next to it (else a split to the right)."
+        },
+        {
+          "name": "axis",
+          "kind": "choice",
+          "values": [
+            "horizontal",
+            "vertical"
+          ],
+          "summary": "horizontal puts the new pane to the right, vertical below."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.set-terminal-background",
+      "title": "Set Terminal Background",
+      "summary": "Colors a terminal pane's background.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "style",
+          "kind": "choice",
+          "required": true,
+          "provider": "terminal-backgrounds",
+          "summary": "A background style; unused picks one no pane wears."
+        },
+        {
+          "name": "palette",
+          "kind": "choice",
+          "values": [
+            "nord",
+            "catppuccinLatte",
+            "catppuccinFrappe",
+            "catppuccinMacchiato",
+            "catppuccinMocha"
+          ],
+          "summary": "The palette unused picks from."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.focus",
+      "title": "Focus Pane",
+      "summary": "Shows and focuses a pane, wherever it is.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "required": true,
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.toggle-zoom",
+      "title": "Toggle Zoom",
+      "summary": "Zooms the pane to fill its workspace, or ends the zoom; output says pane=<ref> zoomed=true or false. Disabled for a pane alone in its workspace: it fills it already.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "zoom",
+          "kind": "choice",
+          "values": [
+            "on",
+            "off"
+          ],
+          "summary": "on or off: the state you want, kept when the pane is in it already. Without it the zoom toggles."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.toggle-view",
+      "title": "Toggle View",
+      "summary": "Switches an agent pane between its terminal and its rich view (the agent's ACP view).",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.balance",
+      "title": "Balance Panes",
+      "summary": "Gives every pane of the shown workspace an even share of the room.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.tabs-to-grid",
+      "title": "Tabs to Grid",
+      "summary": "Shows the pane's tabs as panes of its workspace, in an even grid in the pane's place (as tmux's tiled layout arranges a window); nothing else in the workspace moves. Disabled for a pane without tabs, or one too small for a pane per tab.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.grid-to-tabs",
+      "title": "Grid to Tabs",
+      "summary": "Gathers the grid Tabs to Grid made, from any pane of it, back into one pane with tabs in the grid's place: the pane whose tabs they were, the others its tabs in the grid's order. Disabled for a pane in no such grid, or a grid whose panes no longer fill a place of their own.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.close",
+      "title": "Close Pane",
+      "summary": "Closes a pane as its close button does; an agent pane or the last pane of a session asks the user first.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "required": true,
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "pane.move",
+      "title": "Move Pane",
+      "summary": "Moves one pane: to a session as a workspace of its own, as a tab of another pane, or beside another pane.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "session",
+          "kind": "text",
+          "summary": "An existing tmux session, as `agents app ls` lists them."
+        },
+        {
+          "name": "tab-of",
+          "kind": "ref:pane",
+          "summary": "The pane whose place the moved pane joins as a tab."
+        },
+        {
+          "name": "beside",
+          "kind": "ref:pane",
+          "summary": "The pane the moved pane goes beside."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.move",
+      "title": "Move Workspace",
+      "summary": "Moves the pane's whole workspace to another existing session.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "session",
+          "kind": "text",
+          "required": true,
+          "summary": "An existing tmux session, as `agents app ls` lists them."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.create",
+      "title": "New Workspace",
+      "summary": "Opens a new workspace (a tmux window) with a terminal in the pane's session; it is shown and focused.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "cwd",
+          "kind": "text",
+          "summary": "The new terminal's folder, absolute or relative to the pane's; the pane's folder when left out."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.rename",
+      "title": "Rename Workspace",
+      "summary": "Gives the pane's workspace the name the app shows for it; an empty name goes back to its folder's.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "required": true,
+          "summary": "The workspace's new name."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "workspace.set-folder",
+      "title": "Set Workspace Folder",
+      "summary": "Chooses the folder of the pane's workspace: the title bar names it, new panes and tabs start in it, Files and Changes show it. No folder follows the panes again.",
+      "subject": "workspace",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "folder",
+          "kind": "text",
+          "summary": "The folder, relative to the pane's own; leave it out to follow the panes."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "app.show-welcome",
+      "title": "Welcome to Agents Next",
+      "summary": "Shows the Welcome page: goes to its tab, or opens it as a tab beside the focused pane.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "surface.send-text",
+      "title": "Send Text",
+      "summary": "Types text into a terminal pane, and Return with submit.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "text",
+          "kind": "text",
+          "required": true,
+          "summary": "The text to type."
+        },
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "submit",
+          "kind": "bool",
+          "summary": "true presses Return after the text."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "surface.send-key",
+      "title": "Send Key",
+      "summary": "Presses one key in a terminal pane.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "key",
+          "kind": "choice",
+          "required": true,
+          "values": [
+            "enter",
+            "escape",
+            "tab",
+            "backspace",
+            "up",
+            "down",
+            "left",
+            "right",
+            "ctrl-c"
+          ],
+          "summary": "The key: enter, escape, tab, backspace, up, down, left, right or ctrl-c."
+        },
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "surface.read-text",
+      "title": "Read Text",
+      "summary": "Reads the last lines a terminal pane shows.",
+      "subject": "pane",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "lines",
+          "kind": "number",
+          "summary": "How many of the last lines to read (default 80)."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.appearance.mode",
+      "title": "App theme",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "auto",
+            "light",
+            "dark"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.terminal.theme",
+      "title": "Terminal theme",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "auto",
+            "light",
+            "dark"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.background.mode",
+      "title": "App background",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "standard",
+            "wallpaper"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.background.image",
+      "title": "Wallpaper image path",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.background.palette",
+      "title": "Primary background palette",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "nord",
+            "catppuccinLatte",
+            "catppuccinFrappe",
+            "catppuccinMacchiato",
+            "catppuccinMocha"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.appearance.dimOtherPanes",
+      "title": "Dim other panes",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "off",
+            "light",
+            "medium",
+            "strong"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.workspaceTabs.mode",
+      "title": "Workspace tabs",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "side",
+            "top"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.panes.balanceSplits",
+      "title": "Balance splits automatically",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.panes.spacing",
+      "title": "Space between panes (points)",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "number",
+          "min": 2,
+          "max": 16
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.panes.tabs",
+      "title": "Pane tabs",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.panes.animateSplits",
+      "title": "Animate splits",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.updates.showWhatsNew",
+      "title": "Show what's new after an update",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.editor.mode",
+      "title": "Editor",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "terminal",
+            "codeServerWeb"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.agents.openIn",
+      "title": "Open agents in",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "terminal",
+            "acpView"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.editor.vscodeSettings",
+      "title": "Use my VS Code settings (in code-server)",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.editor.command",
+      "title": "Editor command (empty is $EDITOR)",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.editor.codeServer",
+      "title": "code-server base URL",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.editor.extensions",
+      "title": "code-server extensions (Open VSX ids, comma-separated)",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.web.addressBar",
+      "title": "Show address bar",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.web.externalLinks",
+      "title": "Open links to other sites in the default browser",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.speech.provider",
+      "title": "Speech to text provider",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "openAI",
+            "appleOnDevice",
+            "openAIWithAppleFallback"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.agents.ticketLinks",
+      "title": "Ticket links (a line per tracker: its prefixes, then its address with {id}, e.g. TH WT https://example.atlassian.net/browse/{id}; empty for none)",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.tmux.scrollback",
+      "title": "Scrollback lines (0 is tmux's default)",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "0",
+            "10000",
+            "50000",
+            "100000"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.tmux.choice",
+      "title": "Which tmux a new server uses: automatic, agents-next (shows agent status) or own",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "automatic",
+            "agents-next",
+            "own"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.pairing",
+      "title": "Recommended fonts",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "system",
+            "geist",
+            "plex",
+            "serif",
+            "writer",
+            "custom"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.reading.face",
+      "title": "Reading face",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.reading.size",
+      "title": "Reading size",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "number",
+          "min": 8,
+          "max": 24
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.reading.lineHeight",
+      "title": "Reading line height",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "compact",
+            "normal",
+            "relaxed"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.reading.lineLength",
+      "title": "Line length",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "narrow",
+            "medium",
+            "wide"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.reading.labels",
+      "title": "Labels and buttons",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "reading",
+            "system"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.terminal.face",
+      "title": "Terminal face",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.terminal.size",
+      "title": "Terminal size",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "number",
+          "min": 8,
+          "max": 24
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.terminal.lineHeight",
+      "title": "Terminal line height",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "compact",
+            "normal",
+            "relaxed"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.fonts.terminal.ligatures",
+      "title": "Ligatures",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "bool"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    }
+  ]
+}

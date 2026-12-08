@@ -2,7 +2,8 @@
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { normalizeControlParams, topicHelp } from "./app-commands.js";
+import { commandsHelp, controlHelp, normalizeControlParams, topicHelp } from "./app-commands.js";
+import { catalogCommand } from "./catalog.js";
 import { movedAppCommand, parseCommand } from "./command.js";
 
 describe("agents app commands", () => {
@@ -72,5 +73,27 @@ describe("agents app commands", () => {
     expect(movedAppCommand(["feedback", "x"]).try).toBe("agents feedback x");
     expect(movedAppCommand(["pane", "close"])).toBeUndefined();
     expect(movedAppCommand(["ls"])).toBeUndefined();
+  });
+
+  it("helps from the bundled catalog while the app is not running", async () => {
+    const token = process.env.AGENTS_APP_TOKEN;
+    delete process.env.AGENTS_APP_TOKEN;
+    try {
+      const noSocket = path.join(os.tmpdir(), `agents-no-app-${process.pid}.sock`);
+      const all = await commandsHelp(noSocket);
+      expect(all).toContain("The app is not running");
+      expect(all).toMatch(/agents app workspace split-active-pane +Split Active Pane/);
+      expect(all).not.toContain("setting.");
+      const one = await controlHelp(noSocket, "workspace.create-local-tab");
+      expect(one).toContain("workspace.create-local-tab: Create Local Tab");
+      expect(one).toContain("--beside");
+    } finally {
+      if (token !== undefined) process.env.AGENTS_APP_TOKEN = token;
+    }
+  });
+
+  it("knows a command's arguments without asking the app", () => {
+    expect(catalogCommand("pane.close")?.args?.some(argument => argument.name === "pane")).toBe(true);
+    expect(catalogCommand("no.such")).toBeUndefined();
   });
 });

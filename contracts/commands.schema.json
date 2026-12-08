@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agents Next command catalog",
+  "description": "Every command the app can run, for the user and for agents (docs/agent-control-build-spec.md, M2). scripts/commands.py writes the app's Swift from it.",
+  "type": "object",
+  "required": ["version", "commands"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "summary", "subject", "args", "consent", "places", "platforms", "handler"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z]+(\\.[a-zA-Z0-9-]+)+$", "description": "<noun>.<verb>; a setting is setting.<key>." },
+          "title": { "type": "string", "description": "The words of its menu item (ContextMenu.md)." },
+          "summary": { "type": "string", "description": "What it does, in one line `agents app help` shows." },
+          "subject": { "enum": ["app", "session", "workspace", "pane", "agent", "web", "file", "project", "thread", "setting"] },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "kind"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "kind": { "type": "string", "pattern": "^(text|choice|bool|number|path|url|ref:[a-z]+)$" },
+                "required": { "type": "boolean" },
+                "values": { "type": "array", "items": { "type": "string" }, "description": "A choice's fixed values." },
+                "provider": { "type": "string", "description": "A choice whose values the app fills in when it opens." },
+                "min": { "type": "number" },
+                "max": { "type": "number" },
+                "summary": { "type": "string" }
+              }
+            }
+          },
+          "consent": {
+            "type": "object",
+            "required": ["agent"],
+            "additionalProperties": false,
+            "properties": {
+              "agent": { "enum": ["free", "own", "asks", "you"], "description": "free runs; own runs on what the agent owns and asks for the rest; asks asks the user; you is the user's alone." }
+            }
+          },
+          "places": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "palette": { "type": "boolean" }
+            }
+          },
+          "platforms": { "type": "array", "items": { "enum": ["mac", "windows"] } },
+          "handler": { "const": "app" }
+        }
+      }
+    }
+  }
+}
