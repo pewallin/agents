@@ -405,10 +405,13 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return (
         <>
           {item.answers && <div className="you-answers" title={item.answers}>{item.answers}</div>}
-          <div className="you" title={clock(item.at)}>
+          <div className="you">
             {item.text}
             {item.attachments?.length ? <SentAttachments attachments={item.attachments} /> : null}
           </div>
+          {/* When you sent it, as an agent's post shows its time (Peter, 2026-12-08): under the
+              bubble, shown on hover with its room kept, so nothing moves under the pointer. */}
+          <div className="post-foot post-time you-time" title={footTitle(item.at)}>{clock(item.at)}</div>
         </>
       );
     case "post":

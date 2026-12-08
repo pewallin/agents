@@ -1087,6 +1087,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .post-foot.post-time { opacity: 0; transition: opacity var(--duration-fast) ease-out; }
 .record-item:hover .post-foot.post-time, .post-foot.post-time:focus-within, .post-foot.post-time:has(.post-menu) { opacity: 1; }
 @media (hover: none) { .post-foot.post-time { opacity: 1; } }
+.post-foot.you-time { align-self: flex-end; margin-top: 4px; }
 .post-menu { position: absolute; left: 0; top: 100%; z-index: 5; padding: 4px; border-radius: 8px; background: var(--bg); border: 1px solid var(--hair); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
 .post-menu button { display: block; padding: 4px 10px; border: 0; border-radius: 5px; background: none; color: var(--fg); font: inherit; text-align: left; white-space: nowrap; }
 .post-menu button:hover { background: var(--tint); }
