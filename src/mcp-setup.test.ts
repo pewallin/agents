@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "os";
 import { join, relative } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ensureCodexMcpConfig, removeCodexMcpConfig } from "./mcp-setup.js";
+import { ensureCodexMcpConfig, isAgentsExecutable, removeCodexMcpConfig } from "./mcp-setup.js";
 
 // A fake HOME with real-shaped config files for every harness. Nothing here reads or writes the
 // user's own configuration: HOME, the agents home, the setup hash and the `claude` CLI are all
@@ -252,5 +252,15 @@ describe("Codex's config.toml", () => {
     expect(updated.changed).toBe(true);
     expect(updated.text).toBe(`a = 1\n\n# added by agents setup\n[mcp_servers.agents]\ncommand = "${command}"\nargs = ["mcp"]\ntool_timeout_sec = 660\ndefault_tools_approval_mode = "approve"\n\n[tui]\nx = 1\n`);
     expect(ensureCodexMcpConfig(updated.text, command).changed).toBe(false);
+  });
+});
+
+describe("the server's command on Windows", () => {
+  it("is ours as agents.exe, whatever the case and the kind of slash", () => {
+    expect(isAgentsExecutable(String.raw`C:\Users\dev\.agents\agents-cli\app\agents.exe`)).toBe(true);
+    expect(isAgentsExecutable("C:/Users/dev/.agents/agents-cli/app/AGENTS.EXE")).toBe(true);
+    expect(isAgentsExecutable("/Users/dev/.agents/agents-app/bin/agents")).toBe(true);
+    expect(isAgentsExecutable(String.raw`C:\tools\agents-helper.exe`)).toBe(false);
+    expect(isAgentsExecutable(String.raw`C:\Program Files\nodejs\node.exe`)).toBe(false);
   });
 });
