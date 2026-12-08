@@ -3013,7 +3013,7 @@
     },
     {
       "id": "setting.fonts.pairing",
-      "title": "Recommended fonts",
+      "title": "Font presets",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [

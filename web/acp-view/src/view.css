@@ -11,7 +11,7 @@
      data-wallpaper="true|false"    the backdrop shows the wallpaper through it
      data-tinted="true|false"       the pane has a colour of its own (links are then text)
      --app-text, --app-accent       the app's text and accent colours
-     --app-reading-size, --app-font-reading, --app-reading-lh, --app-measure, --app-column
+     --app-reading-size, --app-font-reading, --app-reading-lh, --app-measure
                                     Settings › Fonts' Reading: prose size, face, line height, length
      --app-font-ui                  labels, rows and controls: the Reading face or the system's
      --app-code-size, --app-font-code, --app-code-ligatures
@@ -29,9 +29,7 @@
   --reading: var(--app-font-reading, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif);
   --mono: var(--app-font-code, "SF Mono", ui-monospace, Menlo, monospace);
   --lh-reading: var(--app-reading-lh, 1.6);
-  /* Running text's line, and the page's column (Wide: grows with the type, Claude's page). */
   --measure: var(--app-measure, 100ch);
-  --column: var(--app-column, calc(var(--fs) * 70));
   --code-ligatures: var(--app-code-ligatures, none);
   --bg: #fcfcfd;
   --fg: var(--app-text, #1d1d1f);
@@ -153,6 +151,12 @@
 /* END design tokens */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* The line length in px, measured in the Reading face at the Reading size whatever face labels
+   use: ch is the width of "0" in an element's own font, so a measure read in a label's face
+   ended the column, your messages and the field short of or past the text (Peter, 2026-12-08).
+   Registered as a length, it is computed here once and inherited as px. */
+@property --measure-px { syntax: "<length>"; inherits: true; initial-value: 0px; }
+html { font-family: var(--reading); font-size: var(--fs); --measure-px: var(--measure); }
 body {
   font: var(--fs)/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
@@ -190,10 +194,11 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
   transition: opacity var(--duration-slow) ease, width .15s ease; z-index: 2; cursor: default; }
 .thumb.on, .thumb:hover, .thumb.drag { opacity: .85; transition: opacity .1s ease, width .15s ease; }
 .thumb:hover, .thumb.drag { width: 9px; }
-/* The column grows with the type (about 900 px at 13 px) so wide panes use it: code, tables,
-   the steps and your messages take its whole width, while running text stops at about 100
-   characters a line, which still reads well. */
-.col { max-width: var(--column); margin: 0 auto; padding: 22px 26px var(--dock-space, 150px); display: flex; flex-direction: column; gap: 14px; }
+/* The column is the line length (Settings › Fonts; Wide, 100 characters, by default) with its
+   padding: running text, code, tables, the steps and your messages all end at the same edge,
+   and the field below takes the same width (Peter, 2026-12-08: your bubbles end where the
+   agent's text does). */
+.col { max-width: calc(var(--measure-px) + 26px * 2); margin: 0 auto; padding: 22px 26px var(--dock-space, 150px); display: flex; flex-direction: column; gap: 14px; }
 .col > * { flex-shrink: 0; }
 .empty, .notice { color: var(--dim); }
 .coordinator-intro { display: flex; flex-direction: column; gap: 8px; max-width: 62ch; }
@@ -221,7 +226,7 @@ code { font: var(--fs-mono) var(--mono); background: var(--tint2); border-radius
 .say, .you-body { font-family: var(--reading); line-height: var(--lh-reading); }
 code, pre, kbd, .say pre, [data-streamdown="code-block-body"] code { font-variant-ligatures: var(--code-ligatures); }
 .say p, .say ul, .say ol, .say h1, .say h2, .say h3, .say h4, .say blockquote, .say table { margin: 0; }
-.say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: var(--measure); }
+.say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: var(--measure-px); }
 .say > div:not(.strip) > * + * { margin-top: 10px; }
 .say ul, .say ol { padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
 .say li::marker { color: var(--faint); }
@@ -373,8 +378,8 @@ th, td { overflow-wrap: break-word; }
 
 /* the field: floating */
 /* The field floats over the end of the conversation, which scrolls on under it. */
-.dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 18px 14px; pointer-events: none; z-index: 3; }
-.dock .inner { max-width: calc(var(--column) - var(--fs) * 4); margin: 0 auto; display: flex; flex-direction: column; gap: 6px; position: relative; pointer-events: auto; }
+.dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 26px 14px; pointer-events: none; z-index: 3; }
+.dock .inner { max-width: var(--measure-px); margin: 0 auto; display: flex; flex-direction: column; gap: 6px; position: relative; pointer-events: auto; }
 /* In a narrow view the keys go under the time rather than breaking inside either. */
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 0 8px; font-size: calc(var(--fs) - 1.5px); color: var(--dim); }
 .status > span:not(.sp) { white-space: nowrap; }
@@ -935,7 +940,7 @@ button:disabled, select:disabled { cursor: default; }
 .crumb-link { color: var(--fg2); font: inherit; border: 0; background: transparent; text-decoration: none; cursor: pointer; border-radius: 4px; padding: 0 3px; margin: 0 -3px; }
 .crumb-link:hover { color: var(--fg); background: var(--tint); }
 .crumb-here { color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.crumb-bar { flex: none; width: 100%; max-width: var(--column); margin: 0 auto; padding: 8px 20px 4px 26px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.crumb-bar { flex: none; width: 100%; max-width: calc(var(--measure-px) + 26px * 2); margin: 0 auto; padding: 8px 20px 4px 26px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .crumb-bar .crumb { margin: 0; min-width: 0; }
 /* Width never takes the line: its words give way, the project's name first, Notes last of all. */
 .crumb-bar { container: pageline / inline-size; }
