@@ -3150,6 +3150,28 @@
       "handler": "app"
     },
     {
+      "id": "setting.fonts.reading.codeFace",
+      "title": "Code face in pages (empty is the Terminal face)",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
       "id": "setting.fonts.terminal.face",
       "title": "Terminal face",
       "summary": "Reads the setting, or changes it to the value given.",
