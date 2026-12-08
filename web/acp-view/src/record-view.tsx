@@ -11,7 +11,7 @@ import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
 import { Usage } from "./usage-ring";
 import type { SessionUsage } from "./usage";
-import { agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -64,11 +64,6 @@ function agentClicks(body: Record<string, unknown>) {
   };
 }
 
-function minutes(ms: number): string {
-  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`;
-  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
-  return `${Math.floor(ms / 3_600_000)}h ${Math.round((ms % 3_600_000) / 60_000)}m`;
-}
 
 function clock(at: string): string {
   const date = new Date(at);
@@ -256,7 +251,13 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
  *  subagent is on, in a word or two, and its steps live when the user unfolds them. The page is
  *  the authored layer; this is only a sign of life, and the session itself one click away. The
  *  ACP view's own parts draw it (main.tsx hands them in). */
-export interface LiveParts { Panel: ComponentType<{ from?: string }>; Said?: ComponentType<{ since?: string; from?: string }> }
+export interface LiveParts {
+  Panel: ComponentType<{ from?: string }>;
+  Said?: ComponentType<{ since?: string; from?: string }>;
+  /** An ended turn's steps, from the session the page has; `onAgent` opens its transcript when
+   *  the page has not got that turn. */
+  Ended?: ComponentType<{ since: string; until: string; onAgent: () => void }>;
+}
 export const LiveContext = createContext<LiveParts | null>(null);
 
 function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; now: number }) {
@@ -312,9 +313,12 @@ function footTitle(at: string, worked?: string, edited?: string): string {
   return [when, worked, edited ? `edited ${clock(edited)}` : undefined].filter(Boolean).join(" · ");
 }
 
-function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData; worked?: string }) {
+function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData; worked?: Worked }) {
   const [menu, setMenu] = useState(false);
+  const [open, setOpen] = useState(false);
+  const live = useContext(LiveContext);
   const run = runAt(data.runs, item.at);
+  const showAgent = () => { if (run) act({ action: "transcript", task: data.task, run, at: item.at }); };
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(false);
@@ -322,15 +326,22 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
     window.addEventListener("blur", close);
     return () => { window.removeEventListener("click", close); window.removeEventListener("blur", close); };
   }, [menu]);
+  // The turn's last post says how long it worked, beside its time and as quiet: a click folds its
+  // steps out under it (or opens its transcript where the page has not got them).
+  const folds = worked?.last && (live?.Ended || run);
   return (
-    <div className="post-foot post-time" title={footTitle(item.at, worked, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
-      {clock(item.at)}{item.edited ? " · edited" : ""}
-      {menu && run && (
-        <div className="post-menu" role="menu">
-          <button type="button" role="menuitem" onClick={() => { setMenu(false); act({ action: "transcript", task: data.task, run, at: item.at }); }}>Show Agent</button>
-        </div>
-      )}
-    </div>
+    <>
+      <div className={`post-foot post-time${open ? " open" : ""}`} title={footTitle(item.at, worked?.text, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
+        {clock(item.at)}{item.edited ? " · edited" : ""}
+        {folds && <>{" · "}<button type="button" className="worked-fold" aria-expanded={live?.Ended ? open : undefined} onClick={() => (live?.Ended ? setOpen((value) => !value) : showAgent())}>{worked.text}<Chev /></button></>}
+        {menu && run && (
+          <div className="post-menu" role="menu">
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); showAgent(); }}>Show Agent</button>
+          </div>
+        )}
+      </div>
+      {open && worked && live?.Ended && <div className="worked-steps"><live.Ended since={worked.turnAt} until={worked.endedAt} onAgent={showAgent} /></div>}
+    </>
   );
 }
 
@@ -399,7 +410,7 @@ function RevealedPost({ text }: { text: string }) {
   return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={writing ? words.slice(0, shown).join("") : text} streaming={writing} fade={writing} /></Suspense>;
 }
 
-function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean; worked?: string }) {
+function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean; worked?: Worked }) {
   switch (item.kind) {
     case "you":
       return (
@@ -1073,20 +1084,9 @@ export function RecordApp({ threads }: { threads?: number }) {
     return withPendingSends(pageItems(data.entries, data.runs, at), settledSends(sends.filter((send) => send.task === data.task), data.entries), at);
   }, [data, sends, slowClock]);
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
-  // A turn's row shows only while it works; once it has ended, how long it worked is in the
-  // tooltip of the time under its posts (Peter, 2026-12-05).
-  const { shownItems, workedFor } = useMemo(() => {
-    const worked = new Map<string, string>();
-    let posts: string[] = [];
-    for (const item of items) {
-      if (item.kind === "post") posts.push(item.id);
-      else if (item.kind === "work") {
-        if (!item.working && item.endedAt) for (const id of posts) worked.set(id, `Worked ${minutes(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`);
-        posts = [];
-      }
-    }
-    return { shownItems: items.filter((item) => item.kind !== "work" || item.working), workedFor: worked };
-  }, [items]);
+  // A turn's row shows only while it works; once it has ended, how long it worked is under its
+  // posts, with their time (Peter, 2026-12-05; on hover, folding its steps out, 2026-12-08).
+  const { shownItems, workedFor } = useMemo(() => ({ shownItems: items.filter((item) => item.kind !== "work" || item.working), workedFor: workedForPosts(items) }), [items]);
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
-import { agentKey, permissionLine, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -454,6 +454,20 @@ describe("the order of a page as things arrive in any order", () => {
     expect(steps[2].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work"]);
     expect(steps[3].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1"]);
     expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "c4", "g-c1-work"]);
+  });
+
+  it("gives an ended turn's posts how long it worked, and its last post the fold of its steps", () => {
+    const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
+    const p1 = id(e("post", { text: "Först" }, at(20)), "p1");
+    const p2 = id(e("post", { text: "Klart" }, at(50)), "p2");
+    const end = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(55)), "e1");
+    const items = pageItems([m1, t1, p1, p2, end], []);
+    const worked = workedForPosts(items);
+    expect(worked.get("p1")).toEqual({ text: "Worked 55s", turnAt: at(1), endedAt: at(55), last: false });
+    expect(worked.get("p2")).toMatchObject({ last: true, turnAt: at(1) });
+    // A turn under way gives none.
+    expect(workedForPosts(pageItems([m1, t1, p1], [])).size).toBe(0);
   });
 
   it("puts the coordinator's message steered into the turn under way in that turn, and leaves no row waiting after it", () => {

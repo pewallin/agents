@@ -3495,8 +3495,8 @@ function TranscriptApp() {
   );
 }
 
-/** The turn its subagent is on now, from its session as the app pushes it to a record page. */
-function useLiveTurn(): { turn?: Turn; cwd: string } {
+/** The turns of the session the app pushes to a record page (its running subagent's). */
+function useSessionTurns(): { turns: Turn[]; cwd: string } {
   const transcript = useTranscript();
   const applied = useRef<{ count: number; state: SessionState }>({ count: 0, state: emptySession() });
   const session = useMemo(() => {
@@ -3509,7 +3509,35 @@ function useLiveTurn(): { turn?: Turn; cwd: string } {
   // With the times its session log keeps: a replayed turn has none of its own, so an ended one
   // would read as still under way (and its answer as the text being written).
   const turns = useMemo(() => withTurnTimes(buildTurns(session), (transcript.times ?? []) as TurnTimes), [session, transcript.times]);
-  return { turn: turns.at(-1), cwd: transcript.cwd ?? "" };
+  return { turns, cwd: transcript.cwd ?? "" };
+}
+
+/** The turn its subagent is on now, from its session as the app pushes it to a record page. */
+function useLiveTurn(): { turn?: Turn; cwd: string } {
+  const { turns, cwd } = useSessionTurns();
+  return { turn: turns.at(-1), cwd };
+}
+
+/** An ended turn's steps under its last post (Worked ›): the session's turn that began then, as
+ *  the open Working fold showed them. A turn the page has not got (its agent rested, or another
+ *  session ran it) is one click from its transcript. */
+function EndedPanel({ since, until, onAgent }: { since: string; until: string; onAgent: () => void }) {
+  const { turns, cwd } = useSessionTurns();
+  const detail = useMemo(() => ({ level: "steps" as DetailLevel, openOutput: () => {} }), []);
+  const end = Date.parse(until);
+  const turn = turns.find((candidate) => candidate.endedAt !== undefined && liveTurnIsSince(candidate, since) && candidate.startedAt! <= end + 5_000);
+  if (!turn || !turn.steps.length) {
+    return <div className="trail live-turn"><p className="threads-empty">{turn ? "It took no steps." : <>Its steps are in its transcript. <a href="#" onClick={(event) => { event.preventDefault(); onAgent(); }}>Show Agent</a></>}</p></div>;
+  }
+  return (
+    <DetailContext.Provider value={detail}>
+      <div className="trail live-turn">
+        {groupSteps(turn.steps, groupable, true).map((step) => step.type === "group"
+          ? <GroupLine key={step.id} group={step} cwd={cwd} />
+          : <StepLine key={`${step.type}-${step.id}`} step={step} cwd={cwd} />)}
+      </div>
+    </DetailContext.Provider>
+  );
 }
 
 function LivePanel({ from }: { from?: string }) {
@@ -3555,7 +3583,7 @@ function LiveSaid({ since, from }: { since?: string; from?: string }) {
  *  the ACP view's chips: file and ticket links with their peeks and titles, through the page host
  *  the app's record stream starts for the project's folder (page-host.ts). */
 function RecordWithLive() {
-  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid }), []);
+  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid, Ended: EndedPanel }), []);
   const host = useRecordPage((state) => state.data?.host);
   const chipHost = useMemo<ChipHost | null>(() => {
     if (!host) return null;

@@ -1090,7 +1090,12 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A post's time shows while the pointer is over the post, as in Claude (Peter, 2026-12-06: a time
    under every partial result made the page a log); its line keeps its room, so nothing moves. */
 .post-foot.post-time { opacity: 0; transition: opacity var(--duration-fast) ease-out; }
-.record-item:hover .post-foot.post-time, .post-foot.post-time:focus-within, .post-foot.post-time:has(.post-menu) { opacity: 1; }
+.record-item:hover .post-foot.post-time, .post-foot.post-time:focus-within, .post-foot.post-time:has(.post-menu), .post-foot.post-time.open { opacity: 1; }
+.post-foot .worked-fold { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; color: inherit; }
+.post-foot .worked-fold:hover, .post-foot .worked-fold:focus-visible { color: var(--dim); }
+.post-foot .worked-fold .chev { width: 9px; height: 9px; transition: transform var(--duration-fast) ease-out; }
+.post-foot .worked-fold[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.record-page .worked-steps { margin-top: 6px; animation: fade-in var(--duration-fast) ease-out both; }
 @media (hover: none) { .post-foot.post-time { opacity: 1; } }
 .post-foot.you-time { align-self: flex-end; margin-top: 4px; }
 .post-menu { position: absolute; left: 0; top: 100%; z-index: 5; padding: 4px; border-radius: 8px; background: var(--bg); border: 1px solid var(--hair); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }

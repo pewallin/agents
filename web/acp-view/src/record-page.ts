@@ -294,6 +294,35 @@ export type PageItem =
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
   | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string };
 
+/** How long something worked, in a word: 40s, 3m, 1h 5m. */
+export function minutes(ms: number): string {
+  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`;
+  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
+  return `${Math.floor(ms / 3_600_000)}h ${Math.round((ms % 3_600_000) / 60_000)}m`;
+}
+
+/** How long a turn worked, for the time under its posts; the last post of the turn folds its
+ *  steps out from there (Peter, 2026-12-08: "Worked" again, but only on hover). */
+export interface Worked { text: string; turnAt: string; endedAt: string; last: boolean }
+
+/** Each post of an ended turn: how long its turn worked (from when its message was taken up), and
+ *  whether it is the turn's last post, under which its steps fold out. */
+export function workedForPosts(items: PageItem[]): Map<string, Worked> {
+  const worked = new Map<string, Worked>();
+  let posts: string[] = [];
+  for (const item of items) {
+    if (item.kind === "post") posts.push(item.id);
+    else if (item.kind === "work") {
+      if (!item.working && item.endedAt) {
+        const text = `Worked ${minutes(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`;
+        posts.forEach((id, index) => worked.set(id, { text, turnAt: item.turnAt ?? item.startedAt, endedAt: item.endedAt!, last: index === posts.length - 1 }));
+      }
+      posts = [];
+    }
+  }
+  return worked;
+}
+
 /**
  * The conversation as the page draws it. A quiet turn leaves nothing; a turn that posts nothing
  * shows only its work line. The one card shown is the open one; a failure shows only while it is
