@@ -613,7 +613,7 @@ function uninstallCopilot(): SetupResult {
 
 // ── Pi ──────────────────────────────────────────────────────────────
 
-function setupPi(): SetupResult {
+export function setupPi(): SetupResult {
   const piExtDir = join(homedir(), ".pi", "agent", "extensions");
   if (!existsSync(join(homedir(), ".pi", "agent"))) {
     return { agent: "pi", action: "skipped", detail: "~/.pi/agent/ not found" };
@@ -626,30 +626,26 @@ function setupPi(): SetupResult {
     return { agent: "pi", action: "skipped", detail: "extension source not found in repo" };
   }
 
-  if (existsSync(target)) {
-    try {
-      const stat = lstatSync(target);
-      if (stat.isSymbolicLink()) {
-        return { agent: "pi", action: "installed", detail: "symlinked" };
-      }
-    } catch {}
-    try {
-      const content = readFileSync(target, "utf-8");
-      if (content.includes("agents report")) {
-        return { agent: "pi", action: "installed", detail: "extension present" };
-      }
-    } catch {}
+  // Current: a link to this CLI's extension, or a copy of it. A link to another checkout, an older
+  // install or the extension's old name (dustbot-reporting.ts, whose link is now gone) is moved
+  // here, as Copilot's is, so Pi keeps reporting after the CLI that carries it changes.
+  if (installedFileVersion(target, source).status === "current") {
+    return { agent: "pi", action: "installed", detail: "symlinked" };
+  }
+  const present = ownedInstall(target);
+  if (present === "foreign") {
+    return { agent: "pi", action: "skipped", detail: "~/.pi/agent/extensions/agents-reporting.ts is not managed by agents" };
   }
 
   mkdirSync(piExtDir, { recursive: true });
+  if (present === "ours") unlinkSync(target);
   try {
-    if (existsSync(target)) unlinkSync(target);
     symlinkSync(source, target);
   } catch {
     writeFileSync(target, readFileSync(source, "utf-8"));
   }
 
-  return { agent: "pi", action: "installed", detail: "symlinked" };
+  return { agent: "pi", action: "installed", detail: present === "ours" ? "relinked to this CLI's extension" : "symlinked" };
 }
 
 function uninstallPi(): SetupResult {
@@ -1915,6 +1911,9 @@ function computeSetupHash(): string {
   h.update("kiro-default-agent-v1");
   // Extension links to another checkout are moved to this CLI's since v1: a CLI with it sets up again.
   h.update("extension-links-v1");
+  // Pi's extension source is extensions/pi/extension.ts since v2 (was dustbot-reporting.ts): links to
+  // the old name are gone, so a CLI with it sets up again.
+  h.update("pi-extension-v2");
   for (const ext of ["lib/agents-hook.sh", "lib/coordinator-reminder.sh", "claude/state-hook.sh", "claude/stop-hook.sh", "claude/prompt-hook.sh", "claude/compact-hook.sh", "codex/report-state.sh", "codex/stop-hook.sh", "copilot/extension.mjs", "pi/extension.ts", "opencode/index.mjs", "kiro/report-state.sh", "hermes/report-state.sh"]) {
     const p = join(EXTENSIONS_DIR, ext);
     try { h.update(readFileSync(p)); } catch {}
