@@ -549,7 +549,10 @@ describe("a message nothing has begun on", () => {
     expect(pageItems(entries, [], later(5_000)).map((item) => item.kind)).toEqual(["you", "work"]);
     const items = pageItems(entries, [], later(25_000));
     expect(items.map((item) => item.kind)).toEqual(["you", "notice"]);
-    expect((items[1] as Extract<PageItem, { kind: "notice" }>).text).toMatch(/^Nothing has started on your message since .+: no agent runs for this thread\. Open one under Agents to go on$/);
+    expect((items[1] as Extract<PageItem, { kind: "notice" }>).text).toMatch(/^No agent was started for your message at .+; writing again starts one$/);
+    // The agent started for it ended before it began on it.
+    const ended = pageItems(entries, [{ id: "r1", agent: "kiro-cli", start: "continued", startedAt: "2026-12-07T09:41:01.000Z", endedAt: "2026-12-07T09:41:10.000Z" }], later(25_000));
+    expect((ended[1] as Extract<PageItem, { kind: "notice" }>).text).toMatch(/^Its agent ended at .+ before it began on your message; writing again starts it again$/);
     // One runs: it is starting, which its own notice says if it does not begin.
     expect(pageItems(entries, [{ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: sent }], later(25_000)).map((item) => item.kind)).toEqual(["you", "work"]);
   });

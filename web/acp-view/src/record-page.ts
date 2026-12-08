@@ -506,8 +506,16 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   else if (waitingWork && !notice && now !== undefined && runs.every((run) => run.endedAt) && now - Date.parse(waitingWork.startedAt) >= NO_AGENT_MS) {
     pending!.work = undefined;
     // Written while the turn before ran, and none started since: that turn took it.
+    // The user's message starts the thread's agent by itself (deliverToRecord; a start that fails
+    // is said as a failure): what is left to say is that the one started for it ended before it
+    // began, or that none was started, and that writing again starts it.
     if (!pending!.taken && pending!.openers.some((item) => item.kind === "you")) {
-      notice = { kind: "notice", id: `${pending!.id}-no-agent`, at: waitingWork.startedAt, reason: "unbegun", text: `Nothing has started on your message since ${clockOf(waitingWork.startedAt)}: no agent runs for this thread. Open one under Agents to go on` };
+      const sentAt = Date.parse(pending!.openers[0]!.at);
+      const startedFor = runs.filter((run) => Date.parse(run.startedAt) >= sentAt - 1_000).at(-1);
+      const text = startedFor?.endedAt
+        ? `Its agent ended at ${clockOf(startedFor.endedAt)} before it began on your message; writing again starts it again`
+        : `No agent was started for your message at ${clockOf(pending!.openers[0]!.at)}; writing again starts one`;
+      notice = { kind: "notice", id: `${pending!.id}-no-agent`, at: waitingWork.startedAt, reason: "unbegun", text, ...(startedFor ? { agent: startedFor.agent, run: startedFor.id } : {}) };
     }
   }
   const items: PageItem[] = [];
