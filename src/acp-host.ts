@@ -24,7 +24,7 @@ import { AcpPlanRecorder, readPlanFile, threadStepsPath, type PlanStep } from ".
 import { acpHostEndedPath, acpHostMetadataPath, acpHostPlanPath, acpHostPromptPath } from "./acp-host-paths.js";
 import { isOwnRecord } from "./coordinator-record.js";
 import { KiroSteering } from "./kiro-steering.js";
-import { AcpCompaction, compactionWay } from "./acp-compaction.js";
+import { AcpCompaction, COMPACTION_TITLE, compactionWay } from "./acp-compaction.js";
 import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader, type TerminalQuestion } from "./terminal-question.js";
@@ -563,6 +563,19 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  each paragraph of it went to the coordinator again as written just now (Peter's work Mac,
    *  2026-12-07: some thirty old lines queued for it at once when the app started again). */
   let turnOpen = false;
+  let compactedInTurn = false;
+  /** A coordinator whose context was compacted lost what it knew of its threads: it gets where
+   *  each open one stands with its next line (Peter, 2026-12-08). */
+  const reseedThreads = () => {
+    const program = options.coordinatorProgram?.();
+    if (!program || !process.env.TMUX) return;
+    let uuid = "";
+    try { uuid = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_uuid"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { uuid = ""; }
+    if (!uuid) return;
+    void Promise.all([import("./app-control/messages.js"), import("./app-control/threads.js")]).then(([messages, threads]) => {
+      if (messages.enqueueThreadsNow(program, uuid, threads.threadsDigest(program))) log("the coordinator's context was compacted: its threads' digest waits for its next line");
+    }).catch((error) => log(`the threads' digest after a compaction: ${error instanceof Error ? error.message : String(error)}`));
+  };
   const noteWriting = (line: string) => {
     if (!homeRun || !turnOpen) return;
     const message = parseJson(line) as { method?: unknown; params?: { update?: Record<string, unknown> } } | undefined;
@@ -570,6 +583,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!update) return;
     const kind = update.sessionUpdate;
     if ((kind === "tool_call" || kind === "tool_call_update") && update.status === "failed") hookRefused ??= hookRefusal(update);
+    // The agent compacted its context in the turn (by itself, or asked to).
+    if (kind === "tool_call" && update.title === COMPACTION_TITLE) compactedInTurn = true;
     if (kind === "agent_message_chunk") {
       const content = update.content as { type?: unknown; text?: unknown } | undefined;
       if (content?.type === "text" && typeof content.text === "string") writing += content.text;
@@ -595,6 +610,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   };
   const recordTurnStart = (sessionId: string, prompt = "") => {
     turnOpen = true;
+    compactedInTurn = false;
     writing = "";
     saidInTurn = [];
     lastToolAt = 0;
@@ -651,7 +667,13 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         if (!failed && (!usage.at || !compacting.at || usage.at <= compacting.at)) rmSync(join(dir, "usage.json"), { force: true });
       } catch { /* none */ }
       appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome: failed ? "compact-failed" : "compacted", ...(failed && (turn.error ?? turn.stopReason) ? { why: String(turn.error ?? turn.stopReason).slice(0, 300) } : {}) });
+      compactedInTurn = false;
+      if (!failed) reseedThreads();
       return;
+    }
+    if (compactedInTurn) {
+      compactedInTurn = false;
+      reseedThreads();
     }
     const refused = hookRefused;
     hookRefused = undefined;

@@ -45,12 +45,47 @@ export function dropQueued(program, uuid, id) {
 // (typeQueuedLines).
 export const RIDER_SUFFIX = ".info";
 
-export function enqueueRider(program, targetUUID, text, summary, id, event = {}) {
+// `due`: when a rider that nobody's line took yet goes in by itself (promoteDueRiders), so what a
+// coordinator should know never waits on another line for long. Without it, it waits for one.
+// `lines`: a rider written as Markdown (the threads' digest), kept as written.
+export function enqueueRider(program, targetUUID, text, summary, id = newMessageID(), event = {}, { due = undefined, lines = false } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
-  const entry = { id, summary: oneLine(summary, SUMMARY_LIMIT), text: oneLine(text, 2000), event: messageEvent({ kind: "note", ...event }) };
+  const kept = messageEvent({ kind: "note", ...event });
+  const body = lines ? String(text || "").replace(/[ \t]+$/gm, "").trim() : oneLine(text, 2000);
+  const entry = { id, summary: oneLine(summary, summaryLimit(kept)), text: body, event: kept, ...(Number(due) > 0 ? { due: Number(due) } : {}) };
   writeFileAtomic(path.join(dir, `${Date.now()}-${id}${RIDER_SUFFIX}`), `${JSON.stringify(entry)}\n`);
   return id;
+}
+
+/** How long a note of a thread waits for the coordinator's next line before it goes in by itself
+ *  (Peter, 2026-12-08: notes are for knowing, but must not lie unread while something may need
+ *  the coordinator). Notes that come meanwhile go in with it, as one line: one turn for them all. */
+export const THREAD_NOTE_DUE_MS = 2 * 60 * 1000;
+/** A thread's question to the user: sooner, as another thread may have its answer. */
+export const QUESTION_NOTE_DUE_MS = 60 * 1000;
+/** A coordinator that rested is started for its threads' notes only this long after they were due:
+ *  a start costs more than a turn, and more notes go in with it. */
+export const RESTED_NOTE_DELAY_MS = 8 * 60 * 1000;
+
+/** The riders of an agent's queue whose time came go in as lines of their own; the rest ride on.
+ *  Answers how many went in and how many still wait to (a supervisor stays for those). */
+export function promoteDueRiders(program, uuid, now = Date.now()) {
+  const dir = path.join(program, ".queue", uuid);
+  let promoted = 0;
+  let waiting = 0;
+  for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
+    const due = readQueued(path.join(dir, name))?.due;
+    if (!due) continue;
+    if (due > now) { waiting += 1; continue; }
+    try {
+      fs.renameSync(path.join(dir, name), path.join(dir, `${name.slice(0, -RIDER_SUFFIX.length)}.txt`));
+      promoted += 1;
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+  }
+  return { promoted, waiting };
 }
 
 export function queueNames(program, uuid, suffix) {
@@ -68,7 +103,7 @@ export function readQueued(file) {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}) };
     }
   } catch {
     // The bare line.
@@ -143,9 +178,47 @@ export function enqueueWorkerWrote(program, coordinatorUUID, task, text) {
   return enqueueMessage(program, coordinatorUUID, body, summary, undefined, { event: { kind: "thread", thread: task, from: `worker:${task}` } });
 }
 
-export function enqueueThreadEvent(program, coordinatorUUID, task, by, text) {
+// A note for knowing (Peter, 2026-12-08): it starts no turn of its own, but goes in with the
+// coordinator's next line, or by itself once due, with whatever else came meanwhile.
+export function enqueueThreadEvent(program, coordinatorUUID, task, by, text, now = Date.now()) {
   const event = threadEvent(program, task, by, text);
-  return enqueueMessage(program, coordinatorUUID, event.text, event.summary, undefined, { event: event.event });
+  return enqueueRider(program, coordinatorUUID, event.text, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS });
+}
+
+/**
+ * What a thread did that the user sees, for its coordinator to know (Peter, 2026-12-08: it must
+ * know what goes on in every thread to coordinate, but as a rule answers none of it): its question
+ * to the user, or its post. A rider, due soon (enqueueRider); `kind` is "question" or "post".
+ */
+export function threadNote(program, task, kind, text) {
+  const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
+  const said = preview ? `: "${preview}"` : "";
+  const summary = kind === "question" ? `Thread ${task} asked the user${said}` : `Thread ${task} posted${said}`;
+  const whole = `The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
+  return {
+    summary,
+    text: `${summary}. For you to know: it is that thread's, and the user answers it there. Step in only when it changes the plan, repeats another thread's work, or another thread or you already have what it asks; otherwise post nothing, and end a turn this note began with ${shellQuote(sharedCLIPath())} quiet. ${whole}.`,
+    event: { kind: "thread", thread: task, from: `worker:${task}` },
+  };
+}
+
+export function enqueueThreadNote(program, coordinatorUUID, task, kind, text, now = Date.now()) {
+  const note = threadNote(program, task, kind, text);
+  return enqueueRider(program, coordinatorUUID, note.text, note.summary, undefined, note.event, { due: now + (kind === "question" ? QUESTION_NOTE_DUE_MS : THREAD_NOTE_DUE_MS) });
+}
+
+/** The summary the threads' digest goes by: one waiting is replaced by a newer one. */
+export const THREADS_NOW = "Threads now";
+
+/** The threads' digest for a coordinator whose context lost them (a compaction, a start in its
+ *  last session): a rider with its next line. An older one still waiting goes. */
+export function enqueueThreadsNow(program, coordinatorUUID, digest) {
+  if (!digest) return undefined;
+  const dir = path.join(program, ".queue", coordinatorUUID);
+  for (const name of queueNames(program, coordinatorUUID, RIDER_SUFFIX)) {
+    if (readQueued(path.join(dir, name))?.summary === THREADS_NOW) fs.rmSync(path.join(dir, name), { force: true });
+  }
+  return enqueueRider(program, coordinatorUUID, digest, THREADS_NOW, undefined, { kind: "note" }, { lines: true });
 }
 export const MESSAGE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
 

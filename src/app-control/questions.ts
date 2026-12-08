@@ -5,10 +5,11 @@ import { appendEntry, recordDir } from "./record.js";
 import fs from "node:fs";
 import path from "node:path";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
-import { enqueueMessage, wakeLine, wakeSummary } from "./messages.js";
+import { enqueueMessage, enqueueThreadNote, wakeLine, wakeSummary } from "./messages.js";
 import { ensurePaneUUID, readJSON, writeFileAtomic } from "./program.js";
 import { setWorkerReportState } from "./report.js";
 import { processAlive } from "./supervisor-control.js";
+import { COORDINATOR_ADDRESS } from "./home.js";
 
 // Questions. A worker's question for its coordinator (`agents ask`) keeps a record under the id of
 // the line that asks it, so an answer is threaded to it: `agents send --reply-to <id>`, or by
@@ -89,6 +90,9 @@ export function recordUserQuestion(program, record, line, text = line) {
   writeQuestion(program, { id, task: record.task, from: record.uuid, to: "user", text: line, askedAt: new Date().toISOString(), blocking: false, state: "open" });
   // The thread's record: the one orange card (threads rework, step 2).
   if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: String(text || line).trim() });
+  // Its coordinator knows of it (Peter, 2026-12-08), without a turn for it unless it waits: it
+  // may have the answer, or another thread may.
+  if (record.task) enqueueThreadNote(program, record.parent || COORDINATOR_ADDRESS, record.task, "question", String(text || line).trim());
   return id;
 }
 

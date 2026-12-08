@@ -22,7 +22,7 @@ import { readWatches } from "./watch.js";
 import { acpHostMetadataPath, acpHostPlanPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import { readPlanFile, threadStepsPath } from "../acp-plan.js";
 import { programDirectories } from "./coordinator.js";
-import { agentNameFromLaunchCommand } from "./launch.js";
+import { agentNameFromLaunchCommand, shellQuote } from "./launch.js";
 import { fail } from "./output.js";
 import { coordinationPaneRecords, coordinatorLeads, programMeta, programName, readJSON, recordCoordinatorFolders, runGit, taskPaths, writeFileAtomic } from "./program.js";
 import { briefSummary, isRoleLine, lastWorkerReport, workerStatus } from "./report.js";
@@ -851,4 +851,35 @@ function repairProgramUnlocked(program, options) {
   }
   writeFileAtomic(path.join(program, REPAIR_MARKER), `${new Date().toISOString()}\n`);
   return { program, tasks: rows.length, sessions, coordinatorSessions, resolved };
+}
+
+/** The most threads the digest names: a coordinator with more open is told how many are left out. */
+export const DIGEST_THREADS = 30;
+
+/**
+ * Where each open thread of a program stands, one line each, from its record alone (no pane, no
+ * transcript: cheap enough for every start): its state, title, the question it waits on the user
+ * with, else its row line and its last post. What a coordinator is given when its context lost the
+ * threads (a fresh start, a compaction, a start in its last session; Peter, 2026-12-08: it started
+ * a thread on what another one already did). Undefined when none is open.
+ */
+export function threadsDigest(program) {
+  const lines = [];
+  for (const row of threadRows(program)) {
+    const dir = recordDir(program, row.task);
+    const entries = readRecord(dir);
+    const record = fs.existsSync(path.join(dir, "runs.jsonl")) && entries.length > 0;
+    const state = record ? recordState(entries) : row.meta.resolved ? "resolved" : (row.report?.state || "started");
+    if (state === "resolved" || row.meta.resolved) continue;
+    const card = record ? openCard(entries) : undefined;
+    const post = record ? [...entries].reverse().find((entry) => entry.kind === "post") : undefined;
+    const said = card
+      ? `asks the user: "${oneLine(plainLine(card.text), 140)}"`
+      : [record ? rowLine(entries) : (row.report?.line ? plainLine(row.report.line) : undefined), post ? `last post ${String(post.at).slice(0, 16).replace("T", " ")}` : undefined].filter(Boolean).join("; ");
+    lines.push({ at: entries.at(-1)?.at ?? row.meta.createdAt ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}": ${state === "idle" ? "idle" : state}${said ? `; ${oneLine(said, 220)}` : ""}` });
+  }
+  if (lines.length === 0) return undefined;
+  const shown = lines.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, DIGEST_THREADS).map((item) => item.line);
+  const more = lines.length > shown.length ? `\n(and ${lines.length - shown.length} more open: agents status --json)` : "";
+  return `Open threads now, latest first (state; what it waits on or last said). Before you start a thread, see whether one of these already covers it. Read one only when you need to: agents session-log --task <id> --program ${shellQuote(program)} --json\n${shown.join("\n")}${more}`;
 }

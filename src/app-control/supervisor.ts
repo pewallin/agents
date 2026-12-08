@@ -7,7 +7,7 @@ import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
-import { RIDER_SUFFIX, deliveryReminder, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeLine, wakeSummary } from "./messages.js";
+import { RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeLine, wakeSummary } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -585,6 +585,9 @@ export async function runSupervisor(command) {
     for (const { uuid, record } of targets) {
       const dir = path.join(queueDir, uuid);
       settleStaleClaims(program, uuid);
+      // Notes whose time came go in by themselves; one waiting for its time keeps this supervisor.
+      const riders = promoteDueRiders(program, uuid, now);
+      pending += riders.waiting;
       let messages = [];
       try {
         messages = fs.readdirSync(dir).filter(name => name.endsWith(".txt")).sort();
@@ -597,11 +600,14 @@ export async function runSupervisor(command) {
         const all = [...messages, ...queueNames(program, uuid, RIDER_SUFFIX)];
         const entries = all.map(name => ({ name, entry: readQueued(path.join(dir, name)) }));
         // Its old start and the reminders of its old turns are that subagent's own.
-        const stale = ({ entry }) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && entry.summary === "Reminder");
+        // Its threads' digest is that one's too: the one that runs gets its own when it starts.
+        const stale = ({ entry }) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
         for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
         const moving = entries.filter(item => !stale(item));
         if (moving.length > 0) {
-          const target = coordinatorFor(program, { start: moving.some(({ entry }) => entry.event?.kind !== "thread" && entry.event?.kind !== "note") });
+          // A thread's note starts one only once it waited past its time, with the rest that came.
+          const starts = ({ entry }) => (entry.event?.kind !== "thread" && entry.event?.kind !== "note") || (entry.due && now - entry.due >= RESTED_NOTE_DELAY_MS);
+          const target = coordinatorFor(program, { start: moving.some(starts) });
           if (target && target !== uuid) {
             fs.mkdirSync(path.join(queueDir, target), { recursive: true });
             // Another supervisor (one starting while this one ends) may have moved a line first.
@@ -609,6 +615,9 @@ export async function runSupervisor(command) {
               try { fs.renameSync(path.join(dir, name), path.join(queueDir, target, name)); } catch (error) { if (error?.code !== "ENOENT") throw error; }
             }
             supervisorLog(`moved ${moving.length} line(s) for the coordinator to ${target}`);
+          } else if (!target) {
+            // Threads' notes wait for a coordinator to start for them: this supervisor waits too.
+            pending += moving.filter(({ entry }) => entry.due).length;
           }
         }
         continue;

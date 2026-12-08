@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent } from "./messages.js";
+import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow } from "./messages.js";
 import { fail } from "./output.js";
 import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
@@ -81,6 +81,8 @@ export function freshPrompt(program, task) {
     !task && fs.existsSync(context) ? `What every thread needs to know: ${context}.` : undefined,
     carriedOver ? `This project had a coordinator before the threads rework: its conversation with the user (their messages and its replies) is in ${earlier}, older than the entries below. Read its last 40 lines before you answer, and \`agents status --json\` for every thread, open and closed.` : undefined,
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",
+    // The coordinator's threads, which its own record does not have: it starts knowing them.
+    task ? undefined : threadsModule.threadsDigest(program),
     `Say what the user should read with \`${sharedCLIPath()} post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with `" + sharedCLIPath() + " agent quiet`"}. ${languageReminder(program)}`,
   ].filter(Boolean).join("\n\n");
 }
@@ -129,6 +131,7 @@ export function coordinatorFor(program, { start = false, starter = startSubagent
     const started = starter(program, undefined, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: "a thread had something for it" });
     const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
     if (uuid && !resumed) enqueueMessage(program, uuid, freshPrompt(program, undefined), "Your start", undefined, { lines: true, event: { kind: "start" } });
+    if (uuid && resumed) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
     return uuid || undefined;
   } catch (error) {
     recordStartFailure(program, undefined, undefined, error instanceof Error ? error.message : String(error));
@@ -225,6 +228,8 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   // is written again either way (how workers work here may have changed since).
   if (started && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
   if (started && !resumed) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
+  // A coordinator going on in its last session knows its threads as they were when it rested.
+  if (started && resumed && !task) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
   // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
   if (steered) {
@@ -274,6 +279,10 @@ export function openAgent(program, task, runID, { start = startSubagent, resume 
   if (!resumed) fail(2, "notResumable", "This agent's session cannot be opened again. Write in the thread to start one.", { run: runID });
   const started = start(program, task, { command: resumed.command, agent: command.split(/\s+/)[0], start: "continued", why: "you opened it" });
   if (task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
+  else {
+    const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+    if (uuid) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
+  }
   ensureSupervisor(program);
   return { run: started.run, window: started.window, pane: started.pane, resumed: resumed.session };
 }

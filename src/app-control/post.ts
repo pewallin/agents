@@ -16,6 +16,9 @@ import { fail } from "./output.js";
 import { ownCoordinationRecord } from "./program.js";
 import { ownRecordDir } from "./own-record.js";
 import { appendEntry, plainLine } from "./record.js";
+import { enqueueThreadNote } from "./messages.js";
+import { COORDINATOR_ADDRESS } from "./home.js";
+import { ensureSupervisor } from "./supervisor-control.js";
 
 export const POST_NOTIFY = ["waiting", "done", "failed"];
 
@@ -72,5 +75,11 @@ export function runAgentPost(command) {
   const status = command.params.status === undefined ? "" : plainLine(postText(command.params.status));
   const files = attachFiles(dir, command.params.attach);
   const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) });
+  // A thread's post is news its coordinator should know of (Peter, 2026-12-08), as a note that
+  // goes in with its next line, or by itself a little later: never a turn of its own at once.
+  if (record.task && record.program) {
+    enqueueThreadNote(record.program, record.parent || COORDINATOR_ADDRESS, record.task, "post", status ? `${status}. ${text}` : text);
+    ensureSupervisor(record.program);
+  }
   return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) } };
 }
