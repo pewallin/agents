@@ -123,7 +123,7 @@ function getClaudeRenamedTitle(cwdRaw?: string, externalSessionId?: string): str
 
 /** The SQL condition for Codex threads in a folder (its quotes already doubled). Codex on
  * Windows keeps a folder in its long-path form, \\?\C:\..., so both forms count there. */
-function codexCwdIs(sqlCwd: string): string {
+export function codexCwdIs(sqlCwd: string): string {
   if (!/^[A-Za-z]:[\\/]/.test(sqlCwd)) return `cwd='${sqlCwd}'`;
   return `cwd in ('${sqlCwd}', '\\\\?\\${sqlCwd}')`;
 }
@@ -740,7 +740,7 @@ function withCurrentTitleFallback(items: AgentSessionHistoryItem[], currentTitle
   return items.map((item, index) => index === currentIndex ? { ...item, current: true } : item);
 }
 
-function encodeClaudeProjectDir(cwdRaw: string): string {
+export function encodeClaudeProjectDir(cwdRaw: string): string {
   // Claude Code names a Windows folder's projects directory with every character that is not
   // a letter or digit as "-": C:\code\my.app is C--code-my-app.
   if (/^[A-Za-z]:[\\/]/.test(cwdRaw)) return cwdRaw.replace(/[^A-Za-z0-9]/g, "-");
