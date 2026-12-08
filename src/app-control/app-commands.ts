@@ -135,7 +135,19 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   if (controlID === "surface.read" && typeof result.output === "string") {
     result.output = result.output.replace(/\s+$/, "");
   }
-  return { ...response, result };
+  return { ...response, ...whatHappened(controlID, params, result), result };
+}
+
+// What a command did, as the agent-control spec's results say it (M4): the command, the panes it
+// made (`made`) and the subjects whose state it changed (`changed`), beside the command's own result.
+export function whatHappened(controlID, params, result) {
+  const made = result.newPane
+    ? [{ ref: result.newPane, ...(result.kind ? { kind: result.kind } : {}), ...(result.workspace ? { workspace: result.workspace } : {}) }]
+    : [];
+  const changed = {};
+  if (controlID === "pane.close" && params.pane) changed[params.pane] = { closed: result.closed === true };
+  if (controlID === "workspace.rename" && params.pane && params.name !== undefined) changed[params.pane] = { workspaceName: params.name };
+  return { command: controlID, made, changed };
 }
 
 // Where the app shows a pane: its workspace (a tab's is that of the pane it shares a place with).

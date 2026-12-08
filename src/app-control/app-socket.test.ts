@@ -6,7 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, test } from "vitest";
-import { answerWaitMs, appIsAway, requestAppControl, sendRequest } from "./app-socket.js";
+import { answerWaitMs, appIsAway, invocationActor, requestAppControl, sendRequest } from "./app-socket.js";
 
 const saved = { ...process.env };
 afterEach(() => {
@@ -96,4 +96,20 @@ test("the answer wait can be set and falls back to two minutes", () => {
   assert.equal(answerWaitMs(), 5000);
   process.env.AGENTS_APP_ANSWER_WAIT_MS = "nonsense";
   assert.equal(answerWaitMs(), 120_000);
+});
+
+test("a command names who asks: the pane it runs in, and a user act when the app ran it for the user", async () => {
+  const saved = { pane: process.env.AGENTS_APP_TMUX_PANE_ID, act: process.env.AGENTS_USER_ACT };
+  process.env.AGENTS_APP_TMUX_PANE_ID = "%7";
+  delete process.env.AGENTS_USER_ACT;
+  try {
+    assert.deepEqual(await invocationActor(), { actor: "local:%7" });
+    process.env.AGENTS_USER_ACT = "act-1";
+    assert.deepEqual(await invocationActor(), { actor: "local:%7", act: "act-1" });
+  } finally {
+    for (const [key, value] of [["AGENTS_APP_TMUX_PANE_ID", saved.pane], ["AGENTS_USER_ACT", saved.act]]) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

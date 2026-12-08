@@ -197,7 +197,7 @@ export async function runWorkspacePlacement(command, currentSocketPath) {
     fail(64, "usage", "pane split --axis must be 'horizontal' or 'vertical'.");
   }
 
-  const sourcePane = resolveLocalSourcePane(params, `workspace ${placement}`);
+  const sourcePane = resolveLocalSourcePane(params, placement === "tab" ? "pane new-tab" : "pane split");
   const controlID = placement === "tab" ? "pane.new-tab" : "pane.split";
   const invokeParams = placement === "tab"
     ? { id: controlID, pane: sourcePane }
@@ -242,6 +242,9 @@ export async function runWorkspacePlacement(command, currentSocketPath) {
   return {
     id: requestID("cli"),
     ok: true,
+    command: controlID,
+    made: [{ ref: newPane, kind: "terminal" }],
+    changed: {},
     result: {
       ...planned,
       newPane,

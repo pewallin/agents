@@ -69,6 +69,8 @@ export async function openPageBeside(target: AppControlTarget, paneId: string, u
   await appControlRequest(target, "control.invoke", {
     id: "web.open",
     pane: `local:${paneId}`,
+    // The agent of the pane asks: the page is one it opened (`@agents_opened_by`).
+    actor: `local:${paneId}`,
     url,
     // As Codex opens things: a tab in the slot right of the pane, or a split on the right.
     placement: "beside",

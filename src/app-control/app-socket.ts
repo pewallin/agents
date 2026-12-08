@@ -73,6 +73,15 @@ export function readToken(currentSocketPath) {
     );
   }
 }
+// Who asks the app to run a command (agent-control spec, M5): the pane this command runs in, and
+// the user act a command the app ran for the user carries (AGENTS_USER_ACT), which makes it theirs.
+export async function invocationActor() {
+  const { ownPane } = await import("./app-commands.js");
+  const pane = ownPane();
+  const act = process.env.AGENTS_USER_ACT;
+  return { ...(pane ? { actor: pane } : {}), ...(act ? { act } : {}) };
+}
+
 export function requestID(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
@@ -122,7 +131,7 @@ export async function requestAppControl(currentSocketPath, token, method, params
   const request = {
     id: requestID(prefix),
     method,
-    params: { ...params, token },
+    params: { ...params, ...(method === "control.invoke" ? await invocationActor() : {}), token },
   };
 
   let line;

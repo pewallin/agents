@@ -2,7 +2,7 @@
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { commandsHelp, controlHelp, normalizeControlParams, topicHelp } from "./app-commands.js";
+import { commandsHelp, controlHelp, normalizeControlParams, topicHelp, whatHappened } from "./app-commands.js";
 import { catalogCommand } from "./catalog.js";
 import { movedAppCommand, parseCommand } from "./command.js";
 
@@ -100,5 +100,13 @@ describe("agents app commands", () => {
   it("knows a command's arguments without asking the app", () => {
     expect(catalogCommand("pane.close")?.args?.some(argument => argument.name === "pane")).toBe(true);
     expect(catalogCommand("no.such")).toBeUndefined();
+  });
+
+  it("says what a command did: the panes it made and what it changed", () => {
+    expect(whatHappened("pane.split", { pane: "local:%1" }, { newPane: "local:%9", kind: "terminal", workspace: "@4" }))
+      .toEqual({ command: "pane.split", made: [{ ref: "local:%9", kind: "terminal", workspace: "@4" }], changed: {} });
+    expect(whatHappened("pane.close", { pane: "local:%5" }, { closed: true }))
+      .toEqual({ command: "pane.close", made: [], changed: { "local:%5": { closed: true } } });
+    expect(whatHappened("pane.zoom", {}, {})).toEqual({ command: "pane.zoom", made: [], changed: {} });
   });
 });
