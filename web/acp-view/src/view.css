@@ -224,7 +224,6 @@ code { font: var(--fs-mono) var(--mono); background: var(--tint2); border-radius
 .say { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
 /* Prose in the Reading face, at its line height; labels and rows around it stay in --sans. */
 .say, .you-body { font-family: var(--reading); line-height: var(--lh-reading); }
-code, pre, kbd, .say pre, [data-streamdown="code-block-body"] code { font-variant-ligatures: var(--code-ligatures); }
 .say p, .say ul, .say ol, .say h1, .say h2, .say h3, .say h4, .say blockquote, .say table { margin: 0; }
 .say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: var(--measure-px); }
 .say > div:not(.strip) > * + * { margin-top: 10px; }
@@ -1184,3 +1183,38 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* Send and Stop keep the field's disc; their glyphs are larger in it (Peter, 2026-12-06: he meant
    the icon, not the disc). */
 .record-page .box .go svg { width: 16px; height: 16px; }
+/* Ligatures in code follow Settings › Fonts. A `font` shorthand resets them, so this comes last
+   and wins over every rule that sets the code face. */
+code,
+pre,
+kbd,
+samp,
+.say pre,
+[data-streamdown="code-block-body"] code,
+.trail .ln .t,
+.trail .think code,
+.trail .remark code,
+.trail .out,
+.edits .files span,
+.ask .cmd,
+.choice .k2,
+.status kbd,
+.pop .it .p,
+.stat,
+.fi .fn,
+.fh .fn,
+.fi .fd,
+.fh .fd,
+.dv,
+.dv tr.gap td.n,
+.err pre,
+.chip .nm,
+.chip .at,
+.peek .mono,
+.peek-code,
+.bead-head .mono,
+.code .ch .cf,
+.say .code pre,
+.choice kbd,
+.full-output,
+.terminal-wait-text { font-variant-ligatures: var(--code-ligatures) !important; }
