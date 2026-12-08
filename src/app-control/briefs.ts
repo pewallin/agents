@@ -8,6 +8,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { skillFile, userInstructions } from "./coordinator.js";
 import { shellQuote } from "./launch.js";
+import { isThreadDir } from "./record.js";
 import { queuedNotes } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { resolveLocalSourcePane } from "./panes.js";
@@ -404,7 +405,7 @@ export function taskRows(program) {
   const tasksDir = path.join(program, "tasks");
   let names = [];
   try {
-    names = fs.readdirSync(tasksDir).filter(name => fs.statSync(path.join(tasksDir, name)).isDirectory());
+    names = fs.readdirSync(tasksDir).filter(name => isThreadDir(path.join(tasksDir, name)));
   } catch {
     return [];
   }

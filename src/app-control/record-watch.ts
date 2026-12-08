@@ -16,7 +16,7 @@ import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
   type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed";
@@ -92,11 +92,12 @@ function records(program: string): Array<{ name: string; dir: string }> {
   const found = [{ name: "coordinator", dir: recordDir(program) }];
   try {
     for (const task of fs.readdirSync(path.join(program, "tasks")).sort()) {
-      if (fs.statSync(path.join(program, "tasks", task)).isDirectory()) found.push({ name: task, dir: recordDir(program, task) });
+      if (isThreadDir(recordDir(program, task))) found.push({ name: task, dir: recordDir(program, task) });
     }
   } catch { /* no threads yet */ }
   return found;
 }
+
 
 function size(file: string): number {
   try { return fs.statSync(file).size; } catch { return 0; }

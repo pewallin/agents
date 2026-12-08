@@ -99,6 +99,13 @@ export function recordDir(program: string, task?: string): string {
   return task ? path.join(program, "tasks", task) : program;
 }
 
+/** A folder under tasks/ that is a thread: it has the thread's own files (task.json, its brief, its record or
+ *  its runs). Any other folder an agent made there is not one (Peter, 2026-12-08: a coordinator
+ *  that archived its memory in tasks/_coordinator/ showed as a thread nobody could resolve). */
+export function isThreadDir(dir: string): boolean {
+  return ["task.json", "brief.md", CONVERSATION_FILE, RUNS_FILE].some((file) => fs.existsSync(path.join(dir, file)));
+}
+
 function newID(prefix: string, at: Date): string {
   return `${prefix}-${at.getTime().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 }

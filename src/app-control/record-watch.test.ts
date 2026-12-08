@@ -74,6 +74,14 @@ describe("agents watch", () => {
     expect(recordThreads(program).map(({ task, state }) => [task, state])).toEqual([["a", "failed"], ["b", "resolved"]]);
   });
 
+  it("lists no folder an agent made under tasks/ that is not a thread", () => {
+    appendEntry(recordDir(program, "a"), { kind: "post", text: "Klart." });
+    fs.mkdirSync(recordDir(program, "_coordinator"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "_coordinator"), "memory-archive.md"), "# Memory\n");
+    expect(recordThreads(program).map(({ task }) => task)).toEqual(["a"]);
+    expect(watchStep(program, new Map()).some((line) => line.record === "_coordinator")).toBe(false);
+  });
+
   it("says a thread deleted, once, and nothing for a folder it could not read", () => {
     appendEntry(recordDir(program, "a"), { kind: "post", text: "Klart." });
     appendEntry(recordDir(program, "b"), { kind: "post", text: "Klart." });
