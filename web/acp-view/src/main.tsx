@@ -42,6 +42,7 @@ import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-bu
 import { type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
 import { followOwnThread, PAGE_OPTIONS, useOwnThread, workLine, type OwnThread } from "./thread-page";
 import "./view.css";
+import { commandKey, isMac, keyNames } from "./keys";
 
 announceBridge();
 
@@ -1077,7 +1078,10 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = target?.tagName === "TEXTAREA" && (target as HTMLTextAreaElement).value.length > 0;
-      if (typing || (event.metaKey && event.key !== "Enter") || event.ctrlKey || event.altKey) return;
+      // The platform's command key with ⏎ chooses Always; any other with a modifier is not for here.
+      const command = commandKey(event);
+      const other = isMac ? event.ctrlKey : event.metaKey;
+      if (typing || (command && event.key !== "Enter") || other || event.altKey) return;
       const digit = Number(event.key);
       if (Number.isInteger(digit) && digit >= 1 && digit <= request.options.length) {
         event.preventDefault();
@@ -1086,7 +1090,7 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
         event.preventDefault();
         keyboardChoice.current = (selected + (event.key === "ArrowDown" ? 1 : request.options.length - 1)) % request.options.length;
         setSelected(keyboardChoice.current);
-      } else if (event.key === "Enter" && event.metaKey && always) {
+      } else if (event.key === "Enter" && command && always) {
         event.preventDefault();
         session.answerPermission(request.id, always.optionId);
       } else if (event.key === "Enter" && !event.shiftKey) {
@@ -1118,7 +1122,7 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
               session.answerPermission(request.id, option.optionId);
             }}>
             <span className="k2">{index + 1}</span><span className="lbl">{optionLabel(option, agentName, request.toolCall)}</span>
-            <kbd>{index === selected ? "⏎" : option === always ? "⌘⏎" : option === reject ? "esc" : ""}</kbd>
+            <kbd>{index === selected ? "⏎" : option === always ? keyNames.commandEnter : option === reject ? "esc" : ""}</kbd>
           </button>
         ))}
       </div>
@@ -3185,7 +3189,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
       } else if (event.key === "Enter" && at >= 0) {
         event.preventDefault();
         document.querySelector<HTMLElement>(".thread-row.selected")?.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true, altKey: event.altKey, metaKey: event.metaKey }),
+          new MouseEvent("click", { bubbles: true, cancelable: true, altKey: event.altKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey }),
         );
       }
     };
