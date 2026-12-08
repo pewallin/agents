@@ -128,6 +128,17 @@ describe("a page from the record", () => {
       { id: "r0", agent: "kiro", startedAt: "2026-12-02T10:00:00Z", endedAt: "2026-12-02T11:00:00Z" },
     ];
     expect(subagentSessions(runs).map((session) => [session.run.id, session.runs, session.running])).toEqual([["r2", 2, true], ["r0", 1, false]]);
+    // A coordinator that rested and went on in its session, with starts that failed before they had
+    // one: its icon opens that agent, never the list.
+    const rested = [
+      { id: "c3", agent: "claude", session: "s1", startedAt: "2026-12-06T12:39:46Z", endedAt: "2026-12-06T13:15:07Z" },
+      { id: "c2", agent: "claude", session: "s1", startedAt: "2026-12-06T10:58:37Z", endedAt: "2026-12-06T11:35:30Z" },
+      { id: "f1", agent: "claude", startedAt: "2026-12-05T16:37:26Z", endedAt: "2026-12-05T16:37:26Z" },
+      { id: "c1", agent: "claude", session: "s1", startedAt: "2026-12-05T12:41:17Z", endedAt: "2026-12-05T14:24:20Z" },
+    ];
+    expect(subagentsLabel(rested).opens).toBe("c3");
+    // Two agents that ended: the list, to choose.
+    expect(subagentsLabel([...rested, { id: "k1", agent: "kiro", session: "s2", startedAt: "2026-12-04T10:00:00Z", endedAt: "2026-12-04T11:00:00Z" }]).opens).toBeUndefined();
   });
 });
 

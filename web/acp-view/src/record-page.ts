@@ -545,7 +545,13 @@ export function subagentsLabel(runs: RecordRun[]): { count: number; title: strin
   const running = runs.filter((run) => !run.endedAt);
   const earlier = subagentSessions(runs).filter((session) => !session.running).length;
   const name = running.length === 1 ? `${agentLabel(running[0].agent)} running` : running.length ? `${running.length} running` : "None running";
-  const opens = running.length === 1 ? running[0].id : running.length === 0 && runs.length === 1 ? runs[0].id : undefined;
+  // Nothing running: the one agent there was opens (it goes on in its session). Runs that went on
+  // in one session after a rest are that one agent, and a start that never got a session (it
+  // failed) is none (Peter, 2026-12-08: the coordinator's icon showed a list, never the agent).
+  const agents = subagentSessions(runs.filter((run) => run.session));
+  const opens = running.length === 1 ? running[0].id
+    : running.length === 0 && agents.length === 1 ? agents[0].run.id
+      : running.length === 0 && runs.length === 1 ? runs[0].id : undefined;
   return { count: running.length, title: `${name}${earlier ? ` · ${earlier} earlier` : ""}`, ...(opens ? { opens } : {}) };
 }
 
