@@ -5,6 +5,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, s
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { execFileCapture } from "./shell.js";
+import { bundledSqliteJson } from "./bundled-sqlite.js";
 import { kiroSessionsRoot } from "./kiro-sessions.js";
 import { codexStateDbPath } from "./scanner-history.js";
 
@@ -107,7 +108,8 @@ function piFolders(home: string): HistoryFolder[] {
 function rows<T>(database: string | undefined, sql: string): T[] {
   if (!database || !existsSync(database)) return [];
   try {
-    return JSON.parse(execFileCapture("sqlite3", ["-readonly", "-json", database, sql]).stdout || "[]") as T[];
+    const bundled = bundledSqliteJson(database, sql);
+    return JSON.parse((bundled ?? execFileCapture("sqlite3", ["-readonly", "-json", database, sql]).stdout) || "[]") as T[];
   } catch {
     return [];
   }
@@ -117,7 +119,7 @@ function codexFolders(): HistoryFolder[] {
   return rows<{ cwd?: string; at?: number }>(
     codexStateDbPath(),
     `select cwd, max(updated_at) as at from threads where title <> '' and source not like '{"subagent"%' group by cwd order by at desc limit ${CANDIDATES};`,
-  ).flatMap((row) => row.cwd && row.at ? [{ folder: row.cwd, agent: "codex", updatedAt: Math.round(row.at) }] : []);
+  ).flatMap((row) => row.cwd && row.at ? [{ folder: row.cwd.replace(/^\\\\\?\\/, ""), agent: "codex", updatedAt: Math.round(row.at) }] : []);
 }
 
 function openCodeFolders(home: string): HistoryFolder[] {
@@ -178,8 +180,11 @@ function kiroFolders(): HistoryFolder[] {
 
 /** A folder someone starts an agent in: still there, and no scratch folder of a test or a tool. */
 function isPlace(folder: string): boolean {
-  if (!folder.startsWith("/") || folder === "/") return false;
+  // C:\code on Windows; there the scratch folders are under AppData\Local\Temp.
+  const windows = /^[A-Za-z]:[\\/]./.test(folder);
+  if (!windows && (!folder.startsWith("/") || folder === "/")) return false;
   if (/^(\/private)?\/(tmp|var\/folders)(\/|$)/.test(folder)) return false;
+  if (windows && /[\\/]AppData[\\/]Local[\\/]Temp([\\/]|$)/i.test(folder)) return false;
   try {
     return statSync(folder).isDirectory();
   } catch {

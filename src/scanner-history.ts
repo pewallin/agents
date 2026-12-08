@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "fs";
 import { homedir } from "os";
 import { basename, join } from "path";
 import { exec } from "./shell.js";
+import { bundledSqliteJson } from "./bundled-sqlite.js";
 import { shellCommand } from "./command-words.js";
 import { kiroContinuedSession, kiroHistoryForCwd, kiroSessionTranscript } from "./kiro-sessions.js";
 import { ENVELOPE_OPEN, parseEnvelopeLine } from "./agent-envelope.js";
@@ -120,7 +121,15 @@ function getClaudeRenamedTitle(cwdRaw?: string, externalSessionId?: string): str
   }
 }
 
+/** The SQL condition for Codex threads in a folder (its quotes already doubled). Codex on
+ * Windows keeps a folder in its long-path form, \\?\C:\..., so both forms count there. */
+function codexCwdIs(sqlCwd: string): string {
+  if (!/^[A-Za-z]:[\\/]/.test(sqlCwd)) return `cwd='${sqlCwd}'`;
+  return `cwd in ('${sqlCwd}', '\\\\?\\${sqlCwd}')`;
+}
+
 /** Codex's own database of its threads. */
+
 export function codexStateDbPath(): string | undefined {
   if (codexStateDbPathCache !== undefined) return codexStateDbPathCache || undefined;
 
@@ -184,7 +193,11 @@ function getCodexThreadTitle(externalSessionId?: string): string | undefined {
   if (!title && dbPath && existsSync(dbPath)) {
     try {
       const sqlId = externalSessionId.replace(/'/g, "''");
-      title = exec(`sqlite3 ${JSON.stringify(dbPath)} ${JSON.stringify(`select title from threads where id='${sqlId}' limit 1;`)}`) || undefined;
+      const sql = `select title from threads where id='${sqlId}' limit 1;`;
+      const bundled = bundledSqliteJson(dbPath, sql);
+      title = bundled !== null
+        ? (bundled ? (JSON.parse(bundled) as Array<{ title?: string }>)[0]?.title : undefined) || undefined
+        : exec(`sqlite3 ${JSON.stringify(dbPath)} ${JSON.stringify(sql)}`) || undefined;
     } catch {
       title = undefined;
     }
@@ -246,8 +259,8 @@ function listCodexHistoryTitlesForCwd(cwdRaw: string, limit: number): string[] {
   try {
     const sqlCwd = cwdRaw.replace(/'/g, "''");
     const queryLimit = Math.max(limit, Math.min(50, limit * 8));
-    const sql = `select id, title from threads where cwd='${sqlCwd}' order by updated_at desc limit ${queryLimit};`;
-    const raw = exec(`sqlite3 -json ${JSON.stringify(dbPath)} ${JSON.stringify(sql)}`);
+    const sql = `select id, title from threads where ${codexCwdIs(sqlCwd)} order by updated_at desc limit ${queryLimit};`;
+    const raw = bundledSqliteJson(dbPath, sql) ?? exec(`sqlite3 -json ${JSON.stringify(dbPath)} ${JSON.stringify(sql)}`);
     if (!raw) return [];
     const rows = JSON.parse(raw) as Array<{ id?: string; title?: string }>;
     const sessionIndex = readCodexSessionIndex();
@@ -527,8 +540,8 @@ function listCodexHistoryForCwd(cwdRaw: string, limit: number, currentSessionId?
     const queryLimit = Math.max(limit, Math.min(250, limit * 8));
     // A subagent's thread (a guardian's approval review, a spawned explorer) is Codex talking to
     // itself, not a conversation of yours.
-    const sql = `select id, title, model, updated_at, rollout_path from threads where cwd='${sqlCwd}' and source not like '{"subagent"%' order by updated_at desc limit ${queryLimit};`;
-    const raw = exec(`sqlite3 -json ${JSON.stringify(dbPath)} ${JSON.stringify(sql)}`);
+    const sql = `select id, title, model, updated_at, rollout_path from threads where ${codexCwdIs(sqlCwd)} and source not like '{"subagent"%' order by updated_at desc limit ${queryLimit};`;
+    const raw = bundledSqliteJson(dbPath, sql) ?? exec(`sqlite3 -json ${JSON.stringify(dbPath)} ${JSON.stringify(sql)}`);
     if (!raw) return [];
     const rows = JSON.parse(raw) as Array<{ id?: string; title?: string; model?: string; updated_at?: number; rollout_path?: string }>;
     const sessionIndex = readCodexSessionIndex();
@@ -728,6 +741,9 @@ function withCurrentTitleFallback(items: AgentSessionHistoryItem[], currentTitle
 }
 
 function encodeClaudeProjectDir(cwdRaw: string): string {
+  // Claude Code names a Windows folder's projects directory with every character that is not
+  // a letter or digit as "-": C:\code\my.app is C--code-my-app.
+  if (/^[A-Za-z]:[\\/]/.test(cwdRaw)) return cwdRaw.replace(/[^A-Za-z0-9]/g, "-");
   return cwdRaw.replace(/\//g, "-");
 }
 
@@ -1221,7 +1237,7 @@ function listOpenCodeHistoryForCwd(cwdRaw: string, limit: number, currentSession
       order by activity_updated desc
       limit ${limit};
     `;
-    const raw = exec(`sqlite3 -json ${JSON.stringify(dbPath)} ${JSON.stringify(sql)}`);
+    const raw = bundledSqliteJson(dbPath, sql) ?? exec(`sqlite3 -json ${JSON.stringify(dbPath)} ${JSON.stringify(sql)}`);
     if (!raw) return [];
     const rows = JSON.parse(raw) as Array<{ id?: string; title?: string; activity_updated?: number }>;
     return rows
