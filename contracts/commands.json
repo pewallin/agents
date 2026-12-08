@@ -1477,7 +1477,8 @@
         "agent": "asks"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "File/Open Project/Archived"
       },
       "platforms": [
         "mac"
@@ -1494,7 +1495,8 @@
         "agent": "asks"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "File/Open Project/Archived"
       },
       "platforms": [
         "mac"
