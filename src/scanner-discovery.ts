@@ -16,6 +16,8 @@ export interface ProcEntry {
   cpuPercent: number;
   memoryMB: number;
   args: string;
+  /** Windows: the command line's words, a quoted one with its spaces (args joins them). */
+  argv?: string[];
   /** When the process started, in epoch seconds (from ps's elapsed time, to the second). */
   startedAt?: number;
 }

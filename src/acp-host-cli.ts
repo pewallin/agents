@@ -20,6 +20,7 @@ import { delimiter, join } from "node:path";
 import { acpHostMetadataPath, readAcpHostMetadata, startAcpHost } from "./acp-host.js";
 import { runHandoffSession } from "./acp-handoff.js";
 import { getResourceRoot, getSelfArgv, getStateDir, isCompiledBinary } from "./paths.js";
+import { findWindowsExecutable } from "./windows-spawn.js";
 import { reportState } from "./state.js";
 import { paneSessionUsage, type StateUsage } from "./scanner-state-runtime.js";
 import { kiroContinuedSession, kiroSessionLock, kiroSessionLocks, kiroSetting } from "./kiro-sessions.js";
@@ -224,10 +225,12 @@ export function kiroAcpArgs(tuiCommand: string | undefined, chatEngine: () => st
 
 function executableOf(tuiCommand: string | undefined, name: string): string {
   const first = commandWords(tuiCommand)[0];
-  return first && first.split("/").pop() === name ? first : name;
+  // On Windows a path may use backslashes, and the executable has its extension.
+  return first && first.split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat)$/i, "") === name ? first : name;
 }
 
 function findOnPath(name: string): string | undefined {
+  if (process.platform === "win32") return findWindowsExecutable(name);
   for (const directory of (process.env.PATH ?? "").split(delimiter)) {
     const candidate = join(directory, name);
     if (directory && existsSync(candidate)) return candidate;
@@ -277,7 +280,7 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     // The adapter drives the user's own Claude Code, so it has the same login and settings.
     command({ tuiCommand }) {
       const claude = executableOf(tuiCommand, "claude");
-      const resolved = claude.includes("/") ? claude : findOnPath(claude);
+      const resolved = process.platform === "win32" ? findWindowsExecutable(claude) : claude.includes("/") ? claude : findOnPath(claude);
       if (!resolved) throw new Error("claude-acp needs Claude Code installed (`claude` on PATH)");
       // Claude Code offers its todo tools (TaskCreate, TaskUpdate) to current models only with
       // CLAUDE_CODE_ENABLE_TODO_TOOLS; the adapter sends them as the plan the view shows above
@@ -338,6 +341,13 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     command: ({ tuiCommand }) => ({ command: executableOf(tuiCommand, "copilot"), args: copilotAcpArgs(tuiCommand), env: { ...process.env } }),
     ...sessionOptions(["--resume"], ["--continue"], (id) => ["--resume", id]),
     login: (tuiCommand) => [executableOf(tuiCommand, "copilot"), "login"],
+    // Copilot names a session as it opens and writes its events with the first prompt:
+    // ~/.copilot/session-state/<session>/events.jsonl. `--resume` of one never written fails.
+    sessionWritten: (sessionId) => {
+      const root = join(homedir(), ".copilot", "session-state");
+      if (!existsSync(root)) return true;
+      return existsSync(join(root, sessionId, "events.jsonl"));
+    },
   },
   kiro: {
     id: "kiro",
