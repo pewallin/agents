@@ -15,6 +15,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { getBuildInfo, getSelfArgv, getSharedCLIPath, getStateDir } from "./paths.js";
+import { windowsSpawnOfArgv } from "./windows-spawn.js";
 import { WebSocketServer, type WebSocket } from "ws";
 import { HostedSession, type HostedView } from "./acp-hosted-session.js";
 import { AcpLaunchSettingsApplier, type AcpLaunchSettings } from "./acp-launch-settings.js";
@@ -923,7 +924,13 @@ ${ENVELOPE_CLOSE}`);
   };
 
   const startAgent = (): ChildProcess => {
-    const child = spawn(options.agentCommand.command, options.agentCommand.args, {
+    // On Windows an adapter that is an npm shim (.cmd) starts through cmd.exe (windows-spawn.ts).
+    const plan = process.platform === "win32"
+      ? windowsSpawnOfArgv(options.agentCommand.command, options.agentCommand.args, options.agentCommand.env)
+      : { file: options.agentCommand.command, args: options.agentCommand.args, verbatim: false };
+    const child = spawn(plan.file, plan.args, {
+      windowsVerbatimArguments: plan.verbatim,
+      windowsHide: true,
       env: options.agentCommand.env,
       cwd: options.cwd,
       stdio: ["pipe", "pipe", "pipe"],

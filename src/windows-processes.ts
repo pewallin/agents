@@ -123,6 +123,7 @@ export function windowsProcesses(): ProcEntry[] {
         cpuPercent: 0,
         memoryMB,
         args: windowsArgs(args),
+        argv: windowsArgWords(args),
         ...(startedAt !== undefined ? { startedAt } : {}),
       });
       view.setUint32(0, ENTRY_SIZE, true);
@@ -139,10 +140,14 @@ export function windowsProcesses(): ProcEntry[] {
  * `C:/…/node C:/…/codex/bin/codex.js` and the wrapper rules find the agent.
  */
 export function windowsArgs(commandLine: string): string {
+  return windowsArgWords(commandLine).join(" ");
+}
+
+/** A Windows command line's words, as windowsArgs reads them: a quoted word with its spaces whole. */
+export function windowsArgWords(commandLine: string): string[] {
   return commandLine
     .replace(/"([^"]*)"/g, (_, inner: string) => inner.replace(/\s/g, "\u00a0"))
     .split(/\s+/)
     .filter(Boolean)
-    .map((token) => token.replace(/\u00a0/g, " ").replace(/\\/g, "/").replace(/\.(exe|cmd)$/i, ""))
-    .join(" ");
+    .map((token) => token.replace(/\u00a0/g, " ").replace(/\\/g, "/").replace(/\.(exe|cmd)$/i, ""));
 }
