@@ -22,6 +22,11 @@
             "additionalProperties": { "type": "string" },
             "description": "Its menu words in a variant, by a name for the variant (down: Split Down, tab: Close Tab). {name} stands for words the menu fills in: Copy Pane ID ({pane})."
           },
+          "shortcuts": {
+            "type": "object",
+            "additionalProperties": { "type": "string", "pattern": "^((cmd|shift|opt|ctrl)\\+)+([a-z0-9]|[\\[\\]=,]|left|right|up|down)$" },
+            "description": "Its keyboard shortcut, by variant (default: the title's), as cmd+shift+d."
+          },
           "summary": { "type": "string", "description": "What it does, in one line `agents app help` shows." },
           "subject": { "enum": ["app", "session", "workspace", "pane", "agent", "web", "file", "project", "thread", "setting"] },
           "args": {
@@ -54,7 +59,8 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "palette": { "type": "boolean" }
+              "palette": { "type": "boolean" },
+            "menuBar": { "type": "string", "description": "The menu bar menu it is in, as Workspace/View." }
             }
           },
           "platforms": { "type": "array", "items": { "enum": ["mac", "windows"] } },

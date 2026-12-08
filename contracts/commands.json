@@ -6,7 +6,12 @@
       "id": "pane.new-tab",
       "title": "New Pane Tab",
       "titles": {
-        "with": "New Tab With"
+        "with": "New Tab With",
+        "workspace": "New Workspace"
+      },
+      "shortcuts": {
+        "default": "cmd+t",
+        "workspace": "cmd+t"
       },
       "summary": "Opens a new terminal as a tab in the pane's place.",
       "subject": "pane",
@@ -41,7 +46,8 @@
         "agent": "free"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -55,7 +61,15 @@
         "right": "Split Right",
         "down": "Split Down",
         "right-with": "Split Right With",
-        "down-with": "Split Down With"
+        "down-with": "Split Down With",
+        "menubar-right": "Split Vertically Into Current Workspace",
+        "menubar-down": "Split Horizontally Into Current Workspace"
+      },
+      "shortcuts": {
+        "right": "cmd+d",
+        "down": "cmd+shift+d",
+        "menubar-right": "cmd+d",
+        "menubar-down": "cmd+shift+d"
       },
       "summary": "Splits the pane: a new terminal to its right (horizontal) or below it (vertical).",
       "subject": "pane",
@@ -90,7 +104,8 @@
         "agent": "free"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -100,6 +115,9 @@
     {
       "id": "pane.next-tab",
       "title": "Next Pane Tab",
+      "shortcuts": {
+        "default": "cmd+shift+]"
+      },
       "summary": "Shows the next tab of the focused pane's place.",
       "subject": "pane",
       "args": [],
@@ -107,7 +125,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -117,6 +136,9 @@
     {
       "id": "pane.previous-tab",
       "title": "Previous Pane Tab",
+      "shortcuts": {
+        "default": "cmd+shift+["
+      },
       "summary": "Shows the previous tab of the focused pane's place.",
       "subject": "pane",
       "args": [],
@@ -124,7 +146,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -275,7 +298,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -287,7 +311,17 @@
       "title": "Focus Pane",
       "titles": {
         "link": "Show Pane {pane}",
-        "show": "Show Pane"
+        "show": "Show Pane",
+        "left": "Focus Pane Left",
+        "down": "Focus Pane Down",
+        "up": "Focus Pane Up",
+        "right": "Focus Pane Right"
+      },
+      "shortcuts": {
+        "left": "cmd+left",
+        "down": "cmd+down",
+        "up": "cmd+up",
+        "right": "cmd+right"
       },
       "summary": "Shows and focuses a pane, wherever it is.",
       "subject": "pane",
@@ -303,7 +337,8 @@
         "agent": "asks"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -316,6 +351,11 @@
       "titles": {
         "zoom": "Zoom Pane",
         "all": "Show All Panes"
+      },
+      "shortcuts": {
+        "default": "cmd+z",
+        "zoom": "cmd+z",
+        "all": "cmd+z"
       },
       "summary": "Zooms the pane to fill its workspace, or ends the zoom; output says pane=<ref> zoomed=true or false. Disabled for a pane alone in its workspace: it fills it already.",
       "subject": "pane",
@@ -339,7 +379,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -351,7 +392,13 @@
       "title": "Toggle View",
       "titles": {
         "acp": "Show ACP View",
-        "terminal": "Show Terminal"
+        "terminal": "Show Terminal",
+        "none": "Toggle View Mode"
+      },
+      "shortcuts": {
+        "acp": "cmd+opt+e",
+        "terminal": "cmd+opt+e",
+        "none": "cmd+opt+e"
       },
       "summary": "Switches an agent pane between its terminal and its rich view (the agent's ACP view).",
       "subject": "pane",
@@ -366,7 +413,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -376,6 +424,9 @@
     {
       "id": "pane.balance",
       "title": "Balance Panes",
+      "shortcuts": {
+        "default": "cmd+opt+="
+      },
       "summary": "Gives every pane of the shown workspace an even share of the room.",
       "subject": "pane",
       "args": [],
@@ -383,7 +434,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -406,7 +458,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -429,7 +482,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -440,7 +494,11 @@
       "id": "pane.close",
       "title": "Close Pane",
       "titles": {
-        "tab": "Close Tab"
+        "tab": "Close Tab",
+        "active": "Close Active Pane"
+      },
+      "shortcuts": {
+        "active": "cmd+w"
       },
       "summary": "Closes a pane as its close button does; an agent pane or the last pane of a session asks the user first.",
       "subject": "pane",
@@ -456,7 +514,8 @@
         "agent": "own"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
@@ -533,6 +592,9 @@
     {
       "id": "workspace.new",
       "title": "New Workspace",
+      "shortcuts": {
+        "default": "cmd+shift+t"
+      },
       "summary": "Opens a new workspace (a tmux window) with a terminal in the pane's session; it is shown and focused.",
       "subject": "workspace",
       "args": [
@@ -551,7 +613,8 @@
         "agent": "free"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "File"
       },
       "platforms": [
         "mac"
@@ -631,7 +694,8 @@
         "agent": "free"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Help"
       },
       "platforms": [
         "mac"
@@ -869,6 +933,13 @@
     {
       "id": "pane.show-in-files",
       "title": "Show in Files",
+      "titles": {
+        "menubar": "Show Active Pane in Files"
+      },
+      "shortcuts": {
+        "default": "cmd+shift+e",
+        "menubar": "cmd+shift+e"
+      },
       "summary": "Shows the pane's folder in the right panel's Files.",
       "subject": "pane",
       "args": [],
@@ -876,7 +947,8 @@
         "agent": "asks"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace/View"
       },
       "platforms": [
         "mac"
@@ -1249,7 +1321,8 @@
       "title": "Open",
       "titles": {
         "here": "Open Here",
-        "tab": "Open as Tab"
+        "tab": "Open as Tab",
+        "menu": "Open Project"
       },
       "summary": "Opens the project's coordinator, in its workspace or beside the pane.",
       "subject": "project",
@@ -1258,7 +1331,8 @@
         "agent": "asks"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "File"
       },
       "platforms": [
         "mac"
@@ -1368,7 +1442,8 @@
         "agent": "asks"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "File"
       },
       "platforms": [
         "mac"
@@ -1611,6 +1686,9 @@
       "titles": {
         "unknown": "Open in Default Browser"
       },
+      "shortcuts": {
+        "unknown": "cmd+shift+o"
+      },
       "summary": "Opens the page in the default browser.",
       "subject": "web",
       "args": [],
@@ -1618,7 +1696,8 @@
         "agent": "you"
       },
       "places": {
-        "palette": true
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
       },
       "platforms": [
         "mac"
@@ -1761,6 +1840,584 @@
       },
       "places": {
         "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.about",
+      "title": "About Agents Next",
+      "summary": "Shows the app's version, the tmux it runs and the licenses.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Agents Next"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.check-updates",
+      "title": "Check for Updates…",
+      "summary": "Looks for a newer release and offers to install it.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Agents Next"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.whats-new",
+      "title": "What's New…",
+      "summary": "Shows what changed in the releases since this one.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Agents Next"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.quit",
+      "title": "Quit Agents Next",
+      "shortcuts": {
+        "default": "cmd+q"
+      },
+      "summary": "Quits the app; tmux and what its panes run go on.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Agents Next"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.quit-stop-tmux",
+      "title": "Quit and Stop tmux…",
+      "shortcuts": {
+        "default": "cmd+opt+q"
+      },
+      "summary": "Quits the app and stops the tmux server, after asking.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Agents Next"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.new-window",
+      "title": "New Window",
+      "shortcuts": {
+        "default": "cmd+n"
+      },
+      "summary": "Opens another window of the app.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "File"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.new",
+      "title": "New Project…",
+      "shortcuts": {
+        "default": "cmd+shift+n"
+      },
+      "summary": "Starts a new project with its coordinator.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "File"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.open-file",
+      "title": "Open File…",
+      "shortcuts": {
+        "default": "cmd+p"
+      },
+      "summary": "Opens a file of the session's folders, chosen by name.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "File"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.palette",
+      "title": "Command Palette…",
+      "shortcuts": {
+        "default": "cmd+shift+p"
+      },
+      "summary": "Opens the command palette.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.go-to",
+      "title": "Go to…",
+      "shortcuts": {
+        "default": "cmd+k"
+      },
+      "summary": "Opens Go to: workspaces, panes, agents and files by name.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.toggle-workspace-column",
+      "title": "Toggle Workspace Column",
+      "shortcuts": {
+        "default": "cmd+0"
+      },
+      "summary": "Shows or hides the column of workspaces.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/View"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.toggle-right-panel",
+      "title": "Toggle Right Panel",
+      "shortcuts": {
+        "default": "cmd+opt+0"
+      },
+      "summary": "Shows or hides the right panel.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/View"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.agent-monitor",
+      "title": "Agent Monitor",
+      "shortcuts": {
+        "default": "cmd+opt+p"
+      },
+      "summary": "Shows what each agent and pane costs in CPU and memory.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Debug"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.back",
+      "title": "Back",
+      "shortcuts": {
+        "default": "cmd+["
+      },
+      "summary": "Goes back a page in the web pane.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.forward",
+      "title": "Forward",
+      "shortcuts": {
+        "default": "cmd+]"
+      },
+      "summary": "Goes forward a page in the web pane.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.reload",
+      "title": "Reload",
+      "shortcuts": {
+        "default": "cmd+r"
+      },
+      "summary": "Loads the web pane's page again.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.find",
+      "title": "Find on Page…",
+      "shortcuts": {
+        "default": "cmd+f"
+      },
+      "summary": "Opens the find bar of the web pane.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.find-next",
+      "title": "Find Next",
+      "shortcuts": {
+        "default": "cmd+g"
+      },
+      "summary": "Shows the next match of the find bar.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.find-previous",
+      "title": "Find Previous",
+      "shortcuts": {
+        "default": "cmd+shift+g"
+      },
+      "summary": "Shows the previous match of the find bar.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.copy-url",
+      "title": "Copy Current URL",
+      "shortcuts": {
+        "default": "cmd+shift+c"
+      },
+      "summary": "Copies the web pane's address to the clipboard.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.inspector",
+      "title": "Enable Safari Web Inspector",
+      "titles": {
+        "on": "Safari Web Inspector Enabled"
+      },
+      "shortcuts": {
+        "default": "cmd+opt+j",
+        "on": "cmd+opt+j"
+      },
+      "summary": "Lets Safari's Web Inspector look at the web pane's page.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "agent.composer",
+      "title": "Prompt Composer",
+      "titles": {
+        "dictate": "Dictate"
+      },
+      "shortcuts": {
+        "default": "cmd+shift+m",
+        "dictate": "cmd+shift+m"
+      },
+      "summary": "Opens the prompt composer of a terminal, or dictates into an agent's field.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.back",
+      "title": "Back",
+      "shortcuts": {
+        "default": "cmd+["
+      },
+      "summary": "Goes back to the pane you were in before.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.forward",
+      "title": "Forward",
+      "shortcuts": {
+        "default": "cmd+]"
+      },
+      "summary": "Goes forward again after Back.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "tmux.edit-config",
+      "title": "Edit {path}",
+      "shortcuts": {
+        "default": "cmd+opt+,"
+      },
+      "summary": "Opens ~/.tmux.conf in the editor.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/tmux"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "tmux.reload-config",
+      "title": "Reload {path}",
+      "summary": "Makes tmux read ~/.tmux.conf again.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/tmux"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "host.show",
+      "title": "Show Host {n}: {name}",
+      "summary": "Shows the workspace of a host (⌃⌘1 to ⌃⌘9).",
+      "subject": "session",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.show",
+      "title": "Show Workspace {n}: {name}",
+      "summary": "Shows a workspace by its place in the title bar (⌘1 to ⌘9).",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
       },
       "platforms": [
         "mac"
