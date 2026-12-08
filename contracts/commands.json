@@ -5,6 +5,9 @@
     {
       "id": "pane.new-tab",
       "title": "New Pane Tab",
+      "titles": {
+        "with": "New Tab With"
+      },
       "summary": "Opens a new terminal as a tab in the pane's place.",
       "subject": "pane",
       "args": [
@@ -48,6 +51,12 @@
     {
       "id": "pane.split",
       "title": "Split Pane",
+      "titles": {
+        "right": "Split Right",
+        "down": "Split Down",
+        "right-with": "Split Right With",
+        "down-with": "Split Down With"
+      },
       "summary": "Splits the pane: a new terminal to its right (horizontal) or below it (vertical).",
       "subject": "pane",
       "args": [
@@ -125,6 +134,10 @@
     {
       "id": "file.open",
       "title": "Open File Preview",
+      "titles": {
+        "open": "Open",
+        "tab": "Open as Tab"
+      },
       "summary": "Opens a Markdown or HTML file as a rendered preview.",
       "subject": "file",
       "args": [
@@ -174,6 +187,10 @@
     {
       "id": "web.open",
       "title": "Open Web Page",
+      "titles": {
+        "open": "Open",
+        "tab": "Open as Tab"
+      },
       "summary": "Opens a web page (a URL, localhost:3000, about:blank) in a browser pane.",
       "subject": "web",
       "args": [
@@ -265,6 +282,10 @@
     {
       "id": "pane.focus",
       "title": "Focus Pane",
+      "titles": {
+        "link": "Show Pane {pane}",
+        "show": "Show Pane"
+      },
       "summary": "Shows and focuses a pane, wherever it is.",
       "subject": "pane",
       "args": [
@@ -289,6 +310,10 @@
     {
       "id": "pane.zoom",
       "title": "Toggle Pane Zoom",
+      "titles": {
+        "zoom": "Zoom Pane",
+        "all": "Show All Panes"
+      },
       "summary": "Zooms the pane to fill its workspace, or ends the zoom; output says pane=<ref> zoomed=true or false. Disabled for a pane alone in its workspace: it fills it already.",
       "subject": "pane",
       "args": [
@@ -321,6 +346,10 @@
     {
       "id": "pane.toggle-view",
       "title": "Toggle View",
+      "titles": {
+        "acp": "Show ACP View",
+        "terminal": "Show Terminal"
+      },
       "summary": "Switches an agent pane between its terminal and its rich view (the agent's ACP view).",
       "subject": "pane",
       "args": [
@@ -407,6 +436,9 @@
     {
       "id": "pane.close",
       "title": "Close Pane",
+      "titles": {
+        "tab": "Close Tab"
+      },
       "summary": "Closes a pane as its close button does; an agent pane or the last pane of a session asks the user first.",
       "subject": "pane",
       "args": [
@@ -526,6 +558,9 @@
     {
       "id": "workspace.rename",
       "title": "Rename Workspace",
+      "titles": {
+        "menu": "Rename Workspace…"
+      },
       "summary": "Gives the pane's workspace the name the app shows for it; an empty name goes back to its folder's.",
       "subject": "workspace",
       "args": [
@@ -555,6 +590,9 @@
     {
       "id": "workspace.set-folder",
       "title": "Set Workspace Folder",
+      "titles": {
+        "menu": "Workspace Folder"
+      },
       "summary": "Chooses the folder of the pane's workspace: the title bar names it, new panes and tabs start in it, Files and Changes show it. No folder follows the panes again.",
       "subject": "workspace",
       "args": [
@@ -698,6 +736,993 @@
         "mac"
       ],
       "handler": "app"
+    },
+    {
+      "id": "agent.stop-turn",
+      "title": "Stop Turn",
+      "summary": "Stops the agent's turn; the agent stays.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "agent.restart",
+      "title": "Restart Agent",
+      "summary": "Ends the agent and starts it again in its conversation.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "agent.new-conversation",
+      "title": "New Conversation",
+      "summary": "Starts the pane's agent again in a new conversation.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "agent.conversations",
+      "title": "Conversations",
+      "summary": "Lists the agent's earlier conversations in its folder, to go on in one.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "pane.replace",
+      "title": "Replace This Pane With",
+      "summary": "Runs a start-list item in the pane's place; Restore Original brings the pane back.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "pane.restore-original",
+      "title": "Restore Original",
+      "summary": "Brings back the pane that a start-list item replaced.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "pane.show-in-files",
+      "title": "Show in Files",
+      "summary": "Shows the pane's folder in the right panel's Files.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "pane.color",
+      "title": "Color",
+      "summary": "Sets the pane's colour.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "pane.copy-id",
+      "title": "Copy Pane ID",
+      "titles": {
+        "menu": "Copy Pane ID ({pane})"
+      },
+      "summary": "Copies the pane's id (%12) to the clipboard.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "pane.info",
+      "title": "Pane Info…",
+      "summary": "Shows what the pane runs, its folder and its tmux ids.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.show-address-bar",
+      "title": "Show Address Bar",
+      "titles": {
+        "hide": "Hide Address Bar"
+      },
+      "summary": "Shows or hides a web page's address bar.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.add-bookmark",
+      "title": "Add Bookmark",
+      "summary": "Saves the web page among the start list's bookmarks.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.open-with",
+      "title": "Open in {app}",
+      "titles": {
+        "unknown": "Open in Default App",
+        "list": "Open With"
+      },
+      "summary": "Opens the file in another app: the one Finder opens it with, or one of the others that can.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.color",
+      "title": "Color",
+      "summary": "Sets the workspace's colour.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.close",
+      "title": "Close Workspace",
+      "summary": "Closes the workspace and ends what its panes run.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.show-coordinator",
+      "title": "Show Coordinator",
+      "titles": {
+        "named": "Show Coordinator {name}"
+      },
+      "summary": "Shows the pane of the coordinator a worker reports to.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.show-in-threads",
+      "title": "Show in Threads",
+      "titles": {
+        "pane": "Show Thread"
+      },
+      "summary": "Shows the thread in its project's Threads.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.open",
+      "title": "Open",
+      "titles": {
+        "tab": "Open as Tab"
+      },
+      "summary": "Opens the thread's page beside the pane, or as a tab.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.resolve",
+      "title": "Resolve",
+      "titles": {
+        "several": "Resolve {count} Threads"
+      },
+      "summary": "Marks the thread resolved.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.reopen",
+      "title": "Reopen",
+      "summary": "Opens a resolved thread again.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.subagents",
+      "title": "Agents",
+      "summary": "Lists the agents that worked in the thread, to open one beside.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.open-report",
+      "title": "Open Report",
+      "summary": "Opens the thread's report.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.open-brief",
+      "title": "Open Brief",
+      "summary": "Opens the thread's brief.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.copy-link",
+      "title": "Copy Link",
+      "summary": "Copies the thread's address to the clipboard.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.copy-name",
+      "title": "Copy Name",
+      "summary": "Copies the thread's title to the clipboard.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "thread.delete",
+      "title": "Delete Thread…",
+      "summary": "Deletes a resolved thread's record, brief and report, after asking.",
+      "subject": "thread",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.open",
+      "title": "Open",
+      "titles": {
+        "here": "Open Here",
+        "tab": "Open as Tab"
+      },
+      "summary": "Opens the project's coordinator, in its workspace or beside the pane.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.show-threads",
+      "title": "Show Threads",
+      "titles": {
+        "open": "Open",
+        "tab": "Open as Tab"
+      },
+      "summary": "Shows the project's Threads.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.show-notes",
+      "title": "Show Notes",
+      "titles": {
+        "open": "Open",
+        "tab": "Open as Tab"
+      },
+      "summary": "Shows the project's notes.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.rename",
+      "title": "Rename Project…",
+      "summary": "Renames the project.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.icon-color",
+      "title": "Icon and Color…",
+      "summary": "Chooses the project's icon and colour.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.show-in-finder",
+      "title": "Show in Finder",
+      "summary": "Shows the project's folder in Finder.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.close",
+      "title": "Close Project",
+      "summary": "Closes the project's workspace; its threads stay.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.archive",
+      "title": "Archive Project…",
+      "summary": "Moves the project to Archived, after asking.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.unarchive",
+      "title": "Unarchive",
+      "summary": "Brings an archived project back.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.delete",
+      "title": "Delete Project…",
+      "summary": "Deletes an archived project for good, after asking.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "review.show",
+      "title": "Show Changes",
+      "titles": {
+        "file": "Show Diff"
+      },
+      "summary": "Shows the changes of the workspace's repository, or one file's diff.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "changes.discard",
+      "title": "Discard Changes…",
+      "summary": "Discards a file's uncommitted changes, after asking.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.open-in-editor",
+      "title": "Open in Editor",
+      "summary": "Opens the file in the editor beside the pane.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.quick-look",
+      "title": "Quick Look",
+      "summary": "Shows the file in Quick Look over the window.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.show-in-files",
+      "title": "Show in Files",
+      "summary": "Shows the file or folder in the right panel's Files.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.show-in-finder",
+      "title": "Show in Finder",
+      "summary": "Shows the file or folder in Finder.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.new-terminal",
+      "title": "New Terminal Here",
+      "summary": "Opens a terminal in the folder beside the pane.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.copy-path",
+      "title": "Copy Path",
+      "titles": {
+        "relative": "Copy Relative Path"
+      },
+      "summary": "Copies the file's path, or its path in the repository, to the clipboard.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.watch-folder",
+      "title": "Watch Folder",
+      "titles": {
+        "stop": "Stop Watching"
+      },
+      "summary": "Keeps a folder in Files with its changes, or stops.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.remove-from-elsewhere",
+      "title": "Remove from Elsewhere",
+      "summary": "Takes a folder out of Files' Elsewhere.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.open-external",
+      "title": "Open in {browser}",
+      "titles": {
+        "unknown": "Open in Default Browser"
+      },
+      "summary": "Opens the page in the default browser.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.copy-link",
+      "title": "Copy Link",
+      "summary": "Copies a link's address to the clipboard.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.copy-selection",
+      "title": "Copy",
+      "summary": "Copies the page's selected text to the clipboard.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "web.download-link",
+      "title": "Download Linked File",
+      "summary": "Downloads the file a link points to.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "project.copy-link",
+      "title": "Copy Link",
+      "summary": "Copies the address of a project's page to the clipboard.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.copy-branch",
+      "title": "Copy Branch Name",
+      "summary": "Copies the name of the workspace's git branch to the clipboard.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "agent.deliver-now",
+      "title": "Deliver Now",
+      "titles": {
+        "oldest": "Deliver the Oldest Now"
+      },
+      "summary": "Delivers a message held for a busy agent now.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "agent.cancel-message",
+      "title": "Cancel Message",
+      "titles": {
+        "oldest": "Cancel the Oldest Message"
+      },
+      "summary": "Cancels a message held for a busy agent.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "agent.copy-question",
+      "title": "Copy Question",
+      "summary": "Copies the question an agent waits on to the clipboard.",
+      "subject": "agent",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
     },
     {
       "id": "setting.appearance.mode",

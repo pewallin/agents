@@ -17,6 +17,11 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z]+(\\.[a-zA-Z0-9-]+)+$", "description": "<noun>.<verb>; a setting is setting.<key>." },
           "title": { "type": "string", "description": "The words of its menu item (ContextMenu.md)." },
+          "titles": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "description": "Its menu words in a variant, by a name for the variant (down: Split Down, tab: Close Tab). {name} stands for words the menu fills in: Copy Pane ID ({pane})."
+          },
           "summary": { "type": "string", "description": "What it does, in one line `agents app help` shows." },
           "subject": { "enum": ["app", "session", "workspace", "pane", "agent", "web", "file", "project", "thread", "setting"] },
           "args": {
@@ -53,7 +58,10 @@
             }
           },
           "platforms": { "type": "array", "items": { "enum": ["mac", "windows"] } },
-          "handler": { "const": "app" }
+          "handler": {
+            "enum": ["app", "menu"],
+            "description": "app: the app runs it for the user and for agents (agents app <noun> <verb>). menu: only its menu item runs it so far; build spec step 3 gives each one a control."
+          }
         }
       }
     }
