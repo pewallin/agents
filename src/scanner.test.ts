@@ -155,6 +155,32 @@ describe("findAgentLeafInTree", () => {
     expect(findPrimaryAgentForReporterInTree(shell.pid, nestedReporter.pid, tree)).toBeNull();
   });
 
+  it("accepts a report from `agents hook`, whose arguments name the agent, through the hook's shell", () => {
+    // Codex on Windows runs each hook through `pwsh -Command`; on macOS through `sh -c`.
+    for (const [shellName, hookShellArgs] of [
+      ["pwsh", "C:/Program Files/PowerShell/7/pwsh -NoProfile -Command C:/Users/u/.agents/agents-cli/app/agents.exe hook codex stop"],
+      ["sh", "/bin/sh -c /Users/u/.local/bin/agents hook codex stop"],
+    ]) {
+      const shell = { pid: 500, ppid: 1, comm: shellName, tty: "?", cpuPercent: 0, memoryMB: 1, args: shellName };
+      const primary = { pid: 501, ppid: shell.pid, comm: "codex", tty: "?", cpuPercent: 1, memoryMB: 100, args: "C:/Users/u/AppData/Local/Programs/OpenAI/Codex/bin/codex" };
+      const mcp = { pid: 502, ppid: primary.pid, comm: "agents", tty: "?", cpuPercent: 0, memoryMB: 10, args: "C:/Users/u/.agents/agents-cli/app/agents mcp" };
+      const hookShell = { pid: 503, ppid: primary.pid, comm: shellName, tty: "?", cpuPercent: 0, memoryMB: 1, args: hookShellArgs };
+      const reporter = { pid: 504, ppid: hookShell.pid, comm: "agents", tty: "?", cpuPercent: 0, memoryMB: 10, args: "C:/Users/u/.agents/agents-cli/app/agents hook codex stop" };
+      const entries = [shell, primary, mcp, hookShell, reporter];
+      const tree: ProcessTree = {
+        byPid: new Map(entries.map((entry) => [entry.pid, entry])),
+        children: new Map([
+          [shell.pid, [primary.pid]],
+          [primary.pid, [mcp.pid, hookShell.pid]],
+          [hookShell.pid, [reporter.pid]],
+        ]),
+        byTty: new Map(),
+      };
+
+      expect(findPrimaryAgentForReporterInTree(shell.pid, reporter.pid, tree)?.process?.pid).toBe(primary.pid);
+    }
+  });
+
   it("accepts a report from an agent's own child process (kiro-cli starts kiro-cli-chat)", () => {
     // Kiro's shell integration puts the pane's shell on its own pty; the chain is found by pid.
     const wrapper = { pid: 400, ppid: 1, comm: "zsh (kiro-cli-te", tty: "ttys010", cpuPercent: 0, memoryMB: 1, args: "zsh (kiro-cli-term)" };

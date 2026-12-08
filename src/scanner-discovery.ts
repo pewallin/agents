@@ -242,7 +242,9 @@ const SHELL_PROCS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "tcsh",
 // one it was asked to start.
 function reporterOwnedAgentName(entry: ProcEntry): string | null {
   if (/\bagents(?:\.js)?\s+resurrect\s+agent\b/.test(entry.args)) return null;
-  if (/\b(?:agents|cli\.js)\s+report\b/.test(entry.args)) return null;
+  // The reporter itself, `agents report …` or `agents hook <agent> …` as the agents' hooks run
+  // it: its arguments name the agent it reports for.
+  if (/\b(?:agents|cli\.js)\s+(?:report|hook)\b/.test(entry.args)) return null;
   if (SHELL_PROCS.has(normalizeProcessToken(entry.comm))) return null;
   return detectAgentProcess(entry.comm, entry.args);
 }
