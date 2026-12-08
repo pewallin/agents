@@ -138,7 +138,7 @@ export const INTEGRATION_SPECS: AgentIntegrationSpec[] = [
       approval: true,
     },
     notes: [
-      "Approval is available when Dustbot's dustbot-sandbox extension is installed alongside the base Pi reporting extension.",
+      "Approval is available when the dustbot-sandbox extension is installed alongside the base Pi reporting extension.",
     ],
   },
   {
