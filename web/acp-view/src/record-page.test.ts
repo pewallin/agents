@@ -585,6 +585,26 @@ describe("a message nothing has begun on", () => {
     expect(pageItems(next, [{ ...run, endedAt: undefined }], later(3_600_000)).filter((item) => item.kind === "work" && item.working)).toHaveLength(1);
   });
 
+  it("puts what is written after a taken message at the end, with no Working row from back then", () => {
+    // Peter, 2026-12-08: the coordinator's message came mid-turn, a later turn posted, and his
+    // own message an hour after went above that post under a Working row counting from the first.
+    const entries = [
+      e("message", { text: "Fixa loggen" }, "2026-12-08T13:30:00.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-08T13:30:01.000Z"),
+      e("message", { from: "coordinator", text: "Bekräftat" }, "2026-12-08T13:43:00.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-08T13:44:00.000Z"),
+      e("turn", { run: "r1", phase: "start", woke: true }, "2026-12-08T13:50:00.000Z"),
+      e("post", { text: "CI är grön; säg till när du har mergat" }, "2026-12-08T13:52:00.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-08T13:52:10.000Z"),
+      e("message", { text: "den är mergad" }, "2026-12-08T15:08:00.000Z"),
+      e("turn", { run: "r2", phase: "start" }, "2026-12-08T15:08:05.000Z"),
+    ];
+    const runs = [{ id: "r1", agent: "kiro-cli", startedAt: "2026-12-08T13:30:00.000Z", endedAt: "2026-12-08T14:30:00.000Z" }, { id: "r2", agent: "kiro-cli", startedAt: "2026-12-08T15:08:01.000Z" }];
+    const items = pageItems(entries, runs, Date.parse("2026-12-08T15:09:00.000Z"));
+    const kinds = items.map((item) => (item.kind === "you" ? `you:${item.text}` : item.kind === "post" ? "post" : item.kind === "work" ? `work:${item.working ? item.startedAt.slice(11, 16) : "done"}` : item.kind));
+    expect(kinds.slice(kinds.indexOf("relay"))).toEqual(["relay", "post", "work:done", "you:den är mergad", "work:15:08"]);
+  });
+
   it("says a send the record has not had for a while has not reached its thread", () => {
     const sends = [{ id: "c-1", text: "Hej", at: sent }];
     expect(withPendingSends([], sends, later(5_000)).map((item) => item.kind)).toEqual(["you", "work"]);

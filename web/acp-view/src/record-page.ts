@@ -353,7 +353,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
 
   type Work = Extract<PageItem, { kind: "work" }>;
-  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; failed?: boolean; during?: Group; taken?: boolean }
+  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; failed?: boolean; during?: Group; taken?: string }
   const groups: Group[] = [];
   let running: Group | undefined;
   let pending: Group | undefined;
@@ -374,6 +374,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
       // Into the turn under way only when steered there; else it opens (or joins) the next group.
       if (running && entry.steer) running.content.push(item);
       else {
+        // A group a turn took while it ran is over: what is written after it opens its own, at the
+        // end (Peter, 2026-12-08: his message went into a group from an hour before, above a post).
+        if (pending?.taken) pending = undefined;
         pending ??= open(entry.cid ?? entry.id);
         pending.openers.push(item);
         // Written while a turn ran: an agent that takes it into that turn starts none for it.
@@ -423,7 +426,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           // A turn that never said it ended (it hung, its subagent went without a word) is over
           // once a later one starts: one works at a time.
           if (running?.work) running.work.working = false;
-          // A turn a note or wake began is not the one a waiting message's group waits for.
+          // A turn a note or wake began is not the one a waiting message's group waits for. Nor is
+          // a group a turn took long before: the agent moved on.
+          if (pending?.taken && Date.parse(entry.at) - Date.parse(pending.taken) >= NO_AGENT_MS) pending = undefined;
           const group = (!entry.woke && pending) || open(entry.id);
           if (!entry.woke) pending = undefined;
           // The group's row: the one its opener showed already, taken over in place.
@@ -446,7 +451,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           // (an agent reads what is typed while it works) once none starts for a while; until then
           // its row shows as for any message waiting its turn (Peter, 2026-12-08: a coordinator's
           // message taken mid-turn showed as never begun once the agent rested).
-          if (group && pending?.during === group) pending.taken = true;
+          if (group && pending?.during === group) pending.taken = entry.at;
           const into = group ?? pending ?? current();
           // A start that failed belongs to the message that was to start it.
           if (!group && pending) pending.failed = true;
@@ -478,7 +483,10 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // A message no turn has started on yet shows its group's row at once, working from when it was
   // sent, unless another turn runs (it waits its turn) or its start failed.
   // A turn a note or wake began does not make it wait: its row would go and come back.
-  if (pending && !(running && !running.work?.woken) && !pending.failed && !pending.work) {
+  // One a turn took shows its row only while the next turn may still be the one for it.
+  const lastStartAt = entries.findLast((entry) => entry.kind === "turn" && entry.phase === "start")?.at;
+  const takenLongAgo = pending?.taken !== undefined && [now, lastStartAt && Date.parse(lastStartAt)].some((at) => typeof at === "number" && at - Date.parse(pending!.taken!) >= NO_AGENT_MS);
+  if (pending && !(running && !running.work?.woken) && !pending.failed && !pending.work && !takenLongAgo) {
     pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
   // A turn whose subagent has ended is not under way, whether or not its end was written.

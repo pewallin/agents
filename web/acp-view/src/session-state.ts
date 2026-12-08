@@ -14,7 +14,7 @@ import type {
   ToolKind,
   UsageUpdate,
 } from "@agentclientprotocol/sdk";
-import { isPlanTool, planFromToolInput } from "./plan";
+import { isPlanTool, planEntries, planFromToolInput } from "./plan";
 import { modelStateOf, type ModelState } from "./session-options";
 
 export type ToolStatus = "pending" | "in_progress" | "completed" | "failed";
@@ -365,7 +365,7 @@ export function applyUpdate(state: SessionState, update: SessionUpdate, eventAt?
       return { ...state, toolCalls, items, plan };
     }
     case "plan":
-      return { ...state, plan: update.entries };
+      return { ...state, plan: planEntries(update.entries) };
     case "available_commands_update":
       return { ...state, commands: update.availableCommands };
     case "current_mode_update":

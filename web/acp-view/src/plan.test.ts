@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
-import { isPlanTool, planFromToolInput, planShown, shownPlan, planSummary } from "./plan";
+import { isPlanTool, planEntries, planFromToolInput, planShown, shownPlan, planSummary } from "./plan";
 
 const entry = (content: string, status: PlanEntry["status"]): PlanEntry => ({ content, status, priority: "medium" });
 
@@ -73,5 +73,17 @@ describe("shownPlan", () => {
     expect(shownPlan(own, kept)).toBe(own);
     expect(shownPlan([], kept)).toEqual([{ content: "Kept", status: "in_progress", priority: "medium" }]);
     expect(shownPlan([], undefined)).toEqual([]);
+  });
+});
+
+describe("an agent's plan statuses", () => {
+  it("are read as the agent means them, so a plan is never all done with none done", () => {
+    const entries = [
+      { content: "Läs", status: "done" }, { content: "Fixa", status: "complete" }, { content: "Testa", status: "in-progress" },
+      { content: "PR", status: "todo" }, { content: "Gammalt", status: "cancelled" },
+    ] as unknown as PlanEntry[];
+    const plan = planEntries(entries);
+    expect(plan.map((entry) => entry.status)).toEqual(["completed", "completed", "in_progress", "pending"]);
+    expect(planSummary(plan)).toMatchObject({ done: 2, total: 4, current: { content: "Testa" } });
   });
 });

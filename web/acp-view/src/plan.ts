@@ -41,6 +41,22 @@ export function planFromToolInput(rawInput: unknown): PlanEntry[] | undefined {
   return entries.length > 0 ? entries : undefined;
 }
 
+/** An ACP `plan` update's entries with statuses the view knows: an agent that names them its own
+ *  way ("done", "complete", "in-progress", Peter 2026-12-08: a Kiro plan read "All done 0/5") is
+ *  read as it means, and a cancelled step is left out. */
+export function planEntries(entries: readonly PlanEntry[] | undefined): PlanEntry[] {
+  const out: PlanEntry[] = [];
+  for (const entry of entries ?? []) {
+    if (!entry || typeof entry.content !== "string") continue;
+    const word = String(entry.status ?? "").toLowerCase().replace(/[\s-]+/g, "_");
+    if (word === "cancelled" || word === "canceled" || word === "skipped") continue;
+    const status: PlanEntry["status"] = ["completed", "complete", "done", "finished", "succeeded"].includes(word) ? "completed"
+      : ["in_progress", "inprogress", "active", "running", "doing", "started"].includes(word) ? "in_progress" : "pending";
+    out.push({ ...entry, status });
+  }
+  return out;
+}
+
 /** The list a page shows: the session's own, else the one its thread keeps (a page opened again, or
  *  an agent without a todo list of its own). */
 export function shownPlan(session: PlanEntry[], thread: Array<{ text: string; status: PlanEntry["status"] }> | undefined): PlanEntry[] {
