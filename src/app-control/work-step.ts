@@ -5,6 +5,9 @@
 
 type Update = Record<string, unknown>;
 
+/** What the line says while the agent waits for the user to allow a step. */
+export const WAITING_FOR_YOU = "Waiting for you to allow a step";
+
 /** The words for steps of a kind, one or several. */
 const WORDS: Record<string, (count: number) => string> = {
   read: (n) => (n > 1 ? `Reading ${n} files` : "Reading a file"),
@@ -73,6 +76,17 @@ export class WorkSteps {
     if (!this.group || this.group.kind !== kind) this.group = { kind, ids: new Set() };
     this.group.ids.add(id || String(this.group.ids.size));
     return WORDS[kind](this.group.ids.size);
+  }
+
+  /** The line while a permission waits on the user's answer (Peter, 2026-12-08: "Running 2
+   *  commands" stood while it waited on him). */
+  waiting(): string {
+    return WAITING_FOR_YOU;
+  }
+
+  /** The line once the user answered: the step it was on, if it was on one. */
+  resumed(): string | undefined {
+    return this.group ? WORDS[this.group.kind](this.group.ids.size) : undefined;
   }
 
   /** A turn's end: its steps are done, the next turn counts from none. */

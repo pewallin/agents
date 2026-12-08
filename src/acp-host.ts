@@ -731,16 +731,19 @@ ${ENVELOPE_CLOSE}`);
     }
     // In plain words by the tool's kind, steps of one kind in a row counted (work-step.ts).
     const step = workSteps.next(update);
-    if (!step || step === nowStep) return;
+    if (!step) return;
+    writeNow(typeof message?.params?.sessionId === "string" ? message.params.sessionId : "", step);
+  };
+  const writeNow = (sessionId: string, step: string) => {
+    if (!homeRun || step === nowStep) return;
     nowStep = step;
     const dir = ownRecord();
     if (!dir) return;
-    const sessionId = typeof message?.params?.sessionId === "string" ? message.params.sessionId : "";
     writeFileSync(join(dir, "now.json"), `${JSON.stringify({ run: runOf(sessionId), step: step.replace(/\s+/g, " ").trim().slice(0, 120), at: new Date().toISOString() })}\n`);
   };
   // A subagent in the agents' home asks for permission where nobody sees its terminal or a view:
   // its thread gets a card with the agent's options, and the user's pick on its page answers it.
-  const permissionCards = new Map<string, { dir: string; askId: string; options: Array<{ optionId: string; name: string }> }>();
+  const permissionCards = new Map<string, { dir: string; askId: string; sessionId: string; options: Array<{ optionId: string; name: string }> }>();
   let answerPermission: ((askId: string, optionId: string | null) => boolean) | undefined;
   let permissionTimer: NodeJS.Timeout | undefined;
   const settlePermissionCards = () => {
@@ -751,6 +754,9 @@ ${ENVELOPE_CLOSE}`);
       answerPermission?.(waiting.askId, picked?.optionId ?? null);
       log(`the user ${picked ? `picked "${picked.name}"` : "answered no option"} on a permission card`);
       permissionCards.delete(card);
+      // The work line goes back to the step it was on, unless another card still waits.
+      const back = workSteps.resumed();
+      if (back && ![...permissionCards.values()].some((other) => other.sessionId === waiting.sessionId)) writeNow(waiting.sessionId, back);
     }
     if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
   };
@@ -761,6 +767,8 @@ ${ENVELOPE_CLOSE}`);
       if (waiting.askId !== askId) continue;
       permissionCards.delete(card);
       if (!readRecord(waiting.dir).some((entry) => entry.kind === "answer" && entry.card === card)) appendEntry(waiting.dir, { kind: "answer", card });
+      const back = workSteps.resumed();
+      if (back && ![...permissionCards.values()].some((other) => other.sessionId === waiting.sessionId)) writeNow(waiting.sessionId, back);
     }
     if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
   };
@@ -792,7 +800,9 @@ ${ENVELOPE_CLOSE}`);
     const title = (params.toolCall as { title?: unknown } | undefined)?.title;
     const card = `perm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     appendEntry(dir, { kind: "card", card, ask: "permission", run: runOf(sessionId), text: typeof title === "string" && title.trim() ? `May it: ${title.trim().slice(0, 300)}?` : "It asks for permission.", options: options.map((option) => option.name) });
-    permissionCards.set(card, { dir, askId, options });
+    permissionCards.set(card, { dir, askId, sessionId, options });
+    // Its work line says it waits on the user, not the step it asks to take.
+    writeNow(sessionId, workSteps.waiting());
     permissionTimer ??= setInterval(() => { try { settlePermissionCards(); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } }, 1000);
   };
   const sessionLog = options.sessionLog ? new SessionLogTap({

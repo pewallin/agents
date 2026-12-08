@@ -35,4 +35,14 @@ describe("work steps", () => {
     expect(steps.next({ sessionUpdate: "agent_thought_chunk" })).toBe("Thinking");
     expect(steps.next(call("b", "edit"))).toBe("Editing 2 files");
   });
+
+  it("says it waits on the user while a permission is asked, and the step it was on after", () => {
+    const steps = new WorkSteps();
+    steps.next(call("a", "execute", { rawInput: { command: "ls" } }));
+    steps.next(call("b", "execute", { rawInput: { command: "git status" } }));
+    expect(steps.waiting()).toBe("Waiting for you to allow a step");
+    expect(steps.resumed()).toBe("Running 2 commands");
+    steps.reset();
+    expect(steps.resumed()).toBeUndefined();
+  });
 });
