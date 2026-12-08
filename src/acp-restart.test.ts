@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { kiroSessionLock, kiroSessionLocks } from "./kiro-sessions.js";
-import { agentWords, codexResumeCommand, isPtyWrapper, planAcpRestart, sessionHeldBy, type PaneProcess } from "./acp-restart.js";
+import { agentWords, codexResumeCommand, isPtyWrapper, planAcpRestart, sessionHeldBy, WORD_SPACE, wrapperOption, type PaneProcess } from "./acp-restart.js";
+import { cmdQuote, pwshQuote } from "./windows-spawn.js";
 
 const AGENTS_BIN = "/Users/me/.agents/agents-cli/app/agents";
 
@@ -38,8 +39,9 @@ describe("acp-restart", () => {
       { pid: 201, ppid: 200, args: "/x/vendor/codex --model gpt-6.1" },
     ], { codex: { state: "idle", externalSessionId: "thread-1" } });
     expect(result).toEqual({
-      ok: true, agent: "codex", stateAgent: "codex", sessionId: "thread-1", agentPid: 200, viaShell: true,
+      ok: true, agent: "codex", stateAgent: "codex", sessionId: "thread-1", agentPid: 200, viaShell: true, shell: "-zsh",
       command: `${AGENTS_BIN} codex-session --command '/x/bin/codex --model gpt-6.1 resume thread-1'`,
+      argv: [AGENTS_BIN, "codex-session", "--command", "/x/bin/codex --model gpt-6.1 resume thread-1"],
     });
   });
 
@@ -72,6 +74,7 @@ describe("acp-restart", () => {
     expect(inTerminal).toEqual({
       ok: true, agent: "claude", stateAgent: "claude", sessionId: "new", agentPid: 100, viaShell: false, wrapper: true,
       command: `${AGENTS_BIN} acp-session --agent claude-acp --tui 'claude --model opus --resume new'`,
+      argv: [AGENTS_BIN, "acp-session", "--agent", "claude-acp", "--tui", "claude --model opus --resume new"],
     });
     const inView = plan([
       { pid: 100, ppid: 1, args: "/x/agents acp-session --agent claude-acp --tui claude --first-tui claude brief --first-prompt-file /tmp/b" },
@@ -177,4 +180,49 @@ describe("acp-restart", () => {
     }
   });
 
+});
+
+describe("acp-restart on Windows", () => {
+  // Windows lists a quoted word with its spaces as one word (WORD_SPACE between).
+  const w = (text: string) => text.replace(/_/g, WORD_SPACE);
+  const pwsh = w("C:/Program_Files/PowerShell/7/pwsh -NoLogo");
+
+  it("finds an agent run from PowerShell under a path with spaces, and types the restart there", () => {
+    const result = plan([
+      { pid: 100, ppid: 1, args: pwsh },
+      { pid: 200, ppid: 100, args: w("C:/Users/Some_One/AppData/Local/copilot --resume s1") },
+    ], { copilot: { state: "idle", externalSessionId: "s1" } });
+    expect(result).toMatchObject({ ok: true, agent: "copilot", viaShell: true, shell: "pwsh", agentPid: 200 });
+    expect(result.ok && result.argv.slice(1)).toEqual(["acp-session", "--agent", "github-copilot-cli", "--tui", "'C:/Users/Some One/AppData/Local/copilot' --resume s1"]);
+  });
+
+  it("starts the wrapper afresh on a session its agent named but never wrote", () => {
+    const result = planAcpRestart({
+      paneId: "%7", panePid: 100, agentsCommand: AGENTS_BIN, hostProcessId: 200,
+      processes: [{ pid: 100, ppid: 1, args: pwsh }, { pid: 200, ppid: 100, args: "C:/x/agents acp-session --agent github-copilot-cli --tui copilot" }],
+      stateOf: () => ({ state: "idle", externalSessionId: "named-only" }),
+      sessionWritten: (_, id) => id !== "named-only",
+    });
+    expect(result).toMatchObject({ ok: true, sessionId: undefined, viaShell: true, shell: "pwsh" });
+    expect(result.ok && result.argv.at(-1)).toBe("copilot");
+    const byHand = planAcpRestart({
+      paneId: "%7", panePid: 100, agentsCommand: AGENTS_BIN,
+      processes: [{ pid: 100, ppid: 1, args: pwsh }, { pid: 200, ppid: 100, args: "C:/x/copilot --model m" }],
+      stateOf: () => ({ state: "idle", externalSessionId: "named-only" }),
+      sessionWritten: (_, id) => id !== "named-only",
+    });
+    expect(byHand).toMatchObject({ ok: true, sessionId: undefined, agentPid: 200 });
+    expect(byHand.ok && byHand.argv.at(-1)).toBe("C:/x/copilot --model m");
+  });
+
+  it("reads the wrapper's --tui as one word", () => {
+    expect(wrapperOption(w("C:/x/agents acp-session --agent kiro --tui kiro-cli_chat_--resume-id_s --pane %1"), "--tui")).toBe("kiro-cli chat --resume-id s");
+  });
+
+  it("quotes words for PowerShell and cmd.exe", () => {
+    expect(pwshQuote("C:/x/agents")).toBe("C:/x/agents");
+    expect(pwshQuote("copilot --resume it's")).toBe("'copilot --resume it''s'");
+    expect(cmdQuote("C:/Program Files/agents")).toBe('"C:/Program Files/agents"');
+    expect(cmdQuote('say "hi"')).toBe('"say \\"hi\\""');
+  });
 });

@@ -14,6 +14,14 @@ import { ACP_AGENTS } from "./acp-host-cli.js";
 import { acpViewAgent } from "./agent-registry.js";
 import { getSelfArgv, getStateDir } from "./paths.js";
 import { respawnPane } from "./tmux-respawn.js";
+import { windowsProcesses } from "./windows-processes.js";
+import { cmdQuote, pwshQuote } from "./windows-spawn.js";
+
+const WINDOWS = process.platform === "win32";
+/** Windows: a space inside one word of a command line, so the words split at whitespace (a
+ *  character for private use: a no-break space is whitespace to a regular expression). */
+export const WORD_SPACE = "\ue000";
+const plain = (word: string) => word.replace(/\ue000/g, " ");
 
 /** A shell integration's pty wrapper (Kiro's "zsh (kiro-cli-term)", Amazon Q's and Fig's alike)
  *  names itself after the shell it wraps: it is no shell to type into. */
@@ -21,7 +29,7 @@ export function isPtyWrapper(args: string): boolean {
   return /^\S+ \([^)]+\)/.test(args.trim());
 }
 
-const SHELLS = new Set(["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "-zsh", "-bash", "-sh", "-fish"]);
+const SHELLS = new Set(["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "-zsh", "-bash", "-sh", "-fish", "pwsh", "powershell", "cmd"]);
 const RUNTIMES = new Set(["node", "bun", "deno"]);
 const BUSY = new Set(["working", "approval", "question", "compacting"]);
 
@@ -47,6 +55,10 @@ export type RestartPlan =
     /** The agent runs in the pane's shell: the restart is typed there, so the shell stays. */
     viaShell: boolean;
     command: string;
+    /** The command as words, for a pane started again without a shell (Windows). */
+    argv: string[];
+    /** The shell the agent runs in (viaShell): what the restart is typed into. */
+    shell?: string;
     /** agentPid is the pane's acp-session, which ends its TUI or view session itself. */
     wrapper?: boolean;
   }
@@ -62,11 +74,11 @@ export function agentWords(args: string): { name: string; words: string[] } | un
   if (words.length === 0) return undefined;
   let start = 0;
   if (RUNTIMES.has(basename(words[0])) && words.length > 1) start = 1;
-  const name = basename(words[start]).toLowerCase();
+  const name = basename(plain(words[start])).toLowerCase();
   if (!acpViewAgent(name)) return undefined;
   // The executable as it ran (its path), not its name: the restarted pane may not find the name
   // on its PATH (a Kiro the app could not restart, 2026-11-06).
-  return { name, words: [words[start], ...words.slice(start + 1)] };
+  return { name, words: [words[start], ...words.slice(start + 1)].map(plain) };
 }
 
 /** `codex … resume <session>`: the command's own options stay, a resume it had is replaced. */
@@ -113,8 +125,13 @@ export function planAcpRestart(input: {
   heldSession?: (registryId: string, pids: number[]) => string | undefined;
   /** The session that goes on from a kept one (Kiro 3's copy of a Kiro 2 session). */
   continuedSession?: (registryId: string, sessionId: string) => string;
+  /** Whether a hand-off agent wrote a session it named (Copilot names one before its first
+   *  prompt): one never written has nothing to resume. */
+  sessionWritten?: (registryId: string, sessionId: string) => boolean;
   /** How to run this agents CLI, as shell words. */
   agentsCommand: string;
+  /** How to run this agents CLI, as its words (agentsCommand unquoted). */
+  agentsArgv?: string[];
   /** The process of the pane's view host while one runs. */
   hostProcessId?: number;
 }): RestartPlan {
@@ -140,27 +157,29 @@ export function planAcpRestart(input: {
   // agent before it in the pane. A command that names its session says it too.
   const held = input.heldSession?.(agent.registryId, descendants(input.processes, agentProcess.pid).map((process) => process.pid));
   const kept = held ?? state?.externalSessionId?.trim() ?? resumeIdOf(words);
-  const sessionId = kept && !agent.live ? input.continuedSession?.(agent.registryId, kept) ?? kept : kept;
-  if (!sessionId) {
+  const continued = kept && !agent.live ? input.continuedSession?.(agent.registryId, kept) ?? kept : kept;
+  if (!continued) {
     return { ok: false, agent: name, reason: "The agent has not reported its session yet; it does once it has run a turn. Restart it in ACP mode after that." };
   }
+  // A session the agent named but never wrote (Copilot's before its first prompt) holds nothing:
+  // the agent starts again as its command says, on a new one.
+  const fresh = !agent.live && input.sessionWritten?.(agent.registryId, continued) === false;
+  const sessionId = fresh ? undefined : continued;
   const tuiCommand = words.map(shellQuote).join(" ");
   const resumed = agent.live
-    ? codexResumeCommand(words, sessionId)
-    : ACP_AGENTS[agent.registryId]?.resume?.(tuiCommand, sessionId);
+    ? codexResumeCommand(words, continued)
+    : fresh ? tuiCommand : ACP_AGENTS[agent.registryId]?.resume?.(tuiCommand, continued);
   if (!resumed) return { ok: false, agent: name, reason: `There is no way to resume a ${name} session.` };
-  const bin = input.agentsCommand;
-  const command = agent.live
-    ? `${bin} codex-session --command ${shellQuote(resumed)}`
-    : `${bin} acp-session --agent ${agent.registryId} --tui ${shellQuote(resumed)}`;
-  const parent = input.processes.find((process) => process.pid === agentProcess.ppid);
+  const restart = agent.live
+    ? ["codex-session", "--command", resumed]
+    : ["acp-session", "--agent", agent.registryId, "--tui", resumed];
   // Behind a shell integration's pty wrapper the agent's shell is the wrapper's child, and keys
   // reach it through the wrapper. An agent the wrapper runs itself ends the wrapper with it.
-  const viaShell = agentProcess.pid !== input.panePid
-    && parent !== undefined
-    && !isPtyWrapper(parent.args)
-    && SHELLS.has(basename(parent.args.trim().split(/\s+/)[0] ?? ""));
-  return { ok: true, agent: name, stateAgent: agent.stateAgent, sessionId, agentPid: agentProcess.pid, viaShell, command };
+  const shell = shellOf(input, agentProcess);
+  return {
+    ok: true, agent: name, stateAgent: agent.stateAgent, sessionId, agentPid: agentProcess.pid, viaShell: shell !== undefined,
+    ...(shell ? { shell } : {}), ...commandOf(input, restart),
+  };
 }
 
 /** The words after `<name>` in a process's command line, up to the next of the wrapper's own
@@ -171,7 +190,7 @@ export function wrapperOption(args: string, name: string): string | undefined {
   if (index < 0) return undefined;
   const own = new Set(["--agent", "--tui", "--pane", "--cwd", "--first-tui", "--first-prompt-file", "--app-server"]);
   const end = words.findIndex((word, at) => at > index && own.has(word));
-  const value = words.slice(index + 1, end < 0 ? undefined : end).join(" ");
+  const value = words.slice(index + 1, end < 0 ? undefined : end).map(plain).join(" ");
   return value || undefined;
 }
 
@@ -196,17 +215,40 @@ function planWrapperRestart(
   }
   const held = input.heldSession?.(registryId, descendants(input.processes, wrapper.pid).map((process) => process.pid));
   const kept = held ?? state?.externalSessionId?.trim() ?? resumeIdOf(tuiWords);
-  const sessionId = kept ? input.continuedSession?.(registryId, kept) ?? kept : undefined;
+  const continued = kept ? input.continuedSession?.(registryId, kept) ?? kept : undefined;
+  // The wrapper starts afresh on a session never written, as it would with none.
+  const sessionId = continued && input.sessionWritten?.(registryId, continued) !== false ? continued : undefined;
   const resumed = sessionId ? entry.resume(tuiCommand, sessionId) : tuiCommand;
-  const parent = input.processes.find((process) => process.pid === wrapper.ppid);
-  const viaShell = wrapper.pid !== input.panePid
-    && parent !== undefined
-    && !isPtyWrapper(parent.args)
-    && SHELLS.has(basename(parent.args.trim().split(/\s+/)[0] ?? ""));
+  const shell = shellOf(input, wrapper);
   return {
-    ok: true, agent: name, stateAgent: entry.stateAgent, sessionId, agentPid: wrapper.pid, viaShell, wrapper: true,
-    command: `${input.agentsCommand} acp-session --agent ${registryId} --tui ${shellQuote(resumed)}`,
+    ok: true, agent: name, stateAgent: entry.stateAgent, sessionId, agentPid: wrapper.pid, viaShell: shell !== undefined, wrapper: true,
+    ...(shell ? { shell } : {}), ...commandOf(input, ["acp-session", "--agent", registryId, "--tui", resumed]),
   };
+}
+
+/** The shell `process` runs in, when the restart can be typed there: its parent is the pane's
+ *  shell, not a pty wrapper, and `process` is not the pane's own process. */
+function shellOf(input: Parameters<typeof planAcpRestart>[0], process: PaneProcess): string | undefined {
+  if (process.pid === input.panePid) return undefined;
+  const parent = input.processes.find((candidate) => candidate.pid === process.ppid);
+  if (!parent || isPtyWrapper(parent.args)) return undefined;
+  const shell = basename(plain(parent.args.trim().split(/\s+/)[0] ?? "")).toLowerCase();
+  return SHELLS.has(shell) ? shell : undefined;
+}
+
+/** The restart's command, as shell words and as words, after the agents CLI's own. */
+function commandOf(input: Parameters<typeof planAcpRestart>[0], words: string[]): { command: string; argv: string[] } {
+  return {
+    command: [input.agentsCommand, ...words.map(shellQuote)].join(" "),
+    argv: [...(input.agentsArgv ?? [input.agentsCommand]), ...words],
+  };
+}
+
+/** The restart as typed into `shell`: PowerShell and cmd.exe quote their own way. */
+export function typedCommand(plan: { command: string; argv: string[] }, shell: string | undefined): string {
+  if (!WINDOWS) return plan.command;
+  if (shell === "cmd") return plan.argv.map(cmdQuote).join(" ");
+  return `& ${plan.argv.map(pwshQuote).join(" ")}`;
 }
 
 /** `--resume-id <id>` or `--resume <id>` in an agent's command. */
@@ -237,6 +279,13 @@ function tmux(args: string[]): string {
 }
 
 function listProcesses(): PaneProcess[] {
+  if (WINDOWS) {
+    return windowsProcesses().map((entry) => ({
+      pid: entry.pid,
+      ppid: entry.ppid,
+      args: (entry.argv ?? [entry.args]).map((word) => word.replace(/ /g, WORD_SPACE)).join(" "),
+    }));
+  }
   return execFileSync("ps", ["-A", "-o", "pid=,ppid=,args="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
     .split("\n")
     .map((line) => line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/))
@@ -335,11 +384,13 @@ export async function runAcpRestart(args: string[], runtimeTempDir?: string): Pr
       const locks = ACP_AGENTS[registryId]?.sessionLocks?.();
       return locks ? sessionHeldBy(locks, pids) : undefined;
     },
+    sessionWritten: (registryId, sessionId) => ACP_AGENTS[registryId]?.sessionWritten?.(sessionId) ?? true,
     continuedSession: (registryId, sessionId) => {
       const agent = ACP_AGENTS[registryId];
       return agent?.continuedSession ? agent.continuedSession(sessionId) : sessionId;
     },
     agentsCommand: self.map(shellQuote).join(" "),
+    agentsArgv: self,
     hostProcessId: ((host) => host && alive(host.processId) ? host.processId : undefined)(
       runtimeTempDir ? readAcpHostMetadata(acpHostMetadataPath(runtimeTempDir, paneId)) : undefined,
     ),
@@ -414,7 +465,7 @@ async function restartAgent(
     log(aliveOf(tree).length === 0 ? "the agent ended" : `processes left running: ${aliveOf(tree).join(" ")}`);
     if (plan.viaShell) {
       await new Promise((resolve) => setTimeout(resolve, 300));
-      tmux(["send-keys", "-t", paneId, "-l", plan.command]);
+      tmux(["send-keys", "-t", paneId, "-l", typedCommand(plan, plan.shell)]);
       tmux(["send-keys", "-t", paneId, "Enter"]);
     } else {
       // The pane starts again with the PATH and agents settings this CLI runs with (the app's), not
@@ -422,7 +473,9 @@ async function restartAgent(
       const environment = Object.entries(process.env)
         .filter(([name, value]) => value !== undefined && (name === "PATH" || name.startsWith("AGENTS_")) && name !== "AGENTS_APP_TMUX_PANE_ID")
         .flatMap(([name, value]) => ["-e", `${name}=${value}`]);
-      respawnPane(paneId, ["-k", "-t", paneId, "-c", cwd, ...environment, plan.command], tmux);
+      // Windows: the command as words after `--`, started without a shell around it.
+      const command = WINDOWS ? ["--", ...plan.argv] : [plan.command];
+      respawnPane(paneId, ["-k", "-t", paneId, "-c", cwd, ...environment, ...command], tmux);
       log("respawned the pane");
     }
   } finally {

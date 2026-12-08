@@ -132,6 +132,30 @@ describe("a session Claude Code named but never wrote", () => {
   });
 });
 
+describe("a session Copilot named but never wrote", () => {
+  it("is known by its events in Copilot's session state", () => {
+    const dir = mkdtempSync(join(tmpdir(), "copilot-home-"));
+    const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    process.env.HOME = dir;
+    process.env.USERPROFILE = dir;
+    try {
+      mkdirSync(join(dir, ".copilot", "session-state", "written"), { recursive: true });
+      mkdirSync(join(dir, ".copilot", "session-state", "named-only"), { recursive: true });
+      writeFileSync(join(dir, ".copilot", "session-state", "written", "events.jsonl"), "{}\n");
+      writeFileSync(join(dir, ".copilot", "session-state", "named-only", "workspace.yaml"), "id: named-only\n");
+      const written = ACP_AGENTS["github-copilot-cli"].sessionWritten!;
+      expect(written("written")).toBe(true);
+      expect(written("named-only")).toBe(false);
+    } finally {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("view activity in the app", () => {
   it("reports a question waiting in the view as approval, so the app's needs-you dot lights", async () => {
     const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");

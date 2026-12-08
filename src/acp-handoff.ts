@@ -20,6 +20,9 @@ import { acpHostMetadataPath, readAcpHostMetadata, startAcpHost, type AcpHost } 
 import { paneUsageReader, reportViewActivity, restIdleMs, type AcpAgentEntry } from "./acp-host-cli.js";
 import type { AcpLaunchSettings } from "./acp-launch-settings.js";
 import { getStateDir } from "./paths.js";
+import { shellCommand } from "./command-words.js";
+import { windowsProcesses } from "./windows-processes.js";
+import { windowsSpawnOf } from "./windows-spawn.js";
 import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneOption, paneProgram, paneSessionLog, paneThread } from "./session-log-pane.js";
 import { reportState, type ReportedState } from "./state.js";
 import type { TerminalQuestion } from "./terminal-question.js";
@@ -256,7 +259,7 @@ export async function waitForLockRelease(file: string, timeoutMs = 3_000): Promi
 /** Every process under `root`, from the process table. */
 function processTree(root: number): number[] {
   try {
-    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", timeout: 3_000 })
+    const rows = WINDOWS ? windowsProcesses().map((entry) => [entry.pid, entry.ppid]) : execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", timeout: 3_000 })
       .split("\n").map((line) => line.trim().split(/\s+/).map(Number)).filter(([pid, ppid]) => pid > 0 && ppid >= 0);
     const found: number[] = [];
     const queue = [root];
@@ -279,6 +282,7 @@ function processTree(root: number): number[] {
 function lockHolder(file: string): string | undefined {
   const pid = lockOwner(file);
   if (pid === undefined || !processAlive(pid)) return undefined;
+  if (WINDOWS) return `${pid} (${(windowsProcess(pid)?.args ?? "").slice(0, 120)})`;
   try {
     return `${pid} (${execFileSync("ps", ["-p", String(pid), "-o", "args="], { encoding: "utf8", timeout: 3_000 }).trim().slice(0, 120)})`;
   } catch {
@@ -299,6 +303,10 @@ function startedAsLocked(file: string, pid: number): boolean {
     return true;
   }
   if (startedAt === undefined || Number.isNaN(startedAt)) return true;
+  if (WINDOWS) {
+    const began = windowsProcess(pid)?.startedAt;
+    return began === undefined || startedAt >= began - 2_000;
+  }
   try {
     const began = Date.parse(execFileSync("ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 3_000 }).trim());
     // A lock is taken after its process starts, within its first minutes; one taken before it
@@ -334,8 +342,17 @@ function processAlive(pid: number): boolean {
   }
 }
 
+const WINDOWS = process.platform === "win32";
+
+/** A process's command line, start time (ms) and parent as the process table has it; Windows has no ps. */
+function windowsProcess(pid: number): { args: string; startedAt?: number } | undefined {
+  const found = windowsProcesses().find((entry) => entry.pid === pid);
+  return found ? { args: found.args, startedAt: found.startedAt !== undefined ? found.startedAt * 1000 : undefined } : undefined;
+}
+
 /** Whether a process is an `acp-session` (a pid can be another process's by now). */
 function isAcpSessionProcess(pid: number): boolean {
+  if (WINDOWS) return / acp-session( |$)/.test(windowsProcess(pid)?.args ?? "");
   try {
     return / acp-session( |$)/.test(execFileSync("ps", ["-p", String(pid), "-o", "args="], { encoding: "utf8", timeout: 3_000 }));
   } catch {
@@ -346,7 +363,7 @@ function isAcpSessionProcess(pid: number): boolean {
 /** Leaves the terminal as a shell has it after a full-screen program that was stopped. */
 function resetTerminal(transcript: TranscriptPrinter): void {
   transcript.say("\x1b[0m\x1b[?25h\x1b[?1049l\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b>\x1b[2J\x1b[H");
-  if (process.stdin.isTTY) spawnSync("stty", ["sane"], { stdio: "inherit" });
+  if (process.stdin.isTTY && !WINDOWS) spawnSync("stty", ["sane"], { stdio: "inherit" });
 }
 
 /**
@@ -369,6 +386,14 @@ export interface AcpHandoffStatus {
   step: string;
   error?: string;
   at: string;
+}
+
+/** A command line run as sh runs it (`exec`: the command is the child), on Windows as cmd.exe
+ *  would find it (windows-spawn.ts). */
+function spawnCommand(command: string, options: { stdio: "inherit"; cwd: string; env: NodeJS.ProcessEnv }): ChildProcess {
+  if (!WINDOWS) return spawn("/bin/sh", ["-c", `exec ${command}`], options);
+  const plan = windowsSpawnOf(command, options.env);
+  return spawn(plan.file, plan.args, { ...options, env: { ...options.env, ...plan.env }, windowsVerbatimArguments: plan.verbatim });
 }
 
 export async function runHandoffSession(input: HandoffSessionInput): Promise<never> {
@@ -431,7 +456,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
 
   const startTui = (command: string) => {
     log(`TUI: ${command}`);
-    const child = spawn("/bin/sh", ["-c", `exec ${command}`], { stdio: "inherit", cwd, env: process.env });
+    const child = spawnCommand(command, { stdio: "inherit", cwd, env: process.env });
     tui = child;
     child.once("exit", (code, signal) => {
       if (tui !== child || mode !== "tui") return;
@@ -662,12 +687,14 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     process.stdout.write("\x1b[2J\x1b[H");
     log(`login: ${loginCommand.join(" ")}`);
     const code = await new Promise<number>((resolve) => {
-      const child = spawn(loginCommand[0], loginCommand.slice(1), { stdio: "inherit", cwd, env: process.env });
+      const child = WINDOWS
+        ? spawnCommand(shellCommand(loginCommand), { stdio: "inherit", cwd, env: process.env })
+        : spawn(loginCommand[0], loginCommand.slice(1), { stdio: "inherit", cwd, env: process.env });
       child.once("error", (error) => { log(`the login did not start: ${error.message}`); resolve(127); });
       child.once("exit", (exitCode, signal) => resolve(exitCode ?? (signal ? 128 : 1)));
     });
     log(`login ended (${code})`);
-    if (process.stdin.isTTY) spawnSync("stty", ["sane"], { stdio: "inherit" });
+    if (process.stdin.isTTY && !WINDOWS) spawnSync("stty", ["sane"], { stdio: "inherit" });
     // The pane went to the TUI meanwhile: its own /login is there.
     if (mode !== "view") { login = undefined; return; }
     login = code === 0 ? undefined : "offered";
