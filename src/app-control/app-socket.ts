@@ -5,6 +5,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { controlEndpoint, pipeIsAway } from "./control-endpoint.js";
 import { fail } from "./output.js";
 import { getAppRuntimeDir } from "../paths.js";
 
@@ -88,7 +89,7 @@ export function requestID(prefix) {
 
 export function sendRequest(currentSocketPath, request, waitMs = answerWaitMs()) {
   return new Promise((resolve, reject) => {
-    const client = net.createConnection({ path: currentSocketPath });
+    const client = net.createConnection({ path: controlEndpoint(currentSocketPath) });
     let data = "";
     let connected = false;
     let timer;
@@ -116,6 +117,8 @@ export function sendRequest(currentSocketPath, request, waitMs = answerWaitMs())
     client.on("error", error => {
       clearTimeout(timer);
       error.connected = connected;
+      // Windows: the app's pipe is gone while its socket file stays, as a socket refuses.
+      if (!connected && pipeIsAway(error, currentSocketPath)) error.code = "ECONNREFUSED";
       reject(error);
     });
     client.on("end", () => {

@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
+import { controlEndpoint } from "./app-control/control-endpoint.js";
 import { getAppRuntimeDir } from "./paths.js";
 
 export interface AppControlTarget {
@@ -39,7 +40,7 @@ export function appControlRequest(
       reject(new Error("Agents Next is not running"));
       return;
     }
-    const client = createConnection({ path: target.socketPath });
+    const client = createConnection({ path: controlEndpoint(target.socketPath) });
     const timer = setTimeout(() => { client.destroy(); reject(new Error("Agents Next did not answer")); }, timeoutMs);
     let data = "";
     client.setEncoding("utf8");
