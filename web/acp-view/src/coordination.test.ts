@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideContext, briefBody, describeAgentEvent, isBeforeFirstMessage, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadsIn, userWordsIn, withoutContext, workerInPane, workerState, workerTitle, threadMark } from "./coordination";
+import { besideContext, briefBody, describeAgentEvent, isBeforeFirstMessage, messageFileText, parseAgentCommand, parseDelivery, parseWorkerPrompt, shellWords, tasksIn, threadNamed, threadTitled, threadsIn, userWordsIn, withoutContext, workerInPane, workerState, workerTitle, threadMark } from "./coordination";
 
 describe("coordination lines", () => {
   it("reads a wake-up line", () => {
@@ -121,5 +121,18 @@ describe("the user's words in a message file", () => {
     ].join("\n\n");
     expect(userWordsIn(file)).toBe("Fix the cart\n\n- first the search");
     expect(userWordsIn("From the user, answering your question “x”: yes")).toBe("yes");
+  });
+});
+
+describe("threads named by title", () => {
+  it("finds a thread by its title, as Threads shows it, case aside", () => {
+    const state = {
+      workers: [{ pane: "%4", task: "order-sync", threadTitle: "Move order sync to the new queue" }],
+      threads: [{ task: "rounding", title: "Fix price rounding in exports" }],
+    };
+    expect(threadTitled(state, "Move order sync to the new queue")).toBe("order-sync");
+    expect(threadTitled(state, "fix price rounding in exports")).toBe("rounding");
+    expect(threadTitled(state, "Fix price rounding")).toBeUndefined();
+    expect(threadTitled(state, " ")).toBeUndefined();
   });
 });

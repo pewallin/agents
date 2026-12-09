@@ -56,6 +56,27 @@ describe("names", () => {
     expect(resolved["missing.ts"]).toBeNull();
   });
 
+  it("takes a pull request written as name #N for the one repository of that name", async () => {
+    git("remote", "add", "origin", "git@github.com:acme/product-hub.git");
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "acp-other-")));
+    try {
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: other });
+      execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/order-service"], { cwd: other });
+      const resolved = await resolveNames(
+        ["product-hub #17", "product-hub#17", "acme/order-service#4", "beryl/order-service#4", "platform-tools #2"],
+        { cwd: root, files: async () => [], near: async () => [other] },
+      );
+      expect(resolved["product-hub #17"]).toEqual({ kind: "url", url: "https://github.com/acme/product-hub/issues/17" });
+      expect(resolved["product-hub#17"]).toEqual({ kind: "url", url: "https://github.com/acme/product-hub/issues/17" });
+      expect(resolved["acme/order-service#4"]).toEqual({ kind: "url", url: "https://github.com/acme/order-service/issues/4" });
+      // Another owner's, or a repository none of the folders has, is no link.
+      expect(resolved["beryl/order-service#4"]).toBeNull();
+      expect(resolved["platform-tools #2"]).toBeNull();
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
   it("finds names in the coordinators' program folders and under ~", async () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "acp-home-")));
     const previous = process.env.HOME;

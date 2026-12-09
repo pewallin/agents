@@ -14,7 +14,8 @@ export const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp
 export type Resolved =
   | { kind: "file" | "image" | "dir"; path: string; rel: string; line?: number }
   | { kind: "bead"; id: string; title: string; status: string }
-  | { kind: "commit"; sha: string; short: string; subject: string };
+  | { kind: "commit"; sha: string; short: string; subject: string }
+  | { kind: "url"; url: string };
 
 function run(command: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, maxBuffer = 16 * 1024 * 1024): Promise<string> {
   return new Promise((resolveRun, reject) => {
@@ -62,6 +63,41 @@ export function splitLine(name: string): { name: string; line?: number } {
 
 export const BEAD_PATTERN = /^[a-z][a-z0-9]{0,11}-[a-z0-9]{2,8}(?:\.\d+)*$/;
 export const COMMIT_PATTERN = /^[0-9a-f]{7,40}$/;
+/** A pull request or issue as agents write it: `product-hub #17`, `product-hub#17`,
+ *  `acme/product-hub#17`. */
+export const PULL_REQUEST_PATTERN = /^(?:([\w.-]+)\/)?([\w.-]+) ?#(\d+)$/;
+
+const remotes = new Map<string, Promise<string | null>>();
+
+/** A folder's GitHub repository (`owner/name`), from its origin, asked of git once. */
+function githubRepository(folder: string): Promise<string | null> {
+  let found = remotes.get(folder);
+  if (!found) {
+    found = git(folder, ["remote", "get-url", "origin"]).then(
+      (url) => url.trim().match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i)?.[1] ?? null,
+      () => null,
+    );
+    remotes.set(folder, found);
+  }
+  return found;
+}
+
+/** The address of a pull request written as `name #N` (or `owner/name#N`): GitHub's for the one
+ *  repository of that name among the folders' origins; null when none or two match. GitHub sends
+ *  /issues/N on to the pull request when it is one. */
+export async function pullRequestAddress(name: string, folders: readonly string[]): Promise<string | null> {
+  const match = name.match(PULL_REQUEST_PATTERN);
+  if (!match) return null;
+  const [, owner, repository, number] = match;
+  const found = new Set<string>();
+  for (const folder of folders) {
+    const full = await githubRepository(folder);
+    if (!full) continue;
+    const [fullOwner, fullName] = full.split("/");
+    if (fullName.toLowerCase() === repository.toLowerCase() && (!owner || fullOwner.toLowerCase() === owner.toLowerCase())) found.add(full);
+  }
+  return found.size === 1 ? `https://github.com/${[...found][0]}/issues/${number}` : null;
+}
 
 /** Whether a name could be a file at all: a path, or a name with an extension. */
 export function looksLikePath(name: string): boolean {
@@ -148,6 +184,11 @@ export async function resolveNames(names: string[], context: ResolveContext): Pr
   for (const raw of names.slice(0, 200)) {
     if (typeof raw !== "string" || raw in result) continue;
     result[raw] = null;
+    if (PULL_REQUEST_PATTERN.test(raw.trim())) {
+      const url = await pullRequestAddress(raw.trim(), [context.cwd, ...await context.bases?.() ?? [], ...await context.near?.() ?? []]);
+      if (url) result[raw] = { kind: "url", url };
+      continue;
+    }
     const { name, line } = splitLine(raw.trim());
     if (BEAD_PATTERN.test(name) && !looksLikePath(name)) {
       beads ??= readBeads(context.cwd);

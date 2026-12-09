@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { applyTicketLook, ticketRules, ticketTokens, typedTicketTokens, type TicketRule } from "./tickets";
+import { applyTicketLook, ticketRules, ticketTokens, typedTicketTokens, wholeTicket, type TicketRule } from "./tickets";
 
 const jira: TicketRule = { prefix: "TH-", url: "https://jira.example.com/browse/{id}" };
 
@@ -34,7 +34,7 @@ describe("ticket ids in prose", () => {
 });
 
 describe("ticket ids in the agent's text", () => {
-  it("become chips in prose, not in code or links", async () => {
+  it("become chips in prose and in backticks, never in a code block or a link's text", async () => {
     applyTicketLook({ tickets: [jira] });
     const { default: Markdown } = await import("./markdown");
     const html = renderToStaticMarkup(createElement(Markdown, {
@@ -44,7 +44,8 @@ describe("ticket ids in the agent's text", () => {
     expect(html).toContain('class="chip ticket"');
     expect(html).toContain('data-path="https://jira.example.com/browse/TH-3826"');
     expect(html).toContain('data-path="https://jira.example.com/browse/TH-2222"');
-    expect(html).not.toContain("browse/TH-1111");
+    // An id in backticks is still the ticket (Peter, 2026-12-09: links are chips, not code).
+    expect(html).toContain('data-path="https://jira.example.com/browse/TH-1111"');
     expect(html).not.toContain("browse/TH-3333");
     applyTicketLook({ tickets: [] });
   });
@@ -60,5 +61,12 @@ describe("titles of links and tickets", () => {
     prefetchTitle({ kind: "file", path: "/a", rel: "a" }, host);
     await Promise.resolve();
     expect(asked).toBe(1);
+  });
+
+  it("takes a ticket in backticks only when the code is the id alone", () => {
+    const rule: TicketRule = { prefix: "PLAT-", url: "https://tickets.example.com/browse/{id}" };
+    expect(wholeTicket("PLAT-415", [rule])).toMatchObject({ id: "PLAT-415", href: "https://tickets.example.com/browse/PLAT-415" });
+    expect(wholeTicket("fix PLAT-415", [rule])).toBeUndefined();
+    expect(wholeTicket("PLAT-415-retry", [rule])).toBeUndefined();
   });
 });
