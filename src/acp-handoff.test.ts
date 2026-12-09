@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACP_AGENTS } from "./acp-host-cli.js";
-import { plainText, REPLAYED_LINES, reportedAgentState, TranscriptPrinter } from "./acp-handoff.js";
+import { plainText, REPLAYED_LINES, reportedAgentSession, reportedAgentState, TranscriptPrinter } from "./acp-handoff.js";
 
 describe("acp hand-off", () => {
   it("resumes each agent's TUI on the session, keeping the pane's own options", () => {
@@ -26,6 +26,16 @@ describe("acp hand-off", () => {
     writeFileSync(join(dir, "opencode-%3.json"), JSON.stringify({ state: "working" }));
     expect(reportedAgentState("opencode", "%3", dir)).toBe("working");
     expect(reportedAgentState("opencode", "%4", dir)).toBeUndefined();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reads the session the agent reported in the pane, for a TUI that continued one unnamed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "acp-state-"));
+    writeFileSync(join(dir, "claude-%3.json"), JSON.stringify({ state: "idle", externalSessionId: " s-1 " }));
+    writeFileSync(join(dir, "claude-%4.json"), JSON.stringify({ state: "idle", externalSessionId: "" }));
+    expect(reportedAgentSession("claude", "%3", dir)).toBe("s-1");
+    expect(reportedAgentSession("claude", "%4", dir)).toBeUndefined();
+    expect(reportedAgentSession("claude", "%5", dir)).toBeUndefined();
     rmSync(dir, { recursive: true, force: true });
   });
 

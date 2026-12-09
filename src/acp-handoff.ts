@@ -60,6 +60,16 @@ export function reportedAgentState(stateAgent: string, paneId: string, stateDir 
   }
 }
 
+/** The session the pane's agent last reported (its hooks' externalSessionId), if any. */
+export function reportedAgentSession(stateAgent: string, paneId: string, stateDir = getStateDir()): string | undefined {
+  try {
+    const value = JSON.parse(readFileSync(join(stateDir, `${stateAgent}-${paneId}.json`), "utf8")) as { externalSessionId?: unknown };
+    return typeof value.externalSessionId === "string" && value.externalSessionId.trim() ? value.externalSessionId.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Text from an agent as plain text for a terminal: no escape sequences, no control
  *  characters but newline and tab. A pane's terminal parses every byte written to it; an
  *  agent's text (a quoted log, a tool's output, a stray OSC) is not ours to send it. */
@@ -544,7 +554,17 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
       return { status: 409, message: `${agent.name} is ${state === "working" ? "working" : "waiting for an answer"} in the terminal; switch when it is idle.`, retry: true };
     }
     if (id === "current" && tuiSessionUnknown) {
-      return { status: 409, message: `${agent.name} has not said which session it has open; switch once it has run a turn.`, retry: true };
+      // The TUI continued a conversation without naming it (--continue): the one the agent
+      // reported since is it. Without one nothing says which it is, and guessing could open
+      // another: the view says so and offers the terminal, never a wait that does not end.
+      const reported = reportedAgentSession(agent.stateAgent, paneId);
+      if (!reported) {
+        log("the TUI continued a conversation it did not name, and the agent has reported none");
+        return { status: 409, message: `Agents Next does not know which ${agent.name} conversation this pane continued, so it cannot open it in the view.` };
+      }
+      log(`the TUI's conversation is the one ${agent.name} reported: ${reported}`);
+      tuiSession = reported;
+      tuiSessionUnknown = false;
     }
     mode = "switching";
     status("stopping-tui", `Stopping ${agent.name} in the terminal…`);
