@@ -1008,7 +1008,9 @@ function Asks({ requests, agentName, session, cwd, working, scroller, holding }:
   const [, redraw] = useState(0);
   places.current = askPlaces(places.current, requests.map((request) => request.id), pointerIn.current && working, heights.current, resting.current);
   const holds = places.current.some((place) => place.held !== undefined);
-  holding.current = holds;
+  // A second card comes below the first and the view does not follow it to the end: a card that
+  // is drawn never moves (the pointer may be on its Allow).
+  holding.current = holds || places.current.length > 1;
   useLayoutEffect(() => {
     const element = list.current;
     // Without a card nothing is measured: the conversation draws often while it streams.
@@ -1120,7 +1122,8 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
               answerAsk(session, request.id, option.optionId);
             }}>
             <span className="k2">{index + 1}</span><span className="lbl">{request.app ? option.name : optionLabel(option, agentName, request.toolCall)}</span>
-            <kbd>{index === selected ? "⏎" : option === always ? "⌘⏎" : option === reject ? "esc" : ""}</kbd>
+            {/* Only the first card answers the keys, so only it shows them. */}
+            <kbd>{!focused ? "" : index === selected ? "⏎" : option === always ? "⌘⏎" : option === reject ? "esc" : ""}</kbd>
           </button>
         ))}
       </div>
