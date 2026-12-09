@@ -47,9 +47,12 @@ export function safeRespawnSteps(paneId: string, respawnArgs: string[], clients:
   ];
 }
 
-/** `tmux respawn-pane <respawnArgs>` for `paneId`, safe on every tmux (see above). */
-export function respawnPane(paneId: string, respawnArgs: string[], run: TmuxRun = defaultRun): void {
-  const steps = safeRespawnSteps(paneId, respawnArgs, controlClients(run));
+/** `tmux respawn-pane <respawnArgs>` for `paneId`, safe on every tmux (see above). On Windows the
+ *  server is psmux, which keeps no offsets across a respawn and has no `refresh-client -t <client>
+ *  -A` (it reads -t as a session: "no server running on session '/dev/pts/N'"), so the pane is
+ *  respawned plainly there. */
+export function respawnPane(paneId: string, respawnArgs: string[], run: TmuxRun = defaultRun, platform: NodeJS.Platform = process.platform): void {
+  const steps = safeRespawnSteps(paneId, respawnArgs, platform === "win32" ? [] : controlClients(run));
   const pid = () => { try { return run(["display-message", "-p", "-t", paneId, "#{pane_pid}"]).trim(); } catch { return ""; } };
   const before = steps.length > 1 ? pid() : "";
   for (const [index, step] of steps.entries()) {

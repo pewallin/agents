@@ -30,6 +30,28 @@ describe("respawning a pane", () => {
     expect(calls).toEqual(["list-clients", "display-message", "refresh-client", "display-message", "respawn-pane", "display-message"]);
   });
 
+  it("respawns plainly on Windows, whose psmux has no client offsets to take off the pane", () => {
+    const calls: string[][] = [];
+    respawnPane("%4", ["-k", "-t", "%4", "cmd"], (args) => {
+      calls.push(args);
+      if (args[0] === "list-clients") return "1 /dev/pts/3\n";
+      if (args[0] === "refresh-client") throw new Error("psmux: no server running on session '/dev/pts/3'");
+      return "";
+    }, "win32");
+    expect(calls).toEqual([["respawn-pane", "-k", "-t", "%4", "cmd"]]);
+  });
+
+  it("still takes the control clients off the pane on a Mac", () => {
+    const calls: string[] = [];
+    respawnPane("%4", ["-k", "-t", "%4", "cmd"], (args) => {
+      calls.push(args[0]);
+      if (args[0] === "list-clients") return "1 client-1\n";
+      if (args[0] === "display-message") return "100\n";
+      return "";
+    }, "darwin");
+    expect(calls).toEqual(["list-clients", "display-message", "refresh-client", "display-message", "respawn-pane"]);
+  });
+
   // tmux before 3.8 died in input_parse on the first read after a respawn when a control client was
   // behind on the pane (tmux issue 5499): here the pane's window leaves the client's session and
   // comes back, which leaves the client's offset behind, and the respawned process writes little.
