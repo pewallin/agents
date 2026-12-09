@@ -1142,7 +1142,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   const restTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const drawEarlier = () => {
     clearTimeout(restTimer.current);
-    restTimer.current = setTimeout(() => setDrawFrom(firstIDRef.current), 160);
+    restTimer.current = setTimeout(() => { rememberAnchor(); setDrawFrom(firstIDRef.current); }, 160);
   };
   const firstIDRef = useRef(firstID);
   firstIDRef.current = firstID;
@@ -1152,7 +1152,6 @@ export function RecordApp({ threads }: { threads?: number }) {
   }, [firstID]);
   useEffect(() => () => clearTimeout(restTimer.current), []);
   const anchor = useRef<{ id: string; top: number } | null>(null);
-  const anchorFrame = useRef(0);
   // Following stops the moment the user moves up (not after some distance, which let growth pull
   // the page back while they scrolled), and starts again at the very end. A move that comes with
   // the page changing size is the page's, not the user's: it keeps following.
@@ -1162,10 +1161,10 @@ export function RecordApp({ threads }: { threads?: number }) {
     const scroll = scrollRef.current;
     if (!scroll) return;
     // Older entries wait to be drawn until the scroll rests; near the top they are drawn at once.
+    rememberAnchor();
     if (firstIDRef.current !== drawFrom) {
       if (scroll.scrollTop < 120) { clearTimeout(restTimer.current); setDrawFrom(firstIDRef.current); } else drawEarlier();
     }
-    if (!anchorFrame.current) anchorFrame.current = requestAnimationFrame(() => { anchorFrame.current = 0; rememberAnchor(); });
     const resized = scroll.scrollHeight !== lastHeight.current;
     lastHeight.current = scroll.scrollHeight;
     if (resized && atEnd.atEnd) followEnd();
@@ -1183,12 +1182,17 @@ export function RecordApp({ threads }: { threads?: number }) {
     const scroll = scrollRef.current;
     const col = colRef.current;
     if (!scroll || !col || atEnd.atEnd) { anchor.current = null; return; }
+    // On every scroll, so a halving search: the rows are in order down the page.
     const top = scroll.getBoundingClientRect().top;
-    for (const row of col.querySelectorAll<HTMLElement>(":scope > .record-item")) {
-      const box = row.getBoundingClientRect();
-      if (box.bottom > top) { anchor.current = { id: row.dataset.id ?? "", top: box.top - top }; return; }
+    const rows = col.querySelectorAll<HTMLElement>(":scope > .record-item");
+    let low = 0;
+    let high = rows.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (rows[middle].getBoundingClientRect().bottom > top) high = middle; else low = middle + 1;
     }
-    anchor.current = null;
+    const row = rows[low];
+    anchor.current = row ? { id: row.dataset.id ?? "", top: row.getBoundingClientRect().top - top } : null;
   };
   const keepAnchor = () => {
     const scroll = scrollRef.current;
