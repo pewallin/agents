@@ -1948,6 +1948,94 @@
       "handler": "menu"
     },
     {
+      "id": "workspace.open-in-new-window",
+      "title": "Open in New Window",
+      "summary": "Shows the workspace in a window of its own beside this one; its tab stays here, dimmed, until it comes back.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "pane.open-in-new-window",
+      "title": "Open Tab in New Window",
+      "summary": "Shows a pane's tab alone in a window of its own beside this one; the tab stays in its pane here, dimmed, until it comes back.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.bring-back",
+      "title": "Bring Back Here",
+      "summary": "Shows a workspace open in another window in this window again.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "workspace.go-to-window",
+      "title": "Go to Window",
+      "summary": "Brings forward the window that shows the workspace.",
+      "subject": "workspace",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.merge-windows",
+      "title": "Merge All Windows",
+      "summary": "Brings every workspace back to the window it came from and closes the other windows.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Window"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
       "id": "project.new",
       "title": "New Project…",
       "shortcuts": {
