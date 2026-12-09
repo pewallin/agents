@@ -43,9 +43,31 @@ export interface HandoffSessionInput {
   firstPrompt?: string;
   /** The TUI command with the brief, for a worker that starts in the terminal after all. */
   firstTuiCommand?: string;
+  /** The pane's title when its agent was restarted into this wrapper (acp-restart): the
+   *  conversation's, which the pane keeps in the view. */
+  title?: string;
 }
 
 const BUSY_STATES = new Set(["working", "approval", "question"]);
+
+/** Titles of what runs in an agent's pane in its place for a moment. */
+const STAND_IN_TITLES = new Set(["agents", "bash", "fish", "login", "nu", "sh", "tmux", "zsh", "pwsh", "powershell", "cmd"]);
+
+/** What a TUI's pane title says, without the status glyphs before it (Claude Code's ✳ and its
+ *  spinner); nothing for what runs in an agent's place (a shell, this CLI, the agent's binary
+ *  under its version). */
+export function agentPaneTitle(raw: string): string | undefined {
+  const title = plainText(raw).replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!title || /^[\d.]+$/.test(title) || STAND_IN_TITLES.has(title.toLowerCase())) return undefined;
+  return title;
+}
+
+/** Whether `title` names the agent alone ("Claude", "Claude Code"), not its conversation. */
+export function namesAgentOnly(title: string, agentName: string): boolean {
+  const lower = title.toLowerCase();
+  const name = agentName.toLowerCase();
+  return lower === name || lower === `${name} code` || lower === `${name} cli`;
+}
 
 /** The pane option of a pane whose host holds its agent's session (the agents CLI prompts it). */
 export const HOSTED_OPTION = "@agents_acp_hosted";
@@ -457,6 +479,34 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   let login: "offered" | "running" | undefined;
   const loginCommand = agent.login?.(tuiCommand);
   const transcript = new TranscriptPrinter((text) => { if (login !== "running") process.stdout.write(text); });
+  /** The pane's title as the agent's TUI last set it: the view keeps it (bd-3f39). One that names
+   *  the agent alone never replaces a conversation's. */
+  let paneTitle: string | undefined;
+  const noteTitle = (raw: string | undefined) => {
+    const title = raw === undefined ? undefined : agentPaneTitle(raw);
+    if (!title || (paneTitle && namesAgentOnly(title, agent.name))) return;
+    paneTitle = title;
+  };
+  noteTitle(input.title);
+  /** The permission mode the TUI last showed: the view's sessions take it (Claude Code's TUI may
+   *  start in a mode its ACP adapter does not, or the user changed it with shift+tab). */
+  let tuiMode: string | undefined;
+  /** What the TUI shows as it hands its session over: its title and its permission mode. */
+  const readTui = () => {
+    try {
+      noteTitle(execFileSync("tmux", ["display-message", "-p", "-t", paneId, "#{pane_title}"], { encoding: "utf8", timeout: 3_000 }));
+    } catch {
+      // Without tmux the pane keeps the title it has.
+    }
+    if (!agent.tuiMode) return;
+    try {
+      const mode = agent.tuiMode(execFileSync("tmux", ["capture-pane", "-p", "-t", paneId], { encoding: "utf8", timeout: 3_000 }));
+      if (mode && mode !== tuiMode) log(`the TUI shows mode ${mode}: the view's sessions take it`);
+      tuiMode = mode ?? tuiMode;
+    } catch {
+      // The view's sessions take what the command says.
+    }
+  };
 
   const finish = async (code: number) => {
     try { rmSync(statusPath, { force: true }); } catch {}
@@ -567,6 +617,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
       tuiSessionUnknown = false;
     }
     mode = "switching";
+    readTui();
     status("stopping-tui", `Stopping ${agent.name} in the terminal…`);
     const asked = continued(id === "current" ? tuiSession : id);
     sessionId = !asked || agent.sessionWritten?.(asked) === false ? undefined : asked;
@@ -671,7 +722,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   const inView = () => {
     reportSession(sessionId);
     status("in-view", "in the view");
-    transcript.title(agent.name);
+    transcript.title(paneTitle ?? agent.name);
     transcript.say(`${agent.name} is in the ACP view (${sessionId ? `session ${sessionId}` : "a new session"}).\nPress Enter here to go on in the terminal.\n`);
     transcript.endReplay();
     mode = "view";
@@ -776,6 +827,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
         cwd,
         agentCommand: input.host.agentCommand,
         launchSettings: input.host.launchSettings,
+        ...(agent.tuiMode ? { tuiMode: () => tuiMode } : {}),
         offersAllowAll: agent.offersAllowAll === true,
         // The host's own session is the only one its views use: a spare helps only an agent
         // whose spare can open it.

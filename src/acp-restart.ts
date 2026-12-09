@@ -8,10 +8,11 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { HOSTED_OPTION } from "./acp-handoff.js";
+import { HOSTED_OPTION, agentPaneTitle } from "./acp-handoff.js";
 import { acpHostMetadataPath, readAcpHostMetadata } from "./acp-host.js";
 import { ACP_AGENTS } from "./acp-host-cli.js";
 import { acpViewAgent } from "./agent-registry.js";
+import { withApprovals } from "./app-control/approvals.js";
 import { getSelfArgv, getStateDir } from "./paths.js";
 import { respawnPane } from "./tmux-respawn.js";
 import { windowsProcesses } from "./windows-processes.js";
@@ -134,6 +135,10 @@ export function planAcpRestart(input: {
   agentsArgv?: string[];
   /** The process of the pane's view host while one runs. */
   hostProcessId?: number;
+  /** The pane's title and what its terminal shows as the restart begins: the agent starts again
+   *  with its conversation's title and in the permission mode its TUI shows (bd-3f39). */
+  paneTitle?: string;
+  screen?: string;
 }): RestartPlan {
   const tree = descendants(input.processes, input.panePid);
   if (tree.some((process) => / codex-session( |$)/.test(process.args))) {
@@ -168,14 +173,17 @@ export function planAcpRestart(input: {
   // the agent starts again as its command says, on a new one.
   const fresh = !continued || (!agent.live && input.sessionWritten?.(agent.registryId, continued) === false);
   const sessionId = fresh ? undefined : continued;
-  const tuiCommand = words.map(shellQuote).join(" ");
+  // The mode the TUI shows, which its command may not say (Claude Code's TUI starts in auto
+  // mode by itself; its ACP adapter does not).
+  const mode = input.screen === undefined || agent.live ? undefined : ACP_AGENTS[agent.registryId]?.tuiMode?.(input.screen);
+  const tuiCommand = mode ? withApprovals(words.map(shellQuote).join(" "), { agent: agent.registryId, mode }) : words.map(shellQuote).join(" ");
   const resumed = fresh
     ? tuiCommand
     : agent.live ? codexResumeCommand(words, continued!) : ACP_AGENTS[agent.registryId]?.resume?.(tuiCommand, continued!);
   if (!resumed) return { ok: false, agent: name, reason: `There is no way to resume a ${name} session.` };
   const restart = agent.live
     ? ["codex-session", "--command", resumed]
-    : ["acp-session", "--agent", agent.registryId, "--tui", resumed];
+    : ["acp-session", "--agent", agent.registryId, ...titleOption(input.paneTitle), "--tui", resumed];
   // Behind a shell integration's pty wrapper the agent's shell is the wrapper's child, and keys
   // reach it through the wrapper. An agent the wrapper runs itself ends the wrapper with it.
   const shell = shellOf(input, agentProcess);
@@ -191,7 +199,7 @@ export function wrapperOption(args: string, name: string): string | undefined {
   const words = args.trim().split(/\s+/);
   const index = words.indexOf(name);
   if (index < 0) return undefined;
-  const own = new Set(["--agent", "--tui", "--pane", "--cwd", "--first-tui", "--first-prompt-file", "--app-server"]);
+  const own = new Set(["--agent", "--title", "--tui", "--pane", "--cwd", "--first-tui", "--first-prompt-file", "--app-server"]);
   const end = words.findIndex((word, at) => at > index && own.has(word));
   const value = words.slice(index + 1, end < 0 ? undefined : end).map(plain).join(" ");
   return value || undefined;
@@ -225,8 +233,15 @@ function planWrapperRestart(
   const shell = shellOf(input, wrapper);
   return {
     ok: true, agent: name, stateAgent: entry.stateAgent, sessionId, agentPid: wrapper.pid, viaShell: shell !== undefined, wrapper: true,
-    ...(shell ? { shell } : {}), ...commandOf(input, ["acp-session", "--agent", registryId, "--tui", resumed]),
+    ...(shell ? { shell } : {}), ...commandOf(input, ["acp-session", "--agent", registryId, ...titleOption(input.paneTitle), "--tui", resumed]),
   };
+}
+
+/** `--title <title>` for the restarted wrapper: the conversation's title the pane shows, not what
+ *  runs in an agent's place. */
+function titleOption(paneTitle: string | undefined): string[] {
+  const title = paneTitle === undefined ? undefined : agentPaneTitle(paneTitle);
+  return title ? ["--title", title] : [];
 }
 
 /** The shell `process` runs in, when the restart can be typed there: its parent is the pane's
@@ -367,10 +382,14 @@ export async function runAcpRestart(args: string[], runtimeTempDir?: string): Pr
   let panePid: number;
   let cwd: string;
   let remainOnExit: string;
+  let paneTitle: string | undefined;
+  let screen: string | undefined;
   try {
-    const [pid, path] = tmux(["display-message", "-p", "-t", paneId, "#{pane_pid}\t#{pane_current_path}"]).trim().split("\t");
+    const [pid, path, title] = tmux(["display-message", "-p", "-t", paneId, "#{pane_pid}\t#{pane_current_path}\t#{pane_title}"]).replace(/\n$/, "").split("\t");
     panePid = Number(pid);
     cwd = path;
+    paneTitle = title;
+    try { screen = tmux(["capture-pane", "-p", "-t", paneId]); } catch { /* the TUI's mode stays unknown */ }
     remainOnExit = tmux(["show-options", "-p", "-v", "-t", paneId, "remain-on-exit"]).trim();
   } catch (error) {
     say({ ok: false, reason: `No such pane: ${error instanceof Error ? error.message : String(error)}` });
@@ -394,6 +413,8 @@ export async function runAcpRestart(args: string[], runtimeTempDir?: string): Pr
     },
     agentsCommand: self.map(shellQuote).join(" "),
     agentsArgv: self,
+    paneTitle,
+    screen,
     hostProcessId: ((host) => host && alive(host.processId) ? host.processId : undefined)(
       runtimeTempDir ? readAcpHostMetadata(acpHostMetadataPath(runtimeTempDir, paneId)) : undefined,
     ),

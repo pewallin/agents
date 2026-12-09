@@ -81,6 +81,9 @@ export interface AcpHostOptions {
   /** What the pane's TUI command sets on each session that the adapter takes no option for
    *  (acp-launch-settings.ts). */
   launchSettings?: AcpLaunchSettings;
+  /** The permission mode the pane's TUI showed when it handed its session over: each session
+   *  the host opens takes it, over the one the command says (the user may have changed it). */
+  tuiMode?: () => string | undefined;
   /** The view may turn allowing every tool call on and off (`_agents/allow_all`): an agent whose
    *  command can run tools without asking (Kiro's -a, OpenCode's --auto). It starts as
    *  `launchSettings.allowAll` says. */
@@ -1158,9 +1161,12 @@ ${ENVELOPE_CLOSE}`);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
   // What the command sets on each session, with allowing every tool call as the views have it now.
   let allowAll = options.launchSettings?.allowAll === true;
-  const launchSettings: AcpLaunchSettings | undefined = options.launchSettings || options.offersAllowAll || options.coordinatorProgram
+  const launchSettings: AcpLaunchSettings | undefined = options.launchSettings || options.offersAllowAll || options.coordinatorProgram || options.tuiMode
     ? {
-        options: options.launchSettings?.options,
+        get options() {
+          const mode = options.tuiMode?.();
+          return mode ? { ...options.launchSettings?.options, mode } : options.launchSettings?.options;
+        },
         get allowAll() { return allowAll; },
         allows: (toolCall) => isOwnRecord(toolCall, options.coordinatorProgram?.(), options.coordinatorReads?.()),
       }

@@ -283,3 +283,34 @@ export function opencodeLaunchSettings(tuiCommand: string): AcpLaunchSettings | 
   const list = words(tuiCommand);
   return launchSettings({ mode: valueOf(list, "--agent"), model: valueOf(list, "-m", "--model") }, list.includes("--auto"));
 }
+
+/** Claude Code's status line for each of its permission modes (shift+tab cycles them), as its
+ *  ACP adapter names the mode. */
+const CLAUDE_TUI_MODES: Array<[string, string]> = [
+  ["auto mode on", "auto"],
+  ["manual mode on", "default"],
+  ["accept edits on", "acceptEdits"],
+  ["plan mode on", "plan"],
+  ["bypass permissions on", "bypassPermissions"],
+  ["don't ask on", "dontAsk"],
+  ["don't ask mode on", "dontAsk"],
+];
+
+/** The status line's mode glyphs (⏵⏵, ⏸) and the words after them. */
+const STATUS_LINE = /^\s*[\u23F5\u23F8]+\s+(.*)$/u;
+
+/** How many of a screen's last lines hold Claude Code's status line: the conversation above it
+ *  may say anything. */
+const STATUS_LINES = 6;
+
+/** The permission mode Claude Code's TUI shows on `screen` (tmux capture-pane), when it shows
+ *  one: the mode the view's session takes over, whatever the command said. */
+export function claudeTuiMode(screen: string): string | undefined {
+  const bottom = screen.split("\n").filter((line) => line.trim()).slice(-STATUS_LINES).reverse();
+  for (const line of bottom) {
+    const words = STATUS_LINE.exec(line)?.[1]?.toLowerCase().replace(/\u2019/g, "'");
+    const found = words === undefined ? undefined : CLAUDE_TUI_MODES.find(([phrase]) => words.startsWith(phrase));
+    if (found) return found[1];
+  }
+  return undefined;
+}

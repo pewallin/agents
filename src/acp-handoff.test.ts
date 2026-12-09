@@ -3,7 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACP_AGENTS } from "./acp-host-cli.js";
-import { plainText, REPLAYED_LINES, reportedAgentSession, reportedAgentState, TranscriptPrinter } from "./acp-handoff.js";
+import { agentPaneTitle, namesAgentOnly, plainText, REPLAYED_LINES, reportedAgentSession, reportedAgentState, TranscriptPrinter } from "./acp-handoff.js";
+
+describe("the pane's title across a view switch (bd-3f39)", () => {
+  it("is the TUI's without its status glyphs, and nothing for what runs in an agent's place", () => {
+    expect(agentPaneTitle("✳ Tea")).toBe("Tea");
+    expect(agentPaneTitle("⠂ Fix the export button")).toBe("Fix the export button");
+    expect(agentPaneTitle("Claude Code")).toBe("Claude Code");
+    for (const standIn of ["", "  ", "zsh", "agents", "2.1.340", "✳"]) expect(agentPaneTitle(standIn)).toBeUndefined();
+    expect(namesAgentOnly("Claude Code", "Claude")).toBe(true);
+    expect(namesAgentOnly("claude", "Claude")).toBe(true);
+    expect(namesAgentOnly("Tea", "Claude")).toBe(false);
+  });
+});
 
 describe("acp hand-off", () => {
   it("resumes each agent's TUI on the session, keeping the pane's own options", () => {

@@ -24,7 +24,7 @@ import { findWindowsExecutable } from "./windows-spawn.js";
 import { reportState } from "./state.js";
 import { paneSessionUsage, type StateUsage } from "./scanner-state-runtime.js";
 import { kiroContinuedSession, kiroSessionLock, kiroSessionLocks, kiroSessionWritten, kiroSetting } from "./kiro-sessions.js";
-import { claudeLaunchSettings, kiroLaunchSettings, opencodeLaunchSettings, type AcpLaunchSettings } from "./acp-launch-settings.js";
+import { claudeLaunchSettings, claudeTuiMode, kiroLaunchSettings, opencodeLaunchSettings, type AcpLaunchSettings } from "./acp-launch-settings.js";
 import { commandWords, shellCommand } from "./command-words.js";
 import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneSessionLog, paneThread } from "./session-log-pane.js";
 
@@ -102,6 +102,9 @@ export interface AcpAgentEntry {
    *  running tools without asking) that the adapter takes no option for; the host sets it on each
    *  session (acp-launch-settings.ts). */
   launchSettings?(tuiCommand: string): AcpLaunchSettings | undefined;
+  /** Hand-off agents whose TUI shows its permission mode: the mode `screen` (the pane's
+   *  terminal) shows, which the view's session takes over when the TUI hands it over. */
+  tuiMode?(screen: string): string | undefined;
   /** Hand-off agents whose TUI can run tools without asking (Kiro's -a, OpenCode's --auto): the
    *  view may turn the host's allowing every tool call on and off. */
   offersAllowAll?: boolean;
@@ -292,6 +295,7 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     },
     ...sessionOptions(["--resume", "-r", "--session-id"], ["--continue", "-c"], (id) => ["--resume", id]),
     launchSettings: claudeLaunchSettings,
+    tuiMode: claudeTuiMode,
     login: (tuiCommand) => [executableOf(tuiCommand, "claude"), "auth", "login"],
     // Claude Code reports its session as it starts, and writes it with the first prompt:
     // ~/.claude/projects/<project>/<session>.jsonl.
@@ -464,6 +468,7 @@ export async function runAcpSessionCommand(args: string[], runtimeTempDir: strin
       startInView: host !== undefined && opensInView(paneId),
       firstPrompt,
       firstTuiCommand: option(args, "--first-tui"),
+      title: option(args, "--title"),
     });
   }
 

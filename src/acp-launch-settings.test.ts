@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import {
-  AcpLaunchSettingsApplier, allowOption, claudeLaunchSettings, kiroLaunchSettings, opencodeLaunchSettings, settingRequest,
+  AcpLaunchSettingsApplier, allowOption, claudeLaunchSettings, claudeTuiMode, kiroLaunchSettings, opencodeLaunchSettings, settingRequest,
   type AcpLaunchSettings,
 } from "./acp-launch-settings.js";
 import { ACP_AGENTS } from "./acp-host-cli.js";
@@ -53,6 +53,17 @@ describe("what the pane's command sets on a session", () => {
       .toEqual({ options: { mode: "plan", model: "opus", effort: "xhigh", agent: "reviewer" } });
     expect(claudeLaunchSettings("claude --allow-dangerously-skip-permissions")).toBeUndefined();
     expect(claudeLaunchSettings("claude")).toBeUndefined();
+  });
+
+  it("reads the permission mode Claude Code's TUI shows, from its status line alone", () => {
+    const screen = (status: string) => `› plan mode on is what I asked\n\n❯ \n────\n  ✓ demo-shop | Sonnet\n  ${status}\n\n`;
+    expect(claudeTuiMode(screen("⏵⏵ auto mode on (shift+tab to cycle) · ← for agents"))).toBe("auto");
+    expect(claudeTuiMode(screen("⏸ manual mode on · ← for agents"))).toBe("default");
+    expect(claudeTuiMode(screen("⏵⏵ accept edits on (shift+tab to cycle)"))).toBe("acceptEdits");
+    expect(claudeTuiMode(screen("⏸ plan mode on (shift+tab to cycle)"))).toBe("plan");
+    expect(claudeTuiMode(screen("⏵⏵ bypass permissions on (shift+tab to cycle)"))).toBe("bypassPermissions");
+    // A screen without the status line (the TUI not drawn yet) says nothing, whatever is above.
+    expect(claudeTuiMode("› plan mode on is what I asked\n• ok\n\n\n\n\n\n\n")).toBeUndefined();
   });
 
   it("reads Kiro's, with its default agent where the command names none", () => {
@@ -171,7 +182,7 @@ describe("the settings on an adapter's channel", () => {
 });
 
 describe("a host whose pane command sets the session", () => {
-  async function viewTurn(settings: AcpLaunchSettings) {
+  async function viewTurn(settings: AcpLaunchSettings | undefined, tuiMode?: () => string | undefined) {
     const dir = mkdtempSync(join(tmpdir(), "acp-launch-"));
     mkdirSync(join(dir, "web"));
     writeFileSync(join(dir, "web", "index.html"), "<!doctype html>");
@@ -183,6 +194,7 @@ describe("a host whose pane command sets the session", () => {
       cwd: dir,
       agentCommand: { command: process.execPath, args: ["-e", AGENT], env: process.env },
       launchSettings: settings,
+      tuiMode,
     });
     const received: Array<Record<string, unknown>> = [];
     const ws = new WebSocket(`${host.url.replace("http", "ws")}/acp?token=${encodeURIComponent(host.token)}`, { headers: { Origin: host.url } });
@@ -204,7 +216,7 @@ describe("a host whose pane command sets the session", () => {
       await next((message) => message.id === 2);
       send({ id: 3, method: "session/prompt", params: { sessionId: "s1", prompt: [{ type: "text", text: "go" }] } });
       let asked = false;
-      if (!settings.allowAll) {
+      if (!settings?.allowAll) {
         const ask = await next((message) => message.method === "session/request_permission");
         asked = true;
         send({ id: ask.id as string, result: { outcome: { outcome: "selected", optionId: "once" } } });
@@ -240,6 +252,15 @@ describe("a host whose pane command sets the session", () => {
     // The host's own requests are answered to the host.
     expect(received.some((message) => typeof message.id === "string" && message.id.startsWith("agents-host-launch"))).toBe(false);
     expect(asked).toBe(true);
+  });
+
+  it("gives the view's session the mode the TUI showed as it handed over, over the command's (bd-3f39)", async () => {
+    const shown = await viewTurn({ options: { mode: "default", model: "Opus" } }, () => "bypassPermissions");
+    expect(said(shown.received)).toEqual(["bypassPermissions opus once"]);
+    const alone = await viewTurn(undefined, () => "bypassPermissions");
+    expect(said(alone.received)).toEqual(["bypassPermissions sonnet once"]);
+    const none = await viewTurn(undefined, () => undefined);
+    expect(said(none.received)).toEqual(["default sonnet once"]);
   });
 
   it("lets a view turn allowing every tool call on and off where the agent offers it, and tells every view", async () => {

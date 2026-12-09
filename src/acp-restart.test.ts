@@ -53,6 +53,29 @@ describe("acp-restart", () => {
     expect(result.ok && result.command).toBe(`${AGENTS_BIN} acp-session --agent kiro --tui 'kiro-cli chat -a --v3 --resume-id sess_new'`);
   });
 
+  it("starts Claude again with the pane's title and in the mode its TUI shows (bd-3f39)", () => {
+    const processes = [{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "/x/bin/claude --model sonnet" }];
+    const screen = "❯ \n──────\n  ✓ demo-shop | Sonnet\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents\n\n";
+    const resumed = planAcpRestart({
+      paneId: "%7", panePid: 100, processes, stateOf: () => ({ state: "done", externalSessionId: "ses-1" }),
+      sessionWritten: () => true, agentsCommand: AGENTS_BIN, paneTitle: "✳ Tea", screen,
+    });
+    expect(resumed.ok && resumed.command).toBe(`${AGENTS_BIN} acp-session --agent claude-acp --title Tea --tui '/x/bin/claude --model sonnet --permission-mode auto --resume ses-1'`);
+    // A fresh one with no mode on its screen, under what runs in its place: as its command says.
+    const fresh = planAcpRestart({
+      paneId: "%7", panePid: 100, processes, stateOf: () => ({ state: "idle" }),
+      agentsCommand: AGENTS_BIN, paneTitle: "2.1.340", screen: "starting…\n",
+    });
+    expect(fresh.ok && fresh.command).toBe(`${AGENTS_BIN} acp-session --agent claude-acp --tui '/x/bin/claude --model sonnet'`);
+    // The screen's mode over the command's.
+    const plan = planAcpRestart({
+      paneId: "%7", panePid: 100, processes: [processes[0], { pid: 200, ppid: 100, args: "claude --permission-mode plan" }],
+      stateOf: () => ({ state: "idle" }), agentsCommand: AGENTS_BIN, paneTitle: "Claude Code", screen: "  ⏸ manual mode on · ← for agents\n",
+    });
+    expect(plan.ok && plan.command).toBe(`${AGENTS_BIN} acp-session --agent claude-acp --title 'Claude Code' --tui 'claude --permission-mode default'`);
+    expect(wrapperOption("agents acp-session --agent claude-acp --title Tea time --tui claude --resume s", "--tui")).toBe("claude --resume s");
+  });
+
   it("restarts an agent that has not run a turn yet (no session named) as its command says, on a new session", () => {
     const opencode = plan([{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "opencode --model m" }], { opencode: { state: "idle" } });
     expect(opencode).toMatchObject({ ok: true, agent: "opencode", sessionId: undefined, viaShell: true });
