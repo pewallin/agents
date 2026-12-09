@@ -158,17 +158,20 @@ export function planAcpRestart(input: {
   const held = input.heldSession?.(agent.registryId, descendants(input.processes, agentProcess.pid).map((process) => process.pid));
   const kept = held ?? state?.externalSessionId?.trim() ?? resumeIdOf(words);
   const continued = kept && !agent.live ? input.continuedSession?.(agent.registryId, kept) ?? kept : kept;
-  if (!continued) {
-    return { ok: false, agent: name, reason: "The agent has not reported its session yet; it does once it has run a turn. Restart it in ACP mode after that." };
+  // An agent that reports to Agents Next but has named no session has not run a turn (Codex,
+  // OpenCode and Pi name theirs with the first): there is nothing to keep, so it starts again as
+  // its command says. One that reports nothing at all may have a conversation no one knows of.
+  if (!continued && !state) {
+    return { ok: false, agent: name, reason: "The agent reports nothing to Agents Next, so its conversation is not known. Quit it and start it again from Agents Next to get the view." };
   }
   // A session the agent named but never wrote (Copilot's before its first prompt) holds nothing:
   // the agent starts again as its command says, on a new one.
-  const fresh = !agent.live && input.sessionWritten?.(agent.registryId, continued) === false;
+  const fresh = !continued || (!agent.live && input.sessionWritten?.(agent.registryId, continued) === false);
   const sessionId = fresh ? undefined : continued;
   const tuiCommand = words.map(shellQuote).join(" ");
-  const resumed = agent.live
-    ? codexResumeCommand(words, continued)
-    : fresh ? tuiCommand : ACP_AGENTS[agent.registryId]?.resume?.(tuiCommand, continued);
+  const resumed = fresh
+    ? tuiCommand
+    : agent.live ? codexResumeCommand(words, continued!) : ACP_AGENTS[agent.registryId]?.resume?.(tuiCommand, continued!);
   if (!resumed) return { ok: false, agent: name, reason: `There is no way to resume a ${name} session.` };
   const restart = agent.live
     ? ["codex-session", "--command", resumed]

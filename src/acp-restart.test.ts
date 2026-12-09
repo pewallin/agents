@@ -53,10 +53,19 @@ describe("acp-restart", () => {
     expect(result.ok && result.command).toBe(`${AGENTS_BIN} acp-session --agent kiro --tui 'kiro-cli chat -a --v3 --resume-id sess_new'`);
   });
 
-  it("says why it cannot: a working agent, no known session, no agent, or a host that is gone", () => {
+  it("restarts an agent that has not run a turn yet (no session named) as its command says, on a new session", () => {
+    const opencode = plan([{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "opencode --model m" }], { opencode: { state: "idle" } });
+    expect(opencode).toMatchObject({ ok: true, agent: "opencode", sessionId: undefined, viaShell: true });
+    expect(opencode.ok && opencode.command).toBe(`${AGENTS_BIN} acp-session --agent opencode --tui 'opencode --model m'`);
+    const codex = plan([{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "codex --model gpt-6.1" }], { codex: { state: "idle" } });
+    expect(codex).toMatchObject({ ok: true, agent: "codex", sessionId: undefined });
+    expect(codex.ok && codex.command).toBe(`${AGENTS_BIN} codex-session --command 'codex --model gpt-6.1'`);
+  });
+
+  it("says why it cannot: a working agent, one that reports nothing, no agent, or a host that is gone", () => {
     const claude = [{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "claude" }];
     expect(plan(claude, { claude: { state: "working", externalSessionId: "s" } })).toMatchObject({ ok: false, reason: expect.stringContaining("working") });
-    expect(plan(claude, { claude: { state: "idle" } })).toMatchObject({ ok: false, reason: expect.stringContaining("not reported its session") });
+    expect(plan(claude, {})).toMatchObject({ ok: false, reason: expect.stringContaining("reports nothing") });
     expect(plan([{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "htop" }], {})).toMatchObject({ ok: false, reason: "This pane runs no agent with an ACP view." });
     expect(plan([{ pid: 100, ppid: 1, args: "/x/agents codex-session --command codex" }, { pid: 200, ppid: 100, args: "/x/codex" }], { codex: { state: "idle", externalSessionId: "t" } }))
       .toMatchObject({ ok: false, reason: expect.stringContaining("restart its view host") });
