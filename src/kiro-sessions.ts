@@ -96,6 +96,17 @@ export function kiroSessionTranscript(sessionId: string, root: string = kiroSess
   return /^[\w.-]+$/.test(sessionId) && existsSync(v2) ? v2 : undefined;
 }
 
+/** Whether a session holds a conversation: Kiro 3 makes a session's folder as it opens and
+ *  writes messages.jsonl only once a turn ran, so a folder without one has nothing to resume (a
+ *  copy of a Kiro 2 session has that session's transcript). A session not in the store is taken
+ *  as written: what it holds is not known. */
+export function kiroSessionWritten(sessionId: string, root: string = kiroSessionsRoot()): boolean {
+  if (kiroSessionTranscript(sessionId, root)) return true;
+  const copied = /^cli_([0-9a-f-]{36})_/.exec(sessionId)?.[1];
+  if (copied && kiroSessionTranscript(copied, root)) return true;
+  return kiroV3SessionDirectory(sessionId, root) === undefined;
+}
+
 /** When a Kiro 3 session was last used: its lastModifiedAt, else when its transcript or folder
  *  was last written. */
 function lastUsed(directory: string): number {

@@ -23,7 +23,7 @@ import { getResourceRoot, getSelfArgv, getStateDir, isCompiledBinary } from "./p
 import { findWindowsExecutable } from "./windows-spawn.js";
 import { reportState } from "./state.js";
 import { paneSessionUsage, type StateUsage } from "./scanner-state-runtime.js";
-import { kiroContinuedSession, kiroSessionLock, kiroSessionLocks, kiroSetting } from "./kiro-sessions.js";
+import { kiroContinuedSession, kiroSessionLock, kiroSessionLocks, kiroSessionWritten, kiroSetting } from "./kiro-sessions.js";
 import { claudeLaunchSettings, kiroLaunchSettings, opencodeLaunchSettings, type AcpLaunchSettings } from "./acp-launch-settings.js";
 import { commandWords, shellCommand } from "./command-words.js";
 import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneSessionLog, paneThread } from "./session-log-pane.js";
@@ -366,6 +366,9 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     sessionLock: (sessionId) => kiroSessionLock(sessionId),
     sessionLocks: () => kiroSessionLocks(),
     continuedSession: (sessionId) => kiroContinuedSession(sessionId),
+    // Kiro opens a session as it starts and writes its messages with the first turn: one never
+    // written is not resumed (`--resume-id` or session/load), the agent starts on a new one.
+    sessionWritten: (sessionId) => kiroSessionWritten(sessionId),
     logFiles: () => [process.env.KIRO_CHAT_LOG_FILE || join(tmpdir(), "kiro-log", "kiro-chat.log")],
   },
 };

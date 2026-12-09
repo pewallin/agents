@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { kiroContinuedSession, kiroHistoryForCwd, kiroLastTurnBoundary, kiroSessionTranscript, kiroSetting } from "./kiro-sessions.js";
+import { kiroContinuedSession, kiroHistoryForCwd, kiroLastTurnBoundary, kiroSessionTranscript, kiroSessionWritten, kiroSetting } from "./kiro-sessions.js";
 
 describe("Kiro sessions", () => {
   // The store in Peter's ~/code on 2026-11-09, after a restart whose Kiro refused
@@ -55,6 +55,21 @@ describe("Kiro sessions", () => {
       expect(kiroSessionTranscript("a28d7390-f2ce-4ff9-acaf-35bc3ac71525", root)).toBe(join(root, "b46ad781d995a6ec", "cli_a28d7390-f2ce-4ff9-acaf-35bc3ac71525_SoQKktGL", "messages.jsonl"));
       expect(kiroSessionTranscript("sess_none", root)).toBeUndefined();
       expect(kiroSessionTranscript("../x", root)).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("knows a session Kiro opened but never ran a turn in", () => {
+    const root = store();
+    try {
+      mkdirSync(join(root, "b46ad781d995a6ec", "sess_fresh"), { recursive: true });
+      writeFileSync(join(root, "b46ad781d995a6ec", "sess_fresh", "session.json"), "{}");
+      expect(kiroSessionWritten("sess_fresh", root)).toBe(false);
+      expect(kiroSessionWritten("sess_01ad5966-c91e-4e36-ac59-c0c2337e66c7", root)).toBe(true);
+      expect(kiroSessionWritten("a28d7390-f2ce-4ff9-acaf-35bc3ac71525", root)).toBe(true);
+      expect(kiroSessionWritten("cli_a28d7390-f2ce-4ff9-acaf-35bc3ac71525_SoQKktGL", root)).toBe(true);
+      expect(kiroSessionWritten("sess_unknown", root)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
