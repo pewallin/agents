@@ -67,6 +67,8 @@ export interface PermissionRequest {
   id: string;
   toolCall: ToolCallUpdate;
   options: PermissionOption[];
+  /** An ask of Agents Next's for an app command (app-asks.ts): the card says it in these words. */
+  app?: { line: string; detail?: string; offer: boolean };
 }
 
 export type Activity = "idle" | "working";

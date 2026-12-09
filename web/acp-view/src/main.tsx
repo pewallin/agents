@@ -17,6 +17,7 @@ import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk
 import { CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll } from "./acp-connection";
 import { choicesOf, currentName, modesLabel, settingLabel, settingTitle, splitOptions, withModels } from "./session-options";
 import { errorDetail } from "./errors";
+import { appAnswer, appAskRequests, readAppAsks } from "./app-asks";
 import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
@@ -993,7 +994,7 @@ if (typeof window !== "undefined") {
 /** The open permission cards. One answered with the pointer over them leaves its space, so the next
  *  stays where it is; the space goes when the pointer leaves them, or the turn is over. */
 function Asks({ requests, agentName, session, cwd, working, scroller, holding }: {
-  requests: PermissionRequest[]; agentName: string; session: AcpSession; cwd: string;
+  requests: PermissionRequest[]; agentName: string; session: Pick<AcpSession, "answerPermission">; cwd: string;
   working: boolean; scroller: RefObject<HTMLDivElement | null>; holding: RefObject<boolean>;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -1040,7 +1041,7 @@ function Asks({ requests, agentName, session, cwd, working, scroller, holding }:
   );
 }
 
-function Ask({ request, agentName, session, focused, cwd, onClicked }: { request: PermissionRequest; agentName: string; session: AcpSession; focused: boolean; cwd: string; onClicked?: () => void }) {
+function Ask({ request, agentName, session, focused, cwd, onClicked }: { request: PermissionRequest; agentName: string; session: Pick<AcpSession, "answerPermission">; focused: boolean; cwd: string; onClicked?: () => void }) {
   const [selected, setSelected] = useState(0);
   // What the keyboard chose: the pointer's choice goes back to it as it leaves.
   const keyboardChoice = useRef(0);
@@ -1055,12 +1056,12 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
   const isPlan = request.toolCall.kind === "switch_mode";
   const command = commandOf(request.toolCall);
   const files = (request.toolCall.locations ?? []).map((location) => shortPath(location.path, cwd));
-  const question = isPlan
+  const question = request.app ? request.app.line : isPlan
     ? `Should ${agentName} carry out the plan?`
     : request.toolCall.kind === "edit" && files.length > 0
       ? `May ${agentName} edit ${files.join(", ")}?`
       : command ? `May ${agentName} run this?` : `May ${agentName} go on?`;
-  const detail = command ?? (isPlan ? undefined : request.toolCall.title ?? undefined);
+  const detail = request.app ? request.app.detail : command ?? (isPlan ? undefined : request.toolCall.title ?? undefined);
   const reject = request.options.find((option) => option.kind === "reject_once") ?? request.options.find((option) => option.kind.startsWith("reject"));
   const always = request.options.find((option) => option.kind === "allow_always");
   // For a git command, what it does in plain words, read from git (the view runs nothing).
@@ -1081,21 +1082,21 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
       const digit = Number(event.key);
       if (Number.isInteger(digit) && digit >= 1 && digit <= request.options.length) {
         event.preventDefault();
-        session.answerPermission(request.id, request.options[digit - 1].optionId);
+        answerAsk(session, request.id, request.options[digit - 1].optionId);
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         keyboardChoice.current = (selected + (event.key === "ArrowDown" ? 1 : request.options.length - 1)) % request.options.length;
         setSelected(keyboardChoice.current);
       } else if (event.key === "Enter" && event.metaKey && always) {
         event.preventDefault();
-        session.answerPermission(request.id, always.optionId);
+        answerAsk(session, request.id, always.optionId);
       } else if (event.key === "Enter" && !event.shiftKey) {
         // ⏎ answers with the selected option, also from the field while it is empty.
         event.preventDefault();
-        session.answerPermission(request.id, request.options[selected].optionId);
+        answerAsk(session, request.id, request.options[selected].optionId);
       } else if (event.key === "Escape") {
         event.preventDefault();
-        session.answerPermission(request.id, reject?.optionId ?? null);
+        answerAsk(session, request.id, reject?.optionId ?? null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1115,9 +1116,9 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
             onClick={(event) => {
               if (event.detail > 0 && !pointerChose()) return;
               onClicked?.();
-              session.answerPermission(request.id, option.optionId);
+              answerAsk(session, request.id, option.optionId);
             }}>
-            <span className="k2">{index + 1}</span><span className="lbl">{optionLabel(option, agentName, request.toolCall)}</span>
+            <span className="k2">{index + 1}</span><span className="lbl">{request.app ? option.name : optionLabel(option, agentName, request.toolCall)}</span>
             <kbd>{index === selected ? "⏎" : option === always ? "⌘⏎" : option === reject ? "esc" : ""}</kbd>
           </button>
         ))}
@@ -1185,6 +1186,23 @@ const useOpeningConversation = create<{ text: string | null; failure: string | n
 definePageEntry(PAGE_ENTRIES.conversationFailed, (message: string | null) => {
   useOpeningConversation.setState({ text: null, failure: message || null });
 });
+
+/** The app commands the pane's agent waits for the user's yes on (app-asks.ts), as the app hands
+ *  them; they show among the view's permission cards. */
+const useAppAsks = create<{ requests: PermissionRequest[] }>(() => ({ requests: [] }));
+definePageEntry(PAGE_ENTRIES.applyAppConsent, (value: unknown) => {
+  useAppAsks.setState({ requests: appAskRequests(readAppAsks(value)) });
+});
+
+/** Answers a card: an app ask's goes to the app (which runs the command or tells the agent no),
+ *  the agent's own to its session. A pressed app card goes at once; the app's next hand-over
+ *  agrees. */
+function answerAsk(session: Pick<AcpSession, "answerPermission">, requestId: string, optionId: string | null): void {
+  const app = appAnswer(requestId, optionId);
+  if (!app) { session.answerPermission(requestId, optionId); return; }
+  postToApp(APP_HANDLERS.appConsent, app);
+  useAppAsks.setState((state) => ({ requests: state.requests.filter((request) => request.id !== requestId) }));
+}
 
 type SlashItem =
   | { kind: "command"; command: SlashCommand }
@@ -2155,6 +2173,9 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     ? programName ?? parseDelivery(title)?.summary ?? undefined
     : title;
   const permissions = useSession((s) => s.permissions);
+  // The agent's own asks first, then those for app commands it waits on.
+  const appAsks = useAppAsks((state) => state.requests);
+  const asks = useMemo(() => appAsks.length === 0 ? permissions : [...permissions, ...appAsks], [permissions, appAsks]);
   const state = useSession((s) => attention(s));
   // A turn that waits on a question is still under way.
   const working = state === "working" || state === "needs-you";
@@ -2375,8 +2396,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
               <TurnView key={turn.id} turn={turn} last={index === turns.length - 1} working={working && index === turns.length - 1} cwd={info.cwd} />
             ))}
             {/* A thread page's work line is in its turn (WorkLine). */}
-            {working && permissions.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
-            <Asks requests={permissions} agentName={info.agent.name} session={session} cwd={info.cwd} working={working} scroller={scroller} holding={asksHold} />
+            {working && asks.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
+            <Asks requests={asks} agentName={info.agent.name} session={session} cwd={info.cwd} working={working} scroller={scroller} holding={asksHold} />
             {PAGE_OPTIONS.inlineQuestions && <TerminalQuestionCard agentName={info.agent.name} />}
           </div>
         </div>

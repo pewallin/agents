@@ -3,7 +3,7 @@
 // version it speaks (data-acp-bridge on <html>), so a view and an app of different releases are
 // noticed in the pane's log instead of failing quietly. Bump BRIDGE_VERSION when a channel or its
 // message changes.
-export const BRIDGE_VERSION = 14;
+export const BRIDGE_VERSION = 15;
 
 /** The app's message handlers (window.webkit.messageHandlers.<name>.postMessage). */
 export const APP_HANDLERS = {
@@ -26,6 +26,9 @@ export const APP_HANDLERS = {
   /** What the pasteboard holds, read by the app for a paste that came empty (a reply:
    *  { text?, files?: [{ name, path }], images?: [{ name, mimeType, data }] }). */
   pasteboard: "agentsNextPasteboard",
+  /** The user's press on a card for an app command the agent asked for (app-asks.ts):
+   *  { id, answer: allow | always | deny }. */
+  appConsent: "agentsNextAppConsent",
 } as const;
 export type AppHandler = (typeof APP_HANDLERS)[keyof typeof APP_HANDLERS];
 
@@ -50,6 +53,9 @@ export const PAGE_ENTRIES = {
   /** Puts the caret in the prompt field, when the app gives the pane the keys itself and nothing
    *  else in the page has them. */
   focusField: "__agentsNextFocusField",
+  /** The app commands the pane's agent waits for the user's yes on, as permission cards
+   *  (app-asks.ts): { asks: [{ id, line, detail?, offer, choices: [{ answer, title }] }] }. */
+  applyAppConsent: "__agentsNextApplyAppConsent",
 } as const;
 
 /** Events the app dispatches on the page's window. */
