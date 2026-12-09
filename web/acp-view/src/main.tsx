@@ -1114,7 +1114,7 @@ function Ask({ request, agentName, session, focused, cwd, onClicked }: { request
       {gitLine && <span className="why">{gitLine}</span>}
       <div className="choices" onPointerLeave={() => { if (pointerChose()) setSelected(keyboardChoice.current); }}>
         {request.options.map((option, index) => (
-          <button key={option.optionId} type="button" className={`choice${index === selected ? " sel" : ""}`}
+          <button key={option.optionId} type="button" className={`choice${focused && index === selected ? " sel" : ""}`}
             onPointerMove={() => { if (pointerChose()) setSelected(index); }}
             onClick={(event) => {
               if (event.detail > 0 && !pointerChose()) return;
