@@ -107,12 +107,15 @@ test("a command names who asks: the pane it runs in, and a user act when the app
     assert.deepEqual(await invocationActor(), { actor: "local:%7" });
     process.env.AGENTS_USER_ACT = "act-1";
     assert.deepEqual(await invocationActor(), { actor: "local:%7", act: "act-1" });
-    // The user's own scripts say it is them; anything else is an agent's to the app.
     delete process.env.AGENTS_USER_ACT;
+    // The user's own scripts outside the app say it is them; in an app pane that is ignored.
     process.env.AGENTS_APP_AS_USER = "1";
-    assert.deepEqual(await invocationActor(), { actor: "local:%7", as: "you" });
-    process.env.AGENTS_APP_AS_USER = "0";
     assert.deepEqual(await invocationActor(), { actor: "local:%7" });
+    delete process.env.AGENTS_APP_TMUX_PANE_ID;
+    const outside = await invocationActor();
+    if (!("actor" in outside)) assert.deepEqual(outside, { as: "you" });
+    process.env.AGENTS_APP_AS_USER = "0";
+    assert.equal("as" in (await invocationActor()), false);
   } finally {
     for (const [key, value] of [["AGENTS_APP_TMUX_PANE_ID", saved.pane], ["AGENTS_USER_ACT", saved.act], ["AGENTS_APP_AS_USER", saved.asUser]]) {
       if (value === undefined) delete process.env[key];
