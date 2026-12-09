@@ -385,16 +385,17 @@ function ContextUsage({ usage, large, acting, act: run, rest, thread, setRest }:
           <button type="button" role="menuitem" className="check-row" title="Keeps the session and shortens it" onClick={() => choose("compact")}><span className="check" aria-hidden="true" />Compact</button>
           <button type="button" role="menuitem" className="check-row" title="A new session given the brief, the thread's end and the memory" onClick={() => choose("fresh")}><span className="check" aria-hidden="true" />Start fresh</button>
           {rows.length > 0 && <div className="menu-sep" role="separator" />}
-          {rows.map((row) => row.key === "follow"
-            ? <button key={row.key} type="button" role="menuitem" className="check-row" onClick={() => setRest("follow", true)}><span className="check" aria-hidden="true" />{row.label}</button>
-            : (
-              <button key={row.key} type="button" role="menuitemcheckbox" aria-checked={row.checked} className="check-row" disabled={cannot(row.key)}
-                title={row.key === "workers" ? "The threads' default: each compacts its context after 30 minutes idle with over 100k, before it rests" : "After 30 minutes idle with over 100k, it compacts its context before it rests, so its next start is cheaper"}
-                onClick={() => setRest(row.key, !row.checked)}>
-                <span className="check" aria-hidden="true">{row.checked && !cannot(row.key) ? <svg viewBox="0 0 10 10"><path d="M2 5.3l2 2 4-4.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}</span>
-                {row.label}
-              </button>
-            ))}
+          {/* Following is undone by the thread's own row: a click on it while it follows does nothing. */}
+          {rows.map((row) => (
+            <button key={row.key} type="button" role="menuitemcheckbox" aria-checked={row.checked} className="check-row" disabled={cannot(row.key)}
+              title={row.key === "workers" ? "The threads' default: each compacts its context after 30 minutes idle with over 100k, before it rests"
+                : row.key === "follow" ? "This thread compacts when resting as the workers' default says"
+                : "After 30 minutes idle with over 100k, it compacts its context before it rests, so its next start is cheaper"}
+              onClick={() => row.key === "follow" ? (row.checked ? undefined : setRest("follow", true)) : setRest(row.key, !row.checked)}>
+              <span className="check" aria-hidden="true">{row.checked && !cannot(row.key) ? <svg viewBox="0 0 10 10"><path d="M2 5.3l2 2 4-4.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}</span>
+              {row.label}
+            </button>
+          ))}
           {rows.length > 0 && rest?.why && <div className="menu-why">{rest.why}</div>}
         </div>
       )}

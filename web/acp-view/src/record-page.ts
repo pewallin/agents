@@ -133,9 +133,13 @@ export function restCompactRows(rest: RestCompact | undefined, thread: boolean):
     { key: "self", label: "Compact when resting", checked: rest.on },
     { key: "workers", label: "Workers compact when resting", checked: rest.workers },
   ];
-  const rows: Array<{ key: "self" | "workers" | "follow"; label: string; checked?: boolean }> = [{ key: "self", label: "Compact when resting", checked: rest.on }];
-  if (rest.from === "thread") rows.push({ key: "follow", label: `Use workers' default (${rest.workers ? "on" : "off"})` });
-  return rows;
+  // The workers' default row is always there (checked while the thread follows it), so the menu
+  // keeps its height when a click makes the thread's own differ: it grows upwards, and a row that
+  // came and went would move the one under the pointer.
+  return [
+    { key: "self", label: "Compact when resting", checked: rest.on },
+    { key: "follow", label: `Use workers' default (${rest.workers ? "on" : "off"})`, checked: rest.from !== "thread" },
+  ];
 }
 
 /** An agent's name as the CLI knows it ("kiro", "claude"), from its command. */

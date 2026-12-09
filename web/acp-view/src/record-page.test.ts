@@ -664,10 +664,13 @@ describe("Compact when resting in the context menu", () => {
       { key: "self", label: "Compact when resting", checked: true },
       { key: "workers", label: "Workers compact when resting", checked: false },
     ]);
-    expect(restCompactRows({ on: true, from: "workers", workers: true }, true)).toEqual([{ key: "self", label: "Compact when resting", checked: true }]);
+    expect(restCompactRows({ on: true, from: "workers", workers: true }, true)).toEqual([
+      { key: "self", label: "Compact when resting", checked: true },
+      { key: "follow", label: "Use workers' default (on)", checked: true },
+    ]);
     expect(restCompactRows({ on: false, from: "thread", workers: true }, true)).toEqual([
       { key: "self", label: "Compact when resting", checked: false },
-      { key: "follow", label: "Use workers' default (on)" },
+      { key: "follow", label: "Use workers' default (on)", checked: false },
     ]);
   });
 });
