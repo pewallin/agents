@@ -52,7 +52,8 @@
             "required": ["agent"],
             "additionalProperties": false,
             "properties": {
-              "agent": { "enum": ["free", "own", "asks", "you"], "description": "free runs; own runs on what the agent owns and asks for the rest; asks asks the user; you is the user's alone." }
+              "agent": { "enum": ["free", "own", "asks", "you"], "description": "free runs; own runs on what the agent owns and asks for the rest; asks asks the user; you is the user's alone." },
+              "alwaysAllow": { "type": "boolean", "description": "false: the user's Allow holds for one run only, and the card offers no Always allow (closing, deleting, typing into another's pane). Default true." }
             }
           },
           "places": {
