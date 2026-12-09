@@ -280,18 +280,6 @@
           "required": true,
           "provider": "terminal-backgrounds",
           "summary": "A background style; unused picks one no pane wears."
-        },
-        {
-          "name": "palette",
-          "kind": "choice",
-          "values": [
-            "nord",
-            "catppuccinLatte",
-            "catppuccinFrappe",
-            "catppuccinMacchiato",
-            "catppuccinMocha"
-          ],
-          "summary": "The palette unused picks from."
         }
       ],
       "consent": {
@@ -2619,35 +2607,6 @@
         {
           "name": "value",
           "kind": "text"
-        }
-      ],
-      "consent": {
-        "agent": "asks"
-      },
-      "places": {
-        "palette": true
-      },
-      "platforms": [
-        "mac"
-      ],
-      "handler": "app"
-    },
-    {
-      "id": "setting.background.palette",
-      "title": "Primary background palette",
-      "summary": "Reads the setting, or changes it to the value given.",
-      "subject": "setting",
-      "args": [
-        {
-          "name": "value",
-          "kind": "choice",
-          "values": [
-            "nord",
-            "catppuccinLatte",
-            "catppuccinFrappe",
-            "catppuccinMacchiato",
-            "catppuccinMocha"
-          ]
         }
       ],
       "consent": {
