@@ -9,17 +9,22 @@
 //   {type: "settings", record, settings}                       the agent, model and effort it runs,
 //                                                              whole, whenever they change
 //   {type: "removed", record}                                  a thread deleted (its folder is gone)
+//   {type: "window", record, more}                             with --tail, before a record's first
+//                                                              entries: whether older ones are left out
+//   {type: "earlier", record, before, entries, more}           older entries the app asked for
 // `record` is "coordinator" or a thread's task. It starts with every record's state (and, with
-// --entries, every entry so far), then streams what changes. --once stops after the start.
+// --entries, every entry so far; with --tail N only about its newest N), then streams what
+// changes. --once stops after the start. With --tail the app asks for older entries on the
+// stream's stdin, one JSON line each: {"earlier": {"record", "before": <entry id>, "limit"?}}.
 import fs from "node:fs";
 import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, readRecord, readRuns, readSteps, recordDir, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed" | "window" | "earlier";
   record: string;
   [key: string]: unknown;
 }
@@ -161,7 +166,7 @@ function titleOf(dir: string): string | undefined {
 }
 
 /** What changed in the program since `seen`: lines to emit. `seen` is updated in place. */
-export function watchStep(program: string, seen: Map<string, Watched>, options: { entries?: boolean } = {}): WatchLine[] {
+export function watchStep(program: string, seen: Map<string, Watched>, options: { entries?: boolean; tail?: number } = {}): WatchLine[] {
   const out: WatchLine[] = [];
   for (const { name, dir } of records(program)) {
     const first = !seen.has(name);
@@ -175,9 +180,15 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
     const now = size(path.join(dir, CONVERSATION_FILE));
     if (now !== watched.size) {
       const entries = readRecord(dir);
-      const fresh: RecordEntry[] = first
+      let fresh: RecordEntry[] = first
         ? (options.entries ? entries : [])
         : watched.lastID ? readRecord(dir, { after: watched.lastID }) : entries;
+      // Only the newest page of a long record at first; the app asks for older ones (earlier).
+      if (first && options.entries && options.tail) {
+        const start = recordPageStart(entries, entries.length, options.tail);
+        fresh = entries.slice(start);
+        out.push({ type: "window", record: name, more: start > 0 });
+      }
       for (const entry of fresh) out.push({ type: "entry", record: name, entry });
       watched.lastID = entries.at(-1)?.id ?? watched.lastID;
       watched.size = now;
@@ -261,7 +272,20 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
   return out;
 }
 
-export async function runWatch(program: string, options: { entries?: boolean; once?: boolean; intervalMs?: number; write?: (line: string) => void; serve?: boolean } = {}): Promise<void> {
+/** What the app asks of a stream on its stdin: older entries of a record, as one line. */
+export function watchRequest(program: string, line: string, tail = 120): WatchLine | undefined {
+  let request: { earlier?: { record?: unknown; before?: unknown; limit?: unknown } };
+  try { request = JSON.parse(line); } catch { return undefined; }
+  const earlier = request?.earlier;
+  if (!earlier || typeof earlier.record !== "string" || typeof earlier.before !== "string") return undefined;
+  const record = earlier.record;
+  if (record !== "coordinator" && (record.includes("/") || record.includes("\\") || record.startsWith("."))) return undefined;
+  const limit = typeof earlier.limit === "number" && earlier.limit > 0 ? Math.min(Math.floor(earlier.limit), 1000) : tail;
+  const page = recordEarlier(readRecord(recordDir(program, record === "coordinator" ? undefined : record)), earlier.before, limit);
+  return { type: "earlier", record, before: earlier.before, entries: page.entries, more: page.more };
+}
+
+export async function runWatch(program: string, options: { entries?: boolean; tail?: number; once?: boolean; intervalMs?: number; write?: (line: string) => void; serve?: boolean } = {}): Promise<void> {
   const write = options.write ?? ((line: string) => process.stdout.write(`${line}\n`));
   // The pages' own host, for the view's file links and peeks in the project's folder.
   if (options.serve && !options.once) {
@@ -282,6 +306,19 @@ export async function runWatch(program: string, options: { entries?: boolean; on
   if (!process.stdin.isTTY) {
     process.stdin.on("end", () => process.exit(0));
     process.stdin.on("error", () => process.exit(0));
+    // What the app asks for on it: older entries of a record (with --tail).
+    let rest = "";
+    process.stdin.on("data", (chunk) => {
+      const lines = (rest + chunk.toString("utf8")).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const answer = watchRequest(program, line, options.tail);
+          if (answer) write(wellFormedJSON(answer));
+        } catch { /* a record that could not be read: the page keeps what it has */ }
+      }
+    });
     process.stdin.resume();
   }
   process.stdout.on("error", () => process.exit(0));

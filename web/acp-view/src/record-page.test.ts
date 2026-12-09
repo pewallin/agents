@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
-import { agentKey, permissionLine, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -621,5 +621,21 @@ describe("a notice", () => {
     expect(pageItems([e("message", { text: "Hej" }), notice], runs).some((item) => item.kind === "notice")).toBe(true);
     expect(pageItems([e("message", { text: "Hej" }), notice, e("turn", { run: "r1", phase: "start" }), e("turn", { run: "r1", phase: "end", outcome: "ok" })], runs).some((item) => item.kind === "notice")).toBe(false);
     expect(pageItems([e("message", { text: "Hej" }), notice], [{ id: "r0", agent: "copilot", start: "fresh" as const, startedAt: "2026-12-07T09:00:00.000Z", endedAt: "2026-12-07T10:00:00.000Z" }]).some((item) => item.kind === "notice")).toBe(false);
+  });
+});
+
+describe("a long record's page in pages (cursor paging)", () => {
+  const item = (id: string): PageItem => ({ kind: "post", id, at: "2026-12-09T00:00:00.000Z", text: id });
+  it("fades in only what arrived after what it had, never older entries loaded above", () => {
+    const seen = new Set(["p3", "p4"]);
+    expect([...freshItems([item("p1"), item("p2"), item("p3"), item("p4"), item("p5")], seen)]).toEqual(["p5"]);
+    expect([...freshItems([item("p3"), item("p4")], null)]).toEqual([]);
+  });
+
+  it("draws from the first row it drew until older ones may go in above", () => {
+    const items = [item("p1"), item("p2"), item("p3")];
+    expect(drawnItems(items, "p2").map((shown) => shown.id)).toEqual(["p2", "p3"]);
+    expect(drawnItems(items, null)).toBe(items);
+    expect(drawnItems(items, "gone")).toBe(items);
   });
 });

@@ -11,7 +11,7 @@ import { threadMark, useCoordination } from "./coordination";
 import { useAppDictation, withDictation } from "./dictation";
 import { Usage } from "./usage-ring";
 import type { SessionUsage } from "./usage";
-import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -1060,6 +1060,24 @@ function Waiting() {
   );
 }
 
+/** Where a long record's older entries begin (cursor paging, Peter 2026-12-09): the page asks the
+ *  app for the page before what it has while this line is within a few screens of the top. Asked
+ *  again each time a page arrives, so a short one goes on until the screen is full. */
+function EarlierEntries({ scrollRef, count }: { scrollRef: React.RefObject<HTMLDivElement | null>; count: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = scrollRef.current;
+    const line = ref.current;
+    if (!root || !line) return;
+    const observer = new IntersectionObserver((seen) => {
+      if (seen.some((entry) => entry.isIntersecting)) act({ action: "earlier" });
+    }, { root, rootMargin: "2400px 0px 0px 0px" });
+    observer.observe(line);
+    return () => observer.disconnect();
+  }, [count]);
+  return <div ref={ref} className="record-earlier">Earlier messages</div>;
+}
+
 /** A page from a record. `threads` is how many open threads the coordinator's top line counts. */
 export function RecordApp({ threads }: { threads?: number }) {
   const data = useRecordPage((state) => state.data);
@@ -1112,11 +1130,29 @@ export function RecordApp({ threads }: { threads?: number }) {
   const atEnd = pageFollow;
   const seen = useRef<Set<string> | null>(null);
   const arrived = useMemo(() => {
-    const fresh = new Set<string>();
-    if (seen.current) for (const item of items) if (!seen.current.has(item.id)) fresh.add(item.id);
+    const fresh = freshItems(items, seen.current);
     if (items.length) seen.current = new Set([...(seen.current ?? []), ...items.map((item) => item.id)]);
     return fresh;
   }, [items]);
+  // A long record's older entries come as the user scrolls up (cursor paging): drawn above once
+  // the scroll rests, with what the user sees kept where it is (the anchor).
+  const firstID = shownItems[0]?.id ?? null;
+  const [drawFrom, setDrawFrom] = useState<string | null>(null);
+  const drawn = useMemo(() => drawnItems(shownItems, drawFrom), [shownItems, drawFrom]);
+  const restTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const drawEarlier = () => {
+    clearTimeout(restTimer.current);
+    restTimer.current = setTimeout(() => setDrawFrom(firstIDRef.current), 160);
+  };
+  const firstIDRef = useRef(firstID);
+  firstIDRef.current = firstID;
+  useEffect(() => {
+    if (drawFrom === null) { setDrawFrom(firstID); return; }
+    if (firstID !== drawFrom) drawEarlier();
+  }, [firstID]);
+  useEffect(() => () => clearTimeout(restTimer.current), []);
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const anchorFrame = useRef(0);
   // Following stops the moment the user moves up (not after some distance, which let growth pull
   // the page back while they scrolled), and starts again at the very end. A move that comes with
   // the page changing size is the page's, not the user's: it keeps following.
@@ -1125,6 +1161,11 @@ export function RecordApp({ threads }: { threads?: number }) {
   const onScroll = () => {
     const scroll = scrollRef.current;
     if (!scroll) return;
+    // Older entries wait to be drawn until the scroll rests; near the top they are drawn at once.
+    if (firstIDRef.current !== drawFrom) {
+      if (scroll.scrollTop < 120) { clearTimeout(restTimer.current); setDrawFrom(firstIDRef.current); } else drawEarlier();
+    }
+    if (!anchorFrame.current) anchorFrame.current = requestAnimationFrame(() => { anchorFrame.current = 0; rememberAnchor(); });
     const resized = scroll.scrollHeight !== lastHeight.current;
     lastHeight.current = scroll.scrollHeight;
     if (resized && atEnd.atEnd) followEnd();
@@ -1137,6 +1178,32 @@ export function RecordApp({ threads }: { threads?: number }) {
     if ("deltaY" in event && event.deltaY < 0) atEnd.atEnd = false;
     if ("key" in event && ["ArrowUp", "PageUp", "Home"].includes(event.key)) atEnd.atEnd = false;
   };
+  /** The first row the user sees and where it is, so rows drawn above it leave it in place. */
+  const rememberAnchor = () => {
+    const scroll = scrollRef.current;
+    const col = colRef.current;
+    if (!scroll || !col || atEnd.atEnd) { anchor.current = null; return; }
+    const top = scroll.getBoundingClientRect().top;
+    for (const row of col.querySelectorAll<HTMLElement>(":scope > .record-item")) {
+      const box = row.getBoundingClientRect();
+      if (box.bottom > top) { anchor.current = { id: row.dataset.id ?? "", top: box.top - top }; return; }
+    }
+    anchor.current = null;
+  };
+  const keepAnchor = () => {
+    const scroll = scrollRef.current;
+    const col = colRef.current;
+    const held = anchor.current;
+    if (!scroll || !col || !held || atEnd.atEnd) return;
+    const row = col.querySelector<HTMLElement>(`:scope > .record-item[data-id="${CSS.escape(held.id)}"]`);
+    if (!row) return;
+    const moved = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - held.top;
+    if (Math.abs(moved) >= 0.5) {
+      scroll.scrollTop += moved;
+      lastTop.current = scroll.scrollTop;
+    }
+  };
+  useLayoutEffect(keepAnchor, [drawn]);
   useLayoutEffect(followEnd, [items, data?.steps]);
   const prepared = usePagePrepared(data);
   const hasData = Boolean(data) && prepared;
@@ -1149,7 +1216,8 @@ export function RecordApp({ threads }: { threads?: number }) {
     const scroll = scrollRef.current;
     if (!col || !scroll) return;
     const observer = new ResizeObserver(() => {
-      if (!atEnd.atEnd) return;
+      // Read away from the end, what grows or shrinks above leaves what the user reads in place.
+      if (!atEnd.atEnd) { keepAnchor(); return; }
       followEnd();
       lastTop.current = scroll.scrollTop;
     });
@@ -1181,9 +1249,9 @@ export function RecordApp({ threads }: { threads?: number }) {
       <div className="main" ref={mainRef}>
         <TopLine data={data} threads={threads} />
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col" ref={colRef}>
-          {data.task && (data.brief || data.report) && <ThreadHead data={data} />}
-          {shownItems.map((item) => (
-            <div key={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
+          {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
+          {drawn.map((item) => (
+            <div key={item.id} data-id={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
           ))}
         </div></div></div>
         <Field data={data} busy={busy} />
