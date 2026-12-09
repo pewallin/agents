@@ -130,7 +130,7 @@ Agents and Agents Next (`agents --help` lists them; `agents app help` the app's)
 agents post | report | ask | send | steps | edit | quiet | resolve | status | wait
 agents spawn | respawn | remind | watch | close | reopen | title | name | language | feedback
                             An agent's own work and its threads (coordination of agents)
-agents app ls | help [<noun> <verb>] | setting <key> [--value v]
+agents app ls | help [<noun> <verb>] | setting <key> [--value v] | activity | pending <id>
 agents app <noun> <verb> [--<arg> <value>]...   Drive the app (agents app pane close --pane %5)
 agents app open <file|url> | review | snapshot | resize
 agents mcp                  The `agents` MCP server: post, report, ask, send and more as tools

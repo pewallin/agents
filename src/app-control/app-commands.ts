@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { readToken, requestAppControl } from "./app-socket.js";
 import { catalogCommand, catalogDescriptors } from "./catalog.js";
+import { awaitAnswer, pendingAsk, takeWaitSeconds } from "./consent.js";
 import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef, paneOfProcessTree, runTMux, runsUnderDetachedCodex } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -103,6 +104,7 @@ export function normalizeControlParams(controlID, params) {
 export async function invokeControl(currentSocketPath, controlID, rawParams) {
   const token = readToken(currentSocketPath);
   const params = normalizeControlParams(controlID, rawParams);
+  const waitSeconds = takeWaitSeconds(params);
   if (NEEDS_NAMED_PANE.has(controlID) && !params.pane) {
     fail(64, "usage", `${controlID} needs --pane: the pane to ${controlID === "surface.read" ? "read" : "type into"} (\`agents app ls\` lists them).`);
   }
@@ -116,8 +118,11 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
     if (takesPane) params.pane = self;
   }
   const before = CREATES_PANE.has(controlID) ? paneSet() : undefined;
-  const response = await requestAppControl(currentSocketPath, token, "control.invoke", { ...params, id: controlID }, "cli");
-  if (response.ok === false) return response;
+  // A command that asks the user first waits for the answer (consent, M5), then goes on as one
+  // that ran at once; still pending when the wait ran out, it says so and has not run.
+  const sent = await requestAppControl(currentSocketPath, token, "control.invoke", { ...params, id: controlID }, "cli");
+  const response = await awaitAnswer(currentSocketPath, token, sent, waitSeconds);
+  if (response.ok === false || pendingAsk(sent) && !response.asked) return response;
   const result = { ...response.result };
   if (params.pane) result.pane = params.pane;
   if (before) {
@@ -288,6 +293,17 @@ const HELP = {
     "agents app setting <key> --json                one setting",
     "agents app setting <key> --value <value> --json   changes it; the app shows it at once",
     "Change a setting only when the user asked for it.",
+  ],
+  asks: [
+    "Your commands run at once on what is yours: your own pane, the panes you opened, their workspace.",
+    "On anything else some ask the user first, with a card in your pane: closing a pane or workspace,",
+    "typing into another agent's pane or one the user is typing in, changing a setting, archiving or",
+    "deleting. Showing the user a pane you did not open (focus, zoom, another tab or workspace) is an",
+    "offer: Show or Not Now. Some are the user's only (youOnly): ask them to do it.",
+    "A command that asks waits up to --wait 50 seconds (--wait 0: not at all) and then answers",
+    "result.pending with an id; it has not run. Do not send it again: read the answer later with",
+    "agents app pending <id> [--wait <seconds>] --json   (allowed: the command's result; denied, expired: an error)",
+    "agents app activity [--limit <n>] --json            what agents ran through the app, newest last",
   ],
   window: [
     "agents app snapshot [--path window.png] [--window panel|settings] --json   a picture of the app window (also window snapshot)",

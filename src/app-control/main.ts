@@ -5,6 +5,7 @@ import { runAgentSteps } from "./steps.js";
 import { commandsHelp, controlHelp, createWorkspace, helpTopics, invokeControl, listState, openReview, ownPane, topicHelp } from "./app-commands.js";
 import { readToken, requestAppControl, requestID, socketPath } from "./app-socket.js";
 import { runAgentAsk } from "./ask.js";
+import { awaitAnswer, runActivity, runPending, takeWaitSeconds } from "./consent.js";
 import { movedAppCommand, parseCommand } from "./command.js";
 import { runMCPServer } from "./mcp.js";
 import { runAgentNotify } from "./notify.js";
@@ -61,6 +62,13 @@ async function runCommand(argv) {
   }
   if (command.kind === "ls") {
     outputResponse(await listState(currentSocketPath));
+  }
+  if (command.kind === "pending") {
+    const seconds = command.params.wait === undefined ? 0 : takeWaitSeconds(command.params);
+    outputResponse(await runPending(currentSocketPath, readToken(currentSocketPath), command.ask, seconds));
+  }
+  if (command.kind === "activity") {
+    outputResponse(await runActivity(currentSocketPath, () => readToken(currentSocketPath), command.params));
   }
   if (command.kind === "invoke") {
     outputResponse(await invokeControl(currentSocketPath, command.controlID, command.params));
@@ -161,7 +169,9 @@ async function runCommand(argv) {
   }
 
   const token = readToken(currentSocketPath);
-  const response = await requestAppControl(currentSocketPath, token, command.method, command.params, "cli");
+  let response = await requestAppControl(currentSocketPath, token, command.method, command.params, "cli");
+  // A setting an agent changes waits for the user's yes (consent, M5).
+  if (command.method === "settings.set") response = await awaitAnswer(currentSocketPath, token, response, takeWaitSeconds(command));
   if (command.method === "app.context" && response.ok !== false) {
     // The focused pane is the user's; an agent's own pane is `you`.
     response.result = { you: ownPane() || null, ...response.result };

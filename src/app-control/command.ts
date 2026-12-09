@@ -128,6 +128,26 @@ export function parseCommand(argv) {
     return { kind: "feedback", happened: positional.join(" "), params };
   }
 
+  // `pending <id> [--wait <seconds>]`: how an agent's ask of the user stands (consent, M5).
+  if (command === "pending") {
+    const { positional, params } = parseOptions([subcommand, ...rest].filter(token => token !== undefined));
+    const extra = Object.keys(params).filter(name => name !== "wait");
+    if (positional.length !== 1 || extra.length > 0) fail(64, "usage", "pending takes the id a pending answer gave, and optionally --wait <seconds>: agents app pending ask-1a2b3c4d.");
+    return { kind: "pending", ask: positional[0], params };
+  }
+
+  // `activity [--json] [--limit <n>]`: what agents ran through the app (M6).
+  if (command === "activity") {
+    // `--json` (which every command takes) gives the entries whole; without it, one line each.
+    const { positional, params } = parseOptions([subcommand, ...rest].filter(token => token !== undefined));
+    const extra = Object.keys(params).filter(name => name !== "limit");
+    const limit = params.limit === undefined ? undefined : Number(params.limit);
+    if (positional.length > 0 || extra.length > 0 || (limit !== undefined && !(Number.isInteger(limit) && limit > 0))) {
+      fail(64, "usage", "activity takes --json and --limit <n>: agents app activity --json.");
+    }
+    return { kind: "activity", params: { json: argv.includes("--json"), ...(limit ? { limit } : {}) } };
+  }
+
   if (command === "ls") {
     rejectExtraArguments("ls", [subcommand, ...rest].filter(Boolean));
     return { kind: "ls" };
@@ -228,11 +248,11 @@ export function parseCommand(argv) {
   // the value in the setting's own type ("true", "14", "light").
   if (command === "setting") {
     const { positional, params } = parseOptions([subcommand, ...rest].filter(token => token !== undefined));
-    const extra = Object.keys(params).filter(name => name !== "value");
+    const extra = Object.keys(params).filter(name => name !== "value" && name !== "wait");
     if (positional.length > 1 || extra.length > 0 || (params.value !== undefined && positional.length === 0)) {
-      fail(64, "usage", "setting takes a setting key and, to change it, --value <value>: agents app setting terminal.theme --value light.");
+      fail(64, "usage", "setting takes a setting key and, to change it, --value <value> (and --wait <seconds> for the user's yes): agents app setting terminal.theme --value light.");
     }
-    if (params.value !== undefined) return { kind: "socket", method: "settings.set", params: { key: positional[0], value: params.value } };
+    if (params.value !== undefined) return { kind: "socket", method: "settings.set", params: { key: positional[0], value: params.value }, ...(params.wait !== undefined ? { wait: params.wait } : {}) };
     return { kind: "socket", method: "settings.get", params: positional.length ? { key: positional[0] } : {} };
   }
 

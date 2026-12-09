@@ -130,11 +130,14 @@ export function sendRequest(currentSocketPath, request, waitMs = answerWaitMs())
   });
 }
 
+// The methods that act for someone: the app holds an agent's to its consent tier (M5).
+const ACTED_METHODS = new Set(["control.invoke", "settings.set"]);
+
 export async function requestAppControl(currentSocketPath, token, method, params, prefix = "cli") {
   const request = {
     id: requestID(prefix),
     method,
-    params: { ...params, ...(method === "control.invoke" ? await invocationActor() : {}), token },
+    params: { ...params, ...(ACTED_METHODS.has(method) ? await invocationActor() : {}), token },
   };
 
   let line;
