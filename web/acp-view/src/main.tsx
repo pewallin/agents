@@ -18,6 +18,7 @@ import { CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type
 import { choicesOf, currentName, modesLabel, settingLabel, settingTitle, splitOptions, withModels } from "./session-options";
 import { errorDetail } from "./errors";
 import { appAnswer, appAskRequests, readAppAsks } from "./app-asks";
+import { activityTime, readActivity, useActivity } from "./activity";
 import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
@@ -3138,6 +3139,9 @@ const subagentsPage = typeof location !== "undefined" && new URLSearchParams(loc
 /** A subagent's transcript (?page=transcript&run=…, threads rework, step 4): the app gives it the
  *  record and the run's session log as updates. */
 const transcriptPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "transcript";
+/** What agents ran in the app (?page=activity, M6): the app gives it the log. */
+const activityPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "activity";
+if (activityPage) definePageEntry(PAGE_ENTRIES.applyActivity, (value: unknown) => { useActivity.setState({ groups: readActivity(value) }); });
 const threadsPageProgram = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "threads"
   ? new URLSearchParams(location.search).get("program") : null;
 const NOTES_HREF = "agents-notes:";
@@ -3263,6 +3267,35 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
         </section>
       )}
     </div></div></div></div>
+  );
+}
+
+/** What agents ran in the app, newest first, by agent (Agent Activity, M6). */
+function ActivityPage() {
+  const groups = useActivity((state) => state.groups);
+  useEffect(() => { document.title = "Agent Activity"; }, []);
+  if (!groups) return <Notice>Opening Agent Activity…</Notice>;
+  return (
+    <div className="view threads-page activity-page"><div className="main">
+      <div className="crumb-bar">
+        <nav className="crumb" aria-label="Agent Activity"><span className="crumb-here">Agent Activity</span></nav>
+      </div>
+      <div className="scroll"><div className="col">
+        {groups.length === 0 && <p className="threads-empty">What agents do in the app shows here: the panes they open, close or show you, what they type and the settings they change.</p>}
+        {groups.map((group) => (
+          <section className="thread-group" key={group.agent} aria-label={group.agent}>
+            <h3 className="thread-section">{group.agent}</h3>
+            {group.rows.map((row) => (
+              <div key={row.id} className={`activity-row${row.state ? ` ${row.state}` : ""}`} title={row.why}>
+                <span className="activity-time">{activityTime(row.at)}</span>
+                <span className="activity-line">{row.line}</span>
+                {row.mark && <span className="activity-mark">{row.mark}</span>}
+              </div>
+            ))}
+          </section>
+        ))}
+      </div></div>
+    </div></div>
   );
 }
 
@@ -3666,6 +3699,7 @@ function App() {
   if (transcriptPage) return <PageBoundary><TranscriptApp /></PageBoundary>;
   // A project's Threads, served by the app itself and fed its rows (threads rework, step 3).
   if (threadsPageProgram) return <ThreadsPage program={threadsPageProgram} folder="" />;
+  if (activityPage) return <ActivityPage />;
   if (!token) return <Notice>The page needs the pane's token. Open it from Agents Next.</Notice>;
   if (reviewId) return <ReviewPage id={reviewId} />;
   if (beadId) return <BeadPage id={beadId} />;

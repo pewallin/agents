@@ -1224,3 +1224,12 @@ samp,
 .choice kbd,
 .full-output,
 .terminal-wait-text { font-variant-ligatures: var(--code-ligatures) !important; }
+
+/* Agent Activity (?page=activity): one row per command an agent ran; only a row that waits for
+   the user (orange) or failed (red) has a colour, the rest say their word dimly. */
+.activity-row { display: flex; align-items: baseline; gap: 10px; padding: 2px 10px; font-size: var(--fs); line-height: 20px; color: var(--fg); }
+.activity-time { flex: none; min-width: 3.5em; font-size: var(--fs-mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+.activity-line { min-width: 0; overflow-wrap: anywhere; }
+.activity-mark { flex: none; margin-left: auto; color: var(--dim); }
+.activity-row.waits .activity-mark { color: var(--orange); }
+.activity-row.failed .activity-mark { color: var(--red); }

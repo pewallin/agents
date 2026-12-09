@@ -704,6 +704,24 @@
       "handler": "app"
     },
     {
+      "id": "app.activity",
+      "title": "Agent Activity",
+      "summary": "Shows what agents ran in the app, newest first, by agent, with what you were asked and answered.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Help"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
       "id": "surface.send-text",
       "title": "Send Text",
       "summary": "Types text into a terminal pane, and Return with submit.",

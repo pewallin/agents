@@ -56,6 +56,8 @@ export const PAGE_ENTRIES = {
   /** The app commands the pane's agent waits for the user's yes on, as permission cards
    *  (app-asks.ts): { asks: [{ id, line, detail?, offer, choices: [{ answer, title }] }] }. */
   applyAppConsent: "__agentsNextApplyAppConsent",
+  /** The Agent Activity page (activity.ts): { groups: [{ agent, rows: [{ id, at, line, mark?, state?, why? }] }] }. */
+  applyActivity: "__agentsNextApplyActivity",
 } as const;
 
 /** Events the app dispatches on the page's window. */
