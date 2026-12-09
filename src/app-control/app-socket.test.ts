@@ -99,15 +99,22 @@ test("the answer wait can be set and falls back to two minutes", () => {
 });
 
 test("a command names who asks: the pane it runs in, and a user act when the app ran it for the user", async () => {
-  const saved = { pane: process.env.AGENTS_APP_TMUX_PANE_ID, act: process.env.AGENTS_USER_ACT };
+  const saved = { pane: process.env.AGENTS_APP_TMUX_PANE_ID, act: process.env.AGENTS_USER_ACT, asUser: process.env.AGENTS_APP_AS_USER };
   process.env.AGENTS_APP_TMUX_PANE_ID = "%7";
   delete process.env.AGENTS_USER_ACT;
+  delete process.env.AGENTS_APP_AS_USER;
   try {
     assert.deepEqual(await invocationActor(), { actor: "local:%7" });
     process.env.AGENTS_USER_ACT = "act-1";
     assert.deepEqual(await invocationActor(), { actor: "local:%7", act: "act-1" });
+    // The user's own scripts say it is them; anything else is an agent's to the app.
+    delete process.env.AGENTS_USER_ACT;
+    process.env.AGENTS_APP_AS_USER = "1";
+    assert.deepEqual(await invocationActor(), { actor: "local:%7", as: "you" });
+    process.env.AGENTS_APP_AS_USER = "0";
+    assert.deepEqual(await invocationActor(), { actor: "local:%7" });
   } finally {
-    for (const [key, value] of [["AGENTS_APP_TMUX_PANE_ID", saved.pane], ["AGENTS_USER_ACT", saved.act]]) {
+    for (const [key, value] of [["AGENTS_APP_TMUX_PANE_ID", saved.pane], ["AGENTS_USER_ACT", saved.act], ["AGENTS_APP_AS_USER", saved.asUser]]) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }

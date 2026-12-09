@@ -300,6 +300,7 @@ const HELP = {
     "typing into another agent's pane or one the user is typing in, changing a setting, archiving or",
     "deleting. Showing the user a pane you did not open (focus, zoom, another tab or workspace) is an",
     "offer: Show or Not Now. Some are the user's only (youOnly): ask them to do it.",
+    "Run from outside the app's panes, you own nothing and cannot be asked for: only what is free runs.",
     "A command that asks waits up to --wait 50 seconds (--wait 0: not at all) and then answers",
     "result.pending with an id; it has not run. Do not send it again: read the answer later with",
     "agents app pending <id> [--wait <seconds>] --json   (allowed: the command's result; denied, expired: an error)",
