@@ -123,7 +123,8 @@ if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "watc
     else {
       const program = value("--program");
       if (!program) { console.error("agents project watch needs --program <dir> or --session <id>"); process.exit(64); }
-      await runWatch(program, { entries: words.includes("--entries"), once: words.includes("--once"), serve: words.includes("--serve") });
+      const tail = Number(value("--tail"));
+      await runWatch(program, { entries: words.includes("--entries"), ...(tail > 0 ? { tail: Math.floor(tail) } : {}), once: words.includes("--once"), serve: words.includes("--serve") });
     }
     process.exit(0);
   }

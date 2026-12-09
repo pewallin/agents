@@ -81,6 +81,9 @@ export interface RecordPageData {
   settings?: RecordSettings;
   /** The agents the user can choose, as their profiles in the app name them. */
   agents?: Array<{ title: string; command: string }>;
+  /** A long record comes in pages (cursor paging): its older entries are left out until the
+   *  page asks for them (`earlier`), as the user scrolls up. */
+  more?: boolean;
 }
 
 export interface Choice { value: string; name: string }
@@ -168,6 +171,25 @@ export function switchLine(settings: RecordSettings, title: string): string | un
 }
 
 export const useRecordPage = create<{ data: RecordPageData | null }>(() => ({ data: null }));
+
+/** What arrived since the page last drew: items it had not seen after the first it had. Older
+ *  ones loaded above it (cursor paging) are not new and come without the arrival's fade. */
+export function freshItems(items: PageItem[], seen: Set<string> | null): Set<string> {
+  const fresh = new Set<string>();
+  if (!seen) return fresh;
+  const first = items.findIndex((item) => seen.has(item.id));
+  if (first < 0) return fresh;
+  for (let index = first + 1; index < items.length; index++) if (!seen.has(items[index].id)) fresh.add(items[index].id);
+  return fresh;
+}
+
+/** The items the page draws: from the first it drew, while older ones it loaded wait for the
+ *  scroll to rest (they go in above, where nothing the user sees moves). */
+export function drawnItems<T extends { id: string }>(items: T[], from: string | null): T[] {
+  if (!from) return items;
+  const at = items.findIndex((item) => item.id === from);
+  return at > 0 ? items.slice(at) : items;
+}
 
 /** A subagent's transcript (threads rework, step 4): its session's log as the ACP view's updates,
  *  handed on from `from` (`agents watch --session`). `missing` while its log is not there yet. */

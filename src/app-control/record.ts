@@ -166,6 +166,54 @@ export function readRecord(dir: string, options: { after?: string } = {}): Recor
   return from < 0 ? entries : entries.slice(from + 1);
 }
 
+/** Where a page of a long record may begin (cursor paging, Peter 2026-12-09: a long thread's page
+ *  gets only its newest entries, and older ones as he scrolls up): before an entry of the user's or a
+ *  wake's turn while no turn runs, so a turn and the messages it took never split over two pages. */
+function pageBoundary(entries: RecordEntry[], running: boolean[], index: number): boolean {
+  if (index === 0) return true;
+  const entry = entries[index];
+  // A turn's start begins a page only when nothing waits for it (a wake): else its messages do.
+  return !running[index] && (entry.kind === "message" || (entry.kind === "turn" && entry.phase === "start" && entries[index - 1].kind === "turn"));
+}
+
+/** Whether a turn runs at each entry (before it is read): a start opens one, an end closes it. */
+function runningAt(entries: RecordEntry[]): boolean[] {
+  const running: boolean[] = [];
+  let open = false;
+  for (const entry of entries) {
+    running.push(open);
+    if (entry.kind === "turn") open = entry.phase === "start";
+  }
+  return running;
+}
+
+/** The page of about `limit` entries that ends before `end` (exclusive): its first index, moved back
+ *  to a boundary (at most four pages further; past that the plain cut). A page that ends at the
+ *  record's end also takes the open card that waits on the user, however old: a question to the
+ *  user is never left out. */
+export function recordPageStart(entries: RecordEntry[], end: number, limit: number): number {
+  const running = runningAt(entries);
+  const back = (from: number): number => {
+    for (let index = from; index >= Math.max(0, from - 4 * limit); index--) if (pageBoundary(entries, running, index)) return index;
+    return from;
+  };
+  let start = back(Math.max(0, end - limit));
+  if (end === entries.length) {
+    const card = openCard(entries);
+    const at = card ? entries.indexOf(card) : -1;
+    if (at >= 0 && at < start) start = back(at);
+  }
+  return start;
+}
+
+/** The entries before `before` (an entry's id): one page of them, and whether there are older ones. */
+export function recordEarlier(entries: RecordEntry[], before: string, limit: number): { entries: RecordEntry[]; more: boolean } {
+  const end = entries.findIndex((entry) => entry.id === before);
+  if (end <= 0) return { entries: [], more: false };
+  const start = recordPageStart(entries, end, limit);
+  return { entries: entries.slice(start, end), more: start > 0 };
+}
+
 /** Posts as the user reads them: an edited post has its new text and `edited`. */
 export function shownPosts(entries: RecordEntry[]): Array<Extract<RecordEntry, { kind: "post" }> & { edited?: string }> {
   const edits = new Map<string, Extract<RecordEntry, { kind: "edit" }>>();
