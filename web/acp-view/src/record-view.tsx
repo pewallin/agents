@@ -8,6 +8,7 @@ import { chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAtt
 import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
+import { WorkerChip } from "./coordination-view";
 import { useAppDictation, withDictation } from "./dictation";
 import { Usage } from "./usage-ring";
 import type { SessionUsage } from "./usage";
@@ -436,6 +437,8 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
     case "work":
       return <WorkLine item={item} now={now} />;
     case "event":
+      // A thread the coordinator started names it by its chip, as a post that names it does.
+      if (item.task) return <div className="event started"><span className="what">Started <WorkerChip task={item.task} /></span></div>;
       return <div className="event"><span className="what">{item.text}</span></div>;
     case "relay":
       return <Relay item={item} />;

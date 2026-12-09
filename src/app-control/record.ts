@@ -51,6 +51,9 @@ export type RecordEntry = EntryBase & (
   | { kind: "edit"; post: string; text: string }
   | { kind: "resolved"; who: string }
   | { kind: "reopened"; who: string }
+  /** The coordinator started a thread (agents spawn): the project chat shows a row for it from the
+   *  record, whether or not the coordinator's turn posts anything (Peter, 2026-12-09). */
+  | { kind: "started"; task: string; title?: string }
   | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean }
 );
 
@@ -111,7 +114,7 @@ function newID(prefix: string, at: Date): string {
 }
 
 const PREFIX: Record<RecordEntry["kind"], string> = {
-  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", notice: "n",
+  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", notice: "n",
 };
 
 /** Runs `work` holding <dir>/record.lock; a lock older than 10 s is a writer that died. */

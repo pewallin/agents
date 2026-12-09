@@ -204,7 +204,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "quiet",
-    description: "Coordinator only: end a turn a wake began without a word to the user, when it needs nothing from them. A turn that tells the user something ends with that answer instead, never both. Nothing of a quiet turn shows or notifies; write no text, and never that you stay quiet.",
+    description: "Coordinator only: end a turn a wake began without a word to the user, when it needs nothing from them and did nothing they would expect to hear of (a turn that starts a thread, takes over a handover or holds something back posts one line instead). A turn that tells the user something ends with that answer instead, never both. Nothing of a quiet turn shows or notifies; write no text, and never that you stay quiet.",
     inputSchema: { type: "object", properties: { as: MCP_AS } },
   },
   {

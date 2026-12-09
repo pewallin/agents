@@ -9,7 +9,7 @@ import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
 import type { SentAttachment } from "./session-state";
 
-export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "notice";
+export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice";
 
 export interface RecordEntry {
   id: string;
@@ -47,6 +47,9 @@ export interface RecordEntry {
   reason?: NoticeReason;
   since?: string;
   ended?: boolean;
+  /** The thread the coordinator started (a `started` entry), and its title then. */
+  task?: string;
+  title?: string;
 }
 
 export interface RecordRun { id: string; agent: string; start?: string; why?: string; startedAt: string; endedAt?: string; session?: string }
@@ -309,7 +312,7 @@ export type PageItem =
   | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[] }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean }
-  | { kind: "event"; id: string; at: string; text: string }
+  | { kind: "event"; id: string; at: string; text: string; task?: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
@@ -491,6 +494,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
       case "reopened":
         lastResolve = { kind: "event", id: entry.id, at: entry.at, text: entry.kind === "resolved" ? "Resolved" : "Reopened" };
         current().content.push(lastResolve);
+        break;
+      case "started":
+        // The coordinator started a thread: a row in the turn that did it, from the record, so the
+        // user sees it also when that turn posts nothing (Peter, 2026-12-09). It stays where it is.
+        if (entry.task) current().content.push({ kind: "event", id: entry.id, at: entry.at, text: `Started ${entry.title ?? entry.task}`, task: entry.task });
         break;
       case "card":
         // A question the user answered stays where it was asked, as what the agent asked (it is

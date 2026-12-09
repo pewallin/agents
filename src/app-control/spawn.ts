@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { inHome, startSubagent } from "./home.js";
 import { freshPrompt, recordAgent } from "./record-send.js";
+import { appendEntry, recordDir } from "./record.js";
 import { agentOf, approvalsOf, effectiveSettings, workersSettings, writeSettings } from "./agent-settings.js";
 // agents spawn.
 
@@ -207,6 +208,9 @@ export async function runAgentSpawn(command, currentSocketPath) {
       const started = startSubagent(program, task, { command: threadCommand, agent: threadCommand.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" });
       setPaneOption(localPaneRef(started.pane), "@agents_parent", parentUUID);
       if (title) setPaneOption(localPaneRef(started.pane), "@agents_title", title);
+      // The project chat says a thread was started from the record, not from the coordinator's
+      // judgement of whether to post (Peter, 2026-12-09: a quiet turn started one unseen).
+      if (!respawn && !sub) appendEntry(recordDir(program), { kind: "started", task, ...(title ? { title } : {}) });
       const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
       enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task } });
       ensureSupervisor(program);

@@ -226,6 +226,23 @@ describe("a turn someone stopped", () => {
   });
 });
 
+describe("a thread the coordinator started", () => {
+  it("shows a row in the turn that started it, also when that turn is quiet, and it stays in place", () => {
+    const started = e("started", { task: "fix-export", title: "Fix the export button" });
+    // A wake's turn that starts a thread and posts nothing: the row is all it leaves.
+    const quiet = pageItems([e("turn", { run: "r1", phase: "start", woke: true }), started, e("turn", { run: "r1", phase: "end", outcome: "quiet" })]);
+    expect(quiet.map((item) => item.kind)).toEqual(["event"]);
+    expect(quiet[0]).toMatchObject({ id: started.id, task: "fix-export", text: "Started Fix the export button" });
+    // A turn the user's message began: the row is above the post, and nothing moves as the turn goes on.
+    const said = e("message", { from: "user", text: "Starta en tråd för exporten" });
+    const running = [said, e("turn", { run: "r2", phase: "start" }), started];
+    const before = pageItems(running).filter((item) => item.kind !== "work").map((item) => item.id);
+    const after = pageItems([...running, e("post", { text: "Exporten har en egen tråd nu." }), e("turn", { run: "r2", phase: "end", outcome: "ok" })]);
+    expect(after.filter((item) => item.kind !== "work").map((item) => item.id).slice(0, before.length)).toEqual(before);
+    expect(after.map((item) => item.kind)).toEqual(["you", "event", "post", "work"]);
+  });
+});
+
 describe("a turn that never said it ended", () => {
   it("is over once a later turn starts or its subagent has ended", () => {
     const runs = [{ id: "r1", agent: "kiro-cli", startedAt: "2026-12-03T07:00:00Z", endedAt: "2026-12-03T09:00:00Z" }, { id: "r2", agent: "kiro-cli", startedAt: "2026-12-03T09:50:00Z" }];
