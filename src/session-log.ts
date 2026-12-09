@@ -96,6 +96,38 @@ export function markSessionLogInTui(harness: string, sessionId: string, root = s
   }
 }
 
+/** The session takes `mode` (its TUI's, as it handed the session over) where its agent offers
+ *  it: a view that opens it from its log shows the mode, and its agent is given it when it wakes
+ *  (sessionLogChoices). False when the meta has no such mode. */
+export function setSessionLogMode(harness: string, sessionId: string, mode: string, root = sessionLogsRoot()): boolean {
+  try {
+    const path = sessionLogPath(harness, sessionId, root);
+    const meta = readSessionLogMeta(path);
+    const opened = meta?.opened;
+    if (!meta || !opened) return false;
+    const valuesOf = (option: Record<string, unknown>) => (Array.isArray(option.options) ? option.options as Array<Record<string, unknown>> : [])
+      .flatMap((entry) => Array.isArray(entry.options) ? entry.options as Array<Record<string, unknown>> : [entry]);
+    const options = Array.isArray(opened.configOptions) ? opened.configOptions as Array<Record<string, unknown>> : [];
+    const inOption = (option: Record<string, unknown>) => option.category === "mode" && valuesOf(option).some((value) => value.value === mode);
+    const modes = opened.modes as { currentModeId?: unknown; availableModes?: Array<{ id?: unknown }> } | undefined;
+    const inModes = modes?.availableModes?.some((candidate) => candidate.id === mode) === true;
+    if (!options.some(inOption) && !inModes) return false;
+    const unchanged = options.every((option) => !inOption(option) || option.currentValue === mode) && (!inModes || modes?.currentModeId === mode);
+    if (unchanged) return true;
+    writeSessionLogMeta(path, {
+      ...meta,
+      opened: {
+        ...opened,
+        ...(Array.isArray(opened.configOptions) ? { configOptions: options.map((option) => inOption(option) ? { ...option, currentValue: mode } : option) } : {}),
+        ...(inModes ? { modes: { ...modes, currentModeId: mode } } : {}),
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function sessionLogMetaPath(logPath: string): string {
   return logPath.replace(/\.jsonl$/, ".meta.json");
 }

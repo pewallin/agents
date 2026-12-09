@@ -34,7 +34,7 @@ import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, s
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
-import { markSessionLogInTui, sessionLogChain, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
+import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
 import { changesSince, commitChanges, commitInfo, gitCommandSummary, IMAGE_EXTENSIONS, insideAllowed, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
 
@@ -1644,6 +1644,11 @@ ${ENVELOPE_CLOSE}`);
         resting = { sessionId: existing };
         lastBusyAt = Date.now();
         log(`the host's session ${existing} opens from its log; its agent starts when asked`);
+        // The mode the TUI showed as it handed over: the view shows it, the agent gets it awake.
+        const mode = options.tuiMode?.();
+        if (mode && options.sessionLog && setSessionLogMode(options.sessionLog.harness, existing, mode, options.sessionLog.root)) {
+          log(`session ${existing}: mode ${mode}, as the TUI showed`);
+        }
         return existing;
       }
       return await startHosted(existing);

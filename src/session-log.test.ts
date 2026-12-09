@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   parseSessionLog,
   readSessionLog,
+  readSessionLogMeta,
+  sessionLogChoices,
+  setSessionLogMode,
   sessionLogChain,
   sessionLogEntries,
   sessionLogFilesDir,
@@ -32,6 +35,24 @@ describe("session log", () => {
     tap.clientLine(stream, request(1, "session/new", { cwd: "/w", mcpServers: [] }));
     tap.agentLine(stream, answer(1, { sessionId: session, configOptions: [{ id: "mode", category: "mode", currentValue: "default" }] }));
   }
+
+  it("takes the mode a TUI showed as it handed over, for a view that opens the session from its log and its agent awake (bd-3f39)", () => {
+    const tap = new SessionLogTap({ harness: "claude", cwd: "/w", root });
+    tap.clientLine("view-1", request(1, "session/new", { cwd: "/w", mcpServers: [] }));
+    tap.agentLine("view-1", answer(1, {
+      sessionId: "s1",
+      configOptions: [{ id: "mode", category: "mode", currentValue: "auto", options: [{ value: "default" }, { value: "auto" }, { value: "acceptEdits" }] }],
+      modes: { currentModeId: "auto", availableModes: [{ id: "default" }, { id: "auto" }, { id: "acceptEdits" }] },
+    }));
+    tap.flush();
+    expect(setSessionLogMode("claude", "s1", "acceptEdits", root)).toBe(true);
+    const meta = readSessionLogMeta(sessionLogPath("claude", "s1", root));
+    expect((meta?.opened?.modes as { currentModeId?: string }).currentModeId).toBe("acceptEdits");
+    expect(sessionLogChoices(meta)).toContainEqual({ method: "session/set_config_option", params: { configId: "mode", value: "acceptEdits" } });
+    // A mode the agent does not offer, and a session with no log, are left alone.
+    expect(setSessionLogMode("claude", "s1", "plan", root)).toBe(false);
+    expect(setSessionLogMode("claude", "s9", "auto", root)).toBe(false);
+  });
 
   it("writes a turn as the view drew it: the prompt, joined chunks, a settled tool, its end", () => {
     const tap = new SessionLogTap({ harness: "claude", cwd: "/w", root, origin: () => ({ pane: "%3", program: "/p", task: "fix" }) });
