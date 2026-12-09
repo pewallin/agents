@@ -127,6 +127,14 @@ export function threadNamed(coordination: Coordination, task: string): Coordinat
   return coordination.threads?.find((thread) => thread.task === task);
 }
 
+/** The task of the thread a text names by its title (as Threads shows it), case aside. */
+export function threadTitled(coordination: Coordination, title: string): string | undefined {
+  const wanted = title.trim().toLowerCase();
+  if (!wanted) return undefined;
+  return coordination.workers.find((worker) => worker.task && worker.threadTitle?.trim().toLowerCase() === wanted)?.task
+    ?? coordination.threads?.find((thread) => thread.title.trim().toLowerCase() === wanted)?.task;
+}
+
 /** What the view calls a worker the conversation names by its task: its thread's title, as the
  *  app's lists show it; the task only while it has none. The task stays what commands use. */
 export function workerTitle(coordination: Coordination, task: string): string {

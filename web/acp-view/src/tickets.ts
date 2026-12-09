@@ -51,6 +51,12 @@ export function ticketTokens(text: string, rules: readonly TicketRule[]): Ticket
   return found.sort((a, b) => a.start - b.start);
 }
 
+/** The ticket a text is, whole (`TH-12` in backticks), or undefined. */
+export function wholeTicket(text: string, rules: readonly TicketRule[]): TicketToken | undefined {
+  const tokens = ticketTokens(text, rules);
+  return tokens.length === 1 && tokens[0].start === 0 && tokens[0].end === text.length ? tokens[0] : undefined;
+}
+
 /** The ticket ids in text the user typed (a message bubble shows it as written, not as
  *  markdown): those outside `code` and fenced blocks. */
 export function typedTicketTokens(text: string, rules: readonly TicketRule[]): TicketToken[] {

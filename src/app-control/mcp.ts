@@ -119,7 +119,7 @@ export const MCP_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        text: { type: "string", description: "What the user reads, in Markdown: a command they run in a fenced block with its language, code names in backticks." },
+        text: { type: "string", description: "What the user reads, in Markdown: a command they run in a fenced block with its language; backticks only for what they would type or copy (a command, a path, an id, a version); a pull request as a link to it; repository, service and job names as plain words." },
         status: { type: "string", description: "A thread's status after this post, a few plain words (no links), e.g. \"Waiting for your OK to deploy\" or \"PR open, CI running\". Its row in the app shows it under the title." },
         notify: { type: "string", enum: ["waiting", "done", "failed"] },
         attach: { type: "array", items: { type: "string" }, description: "Files to attach (a plan, a report): each shows as a card under the post that opens it beside the user's page. Paths to files you wrote, Markdown best." },

@@ -1,16 +1,17 @@
 // Agent text as markdown: Streamdown, which renders unfinished blocks while a reply streams.
 // Code highlighting (Shiki, through @streamdown/code) loads with this module, which the view
 // loads beside the session after its first paint, and is shared by every message.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 // The fade-in of words as a reply streams (Streamdown's animate plugin and its keyframes).
 import "streamdown/styles.css";
 import { CodeBlock, Quote } from "./blocks";
 import { Chip, NamedChip } from "./chips";
 import { WorkerChip } from "./coordination-view";
-import { useCoordination, type Coordination } from "./coordination";
+import { threadTitled, useCoordination, type Coordination } from "./coordination";
 import { rehypeFileLinks, rehypePathRefs, rehypeTaskRefs } from "./paths";
-import { rehypeTicketLinks, useTicketRules, type TicketRule } from "./tickets";
+import { PULL_REQUEST, learn, pullRequestAddress, repositoryOfLink } from "./pull-requests";
+import { rehypeTicketLinks, useTicketRules, wholeTicket, type TicketRule } from "./tickets";
 
 type Plugins = NonNullable<Parameters<typeof Streamdown>[0]["plugins"]>;
 
@@ -31,6 +32,8 @@ function textOf(children: ReactNode): string | null {
  *  plain link; web links open outside the view. */
 function Link({ href, children, "data-ticket": ticket }: { href?: string; children?: ReactNode; "data-ticket"?: string }) {
   const external = typeof href === "string" && /^https?:\/\//i.test(href);
+  // A pull request or issue it links tells the page which repository a `name #N` stands for.
+  useEffect(() => { if (external && href) learnRepository(href); }, [external, href]);
   // A ticket id (rehypeTicketLinks) is the ticket's chip, with the id as the text has it.
   if (ticket && href && external) return <Chip target={{ kind: "ticket", id: ticket, url: href }} label={children} />;
   const plain = (
@@ -59,11 +62,46 @@ function writtenLabel(name: string): string | undefined {
   return bare.split("/").length > 3 ? undefined : bare;
 }
 
-/** `code` in the text: a chip when it names a file, an image, a pane, a bead or a commit. */
+// The GitHub repositories the page links pull requests or issues of, kept while it lives.
+const linkedRepositories = new Map<string, string | null>();
+const repositoryListeners = new Set<() => void>();
+let repositoryVersion = 0;
+
+function learnRepository(href: string): void {
+  const full = repositoryOfLink(href);
+  if (!full || !learn(linkedRepositories, full)) return;
+  repositoryVersion += 1;
+  for (const listener of repositoryListeners) listener();
+}
+
+function useLinkedRepositories(): number {
+  return useSyncExternalStore(
+    (listener) => { repositoryListeners.add(listener); return () => repositoryListeners.delete(listener); },
+    () => repositoryVersion,
+    () => repositoryVersion,
+  );
+}
+
+/** `code` in the text: a chip when it names a file, an image, a pane, a bead or a commit, and
+ *  always when it names a ticket, a thread or a pull request: those are links, never code, also
+ *  where the agent put them in backticks (Peter, 2026-12-09). Never in a code block. */
 function InlineCode({ children, node: _node, ...props }: { children?: ReactNode; node?: unknown }) {
   const text = textOf(children)?.trim();
+  const tickets = useTicketRules();
+  // A thread by its title, as its row in Threads says it.
+  const titled = useCoordination((state) => (text && /\s/.test(text) ? threadTitled(state, text) : undefined));
+  useLinkedRepositories();
   const code = <code {...props}>{children}</code>;
-  if (!text || text.length > 300 || /\s/.test(text)) return code;
+  if (!text || text.length > 300) return code;
+  const ticket = wholeTicket(text, tickets);
+  if (ticket) return <Chip target={{ kind: "ticket", id: ticket.id, url: ticket.href }} label={text} />;
+  if (titled) return <WorkerChip task={titled} />;
+  if (PULL_REQUEST.test(text)) {
+    const url = pullRequestAddress(text, linkedRepositories);
+    // Else the host looks for the repository among the folders' origins.
+    return url ? <Chip target={{ kind: "url", url }} label={text} /> : <NamedChip name={text} label={text} fallback={code} />;
+  }
+  if (/\s/.test(text)) return code;
   return <NamedChip name={text} label={writtenLabel(text)} fallback={code} />;
 }
 
