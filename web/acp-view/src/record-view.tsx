@@ -1151,7 +1151,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (firstID !== drawFrom) drawEarlier();
   }, [firstID]);
   useEffect(() => () => clearTimeout(restTimer.current), []);
-  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const anchor = useRef<{ id: string; top: number; scrollTop: number } | null>(null);
   // Following stops the moment the user moves up (not after some distance, which let growth pull
   // the page back while they scrolled), and starts again at the very end. A move that comes with
   // the page changing size is the page's, not the user's: it keeps following.
@@ -1192,7 +1192,7 @@ export function RecordApp({ threads }: { threads?: number }) {
       if (rows[middle].getBoundingClientRect().bottom > top) high = middle; else low = middle + 1;
     }
     const row = rows[low];
-    anchor.current = row ? { id: row.dataset.id ?? "", top: row.getBoundingClientRect().top - top } : null;
+    anchor.current = row ? { id: row.dataset.id ?? "", top: row.getBoundingClientRect().top - top, scrollTop: scroll.scrollTop } : null;
   };
   const keepAnchor = () => {
     const scroll = scrollRef.current;
@@ -1201,11 +1201,14 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!scroll || !col || !held || atEnd.atEnd) return;
     const row = col.querySelector<HTMLElement>(`:scope > .record-item[data-id="${CSS.escape(held.id)}"]`);
     if (!row) return;
-    const moved = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - held.top;
+    // Where the row would be had only the scroll moved since (a scroll not yet heard counts too).
+    const expected = held.top + held.scrollTop - scroll.scrollTop;
+    const moved = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - expected;
     if (Math.abs(moved) >= 0.5) {
       scroll.scrollTop += moved;
       lastTop.current = scroll.scrollTop;
     }
+    rememberAnchor();
   };
   useLayoutEffect(keepAnchor, [drawn]);
   useLayoutEffect(followEnd, [items, data?.steps]);
