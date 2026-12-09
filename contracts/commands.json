@@ -1968,7 +1968,10 @@
     {
       "id": "pane.open-in-new-window",
       "title": "Open Tab in New Window",
-      "summary": "Shows a pane's tab alone in a window of its own beside this one; the tab stays in its pane here, dimmed, until it comes back.",
+      "titles": {
+        "split": "Open Pane in New Window"
+      },
+      "summary": "Shows a pane's tab alone in a window of its own beside this one; the tab stays in its pane here, dimmed, until it comes back. A split pane first becomes a tab of the pane beside it.",
       "subject": "pane",
       "args": [],
       "consent": {
