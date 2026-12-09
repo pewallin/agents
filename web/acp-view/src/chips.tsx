@@ -12,6 +12,7 @@ import type { SentAttachment } from "./session-state";
 import { APP_HANDLERS, appHandler, THUMBNAIL_SCHEME } from "./bridge";
 import { usePageVisible } from "./visibility";
 import { pathTokens } from "./paths";
+import { keyNames } from "./keys";
 
 export type ChipTarget =
   | { kind: "file" | "image" | "dir"; path: string; rel: string; line?: number }
@@ -425,17 +426,18 @@ export function PeekLayer({ children }: { children: ReactNode }) {
  *  links: a click opens a file or page beside the pane and a folder in Files, ⌥-click (or the
  *  middle button) opens it as a tab in the pane, ⌘-click in another app. */
 export function clickHint(target: ChipTarget, changed = false): string {
-  const asTab = "⌥-click: as a tab";
+  const asTab = `${keyNames.option}-click: as a tab`;
+  const other = `${keyNames.command}-click`;
   // A coordinator's worker opens beside, in its project's tab (the app's link rule).
   const coordination = useCoordination.getState();
   const ownWorker = target.kind === "pane" && Boolean(coordination.role) && Boolean(workerInPane(coordination, target.id)?.task);
   switch (target.kind) {
     case "file": return changed
-      ? `Click the name: open beside · the counts: this turn's changes · ${asTab} · ⌘-click: open in its app`
-      : `Click: open beside · ${asTab} · ⌘-click: open in its app`;
-    case "dir": return "Click: show in Files · ⌘-click: open in Finder";
-    case "image": return `Click: Quick Look · ${asTab} · ⌘-click: open in its app`;
-    case "url": case "ticket": return `Click: open beside · ${asTab} · ⌘-click: open in your browser`;
+      ? `Click the name: open beside · the counts: this turn's changes · ${asTab} · ${other}: open in its app`
+      : `Click: open beside · ${asTab} · ${other}: open in its app`;
+    case "dir": return `Click: show in Files · ${other}: open in ${keyNames.folders}`;
+    case "image": return `Click: Quick Look · ${asTab} · ${other}: open in its app`;
+    case "url": case "ticket": return `Click: open beside · ${asTab} · ${other}: open in your browser`;
     case "pane": return ownWorker ? `Click: open beside · ${asTab}` : "Click: show the pane";
     case "bead": case "commit": return "Click: open beside";
   }

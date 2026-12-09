@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { diffLines, diffWordsWithSpace } from "diff";
 import { shortPath, type FileChange } from "./turns";
 import { highlightLines, type Lines, type Token } from "./highlight";
+import { commandKey, keyNames } from "./keys";
 
 export interface DiffRow {
   kind: "same" | "add" | "del" | "gap";
@@ -201,7 +202,7 @@ export function ReviewPane({ changes, cwd, agentName, onClose, onSend, focus, me
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const typing = event.target instanceof HTMLElement && (event.target.tagName === "TEXTAREA" || event.target.tagName === "INPUT");
-      if (event.key === "Enter" && event.metaKey && comments.length > 0 && !editing && onSend) {
+      if (event.key === "Enter" && commandKey(event) && comments.length > 0 && !editing && onSend) {
         event.preventDefault();
         onSend(commentsMessage(comments, cwd));
         return;
@@ -254,7 +255,7 @@ export function ReviewPane({ changes, cwd, agentName, onClose, onSend, focus, me
           <span>{comments.length === 0 ? "Click a line number to comment" : comments.length === 1 ? "1 comment" : `${comments.length} comments`}</span>
           <span className="sp" />
           <button className="pill" type="button" disabled={comments.length === 0} onClick={() => onSend(commentsMessage(comments, cwd))}>
-            Send to {agentName} <kbd>⌘⏎</kbd>
+            Send to {agentName} <kbd>{keyNames.commandEnter}</kbd>
           </button>
         </div>
       )}
