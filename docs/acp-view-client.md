@@ -58,7 +58,23 @@ turn's folded line too; the summary, where the agent gives one, is the step's ou
 | Kiro, v3 engine | The host (src/acp-compaction.ts) adds `compact` to the commands, answers the prompt itself and asks `_kiro/session/compact {sessionId, value?}`, which answers once the summary is written (`session_info_update` `_meta.kiro.kind = summarization_completed`) | yes (`value`) |
 | Kiro, v2 engine | As v3, but through its TUI's command `_kiro.dev/commands/execute {sessionId, command: {command: "compact", args: {value?}}}` (v2 has no `_kiro/session/compact`: the host tries v3's first and keeps the engine that answered), then `_kiro.dev/compaction/status` started/completed/failed. v2 lists no ACP commands at all, so the host lists `compact` after the session opens | yes |
 | OpenCode | Runs "/compact" from the prompt (session summarize) without listing it: the host lists it, wraps it in the step and moves the summary it writes as an answer into the step | no |
+| Copilot 1.0.39 and later | Its own `/compact`, advertised among the commands its ACP server lists (checked against GitHub's ACP server reference and its changelog, 2026-12-09; not live) | – |
 | Copilot 0.0.406 | Not possible: its ACP prompt goes straight to the model (`/compact` is a TUI command only) and it advertises no commands | – |
+
+### Compact when resting (2026-12-09)
+
+A subagent in the agents' home, the coordinator and every thread alike, compacts its context
+before it rests when it has been idle 30 minutes with more than 100k tokens (home.ts,
+`compactsBeforeRest`): its prompt cache is still warm, and its next start resumes the summary
+instead of the whole session cold. On by default; the coordinator's page sets its own and the
+workers' default, a thread's page its own (`agents project set --rest-compact on|off|follow`,
+from the menu at the field's context figures). Only a session that offered `compact` among its
+commands is asked (its host notes it on the run, `compacts`; a session that offered none by its
+first turn is marked as not compacting): an old Copilot takes "/compact" as a message for its
+model, which answers as if it had compacted. Each agent also compacts by itself near a full
+context (Copilot in the background); only Claude's and Codex's adapters say so as a step, so the
+host also takes a context that more than halved from 50k or more in one run for a compaction,
+and a coordinator gets its threads' digest again after either.
 
 Without the host, Kiro takes "/compact" as text for the model, which answers that it compacted.
 Esc during Kiro's compaction answers the prompt as cancelled; Kiro may still finish the summary.
@@ -113,7 +129,7 @@ there. Measured on the Mac mini with the adapters the CLI bundles or starts.
 | Model switch | ✓ /model | ✓ | ✓ | ✓ | – | – |
 | Effort | ✓ /effort | ✓ | – | ✓ | – | – |
 | Context used (ring) | ✓ | ✓ | ✓ | ✓ | ~ the CLI reads it from Kiro's files, not ACP | – |
-| Compact | ✓ /compact | ✓ /compact | – | ✓ /compact | – | – |
+| Compact | ✓ /compact | ✓ /compact | ✓ the host's /compact | ✓ /compact | ✓ the host's /compact | ✓ /compact from 1.0.39 (not on 0.0.406) |
 | Images in the prompt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | @-files and panes | ✓ links and pane text | ✓ | ✓ | ~ no embedded context: pane text arrives as a link | ✓ | ✓ |
 | Plan / todo line | ✓ its tasks, turned on with `CLAUDE_CODE_ENABLE_TODO_TOOLS` | ✓ `update_plan`, turned on with `tools.update_plan.enabled` | ✓ `todowrite` | – no todo tool | – Kiro 3 has no todo tool outside spec mode | ~ `update_todo`, not seen live (quota) |

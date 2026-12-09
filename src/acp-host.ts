@@ -621,6 +621,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!dir) return;
     const known = readRuns(dir).find((run) => run.id === runOf(sessionId));
     if (known && !known.session) updateRun(dir, known.id, { session: sessionId });
+    // A session that has offered no commands by its first turn does not compact (an old Copilot
+    // offers none); a list that comes later still says it does (noteNow).
+    if (known && known.compacts === undefined) updateRun(dir, known.id, { compacts: false });
     if (!known) {
       appendRun(dir, { id: runOf(sessionId), agent: options.historyAgent ?? options.agent.id, session: sessionId, start: "fresh", startedAt: new Date().toISOString() });
     }
@@ -743,14 +746,35 @@ ${ENVELOPE_CLOSE}`);
     // cost, as the ACP view does, so the field's figures never lose it while a turn runs (and
     // the row beside them never shifts).
     const kept = cost ?? keptCost(dir, run);
+    // The context more than halved from a large size in the same run: the agent compacted it (by
+    // its own rule near the limit: Copilot in the background, Pi, Kiro), which only Claude's and
+    // Codex's steps say. A coordinator then gets its threads' digest again (reseedThreads).
+    try {
+      if (shrankByCompaction(JSON.parse(readFileSync(join(dir, "usage.json"), "utf8")), run, tokens)) compactedInTurn = true;
+    } catch { /* none before */ }
     writeFileSync(join(dir, "usage.json"), `${JSON.stringify({ run, tokens, ...(size && size > 0 ? { size } : {}), ...(kept ? { cost: kept } : {}), at: new Date().toISOString() })}\n`);
   };
   const noteNow = (line: string) => {
+    // Known from the first line on: a session says which commands it has before its first turn.
+    if (homeRun === null) runOf("");
     if (!homeRun) return;
     const message = parseJson(line) as { method?: unknown; params?: { sessionId?: unknown; update?: Record<string, unknown> } } | undefined;
     const update = message?.method === "session/update" ? message.params?.update : undefined;
     if (!update) return;
     const kind = update.sessionUpdate;
+    // Whether its session can be asked to compact (Compact when resting): `compact` among the
+    // commands it offers (the host adds it for Kiro and OpenCode). Noted once per change.
+    if (kind === "available_commands_update" && Array.isArray(update.availableCommands)) {
+      const compacts = (update.availableCommands as Array<{ name?: unknown }>).some((command) => command?.name === "compact");
+      const sessionId = typeof message?.params?.sessionId === "string" ? message.params.sessionId : "";
+      const dir = ownRecord();
+      if (dir && sessionId) {
+        const run = runOf(sessionId);
+        const known = readRuns(dir).find((entry) => entry.id === run);
+        if (known && known.compacts !== compacts) updateRun(dir, run, { compacts });
+      }
+      return;
+    }
     if (kind === "usage_update") {
       const cost = update.cost as { amount?: unknown; currency?: unknown } | null | undefined;
       if (typeof update.used === "number") noteUsage(typeof message?.params?.sessionId === "string" ? message.params.sessionId : "", update.used, typeof update.size === "number" ? update.size : undefined,
@@ -2172,6 +2196,15 @@ export function hostPage(context: { origin: string; token: string }, path: strin
 }
 
 /** What the view's chips and peeks ask the host (src/acp-peek.ts). */
+/** A context that more than halves from at least this size in one run was compacted. */
+const SHRUNK_FROM_TOKENS = 50_000;
+
+/** Whether a run's context, last `before` (its usage.json), was compacted to `tokens` now: it more
+ *  than halved from a large size, in the same run. */
+export function shrankByCompaction(before: { run?: unknown; tokens?: unknown } | undefined, run: string, tokens: number): boolean {
+  return tokens > 0 && before?.run === run && typeof before.tokens === "number" && before.tokens >= SHRUNK_FROM_TOKENS && tokens < before.tokens / 2;
+}
+
 const PEEK_PATHS = ["/api/resolve", "/api/peek", "/api/raw", "/api/git", "/api/commit", "/api/bead", "/api/link", "/api/open-page", "/api/output", "/api/text", "/api/typed", "/api/attachment"];
 
 const RAW_TYPES: Record<string, string> = {

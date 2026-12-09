@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
-import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
+import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, restCompaction, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
@@ -83,9 +83,14 @@ export function recordSettings(program: string, record: string, dir: string): Re
   const running = run && normalizeAgentName(run.agent) !== agentOf(effective.agent)
     ? { name: agentName(run.agent), ...(run.switchAfterTurn ? { switching: true } : {}) }
     : run?.switchAfterTurn ? { name: agentName(run.agent), switching: true } : undefined;
+  // Compact when resting: the record's own or the workers' default, and why its agent cannot
+  // (the one running now, as its session said; else the one it would start).
+  const rest = restCompaction(program, task);
+  const cannot = run ? noCompactionReason(run.agent, agentName(run.agent), run.compacts) : noCompactionReason(effective.agent, agentName(effective.agent));
   return {
     ...described(effective),
     from: effective.from,
+    restCompact: { ...rest, ...(cannot ? { why: cannot } : {}) },
     ...(task ? { follows: !threadOwnChoice(program, task) } : {}),
     workers: { ...described(workers), follows: !workersOwnChoice(program) },
     ...(running ? { running } : {}),

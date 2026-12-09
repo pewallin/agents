@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, approvalLevels, approvalsOf, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noEffortReason, workersSettings, writeSettings } from "./agent-settings.js";
+import { agentChoices, approvalLevels, approvalsOf, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noCompactionReason, noEffortReason, restCompaction, workersSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { recordDir } from "./record.js";
 
 let program: string;
@@ -134,5 +134,41 @@ describe("what an agent offers", () => {
     fs.writeFileSync(path.join(root, "kiro", "k.meta.json"), JSON.stringify({ opened: { models: { currentModelId: "auto", availableModels: [{ modelId: "auto", name: "Auto" }, { modelId: "claude-opus-4.5" }] } } }));
     expect(agentChoices("kiro", root)).toEqual({ model: [{ value: "auto", name: "Auto" }, { value: "claude-opus-4.5", name: "claude-opus-4.5" }] });
     expect(agentChoices("pi", root)).toEqual({});
+  });
+});
+
+describe("Compact when resting", () => {
+  it("is on for the coordinator and every thread until it is turned off", () => {
+    expect(restCompaction(program)).toEqual({ on: true, from: "coordinator", workers: true });
+    expect(restCompaction(program, "fix")).toEqual({ on: true, from: "workers", workers: true });
+  });
+
+  it("keeps the coordinator's, the workers' default and a thread's own apart; a thread follows again", () => {
+    writeRestCompaction(program, { kind: "workers" }, false);
+    expect(restCompaction(program)).toEqual({ on: true, from: "coordinator", workers: false });
+    expect(restCompaction(program, "fix")).toEqual({ on: false, from: "workers", workers: false });
+    writeRestCompaction(program, { kind: "thread", task: "fix" }, true);
+    expect(restCompaction(program, "fix")).toEqual({ on: true, from: "thread", workers: false });
+    writeRestCompaction(program, { kind: "coordinator" }, false);
+    expect(restCompaction(program).on).toBe(false);
+    expect(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).restCompact).toEqual({ coordinator: false, workers: false });
+    writeRestCompaction(program, { kind: "thread", task: "fix" }, undefined);
+    expect(restCompaction(program, "fix")).toEqual({ on: false, from: "workers", workers: false });
+    // On again is the default: nothing is kept for it, and the rest of program.json stays.
+    writeRestCompaction(program, { kind: "workers" }, true);
+    writeRestCompaction(program, { kind: "coordinator" }, true);
+    const meta = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"));
+    expect(meta.restCompact).toBeUndefined();
+    expect(meta.name).toBe("Butik");
+    expect(() => writeRestCompaction(program, { kind: "workers" }, undefined)).toThrow(/Only a thread/);
+    expect(() => writeRestCompaction(program, { kind: "thread", task: "none" }, true)).toThrow(/No thread/);
+  });
+
+  it("says why an agent cannot compact: one with no compaction, or a session that offered none", () => {
+    for (const agent of ["claude", "codex", "copilot", "pi", "kiro-cli chat", "opencode"]) expect(noCompactionReason(agent, agent)).toBeUndefined();
+    expect(noCompactionReason("hermes", "Hermes")).toMatch(/Hermes cannot compact/);
+    expect(noCompactionReason("copilot", "Copilot", false)).toMatch(/Update Copilot to 1\.0\.39/);
+    expect(noCompactionReason("claude", "Claude", false)).toMatch(/did not offer/);
+    expect(noCompactionReason("claude", "Claude", true)).toBeUndefined();
   });
 });

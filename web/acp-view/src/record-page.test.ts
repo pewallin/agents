@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
-import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -654,5 +654,20 @@ describe("a long record's page in pages (cursor paging)", () => {
     expect(drawnItems(items, "p2").map((shown) => shown.id)).toEqual(["p2", "p3"]);
     expect(drawnItems(items, null)).toBe(items);
     expect(drawnItems(items, "gone")).toBe(items);
+  });
+});
+
+describe("Compact when resting in the context menu", () => {
+  it("offers the coordinator its own and the workers' default, a thread its own and a way back when it differs", () => {
+    expect(restCompactRows(undefined, false)).toEqual([]);
+    expect(restCompactRows({ on: true, from: "coordinator", workers: false }, false)).toEqual([
+      { key: "self", label: "Compact when resting", checked: true },
+      { key: "workers", label: "Workers compact when resting", checked: false },
+    ]);
+    expect(restCompactRows({ on: true, from: "workers", workers: true }, true)).toEqual([{ key: "self", label: "Compact when resting", checked: true }]);
+    expect(restCompactRows({ on: false, from: "thread", workers: true }, true)).toEqual([
+      { key: "self", label: "Compact when resting", checked: false },
+      { key: "follow", label: "Use workers' default (on)" },
+    ]);
   });
 });

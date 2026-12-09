@@ -12,7 +12,7 @@ import { WorkerChip } from "./coordination-view";
 import { useAppDictation, withDictation } from "./dictation";
 import { Usage } from "./usage-ring";
 import type { SessionUsage } from "./usage";
-import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -346,10 +346,15 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
   );
 }
 
-/** The field's figures past the large-context rule: coloured, and a click on them offers Compact
- *  or Start fresh (Peter, 2026-12-05: "färglägga siffrorna och vid klick erbjuda compact eller
- *  fresh", no row of its own). While one runs, the figures say so. */
-function ContextUsage({ usage, acting, act: run }: { usage: SessionUsage; acting?: string; act: (kind: "compact" | "fresh") => void }) {
+/** The field's figures, and a click on them offers Compact or Start fresh (Peter, 2026-12-05:
+ *  "färglägga siffrorna och vid klick erbjuda compact eller fresh", no row of its own), and
+ *  whether it compacts when resting (Peter, 2026-12-09: a choice in this menu, not a toggle on the
+ *  field). Past the large-context rule the figures are coloured; while an action runs they say so.
+ *  Where its agent cannot compact, the choice is dimmed with the reason under it. */
+function ContextUsage({ usage, large, acting, act: run, rest, thread, setRest }: {
+  usage: SessionUsage; large: boolean; acting?: string; act: (kind: "compact" | "fresh") => void;
+  rest?: RestCompact; thread: boolean; setRest: (key: "self" | "workers" | "follow", on: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -361,17 +366,36 @@ function ContextUsage({ usage, acting, act: run }: { usage: SessionUsage; acting
     return () => { window.removeEventListener("click", close); window.removeEventListener("blur", close); window.removeEventListener("keydown", key); };
   }, [open]);
   const choose = (kind: "compact" | "fresh") => { setOpen(false); run(kind); };
+  const rows = restCompactRows(rest, thread);
+  // The record's own row is its agent's to do: dimmed where it cannot; the workers' default
+  // (on the coordinator's page) is about other agents.
+  const cannot = (key: string) => Boolean(rest?.why) && key !== "workers";
   return (
     <span className="context-usage">
       <button type="button" className="context-figures" aria-haspopup="menu" aria-expanded={open} disabled={Boolean(acting)}
         onClick={(event) => { event.stopPropagation(); setOpen((value) => !value); }}>
-        <Usage usage={usage} className="large" text={acting}
-          title={acting ?? "A large context: every request costs more past 150k tokens. Click to compact or start fresh."} />
+        {large || acting
+          ? <Usage usage={usage} className="large" text={acting}
+              title={acting ?? "A large context: every request costs more past 150k tokens. Click to compact or start fresh."} />
+          : <Usage usage={usage} />}
       </button>
       {open && (
-        <div className="post-menu context-menu" role="menu">
-          <button type="button" role="menuitem" title="Keeps the session and shortens it" onClick={() => choose("compact")}>Compact</button>
-          <button type="button" role="menuitem" title="A new session given the brief, the thread's end and the memory" onClick={() => choose("fresh")}>Start fresh</button>
+        <div className="post-menu context-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+          {/* Every row keeps the check's column, so the words line up. */}
+          <button type="button" role="menuitem" className="check-row" title="Keeps the session and shortens it" onClick={() => choose("compact")}><span className="check" aria-hidden="true" />Compact</button>
+          <button type="button" role="menuitem" className="check-row" title="A new session given the brief, the thread's end and the memory" onClick={() => choose("fresh")}><span className="check" aria-hidden="true" />Start fresh</button>
+          {rows.length > 0 && <div className="menu-sep" role="separator" />}
+          {rows.map((row) => row.key === "follow"
+            ? <button key={row.key} type="button" role="menuitem" className="check-row" onClick={() => setRest("follow", true)}><span className="check" aria-hidden="true" />{row.label}</button>
+            : (
+              <button key={row.key} type="button" role="menuitemcheckbox" aria-checked={row.checked} className="check-row" disabled={cannot(row.key)}
+                title={row.key === "workers" ? "The threads' default: each compacts its context after 30 minutes idle with over 100k, before it rests" : "After 30 minutes idle with over 100k, it compacts its context before it rests, so its next start is cheaper"}
+                onClick={() => setRest(row.key, !row.checked)}>
+                <span className="check" aria-hidden="true">{row.checked && !cannot(row.key) ? <svg viewBox="0 0 10 10"><path d="M2 5.3l2 2 4-4.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}</span>
+                {row.label}
+              </button>
+            ))}
+          {rows.length > 0 && rest?.why && <div className="menu-why">{rest.why}</div>}
         </div>
       )}
     </span>
@@ -1013,10 +1037,12 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           )}
           {/* As in the ACP view: how full its context is, and its spend, beside Send. */}
           <FiguresSlot>
-            {large || acting
-              ? <ContextUsage usage={usage ?? { used: data.usage?.tokens ?? 0, size: 0 }} acting={acting}
-                  act={(kind) => { setContextAction({ kind, at: new Date().toISOString() }); act({ action: kind, task: data.task }); }} />
-              : usage && <Usage usage={usage} />}
+            {(usage || large || acting) && (
+              <ContextUsage usage={usage ?? { used: data.usage?.tokens ?? 0, size: 0 }} large={Boolean(large)} acting={acting}
+                act={(kind) => { setContextAction({ kind, at: new Date().toISOString() }); act({ action: kind, task: data.task }); }}
+                rest={settings?.restCompact} thread={Boolean(data.task)}
+                setRest={(key, on) => act({ action: "settings", target: key === "workers" ? "workers" : data.task ? "thread" : "coordinator", ...(data.task && key !== "workers" ? { task: data.task } : {}), restCompact: key === "follow" ? "follow" : on ? "on" : "off" })} />
+            )}
           </FiguresSlot>
           {/* As in the ACP view: Stop while the agent works and nothing is typed, else Send. */}
           {busy && !ready

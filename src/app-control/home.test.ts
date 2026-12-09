@@ -5,10 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restSubagent, runningSubagent, startSubagent } from "./home.js";
-import { appendEntry } from "./record.js";
+import { appendEntry, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
-import { writeSettings } from "./agent-settings.js";
+import { writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 
 let root: string;
@@ -679,6 +679,7 @@ describe("the agents' home", () => {
     const dir = recordDir(program);
     const started = startSubagent(program, undefined, { command: "cat", agent: "claude" });
     tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+    updateRun(dir, started.run, { compacts: true });
     const said = new Date(Date.now() - 2 * REST_IDLE_MS);
     appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, said);
     appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "quiet" }, said);
@@ -706,10 +707,11 @@ describe("the agents' home", () => {
     expect(readRuns(dir)[0].why).toMatch(/rested/);
   });
 
-  it("rests at once a coordinator that is small, not hosted, or whose compaction was not taken, and never compacts a thread", () => {
-    const rests = (task: string | undefined, setup: (dir: string, run: string, pane: string) => void, answer: false | object = { state: "prompted" }) => {
+  it("rests at once one that is small, not hosted, offered no compact, has it turned off, or whose compaction was not taken", () => {
+    const rests = (task: string | undefined, setup: (dir: string, run: string, pane: string) => void, answer: false | object = { state: "prompted" }, compacts: boolean | null = true) => {
       const dir = recordDir(program, task);
       const started = startSubagent(program, task, { command: "cat", agent: "claude" });
+      if (compacts !== null) updateRun(dir, started.run, { compacts });
       setup(dir, started.run, started.pane);
       appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "quiet" });
       const asked: string[] = [];
@@ -723,7 +725,38 @@ describe("the agents' home", () => {
     expect(rests(undefined, (dir, run, pane) => { hosted(pane); fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run, tokens: 40_000 })); }).asked).toEqual([]);
     expect(rests(undefined, (dir, run) => big(dir, run)).asked).toEqual([]);
     expect(rests(undefined, (dir, run, pane) => { hosted(pane); big(dir, run); }, false).asked).toHaveLength(1);
-    expect(rests("wi-7", (dir, run, pane) => { fs.mkdirSync(dir, { recursive: true }); hosted(pane); big(dir, run); }).asked).toEqual([]);
+    // A session that offered no compact (an old Copilot takes "/compact" as a message), or one
+    // that never said, is not asked.
+    expect(rests(undefined, (dir, run, pane) => { hosted(pane); big(dir, run); }, { state: "prompted" }, false).asked).toEqual([]);
+    expect(rests(undefined, (dir, run, pane) => { hosted(pane); big(dir, run); }, { state: "prompted" }, null).asked).toEqual([]);
+    // Turned off: the coordinator's own, the workers' default, a thread's own.
+    writeRestCompaction(program, { kind: "coordinator" }, false);
+    expect(rests(undefined, (dir, run, pane) => { hosted(pane); big(dir, run); }, false).asked).toEqual([]);
+    writeRestCompaction(program, { kind: "coordinator" }, true);
+    writeRestCompaction(program, { kind: "workers" }, false);
+    expect(rests("wi-7", (dir, run, pane) => { fs.mkdirSync(dir, { recursive: true }); hosted(pane); big(dir, run); }, false).asked).toEqual([]);
+  });
+
+  it("compacts a large hosted thread before it rests, as it does the coordinator (Compact when resting)", () => {
+    const dir = recordDir(program, "wi-9");
+    fs.mkdirSync(dir, { recursive: true });
+    const started = startSubagent(program, "wi-9", { command: "cat", agent: "copilot" });
+    tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+    updateRun(dir, started.run, { compacts: true });
+    const said = new Date(Date.now() - 2 * REST_IDLE_MS);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" }, said);
+    appendEntry(dir, { kind: "post", text: "Klart" }, said);
+    fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens: REST_COMPACT_TOKENS + 10_000, at: said.toISOString() }));
+    const asked: string[] = [];
+    const compact = (pane: string) => { asked.push(pane); return { state: "prompted" }; };
+    expect(homeTick(program, () => undefined, Date.now() + REST_IDLE_MS + 1000, undefined, undefined, compact)).toBe(1);
+    expect(asked).toEqual([started.pane]);
+    expect(fs.existsSync(path.join(dir, "compacting.json"))).toBe(true);
+    // A thread of its own set to off is not asked.
+    fs.rmSync(path.join(dir, "compacting.json"));
+    writeRestCompaction(program, { kind: "thread", task: "wi-9" }, false);
+    expect(homeTick(program, () => undefined, Date.now() + REST_IDLE_MS + 1000, undefined, undefined, compact)).toBe(0);
+    expect(asked).toHaveLength(1);
   });
 
   it("does not rest an agent whose compaction the page asked for until it has had its time", () => {

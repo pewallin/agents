@@ -91,6 +91,10 @@ export interface RunLine {
   host?: string;
   /** Switch Now while it was in a turn: it ends once the turn does (Project Agent Settings). */
   switchAfterTurn?: boolean;
+  /** Whether its session offered `compact` among its commands, once it said which it has: an
+   *  agent that offers none (Copilot before 1.0.39) is never asked to compact (Compact when
+   *  resting), since it takes "/compact" as a message for its model. */
+  compacts?: boolean;
 }
 
 export interface StepList { steps: string[]; done: number; at: string }

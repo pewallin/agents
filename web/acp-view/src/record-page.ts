@@ -117,6 +117,25 @@ export interface RecordSettings extends AgentSetting {
   running?: { name: string; switching?: boolean };
   /** Each agent's models and efforts, by its name ("claude", "kiro"), as it last offered them. */
   choices: Record<string, { model?: Choice[]; effort?: Choice[] }>;
+  /** Compact when resting (Peter, 2026-12-09): this record's, where it comes from, the workers'
+   *  default, and why its agent cannot compact (the choice is then dimmed with it). */
+  restCompact?: RestCompact;
+}
+
+export interface RestCompact { on: boolean; from: "coordinator" | "workers" | "thread"; workers: boolean; why?: string }
+
+/** What the context menu's Compact when resting rows say, on the coordinator's page (its own and
+ *  the workers' default) or a thread's (its own, and the workers' default to go back to when it
+ *  differs). */
+export function restCompactRows(rest: RestCompact | undefined, thread: boolean): Array<{ key: "self" | "workers" | "follow"; label: string; checked?: boolean }> {
+  if (!rest) return [];
+  if (!thread) return [
+    { key: "self", label: "Compact when resting", checked: rest.on },
+    { key: "workers", label: "Workers compact when resting", checked: rest.workers },
+  ];
+  const rows: Array<{ key: "self" | "workers" | "follow"; label: string; checked?: boolean }> = [{ key: "self", label: "Compact when resting", checked: rest.on }];
+  if (rest.from === "thread") rows.push({ key: "follow", label: `Use workers' default (${rest.workers ? "on" : "off"})` });
+  return rows;
 }
 
 /** An agent's name as the CLI knows it ("kiro", "claude"), from its command. */

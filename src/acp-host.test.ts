@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, keptCost, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory, hookRefusal } from "./acp-host.js";
+import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, keptCost, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory, hookRefusal, shrankByCompaction } from "./acp-host.js";
 
 // A stand-in agent: answers each JSON-RPC line with an echo of its method.
 const ECHO_AGENT = `
@@ -559,5 +559,16 @@ describe("keptCost", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("shrankByCompaction", () => {
+  it("takes a large context that more than halved in the same run for a compaction the agent made itself", () => {
+    expect(shrankByCompaction({ run: "run-a", tokens: 180_000 }, "run-a", 22_000)).toBe(true);
+    expect(shrankByCompaction({ run: "run-a", tokens: 180_000 }, "run-a", 120_000)).toBe(false);
+    expect(shrankByCompaction({ run: "run-a", tokens: 30_000 }, "run-a", 5_000)).toBe(false);
+    expect(shrankByCompaction({ run: "run-b", tokens: 180_000 }, "run-a", 22_000)).toBe(false);
+    expect(shrankByCompaction({ run: "run-a", tokens: 180_000 }, "run-a", 0)).toBe(false);
+    expect(shrankByCompaction(undefined, "run-a", 22_000)).toBe(false);
   });
 });

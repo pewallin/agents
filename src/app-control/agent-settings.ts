@@ -412,3 +412,82 @@ export function agentChoices(agent: string, root = sessionLogsRoot()): AgentChoi
   }
   return {};
 }
+
+// ---------------------------------------------------------------- compact when resting
+
+/**
+ * Compact when resting (Peter, 2026-12-09): a subagent in the agents' home that has rested idle
+ * with a large context compacts it before it stops, while its prompt cache is still warm, so its
+ * next start resumes a summary rather than the whole session cold (home.ts, compactsBeforeRest).
+ * On by default for the coordinator and for every thread; the coordinator's page sets its own and
+ * the workers' default, a thread's page its own where it differs.
+ *
+ *   program.json  { restCompact?: { coordinator?: false, workers?: false } }   only what is off
+ *   task.json     { restCompact?: boolean }                                    only when it differs
+ */
+export interface RestCompaction {
+  on: boolean;
+  /** Where it comes from: the coordinator's own, the workers' default, or the thread's own. */
+  from: SettingsSource;
+  /** The workers' default, which a thread follows unless it has its own. */
+  workers: boolean;
+}
+
+function restCompactOf(object: unknown): boolean | undefined {
+  return typeof object === "boolean" ? object : undefined;
+}
+
+export function restCompaction(program: string, task?: string): RestCompaction {
+  const meta = readJSON(programFile(program), {}) ?? {};
+  const own = meta.restCompact && typeof meta.restCompact === "object" ? meta.restCompact as Record<string, unknown> : {};
+  const workers = restCompactOf(own.workers) ?? true;
+  if (!task) return { on: restCompactOf(own.coordinator) ?? true, from: "coordinator", workers };
+  const thread = restCompactOf(readJSON(taskFile(program, task), {})?.restCompact);
+  return thread === undefined ? { on: workers, from: "workers", workers } : { on: thread, from: "thread", workers };
+}
+
+/** Writes the coordinator's, the workers' or a thread's Compact when resting; `undefined` on a
+ *  thread follows the workers again. */
+export function writeRestCompaction(program: string, target: SettingsTarget, on: boolean | undefined): RestCompaction {
+  const write = (file: string, update: (object: Record<string, unknown>) => void) => {
+    const object = readJSON(file, {}) ?? {};
+    update(object);
+    writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
+  };
+  if (target.kind === "thread") {
+    const file = taskFile(program, target.task);
+    if (!fs.existsSync(path.dirname(file))) throw new Error(`No thread '${target.task}'`);
+    write(file, (object) => { if (on === undefined) delete object.restCompact; else object.restCompact = on; });
+    return restCompaction(program, target.task);
+  }
+  if (on === undefined) throw new Error("Only a thread follows the workers");
+  const key = target.kind === "coordinator" ? "coordinator" : "workers";
+  write(programFile(program), (object) => {
+    const own = object.restCompact && typeof object.restCompact === "object" ? { ...object.restCompact as Record<string, unknown> } : {};
+    // Only what is off is kept: on is the default.
+    if (on) delete own[key]; else own[key] = false;
+    if (Object.keys(own).length > 0) object.restCompact = own; else delete object.restCompact;
+  });
+  return restCompaction(program);
+}
+
+/** The agents that can compact a session from its view: by their own command (Claude, Codex,
+ *  Copilot from 1.0.39, Pi), or through the host (Kiro, OpenCode; acp-compaction.ts). */
+const COMPACTS = new Set(["claude", "codex", "copilot", "pi", "kiro", "opencode"]);
+
+/**
+ * Why the agent of `command` cannot compact from its view, or nothing when it can. `listed` is
+ * what its running session said (RunLine.compacts): whether `compact` was among the commands it
+ * offered. An old Copilot (before 1.0.39) offers none, and takes "/compact" as a message for its
+ * model, which answers as if it had compacted.
+ */
+export function noCompactionReason(command: string, name: string, listed?: boolean): string | undefined {
+  const agent = agentOf(command);
+  if (!COMPACTS.has(agent)) return `${name} cannot compact its conversation from here.`;
+  if (listed === false) {
+    return agent === "copilot"
+      ? "This Copilot cannot compact from its view. Update Copilot to 1.0.39 or later."
+      : `${name} did not offer to compact in this session.`;
+  }
+  return undefined;
+}

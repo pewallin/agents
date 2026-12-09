@@ -20,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
 import { promptHosted } from "./spawn-support.js";
+import { restCompaction } from "./agent-settings.js";
 
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
@@ -266,22 +267,28 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
 export const REST_IDLE_MS = 30 * 60 * 1000;
 /** How long a resolved thread's agent may finish the turn it is in before it rests anyway. */
 export const RESOLVED_TURN_MS = 5 * 60 * 1000;
-/** A coordinator whose context holds at least this many tokens compacts before it rests. */
+/** A subagent whose context holds at least this many tokens compacts before it rests. */
 export const REST_COMPACT_TOKENS = 100_000;
 /** How long a compaction of the session may take before its agent rests anyway. */
 export const COMPACT_WAIT_MS = 10 * 60 * 1000;
 
 /**
- * Whether the coordinator should compact before it rests (Peter, 2026-12-07). It rests after 30
- * minutes idle, while its agent's prompt cache (one hour for Claude Code) is still warm; a later
- * wake resumed its whole session cold, which re-wrote it all to the cache at the dearest price
- * (a 180k context cost about ten times what compacting it warm does; 40% of a coordinator's
- * tokens in his real use). Only when its host holds the session (the host turns "/compact" into
- * what its agent does), its last known size is this run's and large, and that size was said after
- * any compaction it had: a compaction that did not shrink it is not tried again.
+ * Whether a subagent should compact before it rests (Peter, 2026-12-07 for the coordinator,
+ * 2026-12-09 for threads too: Compact when resting, on by default, agent-settings.ts). It rests
+ * after 30 minutes idle, while its agent's prompt cache (one hour for Claude Code) is still warm;
+ * a later wake resumed its whole session cold, which re-wrote it all to the cache at the dearest
+ * price (a 180k context cost about ten times what compacting it warm does; 40% of a coordinator's
+ * tokens in his real use). Only when the setting is on, its host holds the session (the host turns
+ * "/compact" into what its agent does), its session offered to compact (an old Copilot offers no
+ * commands, and takes "/compact" as a message for its model), its last known size is this run's and large, and that size was said
+ * after any compaction it had: a compaction that did not shrink it is not tried again.
  */
-export function compactsBeforeRest(dir, run, hosted) {
+export function compactsBeforeRest(dir, run, hosted, program = undefined, task = undefined) {
   if (hosted !== "1") return false;
+  if (program && !restCompaction(program, task).on) return false;
+  // Its session offered `compact` (its host noted it on the run): an agent that offers none says
+  // nothing, so nothing is taken for granted.
+  if (readRuns(dir).find((entry) => entry.id === run)?.compacts !== true) return false;
   if (fs.existsSync(path.join(dir, COMPACTING_FILE))) return false;
   let usage;
   try { usage = JSON.parse(fs.readFileSync(path.join(dir, "usage.json"), "utf8")); } catch { return false; }
@@ -615,15 +622,15 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     const resolvedAt = Date.parse([...entries].reverse().find((entry) => entry.kind === "resolved")?.at ?? "") || now;
     const restsResolved = resolved && (!inTurn || now - resolvedAt >= RESOLVED_TURN_MS);
     if (restsResolved || (!inTurn && !openCard(entries) && now - lastAt >= REST_IDLE_MS)) {
-      // The coordinator compacts first, while its cache is warm; it rests once that turn has
-      // ended and it has been idle again (its next wake then resumes the summary, not it all).
+      // It compacts first, while its cache is warm; it rests once that turn has ended and it has
+      // been idle again (its next wake then resumes the summary, not it all).
       const mark = path.join(dir, COMPACTING_FILE);
       // A compaction asked for (here or by the page's Compact) is not cut off by the rest: its
       // turn may not have begun yet.
       let compacting;
       try { compacting = JSON.parse(fs.readFileSync(mark, "utf8")); } catch { compacting = undefined; }
       if (!resolved && compacting?.run === run && now - (Date.parse(compacting.at) || 0) < COMPACT_WAIT_MS) continue;
-      if (!task && !resolved && compactsBeforeRest(dir, run, hosted)) {
+      if (!resolved && compactsBeforeRest(dir, run, hosted, program, task)) {
         fs.writeFileSync(mark, `${JSON.stringify({ run, at: new Date(now).toISOString() })}\n`);
         if (compact(pane)) continue;
         fs.rmSync(mark, { force: true });

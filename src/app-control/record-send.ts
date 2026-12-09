@@ -23,7 +23,7 @@ import { requireUserAct } from "./send.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeSettings } from "./agent-settings.js";
+import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted } from "./spawn-support.js";
 import { resumeLaunch } from "./record-resume.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
@@ -455,7 +455,7 @@ function threadTasks(program) {
 /**
  * `agents project set --program <dir> [--thread <task> | --workers] [--agent "<command>" | --follow]
  * [--model <id>|default] [--effort <level>|default] [--approvals <level>|default]` (Project Agent
- * Settings): the user's choice of the agent, model, effort and approval level the coordinator, the
+ * Settings), or `--rest-compact on|off|follow` alone (Compact when resting, agent-settings.ts): the user's choice of the agent, model, effort and approval level the coordinator, the
  * workers or one thread runs. Saved at once; a new
  * agent takes over at the record's next start (nothing restarts by itself), while a model or effort
  * is also set on a subagent running the same agent now, from its next turn. From the app only.
@@ -469,10 +469,27 @@ export async function runProjectSet(args) {
   const model = flag("model");
   const effort = flag("effort");
   const approvals = flag("approvals");
+  const restCompact = flag("rest-compact");
   const workers = words.includes("--workers");
   const follow = words.includes("--follow");
+  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow]";
+  if (restCompact !== undefined) {
+    // Compact when resting: a setting of its own, given alone.
+    if (!program || (thread && workers) || !["on", "off", "follow"].includes(restCompact) || (restCompact === "follow" && !thread) || agent || model !== undefined || effort !== undefined || approvals !== undefined || follow) fail(64, "usage", usage);
+    await requireUserAct();
+    const dir = path.resolve(program);
+    if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
+    const target = thread ? { kind: "thread", task: thread } : workers ? { kind: "workers" } : { kind: "coordinator" };
+    let rest;
+    try {
+      rest = writeRestCompaction(dir, target, restCompact === "follow" ? undefined : restCompact === "on");
+    } catch (error) {
+      fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
+    }
+    return { id: requestID("cli"), ok: true, result: { program: dir, target: thread ?? (workers ? "workers" : "coordinator"), restCompact: rest } };
+  }
   if (!program || (thread && workers) || (follow && !thread && !workers) || (!agent && model === undefined && effort === undefined && approvals === undefined && !follow)) {
-    fail(64, "usage", "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default]");
+    fail(64, "usage", usage);
   }
   await requireUserAct();
   const dir = path.resolve(program);

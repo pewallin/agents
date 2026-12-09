@@ -1161,7 +1161,18 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .ring.large { color: var(--orange); }
 .context-figures:hover:not(:disabled) .ring.large, .context-figures[aria-expanded="true"] .ring.large { color: color-mix(in srgb, var(--orange) 80%, var(--fg)); }
 .context-figures:disabled .ring.large { color: var(--dim); }
-.post-menu.context-menu { top: auto; left: auto; bottom: calc(100% + 6px); right: 0; }
+.post-menu.context-menu { top: auto; left: auto; bottom: calc(100% + 6px); right: 0; min-width: 210px; }
+/* Under the pointer the figures light a step, as any button in the field's row. */
+.context-figures:hover:not(:disabled) .ring:not(.large), .context-figures[aria-expanded="true"] .ring:not(.large) { color: var(--dim); }
+/* Compact when resting: a check before the words (the column kept when unchecked, so nothing
+   moves), a separator from the actions, and the reason under a dimmed row. */
+.post-menu .menu-sep { height: 1px; margin: 4px 6px; background: var(--hair); }
+.post-menu .check-row { display: flex; align-items: center; gap: 6px; padding-left: 6px; width: 100%; }
+.post-menu .check-row .check { display: inline-grid; place-items: center; width: 12px; height: 12px; flex: none; color: var(--fg2); }
+.post-menu .check-row .check svg { width: 10px; height: 10px; }
+.post-menu .check-row:disabled { color: var(--faint); cursor: default; }
+.post-menu .check-row:disabled:hover { background: none; }
+.post-menu .menu-why { max-width: 230px; padding: 2px 10px 4px 24px; color: var(--dim); font-size: calc(var(--fs) - 2.5px); line-height: 1.4; white-space: normal; }
 /* A project page's settings chips (record-view.tsx useRowFold): never cut short. A chip the field
    has no room for goes under ⋯, measured where it stands but out of the layout, so the row changes
    only at the width where a whole chip no longer fits. */
