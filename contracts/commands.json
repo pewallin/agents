@@ -2815,7 +2815,7 @@
           "kind": "choice",
           "values": [
             "terminal",
-            "codeServerWeb"
+            "vsCode"
           ]
         }
       ],
@@ -2857,74 +2857,8 @@
       "handler": "app"
     },
     {
-      "id": "setting.editor.vscodeSettings",
-      "title": "Use my VS Code settings (in code-server)",
-      "summary": "Reads the setting, or changes it to the value given.",
-      "subject": "setting",
-      "args": [
-        {
-          "name": "value",
-          "kind": "bool"
-        }
-      ],
-      "consent": {
-        "agent": "asks"
-      },
-      "places": {
-        "palette": true
-      },
-      "platforms": [
-        "mac"
-      ],
-      "handler": "app"
-    },
-    {
       "id": "setting.editor.command",
       "title": "Editor command (empty is $EDITOR)",
-      "summary": "Reads the setting, or changes it to the value given.",
-      "subject": "setting",
-      "args": [
-        {
-          "name": "value",
-          "kind": "text"
-        }
-      ],
-      "consent": {
-        "agent": "asks"
-      },
-      "places": {
-        "palette": true
-      },
-      "platforms": [
-        "mac"
-      ],
-      "handler": "app"
-    },
-    {
-      "id": "setting.editor.codeServer",
-      "title": "code-server base URL",
-      "summary": "Reads the setting, or changes it to the value given.",
-      "subject": "setting",
-      "args": [
-        {
-          "name": "value",
-          "kind": "text"
-        }
-      ],
-      "consent": {
-        "agent": "asks"
-      },
-      "places": {
-        "palette": true
-      },
-      "platforms": [
-        "mac"
-      ],
-      "handler": "app"
-    },
-    {
-      "id": "setting.editor.extensions",
-      "title": "code-server extensions (Open VSX ids, comma-separated)",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [
