@@ -374,6 +374,10 @@ export function parseCommand(argv) {
     if (positional.length === 0) fail(64, "usage", "agents resolve requires task names.");
     const ways = ["dropped", "replaced-by"].filter(name => params[name] !== undefined);
     if (ways.length > 1) fail(64, "usage", "agents resolve takes one of --dropped or --replaced-by.");
+    // An option it does not know is refused, never passed over: `--propose "<why>"` (gone since the
+    // coordinator resolves a thread itself) would otherwise resolve the thread as done.
+    const unknown = Object.keys(params).filter(name => !["dropped", "replaced-by", "program", "as", "pane"].includes(name));
+    if (unknown.length) fail(64, "usage", `agents resolve takes no --${unknown[0]}: a done thread resolves as done (agents resolve <task>), an unfinished one with --dropped "<why>" or --replaced-by <task>.`);
     return { kind: "agent-resolve", tasks: positional, params };
   }
 
@@ -536,5 +540,5 @@ export function parseCommand(argv) {
   // The words before its first option name the command it meant.
   const first = argv.findIndex(token => token.startsWith("-"));
   const named = (first < 0 ? argv : argv.slice(0, first)).slice(0, 2);
-  fail(64, "usage", unknownCommand(["agents", "app", ...named], nearestAppCommand(named.join(" ")), "`agents app help commands` lists the app's commands, `agents app help agent` an agent's own verbs."));
+  fail(64, "usage", unknownCommand(["agents", "app", ...named], nearestAppCommand(named.join(" ")) ?? nearestVerb(named[0]), "`agents app help commands` lists the app's commands, `agents app help agent` an agent's own verbs."));
 }

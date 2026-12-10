@@ -100,6 +100,9 @@ describe("agents app commands", () => {
     expect(wrong.code).toBe("usage");
     expect(wrong.message).toMatch(/^No command 'agents app sesion-lg'\./);
     expect(wrong.message).toContain("agents app help commands");
+    expect(wrong.message).toContain("Did you mean `agents session-log`?");
+    // An option resolve does not know is refused, not passed over (it would resolve as done).
+    expect(refusal(["agent", "resolve", "a", "--propose", "Målet är nått"]).message).toContain("takes no --propose");
     expect(wrong.message.length).toBeLessThan(300);
     const verb = refusal(["agent", "sesion-log"]);
     expect(verb.message).toContain("Did you mean `agents session-log`?");
