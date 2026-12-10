@@ -139,6 +139,12 @@ if (firstArg === "subagent-window") {
   outputResponse((await import("./app-control/home.js")).runSubagentWindow(args.slice(1)));
 }
 
+// One file to send when something went wrong: the agent feedback, versions and the logs of a time
+// range (Help › Export Diagnostics… in the app). Reads only, before the auto-setup below.
+if (firstArg === "diagnostics") {
+  process.exit(await (await import("./diagnostics-cli.js")).runDiagnostics(args.slice(1), agentsVersion()));
+}
+
 // An agent pane's ACP web view: the host (`acp-session`, which codex-session starts for Codex)
 // and the bundled adapters (Codex, Claude) it starts per client. Neither needs the rest of the CLI, and an
 // adapter's stdout is its protocol channel.

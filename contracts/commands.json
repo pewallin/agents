@@ -710,6 +710,24 @@
       "handler": "menu"
     },
     {
+      "id": "app.export-diagnostics",
+      "title": "Export Diagnostics…",
+      "summary": "Writes the agent feedback, the versions in use and the logs of a time range to one file in Downloads, to send; it can clear the feedback it includes. The same as `agents diagnostics`.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Help"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
       "id": "surface.send-text",
       "title": "Send Text",
       "summary": "Types text into a terminal pane, and Return with submit.",

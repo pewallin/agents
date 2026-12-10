@@ -19,6 +19,9 @@ export const FEEDBACK_FAILURE_WINDOW_MS = 30 * 60 * 1000;
 const MAX_ATTACHED_FAILURES = 5;
 const MAX_KEPT_FAILURES = 400;
 const MAX_ARGUMENT_LENGTH = 300;
+// Feedback entries older than this go when a new one is written; `agents diagnostics
+// --clear-feedback` clears what an export included.
+export const FEEDBACK_KEPT_DAYS = 90;
 
 export function feedbackDirectory(env = process.env) {
   return path.join(getSharedAgentsHome(env), "feedback");
@@ -105,6 +108,22 @@ export function recentFailures(agentPid, { env = process.env, now = Date.now() }
     .map(({ ts, command, code, message }) => ({ ts, command, code, message }));
 }
 
+// Keeps the log to the last FEEDBACK_KEPT_DAYS; an entry without a readable time stays.
+function dropOldFeedback(file, now) {
+  if (!fs.existsSync(file)) return;
+  const oldest = now - FEEDBACK_KEPT_DAYS * 24 * 60 * 60 * 1000;
+  const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const kept = lines.filter(line => {
+    try {
+      const at = Date.parse(JSON.parse(line).ts);
+      return Number.isNaN(at) || at >= oldest;
+    } catch {
+      return true;
+    }
+  });
+  if (kept.length < lines.length) fs.writeFileSync(file, kept.map(line => `${line}\n`).join(""));
+}
+
 // One entry: the command or tool and what happened are required, so an entry says what to fix.
 export function writeFeedback({ happened, command, suggestion }, { env = process.env, table, pid = process.pid, now = Date.now(), cwd = process.cwd() } = {}) {
   if (!feedbackEnabled(env)) {
@@ -128,6 +147,7 @@ export function writeFeedback({ happened, command, suggestion }, { env = process
     ...(failures.length > 0 ? { failures } : {}),
   };
   const file = feedbackLogPath(env);
+  dropOldFeedback(file, now);
   appendLine(file, entry);
   return { result: { path: file, attachedFailures: failures.length } };
 }
