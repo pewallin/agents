@@ -163,6 +163,34 @@ describe("transcripts", () => {
   });
 });
 
+describe("a line sent again after its turn failed", () => {
+  it("goes on in its message's turn, with its Working row, under the failure said as past", () => {
+    const message = e("message", { from: "user", text: "En sammanfattning, tack" }, "2026-12-10T07:53:07.000Z");
+    const failed = [
+      message,
+      e("turn", { run: "r1", phase: "start" }, "2026-12-10T07:53:12.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "failed", why: "Session f7c7875d not found" }, "2026-12-10T07:53:14.000Z"),
+    ];
+    const working = (items: ReturnType<typeof pageItems>) => items.filter((item) => item.kind === "work" && (item as { working: boolean }).working);
+    expect(working(pageItems(failed))).toEqual([]);
+    // The supervisor sends the refused line again: no wake, nothing said since.
+    const again = [...failed, e("turn", { run: "r1", phase: "start" }, "2026-12-10T07:53:23.000Z")];
+    const items = pageItems(again);
+    expect(working(items)).toHaveLength(1);
+    expect(items.filter((item) => item.kind === "failure")).toEqual([expect.objectContaining({ past: true })]);
+    expect(items.findIndex((item) => item.kind === "failure")).toBeLessThan(items.indexOf(working(items)[0]));
+    // Its post shows when it ends, as a wake's that posted would not have otherwise.
+    const done = pageItems([...again, e("post", { text: "Här är den" }, "2026-12-10T07:53:58.000Z"), e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-10T07:54:00.000Z")]);
+    expect(done.filter((item) => item.kind === "post")).toHaveLength(1);
+    expect(working(done)).toEqual([]);
+    // A wake after a failure is no resend: it is a wake's turn of its own, unseen until it posts.
+    expect(working(pageItems([...failed, e("turn", { run: "r1", phase: "start", woke: true }, "2026-12-10T07:53:23.000Z")]))).toEqual([]);
+    // A turn on a new message is that message's.
+    const next = pageItems([...failed, e("message", { from: "user", text: "Igen" }, "2026-12-10T07:53:20.000Z"), e("turn", { run: "r1", phase: "start" }, "2026-12-10T07:53:23.000Z")]);
+    expect(next.map((item) => item.kind).slice(-2)).toEqual(["you", "work"]);
+  });
+});
+
 describe("an agent's words", () => {
   it("fold to one row, never the user's bubble", () => {
     const items = pageItems([e("message", { from: "agent", who: "claude", text: "Bygg en butik" })]);

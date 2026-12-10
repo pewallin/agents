@@ -408,6 +408,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const open = (id: string): Group => { const group: Group = { id: `g-${id}`, openers: [], content: [], cards: [] }; groups.push(group); return group; };
   const current = () => running ?? pending ?? groups.at(-1) ?? open("start");
   let lastResolve: PageItem | undefined;
+  /** A message's group whose turn failed, with nothing said since: a turn that starts on a line
+   *  (no wake) is that message sent again (the supervisor sends a line the agent refused again),
+   *  and goes on in its group, with a Working row. It ran as an unseen wake's turn, with the
+   *  failure last on the page and the Stop button on (Peter's work Mac, 2026-12-10). */
+  let failedGroup: Group | undefined;
   // When the turn before ended: a message that waited for it is worked on from then, not from
   // when it was sent (its row would count the wait, then jump back when its turn starts).
   let lastEndAt: string | undefined;
@@ -425,6 +430,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         // A group a turn took while it ran is over: what is written after it opens its own, at the
         // end (Peter, 2026-12-08: his message went into a group from an hour before, above a post).
         if (pending?.taken) pending = undefined;
+        failedGroup = undefined;
         pending ??= open(entry.cid ?? entry.id);
         pending.openers.push(item);
         // Written while a turn ran: an agent that takes it into that turn starts none for it.
@@ -477,7 +483,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           // A turn a note or wake began is not the one a waiting message's group waits for. Nor is
           // a group a turn took long before: the agent moved on.
           if (pending?.taken && Date.parse(entry.at) - Date.parse(pending.taken) >= NO_AGENT_MS) pending = undefined;
-          const group = (!entry.woke && pending) || open(entry.id);
+          // A line sent again after its message's turn failed: that message's turn goes on, under
+          // the failure, said as past.
+          const again = !entry.woke && !pending ? failedGroup : undefined;
+          failedGroup = undefined;
+          const group = (!entry.woke && pending) || again || open(entry.id);
           if (!entry.woke) pending = undefined;
           // The group's row: the one its opener showed already, taken over in place.
           // It counts from when its message was taken up, as its row did before the turn started.
@@ -509,6 +519,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           if (entry.outcome === "compacted") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: "Compacted the conversation" });
           if (entry.outcome === "compact-failed") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: `Could not compact${entry.why ? `: ${entry.why}` : ""}` });
           if (entry.outcome === "interrupted" || entry.outcome === "failed") {
+            failedGroup = group?.openers.length ? group : undefined;
             into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.run ? { run: entry.run } : {}), ...(entry.why ? { why: entry.why } : {}), ...(entry.login ? { login: true } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
           }
         }
@@ -588,11 +599,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   }
   // A failure the user has written past is history: it stays, said quietly (the same row, only
   // its tone changes; nothing goes or moves). A login is past once a turn began after it (the
-  // refused turn goes again by itself once the user logged in).
-  const loginsMade = new Set(entries.flatMap((entry, index) => entry.kind === "turn" && entry.phase === "end" && entry.login
-    && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start") ? [entry.id] : []));
+  // refused turn goes again by itself once the user logged in); any failure is, once a turn began
+  // on a line after it (the line went again: failedGroup).
+  const wentAgain = new Set(entries.flatMap((entry, index) => entry.kind === "turn" && entry.phase === "end" && (entry.outcome === "failed" || entry.outcome === "interrupted")
+    && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start" && (entry.login || !later.woke)) ? [entry.id] : []));
   for (const [index, item] of items.entries()) {
-    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "forwarded" || later.kind === "post") || loginsMade.has(item.id))) item.past = true;
+    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "forwarded" || later.kind === "post") || wentAgain.has(item.id))) item.past = true;
   }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
   if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
