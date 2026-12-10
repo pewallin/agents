@@ -19,12 +19,16 @@ import { oneLine } from "./processes.js";
 import { appendEntry, readRecord, shownPosts } from "./record.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { shellQuote } from "./launch.js";
+import { getSharedCLIPath as sharedCLIPath } from "../paths.js";
 
 export const EDIT_TEXT_LIMIT = 64 * 1024;
 
-/** A text as edits compare it: whitespace runs as one space. */
+/** A text as edits compare it: as the user reads it, without Markdown's marks (`code`, **bold**,
+ *  _emphasis_, ~~struck~~), and whitespace runs as one space. An agent quotes what it sees, not
+ *  the backticks it wrote (Peter's work Mac, 2026-12-08: "None of your 11 posts holds" a line that
+ *  was there with a path in backticks). */
 export function answerKey(text) {
-  return String(text || "").replace(/\s+/g, " ").trim();
+  return String(text || "").replace(/[`*_~]+/g, "").replace(/\s+/g, " ").trim();
 }
 
 /** The posts an agent wrote to the user in its record, oldest first, as the user reads them now
@@ -62,7 +66,7 @@ export function threadEditEvent(program, task, number, text) {
   const summary = `Worker ${task} edited its post ${number} to the user: "${preview}"`;
   return {
     summary,
-    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with agents quiet.`,
+    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with ${shellQuote(sharedCLIPath())} quiet.`,
     event: { kind: "thread", thread: task, from: `worker:${task}` },
   };
 }

@@ -35,6 +35,21 @@ describe("an agent's posts", () => {
     expect(pickAnswer(answers, { match: "deploy" }).error).toMatch(/None of your 3 posts/);
     expect(pickAnswer([], {}).error).toMatch(/posted nothing/);
   });
+
+  it("are matched as the user reads them, without Markdown's marks", () => {
+    // Peter's work Mac, 2026-12-08: the words were in a post, with the path in backticks.
+    const answers = [{ text: "Kontrolldokumentet finns i TEST." }, { text: "En sak till: `/admission/status` visar **3** records." }];
+    expect(pickAnswer(answers, { match: "En sak till: /admission/status visar 3 records" })).toMatchObject({ number: 2 });
+  });
+
+  it("without match or turn are the post this turn made, not an older answer (feedback 2026-12-03)", () => {
+    const dir = recordDir(program);
+    appendEntry(dir, { kind: "post", text: "Från en tidigare session." });
+    appendEntry(dir, { kind: "turn", phase: "end", outcome: "ok" });
+    appendEntry(dir, { kind: "turn", phase: "start" });
+    const now = appendEntry(dir, { kind: "post", text: "Nyss postat, med ett fel." });
+    expect(pickAnswer(agentAnswers(dir), {}).answer.post).toBe(now.id);
+  });
 });
 
 describe("the coordinator edits its own post", () => {
@@ -81,7 +96,7 @@ describe("a thread edits its own post", () => {
   it("says in its wake line which thread and post, with the start of the new text", () => {
     const event = threadEditEvent("/p", "fix", 2, `Ny text ${"x".repeat(400)}`);
     expect(event.summary).toMatch(/^Worker fix edited its post 2 to the user: "Ny text x+…"$/);
-    expect(event.text).toContain("end your turn with agents quiet");
+    expect(event.text).toMatch(/end your turn with \S*agents quiet/);
   });
 });
 
