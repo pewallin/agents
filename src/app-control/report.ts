@@ -8,7 +8,7 @@ import { requestID } from "./app-socket.js";
 import { sharedCLIPath, taskRows, writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryState } from "./delivery.js";
 import { shellQuote } from "./launch.js";
-import { coordinatorReminder, enqueueMessage, enqueueThreadEvent, memoryBytes, turnDriver, wakeLine, wakeSummary, whenText } from "./messages.js";
+import { coordinatorReminder, enqueueMessage, memoryBytes, wakeLine, wakeSummary, whenText } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { localPaneRef, runTMuxRequired, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -40,7 +40,7 @@ export async function runAgentReport(command) {
   } else if (params.details) {
     details = String(params.details);
   }
-  const { files, previous, rendered } = writeOwnReport(record, state, line, { outputs: [].concat(params.output || []), details });
+  const { files, rendered } = writeOwnReport(record, state, line, { outputs: [].concat(params.output || []), details });
   // The thread's record keeps each report as an entry, for the coordinator (threads rework, M2).
   const outputs = [].concat(params.output || []).map(String);
   appendEntry(recordDir(record.program, record.task), { kind: "report", text: details ? `${line}\n\n${details}` : line, ...(outputs.length ? { outputs } : {}) });
@@ -53,14 +53,11 @@ export async function runAgentReport(command) {
 
   let queuedFor;
   if (PARENT_WAKING_STATES.has(state) && record.parent) {
-    // A done again, or a blocker, in work the user drove in this pane is theirs already: the
-    // coordinator gets a note with its next line. A first done and a question always wake it.
-    const again = state === "blocked" || (state === "done" && (previous.history || []).some(entry => !entry.by && entry.state === "done"));
-    if (again && await turnDriver(record.program, record, previous) === "user") {
-      // Work the user drives in its thread: the coordinator gets one line of it (2026-11-27).
-      enqueueThreadEvent(record.program, record.parent, record.task, "worker", line);
-      queuedFor = "parent";
-    } else if (state === "ask-coordinator") {
+    // A done or a blocker is said to the coordinator, which takes over what it hands on: it wakes
+    // it, also in a turn the user's own message began. Such a done once went as a note that waited
+    // two minutes, ten for a rested coordinator, and the handover lay unread while the user asked
+    // the coordinator whether it had heard (Peter's work Mac, 2026-12-10).
+    if (state === "ask-coordinator") {
       questionId = recordQuestion(record.program, record, line, false);
       queuedFor = "parent";
     } else {

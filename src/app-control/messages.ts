@@ -413,24 +413,6 @@ export function waitsLine(task, paneID, choice, { home = false } = {}) {
   return `Worker ${task} waits for a permission or a choice in its terminal${choice ? `: "${choice}"` : ""}. Tell the user what it asks, naming the thread by its task name; they answer it there. Do not answer it yourself unless the user told you to.`;
 }
 
-// What a turn the user drove in a worker's pane leaves for its coordinator, which is not woken for
-// it: one note per task, the latest. `context.done` as in wakeLine.
-export function noteLine(program, task, event, detail, context = {}) {
-  const files = taskPaths(program, task);
-  switch (event) {
-  case "done":
-    return `Meanwhile, worker ${task} worked on with the user in its pane and reported done again: ${oneLine(detail, WAKE_DETAIL_LIMIT)} Report: ${files.report}`;
-  case "blocked":
-    return `Meanwhile, worker ${task} worked on with the user in its pane and reported blocked: ${oneLine(detail, WAKE_DETAIL_LIMIT)} Report: ${files.report}`;
-  default: {
-    const done = context.done
-      ? ` It had reported done at ${whenText(Date.parse(context.done.at))}: "${oneLine(context.done.line, WAKE_DETAIL_LIMIT)}"`
-      : "";
-    return `Meanwhile, worker ${task} worked on with the user in its pane and stopped without a new report.${done}${detail ? ` Its last reply began: "${oneLine(detail, 400)}"` : ""} Brief and report: ${files.dir}/`;
-  }
-  }
-}
-
 // The worker's own last report that handed its task back: done, blocked or a question.
 export function lastSettledReport(report) {
   const own = (report?.history || []).filter(entry => !entry.by && SETTLED_REPORTS.has(entry.state));
