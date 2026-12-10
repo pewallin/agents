@@ -821,16 +821,25 @@ export function kiroReportingAgentConfig(): Record<string, any> {
   return kiroAgentConfig();
 }
 
-function kiroAgentConfig(): Record<string, any> {
+/** Our Kiro agent: the fields setup owns, over what the user added to the file. The user's own
+ *  `allowedTools` entries (an MCP server of theirs that runs without a prompt, "@vault"),
+ *  `toolsSettings` and any other field stay: Kiro honours no other lasting auto-approve, and setup
+ *  wrote the file over with its template on every refresh (Peter's work Mac, 2026-11-28). */
+function kiroAgentConfig(existing?: Record<string, any>): Record<string, any> {
+  const theirs = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : {};
+  // The agents MCP server's tools run without a prompt while `agents setup --mcp` has it in
+  // ~/.kiro/settings/mcp.json; that entry is ours, every other one the user's.
+  const own = Array.isArray(theirs.allowedTools) ? theirs.allowedTools.filter((tool: unknown) => tool !== "@agents") : [];
+  const allowedTools = [...(kiroMcpInstalled() ? ["@agents"] : []), ...own];
+  const { allowedTools: _theirs, ...rest } = theirs;
   return {
+    ...rest,
     name: KIRO_AGENT_NAME,
     description: "Reports Kiro CLI lifecycle state to the agents dashboard.",
     tools: ["*"],
     hooks: kiroHookEntries(),
     includeMcpJson: true,
-    // The agents MCP server's tools run without a prompt while `agents setup --mcp` has it in
-    // ~/.kiro/settings/mcp.json.
-    ...(kiroMcpInstalled() ? { allowedTools: ["@agents"] } : {}),
+    ...(allowedTools.length ? { allowedTools } : {}),
   };
 }
 
@@ -841,7 +850,7 @@ function refreshKiroAgent(): void {
   try {
     const existing = JSON.parse(readFileSync(KIRO_AGENT_PATH, "utf-8"));
     if (!isOurKiroAgentConfig(existing)) return;
-    const next = kiroAgentConfig();
+    const next = kiroAgentConfig(existing);
     if (JSON.stringify(existing) !== JSON.stringify(next)) writeFileSync(KIRO_AGENT_PATH, JSON.stringify(next, null, 2) + "\n");
   } catch (error) {
     appendHooksLog(`setup could not refresh ${KIRO_AGENT_PATH}: ${error instanceof Error ? error.message : String(error)}`);
@@ -994,7 +1003,7 @@ function setupKiro(): SetupResult {
     }
   }
 
-  const nextAgent = kiroAgentConfig();
+  const nextAgent = kiroAgentConfig(existingAgent);
   const nextV3Hooks = kiroV3HookConfig();
   const agentChanged = JSON.stringify(existingAgent) !== JSON.stringify(nextAgent);
   const v3HooksChanged = JSON.stringify(existingV3Hooks) !== JSON.stringify(nextV3Hooks);

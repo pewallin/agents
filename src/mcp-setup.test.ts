@@ -185,6 +185,28 @@ describe("agents setup --mcp", () => {
     expect(uninstallMcpServer().every((result) => result.action === "not-installed")).toBe(true);
   });
 
+  it("keeps what the user added to our Kiro agent: their own allowed tools and tool settings (feedback 2026-11-28)", async () => {
+    await realShapedHome();
+    const agentFile = join(home, ".kiro", "agents", "agents-reporting.json");
+    const { kiroReportingAgentConfig } = await load();
+    const theirs = { ...kiroReportingAgentConfig(), allowedTools: ["@vault"], toolsSettings: { shell: { allowedCommands: ["git status"] } } };
+    write(agentFile, JSON.stringify(theirs, null, 2) + "\n");
+    const { setupMcpServer, uninstallMcpServer } = await load();
+
+    setupMcpServer();
+    const installed = JSON.parse(readFileSync(agentFile, "utf-8"));
+    expect(installed.allowedTools).toEqual(["@agents", "@vault"]);
+    expect(installed.toolsSettings).toEqual(theirs.toolsSettings);
+    // Refreshed again: nothing of theirs goes.
+    setupMcpServer();
+    expect(JSON.parse(readFileSync(agentFile, "utf-8"))).toEqual(installed);
+
+    uninstallMcpServer();
+    const left = JSON.parse(readFileSync(agentFile, "utf-8"));
+    expect(left.allowedTools).toEqual(["@vault"]);
+    expect(left.toolsSettings).toEqual(theirs.toolsSettings);
+  });
+
   it("leaves a server named agents that is not ours, and a rule the user had, where they are", async () => {
     write(join(home, ".claude", "settings.json"), `{\n  "permissions": {\n    "allow": [\n      "mcp__agents"\n    ]\n  }\n}\n`);
     write(join(home, ".copilot", "mcp-config.json"), `{\n  "mcpServers": {\n    "agents": {\n      "command": "someone-elses-agents"\n    }\n  }\n}\n`);
