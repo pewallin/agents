@@ -120,6 +120,10 @@ export interface AcpHostOptions {
    * waits, or a view of it has the focus. Needs `sessionLog`.
    */
   rest?: { idleMs: number; /** Called as the agent is about to stop; what it returns, once it has. */ onRest?: (sessionId: string) => (() => void) | void };
+  /** The host's own session would not open again, and a new one took its place (hostedPrompt):
+   *  the pane's hand-off follows it, and gives what the new session is told before the line it
+   *  was to take (a home subagent's seed from its record). */
+  sessionReplaced?: (lost: string, replacement: string) => Promise<string | undefined>;
   /** Writes the session logs of what the views and the host's own session draw (session-log.ts):
    *  the agent's harness name, and where a session's chain goes on from. */
   sessionLog?: Omit<SessionLogTapOptions, "cwd" | "log" | "onTurn">;
@@ -567,6 +571,11 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  2026-12-07: some thirty old lines queued for it at once when the app started again). */
   let turnOpen = false;
   let compactedInTurn = false;
+  /** A line the host prompts its own session with, while it may ask again (hostedPrompt): an
+   *  attempt its agent refused for want of the session is no turn, and Stop ends the waiting. */
+  let promptRetry: { cancelled: boolean } | undefined;
+  /** The attempt under way asks again: its turn began with the first. */
+  let promptAgain = false;
   /** A coordinator whose context was compacted lost what it knew of its threads: it gets where
    *  each open one stands with its next line (Peter, 2026-12-08). */
   const reseedThreads = () => {
@@ -617,6 +626,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     writing = "";
     saidInTurn = [];
     lastToolAt = 0;
+    // Asked again: the turn the page shows began with the first attempt.
+    if (promptAgain) return;
     const dir = ownRecord();
     if (!dir) return;
     const known = readRuns(dir).find((run) => run.id === runOf(sessionId));
@@ -722,6 +733,16 @@ ${ENVELOPE_CLOSE}`);
   };
   /** The agent went in its turn (it crashed or was killed): the turn ends interrupted on its page,
    *  with how it ended, so the page never shows it working on. */
+  /** How a turn the host asked again for ended, when no answer of the agent's says it: Stop
+   *  while it waited, or no session to be had. */
+  const recordRetryEnd = (sessionId: string | undefined, outcome: "stopped" | "failed", why: string) => {
+    const dir = ownRecord();
+    if (!dir || !sessionId) return;
+    const run = runOf(sessionId);
+    const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+    if (last?.kind !== "turn" || last.phase !== "start") return;
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome, why: why.slice(0, 300) });
+  };
   const recordAgentGone = (sessionId: string | undefined, how: string) => {
     const dir = ownRecord();
     if (!dir || !sessionId) return;
@@ -861,6 +882,13 @@ ${ENVELOPE_CLOSE}`);
     ...options.sessionLog, cwd: options.cwd, log,
     onTurnStart: (sessionId, prompt) => { try { recordTurnStart(sessionId, prompt); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); } },
     onTurn: (turn) => {
+      // An attempt the agent refused for want of the session is no turn: the host asks again,
+      // and the page goes on showing the line as worked on (hostedPrompt).
+      if (promptRetry && sessionMissing(turn.error)) {
+        turnOpen = false;
+        log(`${options.agent.name} has no session ${turn.sessionId} for the line (${turn.error})`);
+        return;
+      }
       let quiet = false;
       try { quiet = coordinatorTurn(turn); } catch (error) { log(`the coordinator's conversation: ${error instanceof Error ? error.message : String(error)}`); }
       try { recordTurnEnd(turn, quiet); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); }
@@ -954,18 +982,132 @@ ${ENVELOPE_CLOSE}`);
   let hostedTurns: Promise<void> = Promise.resolve();
   /** The prompt of the turn the agent refused for want of a login: it goes again once logged in. */
   let loginRetry: string | undefined;
+  /** What a session that took the place of one that would not open is told before its next line:
+   *  where its record stands (sessionReplaced). */
+  let seedNext: string | undefined;
+  const withSeed = (text: string) => {
+    const seed = seedNext;
+    seedNext = undefined;
+    return seed ? `${seed}\n\n${text}` : text;
+  };
+  /**
+   * A prompt the agent refuses for want of the session (open, as far as the host knows) is not the
+   * agent's turn failing: the agent lost it. It starts again on the session, and where that will
+   * not open, a new session takes its place, told where things stand; only a line no session can
+   * take fails. A line never goes before the session is open (HostedSession.ready): Copilot refused
+   * one sent while it loaded as "Session … not found" (Peter's work Mac, 2026-12-10).
+   */
   const hostedPrompt = (text: string, taken?: () => void): Promise<void> => {
     if (!hosted?.alive && !resting) return Promise.reject(new Error("the host holds no session"));
     lastBusyAt = Date.now();
     const turn = hostedTurns.then(async () => {
       // A resting agent starts for it.
-      const session = hosted?.alive ? hosted : await wake();
-      if (!session.alive) throw new Error("the agent exited");
-      const stopReason = await session.prompt(text, taken);
-      log(`hosted turn ended (${stopReason ?? "no reason"})`);
+      let session = await awake();
+      const retry = { cancelled: false };
+      let reopened = false;
+      // The line as the agent is to get it: with the seed of a session that took the place of its
+      // own, once there is one.
+      let line = text;
+      promptRetry = retry;
+      try {
+        for (let attempt = 0; ; attempt += 1) {
+          if (!session.alive) throw new Error("the agent exited");
+          promptAgain = attempt > 0;
+          try {
+            line = withSeed(line);
+            // The view shows the line once, not again with the second attempt.
+            const stopReason = await session.prompt(line, taken, attempt === 0);
+            log(`hosted turn ended (${stopReason ?? "no reason"})`);
+            return;
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            if (!sessionMissing(reason)) throw error;
+            const sessionId = session.sessionId;
+            if (reopened) {
+              recordRetryEnd(sessionId, "failed", `${options.agent.name} could not open its session: ${reason}`);
+              throw error;
+            }
+            reopened = true;
+            session = await reopen(session, reason);
+            if (retry.cancelled) { recordRetryEnd(session.sessionId ?? sessionId, "stopped", "stopped while its session was opened again"); return; }
+          }
+        }
+      } finally {
+        if (promptRetry === retry) promptRetry = undefined;
+        promptAgain = false;
+      }
     });
     hostedTurns = turn.catch(() => undefined);
     return turn;
+  };
+  /** The view of the host's own session goes on with the session the host holds now; a new one
+   *  that took the place of its session it opens afresh (its page asks which the host has). */
+  const followView = (replaced: boolean) => {
+    const connection = hostedView;
+    if (!connection) return;
+    connection.live?.detach();
+    connection.live = undefined;
+    if (replaced) {
+      hostedView = undefined;
+      connection.ws.close(1001, "the session was replaced");
+      return;
+    }
+    if (hosted?.alive) connection.live = hosted.attach(connection.send, undefined, true);
+  };
+  /** Starts a new session in place of `lost`, which would not open: the record's run follows it,
+   *  and its first line is told where things stand (seedNext). Throws when none starts. */
+  const replaceSession = async (lost: string, why: string): Promise<HostedSession> => {
+    log(`session ${lost} cannot be had (${why}): a new session takes its place`);
+    try {
+      await startHosted(undefined);
+    } catch (error) {
+      const failed = hosted;
+      hosted = undefined;
+      await failed?.stop().catch(() => undefined);
+      throw error;
+    }
+    const session = hosted!;
+    resting = undefined;
+    try {
+      seedNext = await options.sessionReplaced?.(lost, session.sessionId!);
+    } catch (error) {
+      log(`the new session's seed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    followView(true);
+    return session;
+  };
+  /** The agent says it has no session it had open: it starts again on it, and where it cannot
+   *  open it, a new session takes its place. */
+  const reopen = async (lost: HostedSession, why: string): Promise<HostedSession> => {
+    const sessionId = lost.sessionId;
+    log(`${options.agent.name} has no session ${sessionId} (${why}): it starts again on it`);
+    if (hosted === lost) hosted = undefined;
+    await lost.stop().catch(() => undefined);
+    if (sessionId) {
+      try {
+        await startHosted(sessionId);
+        followView(false);
+        return hosted!;
+      } catch (error) {
+        log(`session ${sessionId} did not open again: ${error instanceof Error ? error.message : String(error)}`);
+        const failed = hosted;
+        hosted = undefined;
+        await failed?.stop().catch(() => undefined);
+      }
+    }
+    return await replaceSession(sessionId ?? "", why);
+  };
+  /** The host's own session with its agent running: a resting one starts, and one whose session
+   *  would not open again is replaced by a new one (as a pane does that cannot open its last). */
+  const awake = async (): Promise<HostedSession> => {
+    if (hosted?.alive) return hosted;
+    const lost = resting?.sessionId;
+    try {
+      return await wake();
+    } catch (error) {
+      if (!lost || closed) throw error;
+      return await replaceSession(lost, error instanceof Error ? error.message : String(error));
+    }
   };
 
   /** The prompts that came in through POST /api/prompt, the last few: whether the agent took them.
@@ -1047,7 +1189,14 @@ ${ENVELOPE_CLOSE}`);
       }
       const wanted = new URL(request.url, "http://127.0.0.1").searchParams.get("session");
       const session = hosted;
-      if (!session?.alive || !session.sessionId || (wanted && wanted !== session.sessionId)) { sendJson(response, 409, { message: "The host holds no turn to stop." }); return; }
+      // A line whose session is being opened again is stopped too.
+      const retrying = promptRetry;
+      if (retrying) retrying.cancelled = true;
+      if (!session?.alive || !session.sessionId || (wanted && wanted !== session.sessionId)) {
+        if (retrying) sendJson(response, 200, {});
+        else sendJson(response, 409, { message: "The host holds no turn to stop." });
+        return;
+      }
       session.cancel();
       sendJson(response, 200, {});
       return;
@@ -1109,7 +1258,7 @@ ${ENVELOPE_CLOSE}`);
         const { text, steer } = (body ?? {}) as { text?: unknown; steer?: unknown };
         if (typeof text !== "string" || !text.trim()) { sendJson(response, 400, { message: "A prompt is needed." }); return; }
         // A resting agent starts for it: the prompt goes once it has its session.
-        const session = !hosted?.alive && resting ? await wake().catch(() => undefined) : hosted;
+        const session = !hosted?.alive && resting ? await awake().catch(() => undefined) : hosted;
         if (!session?.alive || !session.sessionId) { sendJson(response, 409, { message: "The host holds no session of the agent to prompt." }); return; }
         const prompt = (state: "prompted" | "queued") => {
           sendJson(response, 202, { sessionId: session.sessionId, state, promptId: trackedPrompt(text) });
@@ -1323,7 +1472,10 @@ ${ENVELOPE_CLOSE}`);
       try {
         await startHosted(sessionId, opened ? { history: opened.history, choices: sessionLogChoices(meta) } : undefined);
       } catch (error) {
+        // The agent that could not open it goes too.
+        const failed = hosted;
         hosted = undefined;
+        void failed?.stop().catch(() => undefined);
         const reason = error instanceof Error ? error.message : String(error);
         log(`the agent did not wake: ${reason}`);
         if (!closed) setEnded(true);
@@ -2193,6 +2345,13 @@ function handleBridge(
  *  pane's backdrop (ACPViewLook.isHostPage), the token stays in the fragment. */
 export function hostPage(context: { origin: string; token: string }, path: string): string {
   return `${context.origin}${path}?agents-next=acp-page#token=${encodeURIComponent(context.token)}`;
+}
+
+/** Whether an agent's refusal of a prompt says it has no such session: it lost the session, or
+ *  cannot open it now. Copilot 1.0.121 says "Session <id> not found" for a saved session it
+ *  cannot load (1.0.123 says why instead); Claude, Codex and Kiro say "Session not found". */
+export function sessionMissing(error: string | undefined): boolean {
+  return typeof error === "string" && /\bsession\b[^\n]{0,80}?\bnot found\b/i.test(error);
 }
 
 /** What the view's chips and peeks ask the host (src/acp-peek.ts). */

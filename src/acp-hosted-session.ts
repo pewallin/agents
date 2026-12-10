@@ -148,6 +148,25 @@ export class HostedSession {
    * the agent opened it otherwise (an agent may not keep a model or mode).
    */
   async start(cwd: string, existing?: string, resume?: { history: string[]; choices: Array<{ method: string; params: Record<string, unknown> }> }): Promise<string> {
+    const open = this.open(cwd, existing, resume);
+    this.starting = settled(open);
+    return await open;
+  }
+
+  /** Settles once start() has: the session open (its load answered, its choices set again), or not. */
+  private starting: Promise<void> | undefined;
+
+  /** The session's id once it is open. A line for the agent waits for that: one sent while the
+   *  agent still loads the session is refused as "Session … not found" (Copilot 1.0.124 took 7 s
+   *  to load a coordinator's session on Peter's work Mac, 2026-12-10, and the supervisor's line
+   *  went in at once: the page said Copilot failed, and the line went in only when sent again). */
+  private async ready(): Promise<string> {
+    await this.starting;
+    if (!this.sessionId || !this.opened) throw new Error("the session has not started");
+    return this.sessionId;
+  }
+
+  private async open(cwd: string, existing?: string, resume?: { history: string[]; choices: Array<{ method: string; params: Record<string, unknown> }> }): Promise<string> {
     // A view that attaches while the session opens waits for these (fromView).
     if (existing) this.sessionId = existing;
     const initialize = this.request("initialize", {
@@ -288,14 +307,15 @@ export class HostedSession {
   private onTaken: (() => void) | undefined;
 
   /** Prompts the agent with `text`, as typed into its TUI; resolves when its turn ends. `taken` is
-   *  called once the agent works on it: having it on its input says nothing. */
-  async prompt(text: string, taken?: () => void): Promise<string | undefined> {
-    if (!this.sessionId) throw new Error("the session has not started");
+   *  called once the agent works on it: having it on its input says nothing. `shown`: false for a
+   *  line asked again, which the view shows once. */
+  async prompt(text: string, taken?: () => void, shown = true): Promise<string | undefined> {
+    const sessionId = await this.ready();
     const prompt = [{ type: "text", text }];
     // The agent does not repeat a prompt back: the view sees it from here.
-    this.userMessage(prompt, true);
+    if (shown) this.userMessage(prompt, true);
     this.onTaken = taken;
-    const result = await this.request("session/prompt", { sessionId: this.sessionId, prompt }).finally(() => { if (this.onTaken === taken) this.onTaken = undefined; });
+    const result = await this.request("session/prompt", { sessionId, prompt }).finally(() => { if (this.onTaken === taken) this.onTaken = undefined; });
     taken?.();
     return typeof result.stopReason === "string" ? result.stopReason : undefined;
   }
@@ -309,11 +329,11 @@ export class HostedSession {
   /** Adds `text` to the agent's running turn: "steered", or "idle" when no turn runs (the caller
    *  prompts instead), or "unsupported" for an agent that takes no steering over ACP. */
   async steer(text: string): Promise<"steered" | "idle" | "unsupported"> {
-    if (!this.sessionId) throw new Error("the session has not started");
+    const sessionId = await this.ready();
     if (!this.steers) return "unsupported";
     const prompt = [{ type: "text", text }];
     const result = await this.request("_session/steering", {
-      sessionId: this.sessionId, prompt, _meta: { steering: { idleBehavior: "promptRequired" } },
+      sessionId, prompt, _meta: { steering: { idleBehavior: "promptRequired" } },
       // An agent that runs takes it at once; who steers (a coordinator in its turn) waits for a hung one.
     }, 10_000);
     if (result.outcome === "promptRequired") return "idle";

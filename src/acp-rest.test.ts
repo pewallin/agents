@@ -22,7 +22,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method) fs.appendFileSync(notes, m.method + (m.params && m.params.value ? " " + m.params.value : "") + "\\n");
   const sessions = read();
   if (m.method === "initialize") send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
-  else if (m.method === "session/new") { sessions["fake-1"] = []; fs.writeFileSync(store, JSON.stringify(sessions)); send({ jsonrpc: "2.0", id: m.id, result: { sessionId: "fake-1", configOptions: options("default") } }); }
+  else if (m.method === "session/new") {
+    const id = "fake-" + fs.readFileSync(notes, "utf8").split("\\n").filter((note) => note === "session/new").length;
+    sessions[id] = []; fs.writeFileSync(store, JSON.stringify(sessions)); send({ jsonrpc: "2.0", id: m.id, result: { sessionId: id, configOptions: options("default") } });
+  } else if (m.method === "session/load" && !sessions[m.params.sessionId]) send({ jsonrpc: "2.0", id: m.id, error: { code: -32002, message: "Session " + m.params.sessionId + " not found." } });
   else if (m.method === "session/load") {
     for (const [user, agent] of sessions[m.params.sessionId] || []) {
       update(m.params.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: user } });
@@ -63,7 +66,7 @@ describe("an ACP host whose agent rests", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const start = (rested: string[] = []) => startAcpHost({
+  const start = (rested: string[] = [], sessionReplaced?: (lost: string, replacement: string) => Promise<string | undefined>) => startAcpHost({
     paneId: "%9",
     agent: { id: "test-acp", name: "Test" },
     runtimeTempDir: join(dir, "rt"),
@@ -72,6 +75,7 @@ describe("an ACP host whose agent rests", () => {
     agentCommand: { command: process.execPath, args: ["-e", AGENT(dir)], env: process.env },
     sessionLog: { harness: "test", root: join(dir, "sessions") },
     rest: { idleMs: 1_000, onRest: (id) => () => { rested.push(id); } },
+    sessionReplaced,
   });
   const notes = () => existsSync(join(dir, "agent-notes.txt")) ? readFileSync(join(dir, "agent-notes.txt"), "utf8").trim().split("\n") : [];
   const state = async (h: AcpHost) => (await (await fetch(`${h.url}/api/state`, { headers: { Authorization: `Bearer ${h.token}` } })).json()) as { resting?: boolean; state?: string };
@@ -88,6 +92,21 @@ describe("an ACP host whose agent rests", () => {
     const texts = () => got.filter((m) => m.method === "session/update").map((m) => ((m.params as { update: { content?: { text?: string } } }).update.content?.text) ?? null).filter(Boolean);
     return { ws, got, ask, texts };
   };
+
+  it("goes on in a new session, told where things stand, when the session it rested on is gone as it wakes", async () => {
+    const replaced: Array<[string, string]> = [];
+    host = await start([], async (lost, replacement) => { replaced.push([lost, replacement]); return "Where things stand."; });
+    const h = host;
+    expect(await h.startHostedSession()).toBe("fake-1");
+    await h.hostedPrompt("First");
+    await until(async () => (await state(h)).resting === true, 6_000);
+    // Its agent's store lost the session (deleted, or a store it cannot read).
+    writeFileSync(join(dir, "store.json"), "{}");
+    await h.hostedPrompt("Second");
+    expect(replaced).toEqual([["fake-1", "fake-2"]]);
+    expect(JSON.parse(readFileSync(join(dir, "store.json"), "utf8"))).toEqual({ "fake-2": [["Where things stand.\n\nSecond", "Hello"]] });
+    expect((await state(h)).resting).toBeUndefined();
+  }, 20_000);
 
   it("rests when idle, opens from its log without the agent, and wakes when the view writes", async () => {
     const rested: string[] = [];

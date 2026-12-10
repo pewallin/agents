@@ -667,19 +667,30 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   const freshInstead = async (failed: string): Promise<string | undefined> => {
     log(`session ${failed} did not open (${lastHostError ?? "no reason"}): a new session starts, seeded from the record`);
     const id = await hostSession(undefined);
+    if (!id || !host) return id;
+    const seed = await freshSeed(id);
+    if (seed) void host.hostedPrompt(seed).catch((error: unknown) => log(`the seed did not reach ${agent.name}: ${error instanceof Error ? error.message : String(error)}`));
+    return id;
+  };
+
+  /** A home run's new session `id` in place of its last, which could not be opened: its run is
+   *  marked as a fresh start on it, and what the new session is first told (freshPrompt), for a
+   *  pane of the agents' home; undefined for any other. */
+  const freshSeed = async (id: string): Promise<string | undefined> => {
     const program = paneOption(paneId, "@agents_program");
     const task = paneOption(paneId, "@agents_task") || undefined;
     const run = paneOption(paneId, "@agents_run");
-    if (!id || !program || !host) return id;
+    if (!program) return undefined;
     try {
       const [{ freshPrompt }, { recordDir, updateRun }] = await Promise.all([import("./app-control/record-send.js"), import("./app-control/record.js")]);
       const thread = task && task !== "coordinator" ? task : undefined;
-      if (run) updateRun(recordDir(program, thread), run, { start: "fresh", why: "its last session could not be opened" });
-      void host.hostedPrompt(freshPrompt(program, thread)).catch((error: unknown) => log(`the seed did not reach ${agent.name}: ${error instanceof Error ? error.message : String(error)}`));
+      // The run goes on in the new session: its next start resumes that one (record-resume.ts).
+      if (run) updateRun(recordDir(program, thread), run, { start: "fresh", why: "its last session could not be opened", session: id });
+      return freshPrompt(program, thread);
     } catch (error) {
       log(`seeding the new session: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
     }
-    return id;
   };
 
   /** Starts the host's own session on `existing`, or a new one; undefined when it cannot. */
@@ -851,6 +862,15 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
             return () => { again(); setTimeout(again, 2_000).unref(); };
           },
         } : undefined,
+        // A session that could not be had any more, replaced by the host while the view had it:
+        // the pane goes on with the new one, its run seeded from its record as a fresh start.
+        sessionReplaced: async (lost, replacement) => {
+          log(`session ${lost} could not be had: the host goes on in session ${replacement}`);
+          if (sessionId === lost || startedSession === lost || sessionId === undefined) sessionId = replacement;
+          startedSession = undefined;
+          reportSession(replacement);
+          return await freshSeed(replacement);
+        },
         sessionUsage: paneUsageReader(agent, paneId),
         onActivity: reportViewActivity(agent.stateAgent, paneId),
         handoff: { inView: () => mode === "view", handOff, giveBack, needsLogin: offerLogin, loginQuestion },

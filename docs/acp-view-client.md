@@ -341,6 +341,19 @@ What this decides:
   `cli_<uuid>_<suffix>` (`kiroContinuedSession` names it). The mini's sessions are Kiro 3's own
   (`sess_…`), which keep their id; a Kiro 2 session on another Mac changes id each time its TUI
   takes it up.
+- **A session the agent says it does not have (2026-12-10).** On Peter's work Mac a Copilot
+  coordinator's first line after each start failed with "Session <id> not found." and went in
+  when the supervisor sent it again. Copilot's log showed why: the line reached Copilot while it
+  still loaded the session (7 s on 1.0.124; Copilot knows only the sessions its process made or
+  loaded), since the host took prompts as soon as it had started the load. Copilot alone hit it:
+  it does not rest, so its run opens the session at once instead of from the log. A line for the
+  host's own session now waits until the session is open (`HostedSession.ready`). A prompt the
+  agent still refuses for want of a session it had open means the agent lost it: the host starts
+  the agent again on the session, and where that will not open, starts a new session in its
+  place (as a pane does whose last session will not open), its run marked fresh on it and its
+  line given the record's seed first (`sessionReplaced`, freshSeed in acp-handoff.ts); a resting
+  agent whose session will not load as it wakes goes the same way. The refused attempt writes no
+  turn, Stop ends the reopening, and only a line no session takes fails.
 
 ## The session log (2026-11-26)
 
