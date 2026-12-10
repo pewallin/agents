@@ -16,7 +16,7 @@ Options:
                       or a date and time (2026-12-10 10:40)
   --project <name>    only this project (default: every project with activity in the range)
   --out <file>        where to write (default: ~/Downloads/agents-diagnostics-<range>.txt)
-  --clear-feedback    afterwards, clear the feedback entries the file includes
+  --clear-feedback    afterwards, clear the feedback entries and failed calls the file includes
   --no-app-log        leave out the app's unified log (log show takes a few seconds)
   --json              answer in JSON
 

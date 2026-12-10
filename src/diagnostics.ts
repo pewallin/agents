@@ -393,14 +393,22 @@ function feedbackEntries(file: string): { line: string; at: number | undefined }
   return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => ({ line, at: lineTime(line) }));
 }
 
-/** Drops the feedback entries up to `until` (those an export included), keeping later ones. */
+function failuresLogPath(env: NodeJS.ProcessEnv): string {
+  return path.join(feedbackDirectory(env), "failures.jsonl");
+}
+
+/** Drops the entries up to `until` (those an export included) from the feedback log and from
+ *  the failed calls kept beside it, keeping later ones; answers how many feedback entries went. */
 export function clearFeedback(until: number, env: NodeJS.ProcessEnv = process.env): number {
-  const file = feedbackLogPath(env);
-  const entries = feedbackEntries(file);
-  const kept = entries.filter(entry => entry.at !== undefined && entry.at > until);
-  const removed = entries.length - kept.length;
-  if (removed > 0) fs.writeFileSync(file, kept.map(entry => `${entry.line}\n`).join(""));
-  return removed;
+  let feedbackRemoved = 0;
+  for (const file of [feedbackLogPath(env), failuresLogPath(env)]) {
+    const entries = feedbackEntries(file);
+    const kept = entries.filter(entry => entry.at !== undefined && entry.at > until);
+    const removed = entries.length - kept.length;
+    if (removed > 0) fs.writeFileSync(file, kept.map(entry => `${entry.line}\n`).join(""));
+    if (file === feedbackLogPath(env)) feedbackRemoved = removed;
+  }
+  return feedbackRemoved;
 }
 
 export async function exportDiagnostics(options: DiagnosticsOptions): Promise<DiagnosticsResult> {
@@ -420,7 +428,15 @@ export async function exportDiagnostics(options: DiagnosticsOptions): Promise<Di
     body: feedback.map(entry => redact(entry.line)).join("\n"),
     note: `${feedback.length} entr${feedback.length === 1 ? "y" : "ies"}, all up to the range's end; collecting is ${fs.existsSync(path.join(feedbackDirectory(env), "enabled")) ? "on" : "off"}`,
   });
-  add(logSection(path.join(feedbackDirectory(env), "failures.jsonl"), shown(path.join(feedbackDirectory(env), "failures.jsonl"), home), range));
+  // The failed calls kept beside it, whole up to the range's end too: --clear-feedback clears both.
+  const failures = feedbackEntries(failuresLogPath(env)).filter(entry => entry.at === undefined || entry.at <= range.until);
+  if (failures.length > 0) {
+    sections.push({
+      title: shown(failuresLogPath(env), home),
+      body: failures.map(entry => redact(entry.line)).join("\n"),
+      note: `${failures.length} failed call${failures.length === 1 ? "" : "s"}, all up to the range's end`,
+    });
+  }
 
   // Projects: those with something in the range, or the one asked for.
   const programs = getProgramsDir(env);

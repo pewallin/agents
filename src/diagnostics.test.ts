@@ -148,10 +148,19 @@ test("clearing drops the feedback an export included and keeps what came after i
     JSON.stringify({ ts: "2026-12-10T10:20:00Z", happened: "b" }),
     JSON.stringify({ ts: "2026-12-10T11:30:00Z", happened: "c" }),
   ].join("\n") + "\n");
+  write(path.join(shared, "feedback", "failures.jsonl"), [
+    JSON.stringify({ ts: "2026-12-02T10:00:00Z", command: "open a.md b.md", message: "old failure" }),
+    JSON.stringify({ ts: "2026-12-10T11:40:00Z", command: "open c.md", message: "later failure" }),
+  ].join("\n") + "\n");
   const range = { since: Date.parse("2026-12-10T10:00:00Z"), until: Date.parse("2026-12-10T11:00:00Z") };
   const result = await exportDiagnostics({ range, clearFeedback: true, cliVersion: "x", appLog: false, probeVersions: false, env });
   assert.equal(result.clearedFeedback, 2);
-  assert.match(fs.readFileSync(result.path, "utf8"), /"happened":"a"/);
+  const text = fs.readFileSync(result.path, "utf8");
+  assert.match(text, /"happened":"a"/);
+  // The failed calls go in whole up to the range's end, older than the range too, and are cleared with it.
+  assert.match(text, /old failure/);
+  assert.doesNotMatch(text, /later failure/);
+  assert.deepEqual(fs.readFileSync(path.join(shared, "feedback", "failures.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line).message), ["later failure"]);
   assert.deepEqual(fs.readFileSync(feedbackLogPath(env), "utf8").trim().split("\n").map(line => JSON.parse(line).happened), ["c"]);
   assert.equal(clearFeedback(Date.parse("2026-12-11T00:00:00Z"), env), 1);
   assert.equal(fs.readFileSync(feedbackLogPath(env), "utf8"), "");
