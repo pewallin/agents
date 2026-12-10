@@ -17,7 +17,7 @@ import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { runAgentSpawn } from "./spawn.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { coordinatorsFile, isFinished, markResolved, markUnresolved, readSessionLines, programDeleteRefusal, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
+import { coordinatorsFile, isFinished, markResolved, notDoneReason, markUnresolved, readSessionLines, programDeleteRefusal, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
 import { agentResumeInvocation } from "../resume.js";
 import { oneLine } from "./processes.js";
 import { lookUpPane } from "./pane-lookup.js";
@@ -49,7 +49,8 @@ export function resolveOutcome(program, task, params, who) {
   }
   if (params.dropped !== undefined) return { kind: "dropped", why: params.dropped === true ? undefined : String(params.dropped), who };
   if (isFinished(report)) return { kind: "done", who };
-  fail(2, "outcomeRequired", `${task} is not done. Say how it ends: agent resolve ${task} --dropped "<why>", or --replaced-by <task>. Closing its pane (agents close) keeps it open instead.`, { task });
+  // A coordinator that judges the goal met has the thread report it: a done comes from its worker.
+  fail(2, "outcomeRequired", `${task} is not done. ${notDoneReason(report)} If its goal is met, have it report done: agents send --to ${task} "<what is met; report done if nothing is left>", then resolve it. If it is not wanted any more (the user's call), end it with agents resolve ${task} --dropped "<why>", or --replaced-by <task>. Closing its pane (agents close) keeps it open instead.`, { task });
 }
 
 // A sub-worker ends with the thread it was part of: done with a done one, dropped otherwise.

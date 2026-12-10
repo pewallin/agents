@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { workerGuideLines } from "./briefs.js";
 import { appendThreadTurn, isTurnLine, markTurnNotify, markTurnQuiet, notifyOptionValue, pendingTurnNotify, takeTurnNotify, takeTurnQuiet, threadUpdates, type ThreadEntry } from "./conversation.js";
 import { coordinatorReminder, workerReminder } from "./messages.js";
@@ -14,6 +14,7 @@ import { slug, taskPaths, uniqueTaskName } from "./program.js";
 import { quietThreadLine, quietThreadMs, threadActivityAt, wakeForQuietThreads } from "./quiet-threads.js";
 import { titleSeed } from "./threads.js";
 import { resolveOutcome } from "./thread-commands.js";
+import { recordReopen, statusRow } from "./report.js";
 
 let program: string;
 beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "coordinator-behaviour-")); });
@@ -170,7 +171,9 @@ describe("quiet threads wake their coordinator (P8)", () => {
     const lines = queued("c-1");
     expect(lines).toHaveLength(1);
     expect(lines[0].event).toMatchObject({ kind: "wake", thread: "quiet" });
-    expect(lines[0].text).toContain("agents resolve quiet");
+    // Not reported done: the line gives the way that works, not a resolve that is refused.
+    expect(lines[0].text).not.toContain("resolve quiet");
+    expect(lines[0].text).toContain("send --to quiet");
     expect(lines[0].text).toContain("leave it open");
     expect(lines[0].text).toContain("Bygg tjänsteskelett");
     // Told once for this quiet spell, whatever the supervisor does next.
@@ -179,11 +182,68 @@ describe("quiet threads wake their coordinator (P8)", () => {
     expect(wakeForQuietThreads(program, [], { ...options, notified: {} })).toEqual([]);
   });
 
+  it("offer the resolve that works: done for a done thread, a report first for a reopened one", () => {
+    const done = { state: "done", history: [{ at: "2026-11-20T10:00:00.000Z", state: "done", line: "Shipped" }] };
+    expect(quietThreadLine(program, "shipped", "Skeppa", 3, "Shipped", done)).toContain("agents resolve shipped.");
+    const reopened = { state: "done", history: [...done.history, { at: "2026-11-21T10:00:00.000Z", state: "reopened", line: "Reopened by coordinator: also iOS", by: "coordinator" }] };
+    const line = quietThreadLine(program, "shipped", "Skeppa", 3, "Shipped", reopened);
+    expect(line).not.toContain("resolve shipped.");
+    expect(line).toContain("reopened after its done by coordinator");
+    expect(line).toContain("send --to shipped");
+  });
+
   it("say how to resolve it, or to leave it open", () => {
     const line = quietThreadLine(program, "quiet", "Bygg tjänsteskelett", 3, "Halfway there");
     expect(line).toMatch(/^Thread quiet \("Bygg tjänsteskelett"\) has had no activity for 3 days\. Its last report: "Halfway there"\./);
     expect(line).toContain("end your turn with ");
     expect(line).toContain("agents quiet");
+  });
+});
+
+describe("a reopened done is not done, for status and resolve alike (feedback 2026-12-02/03)", () => {
+  const done = { at: "2026-11-27T10:00:00.000Z", state: "done", line: "Shipped" };
+  const reopen = { at: "2026-11-28T10:00:00.000Z", state: "reopened", line: "Reopened by coordinator: also iOS", by: "coordinator" };
+
+  function refusal(run: () => unknown) {
+    const written: string[] = [];
+    const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { written.push(String(chunk)); return true; });
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    try {
+      expect(run).toThrow("exit 2");
+    } finally {
+      write.mockRestore();
+      exit.mockRestore();
+    }
+    return JSON.parse(written.join("")).error;
+  }
+
+  it("agents status says what agents resolve acts on", () => {
+    const report = { task: "shipped", state: "done", line: "Shipped", history: [done, reopen] };
+    expect(statusRow("shipped", program, report, {}).state).toBe("progress");
+    expect(statusRow("shipped", program, { ...report, history: [done] }, {}).state).toBe("done");
+  });
+
+  it("a reopen leaves the report at work again, as the supervisor's does", () => {
+    newTask("shipped", {}, { state: "done", line: "Shipped", history: [done] });
+    recordReopen(program, "shipped", "coordinator", "Reopened by coordinator: also iOS");
+    const report = JSON.parse(fs.readFileSync(taskPaths(program, "shipped").reportJSON, "utf8"));
+    expect(report.state).toBe("progress");
+    expect(report.history.at(-1)).toMatchObject({ state: "reopened", by: "coordinator" });
+  });
+
+  it("resolve takes a done as done, and refuses a reopened one with why and the way that works", () => {
+    newTask("shipped", {}, { state: "done", line: "Shipped", history: [done] });
+    expect(resolveOutcome(program, "shipped", {}, "coordinator")).toEqual({ kind: "done", who: "coordinator" });
+    newTask("again", {}, { state: "done", line: "Shipped", history: [done, reopen] });
+    const error = refusal(() => resolveOutcome(program, "again", {}, "coordinator"));
+    expect(error.code).toBe("outcomeRequired");
+    expect(error.message).toContain("reopened after its done by coordinator");
+    expect(error.message).toContain("send --to again");
+    expect(error.message).toContain("--dropped");
+    expect(error.message).not.toContain("--propose");
+    newTask("never", {}, { state: "progress", line: "Halfway", history: [{ at: "2026-11-27T10:00:00.000Z", state: "progress", line: "Halfway" }] });
+    expect(refusal(() => resolveOutcome(program, "never", {}, "coordinator")).message).toContain("last reported progress, not done");
+    expect(resolveOutcome(program, "never", { dropped: "not wanted" }, "coordinator")).toEqual({ kind: "dropped", why: "not wanted", who: "coordinator" });
   });
 });
 

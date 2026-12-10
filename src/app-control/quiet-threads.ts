@@ -9,7 +9,7 @@ import { shellQuote } from "./launch.js";
 import { oneLine } from "./processes.js";
 import { coordinatorLeads } from "./program.js";
 import { sharedCLIPath } from "./briefs.js";
-import { readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./threads.js";
+import { isFinished, notDoneReason, readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./threads.js";
 
 export const QUIET_THREAD_DAYS = 2;
 
@@ -38,10 +38,16 @@ export function threadActivityAt(program, row, { live, deliveredAt = () => 0 } =
 }
 
 // The line that wakes the coordinator about one quiet thread.
-export function quietThreadLine(program, task, title, days, line) {
+// A thread its worker reported done resolves as done; one it did not (or that was reopened since)
+// is not done, and the line says so, so the way it gives is one that works (agents resolve refused
+// the done the line had offered, Peter's work Mac, 2026-12-07).
+export function quietThreadLine(program, task, title, days, line, report = undefined) {
   const cli = shellQuote(sharedCLIPath());
   const last = line ? ` Its last report: "${oneLine(line, 200)}".` : "";
-  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If its goal is met and nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), resolve it: ${cli} resolve ${task}. If you think the user no longer wants it, ask them in a post. If it waits on anything, or you are unsure, leave it open and end your turn with ${cli} quiet.`;
+  const ends = isFinished(report)
+    ? `If nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), resolve it: ${cli} resolve ${task}.`
+    : `It is not done: ${notDoneReason(report)} If its goal is met and nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), have it report done: ${cli} send --to ${task} "<what is met; report done if nothing is left>", and resolve it once it has.`;
+  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} ${ends} If you think the user no longer wants it, ask them in a post. If it waits on anything, or you are unsure, leave it open and end your turn with ${cli} quiet.`;
 }
 
 /**
@@ -64,7 +70,7 @@ export function wakeForQuietThreads(program, records, { now = Date.now(), notifi
     const key = `${row.task}#quiet`;
     if (notified[key] === at) continue;
     const days = Math.max(QUIET_THREAD_DAYS, Math.floor((now - at) / (24 * 60 * 60 * 1000)));
-    enqueueMessage(program, coordinator.uuid, quietThreadLine(program, row.task, threadTitleOf(program, row), days, row.report?.line), `Thread ${row.task} has been quiet for ${days} days`, undefined, { event: { kind: "wake", thread: row.task } });
+    enqueueMessage(program, coordinator.uuid, quietThreadLine(program, row.task, threadTitleOf(program, row), days, row.report?.line, row.report), `Thread ${row.task} has been quiet for ${days} days`, undefined, { event: { kind: "wake", thread: row.task } });
     notified[key] = at;
     told.push(row.task);
   }

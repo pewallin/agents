@@ -23,6 +23,7 @@ import { acpHostMetadataPath, acpHostPlanPath, acpHostRuntimeTempDir } from "../
 import { readPlanFile, threadStepsPath } from "../acp-plan.js";
 import { programDirectories } from "./coordinator.js";
 import { agentNameFromLaunchCommand, shellQuote } from "./launch.js";
+import { getSharedCLIPath as sharedCLIPath } from "../paths.js";
 import { fail } from "./output.js";
 import { coordinationPaneRecords, coordinatorLeads, programMeta, programName, programsRoot, readJSON, recordCoordinatorFolders, runGit, taskPaths, writeFileAtomic } from "./program.js";
 import { briefSummary, isRoleLine, lastWorkerReport, workerStatus } from "./report.js";
@@ -172,6 +173,27 @@ export function threadRounds(report) {
 // A thread the worker finished and nobody reopened.
 export function isFinished(report) {
   return lastWorkerReport(report)?.state === "done" && !reopenedAfterDone(report);
+}
+
+// The state a thread's report stands at, as everything that shows or acts on it reads it: a done
+// that was reopened since is work under way again, though its worker has not reported since
+// (agents status said done while agents resolve refused it as not done, Peter's work Mac,
+// 2026-12-02/03).
+export function reportStateOf(reported, report) {
+  return reported === "done" && reopenedAfterDone(report) ? "progress" : reported;
+}
+
+// Why a thread is not done, in a line for its coordinator: its worker never reported done, or the
+// done was reopened and its worker has not reported done since.
+export function notDoneReason(report) {
+  const reopened = reopenedAfterDone(report);
+  if (reopened) {
+    const by = reopened.by ? ` by ${reopened.by}` : "";
+    const what = reopened.line ? ` ("${String(reopened.line).replace(/\s+/g, " ").trim().slice(0, 160)}")` : "";
+    return `It was reopened after its done${by} at ${reopened.at}${what}, and its worker has not reported done since.`;
+  }
+  const own = lastWorkerReport(report);
+  return own ? `Its worker last reported ${own.state}, not done.` : "Its worker has not reported it done.";
 }
 
 // Removed: a program with its coordinator's notes and every thread, or one thread (its brief,
@@ -439,7 +461,7 @@ export function threadEntry(program, row, record, status, transcriptOf, question
     .map(session => ({ ...session, resume: resumeArgv(session) }));
   // A done thread that was reopened is no longer done, though its worker has not reported since.
   const reported = record ? (record.reportState || report?.state) : report?.state;
-  const reportState = reported === "done" && reopenedAfterDone(report) ? "progress" : reported;
+  const reportState = reportStateOf(reported, report);
   // A resolved thread asks nothing any more, whatever was left open.
   const question = meta.resolved ? undefined : openUserQuestion(questions);
   const state = threadState({ live: Boolean(record), agent: status?.status, reportState, resolved: meta.resolved, askingUser: Boolean(question) });
@@ -907,5 +929,5 @@ export function threadsDigest(program) {
   if (lines.length === 0) return undefined;
   const shown = lines.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, DIGEST_THREADS).map((item) => item.line);
   const more = lines.length > shown.length ? `\n(and ${lines.length - shown.length} more open: agents status --json)` : "";
-  return `Open threads now, latest first (state; what it waits on or last said). Before you start a thread, see whether one of these already covers it. Read one only when you need to: agents session-log --task <id> --program ${shellQuote(program)} --json\n${shown.join("\n")}${more}`;
+  return `Open threads now, latest first (state; what it waits on or last said). Before you start a thread, see whether one of these already covers it. Read one only when you need to: ${shellQuote(sharedCLIPath())} session-log --task <id> --program ${shellQuote(program)} --json\n${shown.join("\n")}${more}`;
 }

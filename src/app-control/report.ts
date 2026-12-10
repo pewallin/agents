@@ -21,7 +21,7 @@ import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
 import { threadState } from "./threads.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
-import { markResolved, reopenedAfterDone, resolvesOnClose, updateTaskMeta } from "./threads.js";
+import { markResolved, reopenedAfterDone, reportStateOf, resolvesOnClose, updateTaskMeta } from "./threads.js";
 
 export async function runAgentReport(command) {
   const params = command.params;
@@ -152,6 +152,9 @@ export function recordReopen(program, task, by, line) {
   const report = readJSON(files.reportJSON, undefined);
   if (!report) return undefined;
   const at = new Date().toISOString();
+  // Reopened is work under way again: the report says so, as the supervisor's reopen does.
+  if (report.state === "done") report.state = "progress";
+  report.updatedAt = at;
   report.history = [...(report.history || []), { at, state: "reopened", line: oneLine(line, 300), by }].slice(-50);
   writeTaskReport(files, report);
   writeStatusFile(program);
@@ -230,7 +233,7 @@ export function statusRow(task, program, report, live) {
     quietMinutes: live.quietMinutes,
     // Why its session is dead: its agent ended, or gives no sign of life, or never began.
     dead: live.dead,
-    state: report?.state || "started",
+    state: reportStateOf(report?.state, report) || "started",
     line: report?.line || "",
     outputs: report?.outputs?.length ? report.outputs : undefined,
     updatedAt: report?.updatedAt,
