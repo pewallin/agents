@@ -11,6 +11,7 @@ import { awaitAnswer, pendingAsk, takeWaitSeconds } from "./consent.js";
 import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef, paneOfProcessTree, runTMux, runsUnderDetachedCodex } from "./panes.js";
 import { sleep } from "./placement.js";
+import { nearestAppCommand, unknownCommand } from "./verbs.js";
 
 // The pane this command runs in, or undefined outside every pane (then the app's focused pane is
 // the target, as it is for a person at a terminal of their own).
@@ -122,6 +123,12 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   // that ran at once; still pending when the wait ran out, it says so and has not run.
   const sent = await requestAppControl(currentSocketPath, token, "control.invoke", { ...params, id: controlID }, "cli");
   const response = await awaitAnswer(currentSocketPath, token, sent, waitSeconds);
+  // A command the app does not have (surface read-text): the nearest one it has, in a line.
+  if (response.ok === false && response.error?.code === "unknownControl") {
+    const words = controlID.replace(".", " ");
+    const nearest = nearestAppCommand(words);
+    return { ...response, error: { ...response.error, message: unknownCommand(["agents", "app", words], nearest, "`agents app help commands` lists the app's commands."), ...(nearest ? { try: nearest } : {}) } };
+  }
   if (response.ok === false || pendingAsk(sent) && !response.asked) return response;
   const result = { ...response.result };
   if (params.pane) result.pane = params.pane;

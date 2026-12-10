@@ -1,6 +1,7 @@
 // @ts-nocheck
 // agents send and agents delivery.
 
+import { editDistance } from "./verbs.js";
 import { appControlCommandText } from "./self.js";
 import fs from "node:fs";
 import net from "node:net";
@@ -18,7 +19,7 @@ import { oneLine, paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, ensurePaneUUID, ownCoordinationRecord, readJSON, slug, taskPaths, writeFileAtomic } from "./program.js";
 
 import { answerQuestion, answerUserQuestions, claimWaitingAsk, openQuestionsFor, questionView, readQuestion, writeQuestion } from "./questions.js";
-import { hostsSession, promptHosted } from "./spawn-support.js";
+import { hostsSession, isWorkerRecord, promptHosted } from "./spawn-support.js";
 import { confirmSteer, findSteered, followOffer, settleOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { agentStatuses, ensureSupervisor, readFileOr } from "./supervisor-control.js";
 import { isFinished, markUnresolved } from "./threads.js";
@@ -447,7 +448,9 @@ export function taskTarget(records, program, name) {
   const wanted = String(name).toLowerCase();
   const prefixed = live.filter(record => record.task.toLowerCase().startsWith(wanted));
   if (prefixed.length === 1) return { target: prefixed[0], resolvedTo: { given: name, task: prefixed[0].task } };
-  const names = [...new Set(live.map(record => record.task))].sort();
+  // Its threads by name: never the coordinator's own window in the agents' home, which carries the
+  // task "coordinator" ("Live workers: coordinator", Peter's work Mac, 2026-12-04).
+  const names = [...new Set(live.filter(isWorkerRecord).map(record => record.task))].sort();
   if (prefixed.length > 1) {
     fail(2, "taskAmbiguous", `'${name}' begins more than one task: ${prefixed.map(record => record.task).join(", ")}; nothing was sent. Give more of the name.`, { matches: prefixed.map(record => record.task) });
   }
@@ -457,20 +460,6 @@ export function taskTarget(records, program, name) {
   const suggestion = closest && closest.distance <= Math.max(2, Math.floor(closest.task.length / 3)) ? closest.task : undefined;
   const known = names.length ? ` Live workers: ${names.join(", ")}.` : " There are no live workers; agents status --all lists the tasks, and agents reopen <task> brings one back.";
   fail(2, "taskUnavailable", `No live worker has task '${name}'; nothing was sent.${suggestion ? ` Did you mean '${suggestion}'?` : ""}${known}`, suggestion ? { suggestion } : undefined);
-}
-
-export function editDistance(a, b) {
-  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i += 1) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j += 1) {
-      const kept = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-      previous = kept;
-    }
-  }
-  return row[b.length];
 }
 
 // Who a message is from, as its envelope says: the coordinator or a worker by its task. The

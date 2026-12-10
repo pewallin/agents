@@ -155,7 +155,7 @@ export function threadEvent(program, task, by, text) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const said = preview ? `: "${preview}"` : " (no text)";
   const summary = by === "user" ? `Worker ${task} got a message from the user${said}` : `Worker ${task} answered the user${said}`;
-  const whole = `The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
+  const whole = `The whole thread: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
   return {
     summary,
     // What the user writes in a thread is for that thread: the coordinator is told so that it
@@ -173,7 +173,7 @@ export function threadEvent(program, task, by, text) {
 export function enqueueWorkerWrote(program, coordinatorUUID, task, text) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const summary = `Worker ${task} wrote to the user while still working: "${preview}"`;
-  const whole = `Its whole turn: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
+  const whole = `Its whole turn: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
   const body = `${summary}. It is not a post: its page shows it only while the worker works. If it needs the user (an answer, a decision, something they must do), tell them in your own words with agents post; otherwise end your turn with ${shellQuote(sharedCLIPath())} quiet. ${whole}.`;
   return enqueueMessage(program, coordinatorUUID, body, summary, undefined, { event: { kind: "thread", thread: task, from: `worker:${task}` } });
 }
@@ -194,7 +194,7 @@ export function threadNote(program, task, kind, text) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const said = preview ? `: "${preview}"` : "";
   const summary = kind === "question" ? `Thread ${task} asked the user${said}` : `Thread ${task} posted${said}`;
-  const whole = `The whole thread: agents session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
+  const whole = `The whole thread: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
   return {
     summary,
     text: `${summary}. For you to know: it is that thread's, and the user answers it there. Step in only when it changes the plan, repeats another thread's work, or another thread or you already have what it asks; otherwise post nothing, and end a turn this note began with ${shellQuote(sharedCLIPath())} quiet. ${whole}.`,

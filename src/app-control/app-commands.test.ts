@@ -1,7 +1,7 @@
 // @ts-nocheck
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { commandsHelp, controlHelp, normalizeControlParams, topicHelp, whatHappened } from "./app-commands.js";
 import { catalogCommand } from "./catalog.js";
 import { movedAppCommand, parseCommand } from "./command.js";
@@ -78,6 +78,32 @@ describe("agents app commands", () => {
     expect(movedAppCommand(["surface", "read-text", "--pane", "%1"]).try).toBe("agents app surface read --pane %1");
     expect(movedAppCommand(["workspace", "open-file-preview", "--path", "a.md"]).try).toBe("agents app file open --path a.md");
     expect(movedAppCommand(["pane", "zoom"])).toBeUndefined();
+  });
+
+  it("names the command an agent meant, in a line, not the whole usage (failures 2026-11-30 to 12-07)", () => {
+    // A command of the CLI's own, given to the app.
+    expect(movedAppCommand(["session-log", "--task", "wi07a", "--program", "/p"]).try).toBe("agents session-log --task wi07a --program /p");
+    expect(movedAppCommand(["resolve", "a", "--dropped", "not wanted"]).try).toBe("agents resolve a --dropped 'not wanted'");
+    // `app` once too often, and an old name under it.
+    expect(movedAppCommand(["app", "surface", "read-text", "--pane", "%25", "--lines", "400"]).try).toBe("agents app surface read --pane %25 --lines 400");
+    expect(movedAppCommand(["app", "pane", "close"]).try).toBe("agents app pane close");
+    // An app noun that is also a verb stays the app's.
+    expect(movedAppCommand(["pane", "split"])).toBeUndefined();
+    const refusal = (argv) => {
+      const written = [];
+      const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { written.push(String(chunk)); return true; });
+      const exit = vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}`); });
+      try { expect(() => parseCommand(argv)).toThrow("exit 64"); } finally { write.mockRestore(); exit.mockRestore(); }
+      return JSON.parse(written.join("")).error;
+    };
+    const wrong = refusal(["sesion-lg", "--task", "a"]);
+    expect(wrong.code).toBe("usage");
+    expect(wrong.message).toMatch(/^No command 'agents app sesion-lg'\./);
+    expect(wrong.message).toContain("agents app help commands");
+    expect(wrong.message.length).toBeLessThan(300);
+    const verb = refusal(["agent", "sesion-log"]);
+    expect(verb.message).toContain("Did you mean `agents session-log`?");
+    expect(verb.message.length).toBeLessThan(300);
   });
 
   it("helps from the bundled catalog while the app is not running", async () => {

@@ -86,11 +86,7 @@ if (firstArg === "app") {
 }
 // An agent's own work and its threads: `agents post`, `agents report`, ... (src/app-control).
 // `agents report --agent <name>` is the hooks' state report (below), `agents watch` an agent's watch.
-const AGENT_VERBS = new Set([
-  "post", "report", "ask", "send", "steps", "edit", "quiet", "notify", "resolve", "status", "wait",
-  "spawn", "respawn", "remind", "watch", "close", "reopen", "title", "name", "language", "delivery",
-  "pane", "feedback", "mcp", "remove", "archive", "protocol", "supervise",
-]);
+const { AGENT_VERBS } = await import("./app-control/verbs.js");
 if (AGENT_VERBS.has(firstArg) && !(firstArg === "report" && args.includes("--agent"))) {
   await (await import("./app-control/main.js")).runAgentCommand(args);
   process.exit(0);
@@ -106,6 +102,8 @@ if (firstArg === "app-control") {
   const rest = args.slice(1).filter((word) => word !== "--json");
   movedForm(rest[0] === "agent" ? ["agents", ...rest.slice(1)] : ["agents", "app", ...rest], "agents-app-control is now `agents` (an agent's own work) and `agents app` (the app).");
 }
+// `agents agent <verb>`: the verb is `agents <verb>` (an agent that knew agents-app-control's form).
+if (firstArg === "agent" && args[1]) movedForm(["agents", ...args.slice(1).filter((word) => word !== "--json")], "`agents agent <verb>` is `agents <verb>`.");
 if (firstArg === "thread" && args[1] === "edit") movedForm(["agents", "edit", ...args.slice(2)], "`agents thread edit` is now `agents edit`.");
 if (firstArg === "program" && args[1] === "language") movedForm(["agents", "language", ...args.slice(2)], "`agents program language` is now `agents language`.");
 // What the app runs for the user on a project's records (threads rework): the user's message to a

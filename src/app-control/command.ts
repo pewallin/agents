@@ -7,6 +7,7 @@ import path from "node:path";
 import { helpTopics } from "./app-commands.js";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
 import { agentUsage, fail, usage } from "./output.js";
+import { AGENT_VERBS, appNouns, CLI_COMMANDS, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
 
 // Flags that never take a value, wherever they stand: `--approved "<brief>"` keeps its brief, `--user
 // "<question>"` its question.
@@ -91,6 +92,15 @@ export function movedAppCommand(argv) {
   if (command === "settings" && subcommand === "set") return moved(["agents", "app", "setting", rest[0] ?? "<key>", "--value", rest[1] ?? "<value>"], "Settings are `agents app setting <key> [--value <value>]` now.");
   if (command === "settings") return moved(rest[0] ? ["agents", "app", "setting", rest[0]] : ["agents", "app", "help", "settings"], "Settings are `agents app setting <key> [--value <value>]` now.");
   if (command === "project") return moved(["agents", ...words], `\`agents app project\` is now \`agents project\`.`);
+  // `agents app app surface read`: one `app` too many (an agent that ran agents-app-control with it).
+  if (command === "app" && subcommand) {
+    const inner = movedAppCommand(argv.slice(1));
+    return inner ? { ...inner, message: `\`agents app\` is said once. ${inner.message}` } : moved(["agents", ...words], "`agents app` is said once.");
+  }
+  // A command of the CLI's own, not the app's (`agents app session-log`): it runs as `agents <command>`.
+  if ((AGENT_VERBS.has(command) || CLI_COMMANDS.has(command)) && !appNouns().has(command)) {
+    return moved(["agents", ...words], `\`${command}\` is not a command of the app: it is \`agents ${command}\`.`);
+  }
   const renamed = RENAMED_COMMANDS[`${command} ${subcommand}`];
   if (renamed) return moved(["agents", "app", ...renamed.split(" "), ...words.slice(2)], `\`agents app ${command} ${subcommand}\` is \`agents app ${renamed}\` now.`);
   return undefined;
@@ -511,7 +521,7 @@ export function parseCommand(argv) {
     return { kind: "agent-supervise", params };
   }
 
-  if (command === "agent") fail(64, "usage", `No command 'agents ${subcommand ?? ""}'. ${agentUsage()}`);
+  if (command === "agent") fail(64, "usage", unknownCommand(["agents", subcommand ?? ""], nearestVerb(subcommand), "`agents app help agent` lists every verb."));
 
   // Every other command of the app: `<noun> <verb>` runs the app's command `<noun>.<verb>`
   // (`agents app pane close --pane %5`); `agents app help commands` lists them.
@@ -523,5 +533,8 @@ export function parseCommand(argv) {
     return { kind: "invoke", controlID: `${command}.${subcommand}`, params };
   }
 
-  fail(64, "usage", usage());
+  // The words before its first option name the command it meant.
+  const first = argv.findIndex(token => token.startsWith("-"));
+  const named = (first < 0 ? argv : argv.slice(0, first)).slice(0, 2);
+  fail(64, "usage", unknownCommand(["agents", "app", ...named], nearestAppCommand(named.join(" ")), "`agents app help commands` lists the app's commands, `agents app help agent` an agent's own verbs."));
 }
