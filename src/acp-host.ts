@@ -666,6 +666,14 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     askedToPost = false;
     const dir = ownRecord();
     if (!dir) return;
+    // A thread that ended a turn with `agents quiet`: nothing for the user, so no ask to post and no
+    // reminder. Only a turn something other than the user's own message began (as for a coordinator).
+    if (!quiet && options.ownThread?.()) {
+      const marked = takeTurnQuiet(dir, turn.startedAt);
+      const woke = parseEnvelopeLine(turn.prompt);
+      quiet = marked && woke !== undefined && woke.from !== "user";
+      if (marked && !quiet) log("the thread ended a turn the user's message began with agents quiet; it is asked for its answer");
+    }
     // An agent that sends no usage of its own (Kiro): what its state says after the turn.
     try {
       const usage = options.sessionUsage?.(turn.sessionId);
@@ -700,7 +708,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // A question the agent has had the user's answer to in words is answered: it no longer waits.
     const answered = answeredInWords(readRecord(dir));
     if (answered) appendEntry(dir, { kind: "answer", card: answered.card });
-    if (outcome === "ok" || outcome === "quiet") askToPost(dir, said, asked);
+    // A quiet turn has nothing for the user: it is not asked to post what it wrote.
+    if (outcome === "ok") askToPost(dir, said, asked);
   };
   /** What the agent wrote to the user in its turn and posted nothing after (Peter, 2026-12-04: a
    *  Kiro turn ended on its plan and a question, the page said only "Worked 1m"): the agent is asked

@@ -51,7 +51,7 @@ const AGENT_USAGE = [
   "  agents send <text> | --file <file> --to parent|<task>|<pane-ref>|<agent uuid> [--mode queue|steer] [--id <message-id>] [--reply-to <message-id>] [--supersedes <message-id>] [--forward <user-message-id>|last]... --json   (always wakes the agent; --forward carries the user's own messages from the project chat, word for word)",
   "  agents steps <step>... [--done <n>] | --clear --json   (your thread's list of steps, whole each time, when you have no todo list of your own)",
   "  agents edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier posts to the user in place)",
-  "  agents quiet --json   (coordinator: this turn ends without a word to the user; it never shows or notifies)",
+  "  agents quiet --json   (this turn, which a wake or your coordinator began, ends without a word to the user; a thread is not asked to post after it)",
   "  agents notify <line> [--why waiting|done|failed] --json   (coordinator: this turn notifies the user with the line)",
   "  agents resolve <task>... [--dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, an unfinished one only dropped or replaced)",
   "  agents status [--all] --json",
