@@ -63,7 +63,7 @@ export type RecordEntry = EntryBase & (
    *  went on in a copy cut before the message (fork: `session` the old one, `fork` the copy), or
    *  its next start is a fresh session told the record without it (fresh, with why). `said`
    *  counts what went, for the line the page shows in its place. */
-  | { kind: "deleted"; from: string; run?: string; how: CutHow; said: CutCount; session?: string; fork?: string; why?: string; started?: string[] }
+  | { kind: "deleted"; from: string; run?: string; how: CutHow; said: CutCount; session?: string; fork?: string; why?: string; started?: string[]; only?: string[] }
   | { kind: "restored"; deleted: string }
 );
 
@@ -221,8 +221,11 @@ export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
     for (const entry of entries.slice(0, cut.from)) {
       if (entry.kind === "turn") entry.phase === "start" ? open.add(entry.run) : open.delete(entry.run);
     }
+    // Lines taken out of the queue (`only`): those go, and the turn that ran goes on.
+    const only = cut.entry.only ? new Set(cut.entry.only) : undefined;
     for (let index = cut.from; index < cut.at; index++) {
       const entry = entries[index];
+      if (only) { if (only.has(entry.id)) gone.add(index); continue; }
       if (entry.kind === "turn" && entry.phase === "end" && open.has(entry.run)) { open.delete(entry.run); continue; }
       gone.add(index);
     }
@@ -231,10 +234,11 @@ export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
 }
 
 /** The cut Undo can still take back: the latest that stands, while no turn has begun and no
- *  message come since (after that its agent has gone on from the cut). */
+ *  message come since (after that its agent has gone on from the cut). Not lines taken out of the queue. */
 export function undoableCut(entries: RecordEntry[]): Extract<RecordEntry, { kind: "deleted" }> | undefined {
   const last = standingCuts(entries).at(-1);
-  if (!last) return undefined;
+  // A line taken out of the queue has left it: nothing to take back.
+  if (!last || last.entry.only) return undefined;
   const after = entries.slice(last.at + 1);
   if (after.some((entry) => entry.kind === "message" || entry.kind === "answer" || (entry.kind === "turn" && entry.phase === "start") || entry.kind === "deleted")) return undefined;
   return last.entry;

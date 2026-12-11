@@ -732,6 +732,22 @@ describe("Delete From Here on the page", () => {
     expect(later.find((item) => item.kind === "deleted")).toMatchObject({ undo: false });
   });
 
+  it("takes only a queued line away, and the turn that runs goes on with its Working row", () => {
+    const entries = [
+      e("message", { id: "m-1", from: "user", text: "Skriv en dikt" }, at(1)),
+      e("turn", { run: "r1", phase: "start" }, at(1)),
+      e("message", { id: "m-2", from: "user", text: "Och en till" }, at(2)),
+      e("post", { id: "p-1", run: "r1", text: "En dikt." }, at(3)),
+      e("deleted", { id: "d-1", from: "m-2", how: "none", only: ["m-2"], why: "it had not reached its agent", said: { messages: 1, relayed: 0, posts: 0 } }, at(4)),
+      e("post", { id: "p-2", run: "r1", text: "Klar." }, at(5)),
+    ];
+    const items = pageItems(entries, []);
+    expect(items.some((item) => item.kind === "you" && item.text === "Och en till")).toBe(false);
+    expect(items.filter((item) => item.kind === "post").map((item) => item.id)).toEqual(["p-1", "p-2"]);
+    expect(items.some((item) => item.kind === "work" && item.working)).toBe(true);
+    expect(items.find((item) => item.kind === "deleted")).toMatchObject({ text: "Deleted your message", undo: false });
+  });
+
   it("draws everything again once the cut is taken back", () => {
     const entries = [...conversation(), e("deleted", { id: "d-1", from: "m-2", how: "fork", said: { messages: 1, relayed: 0, posts: 1 } }, at(5)), e("restored", { deleted: "d-1" }, at(6))];
     const items = pageItems(entries, []);

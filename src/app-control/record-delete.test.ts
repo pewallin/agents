@@ -104,6 +104,28 @@ describe("Delete From Here", () => {
     expect(fs.readdirSync(path.join(program, ".queue", "uuid-1"))).toEqual([]);
   });
 
+  it("leaves the turn that runs alone when the deleted line still waits in the queue", async () => {
+    const { dir } = thread();
+    const asked = appendEntry(dir, { kind: "message", from: "user", text: "Skriv en dikt", via: "page" });
+    appendEntry(dir, { kind: "turn", run: "run-1", phase: "start" });
+    const late = appendEntry(dir, { kind: "message", from: "user", text: "Och en till", via: "page" });
+    enqueueMessage(program, "uuid-1", "From the user:\nOch en till", "Och en till", late.id, { lines: true, event: { kind: "message", from: "user" } });
+    const post = appendEntry(dir, { kind: "post", run: "run-1", text: "En dikt." });
+    const quiet = vi.fn(async () => {});
+    const cut = vi.fn();
+    const deleted = await deleteFrom(program, "beryl-1", late.id, { cut, quieten: quiet });
+    expect(quiet).not.toHaveBeenCalled();
+    expect(cut).not.toHaveBeenCalled();
+    expect(deleted).toMatchObject({ how: "none", only: [late.id], said: { messages: 1, relayed: 0, posts: 0 } });
+    // Only the line goes: the turn and what it writes stay, also after the delete.
+    const after = appendEntry(dir, { kind: "post", run: "run-1", text: "Klar med dikten." });
+    const ids = liveEntries(readRecord(dir)).map((entry) => entry.id);
+    expect(ids).toEqual(expect.arrayContaining([asked.id, post.id, after.id]));
+    expect(ids).not.toContain(late.id);
+    // It has left the queue: there is nothing to take back.
+    expect(undoableCut(readRecord(dir))).toBeUndefined();
+  });
+
   it("refuses an agent's post, and an Undo after the thread went on", async () => {
     const { dir } = thread();
     const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);

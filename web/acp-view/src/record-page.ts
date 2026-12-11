@@ -56,6 +56,8 @@ export interface RecordEntry {
   how?: "fork" | "fresh" | "none";
   said?: { messages: number; relayed: number; posts: number };
   started?: string[];
+  /** Lines taken out of the queue: only those went, the turn that ran goes on. */
+  only?: string[];
   deleted?: string;
 }
 
@@ -366,8 +368,10 @@ export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
     const from = index.get(entry.from ?? "") ?? 0;
     if (from >= at) return;
     const open = openTurns(entries.slice(0, from));
+    const only = entry.only ? new Set(entry.only) : undefined;
     for (let cut = from; cut < at; cut++) {
       const inside = entries[cut];
+      if (only) { if (only.has(inside.id)) gone.add(cut); continue; }
       if (inside.kind === "turn" && inside.phase === "end" && inside.run && open.has(inside.run)) { open.delete(inside.run); continue; }
       gone.add(cut);
     }
@@ -447,7 +451,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // What Delete From Here cut is not drawn; its line is. Undo stays while nothing came after it.
   entries = liveEntries(entries);
   const lastCut = entries.findLastIndex((entry) => entry.kind === "deleted");
-  const undoable = lastCut >= 0 && !entries.slice(lastCut + 1).some((entry) => entry.kind === "message" || entry.kind === "answer" || (entry.kind === "turn" && entry.phase === "start"))
+  const undoable = lastCut >= 0 && !entries[lastCut].only && !entries.slice(lastCut + 1).some((entry) => entry.kind === "message" || entry.kind === "answer" || (entry.kind === "turn" && entry.phase === "start"))
     ? entries[lastCut].id : undefined;
   const edits = new Map<string, RecordEntry>();
   const answered = new Map<string, RecordEntry>();
@@ -602,6 +606,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
         break;
       case "deleted": {
+        // Lines taken out of the queue: a row where the turn goes on, no group of its own.
+        if (entry.only) {
+          current().content.push({ kind: "deleted", id: entry.id, at: entry.at, text: deletedLine(entry.said), why: "It had not reached its agent", undo: false });
+          break;
+        }
         // Its own row where the cut began: what is written after it opens a group of its own.
         pending = undefined;
         failedGroup = undefined;

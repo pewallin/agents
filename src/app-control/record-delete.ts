@@ -100,15 +100,20 @@ export async function deleteFrom(program, task, entryID, { cut = cutSession, qui
   const entry = live[at];
   if (!deletable(entry)) fail(2, "notDeletable", "Only a message, or an answer in words, can be deleted from.");
   const range = live.slice(at).filter((candidate) => candidate.kind !== "deleted");
-  await quieten(program, task);
-  // A line that still waited never reached its agent: it only leaves the queue.
+  // A line that still waited never reached its agent: it, and the lines queued after it, only leave
+  // the queue. The turn that runs goes on, and what it writes stays.
   const messageIDs = range.filter((candidate) => candidate.kind === "message").map((candidate) => candidate.id);
-  const unsent = entry.kind === "message" && dropFromQueues(program, messageIDs).has(entry.id);
+  const dropped = dropFromQueues(program, messageIDs);
+  if (entry.kind === "message" && dropped.has(entry.id)) {
+    const only = range.filter((candidate) => dropped.has(candidate.id));
+    return appendEntry(dir, { kind: "deleted", from: entry.id, said: cutCount(only), how: "none", only: only.map((candidate) => candidate.id), why: "it had not reached its agent" });
+  }
+  await quieten(program, task);
   const said = cutCount(range);
   const started = range.filter((candidate) => candidate.kind === "started").map((candidate) => candidate.title || candidate.task);
   const base = { kind: "deleted", from: entry.id, said, ...(started.length ? { started } : {}) };
   const run = readRuns(dir).find((candidate) => candidate.session);
-  if (unsent || !run) return appendEntry(dir, { ...base, how: "none", ...(run ? { run: run.id } : {}), why: unsent ? "it had not reached its agent" : "its agent had no session yet" });
+  if (!run) return appendEntry(dir, { ...base, how: "none", why: "its agent had no session yet" });
   const cwd = programMeta(program)?.folder || undefined;
   const result = await cut(run.agent, run.session, cwd, needleOf(entry, range));
   if (result.session) {
