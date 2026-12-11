@@ -7,6 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
+import { recordQuestion } from "./questions.js";
+import { wakeLine } from "./messages.js";
 import { answerUserQuestions, closeOpenQuestions, closeUserQuestions, openQuestionsFor, openUserQuestion, questionsByTask, readQuestion, recordUserQuestion, writeQuestion } from "./questions.js";
 
 function newProgram() {
@@ -70,4 +72,23 @@ test("a coordinator's message on something else does not answer a question for t
   assert.deepEqual(openQuestionsFor(program, worker, own), []);
   writeQuestion(program, { id: "c2", task: "export", from: worker.uuid, to: worker.parent, text: "Keep v1?", askedAt: new Date().toISOString(), state: "open" });
   assert.deepEqual(openQuestionsFor(program, worker, own).map(question => question.id), ["c2"]);
+});
+
+test("a worker's question reaches its coordinator whole, however long (feedback 2026-12-10)", () => {
+  const program = newProgram();
+  const text = `Three things before I wire it up:\n\n1. ${"Does the app call the focus endpoint before the list loads? ".repeat(10).trim()}\n2. Which header carries the tenant?\n3. Keep the old route?`;
+  const id = recordQuestion(program, { ...worker }, text, true);
+  const kept = readQuestion(program, id);
+  assert.equal(kept.text, text);
+  const queue = path.join(program, ".queue", worker.parent);
+  const [name] = fs.readdirSync(queue);
+  const entry = JSON.parse(fs.readFileSync(path.join(queue, name), "utf8"));
+  assert.ok(entry.text.includes(text), "the delivered line holds the whole question, line breaks and all");
+  assert.match(entry.text, /--reply-to m-/);
+});
+
+test("a report line cut for its row says so in the wake, and the report holds the rest", () => {
+  const line = wakeLine(newProgram(), "export", "blocked", "No access to the bucket", worker.parent, { cut: true });
+  assert.match(line, /No access to the bucket \(it goes on in its report: read it all\) Report: /);
+  assert.doesNotMatch(wakeLine(newProgram(), "export", "done", "Shipped", worker.parent), /goes on in its report/);
 });

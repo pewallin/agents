@@ -5,6 +5,7 @@ import { appendEntry, recordDir } from "./record.js";
 import path from "node:path";
 import { inHome } from "./home.js";
 import { requestID } from "./app-socket.js";
+import { postText } from "./post.js";
 import { sharedCLIPath, taskRows, writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryState } from "./delivery.js";
 import { shellQuote } from "./launch.js";
@@ -25,8 +26,13 @@ import { markResolved, reopenedAfterDone, reportStateOf, resolvesOnClose, update
 
 export async function runAgentReport(command) {
   const params = command.params;
-  const line = oneLine(command.text);
+  // The report's line is one short line; a longer text is never cut away: the whole of it is the
+  // report's details, and the line says where it goes on (a worker's question to its coordinator
+  // reached it cut at 300 characters, with no way to read the rest, Peter's work Mac, 2026-12-10).
+  const whole = postText(command.text);
+  const line = oneLine(whole);
   if (!line) fail(64, "usage", "agents report requires a one-line status.");
+  const cut = oneLine(whole, Number.MAX_SAFE_INTEGER) !== line;
   const state = reportStateFromParams(params);
   const record = ownCoordinationRecord(params, "agents report");
   if (!record.task || !record.program) {
@@ -40,6 +46,7 @@ export async function runAgentReport(command) {
   } else if (params.details) {
     details = String(params.details);
   }
+  if (cut) details = details ? `${whole}\n\n${details}` : whole;
   const { files, rendered } = writeOwnReport(record, state, line, { outputs: [].concat(params.output || []), details });
   // The thread's record keeps each report as an entry, for the coordinator (threads rework, M2).
   const outputs = [].concat(params.output || []).map(String);
@@ -48,7 +55,7 @@ export async function runAgentReport(command) {
   // The user's own questions stay: done may well wait on their choice.
   if (state === "done") closeOpenQuestions(record.program, record.uuid, "the worker reported done", { keepUser: true });
   // `--ask user`, from before `agents ask --user`: the same question for the user.
-  let questionId = state === "ask-user" ? recordUserQuestion(record.program, record, line) : undefined;
+  let questionId = state === "ask-user" ? recordUserQuestion(record.program, record, line, whole) : undefined;
   if (questionId) ensureSupervisor(record.program);
 
   let queuedFor;
@@ -58,10 +65,10 @@ export async function runAgentReport(command) {
     // two minutes, ten for a rested coordinator, and the handover lay unread while the user asked
     // the coordinator whether it had heard (Peter's work Mac, 2026-12-10).
     if (state === "ask-coordinator") {
-      questionId = recordQuestion(record.program, record, line, false);
+      questionId = recordQuestion(record.program, record, whole, false);
       queuedFor = "parent";
     } else {
-      enqueueMessage(record.program, record.parent, wakeLine(record.program, record.task, state, line, record.parent), wakeSummary(record.task, state), undefined, { event: { kind: "wake", thread: record.task } });
+      enqueueMessage(record.program, record.parent, wakeLine(record.program, record.task, state, line, record.parent, { cut }), wakeSummary(record.task, state), undefined, { event: { kind: "wake", thread: record.task } });
       queuedFor = "parent";
     }
     ensureSupervisor(record.program);

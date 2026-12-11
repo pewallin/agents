@@ -67,12 +67,16 @@ export function openQuestionsFor(program, target, own) {
 
 // Asks the worker's coordinator: the report says so, the question gets its record, and the
 // coordinator gets the wake line, whose id is the question's.
-export function recordQuestion(program, record, line, blocking) {
+// A worker's question to its coordinator, kept and delivered whole: line breaks and all, however
+// long (it reached the coordinator, its status and its question file cut at 300 characters, Peter's
+// work Mac, 2026-12-10).
+export function recordQuestion(program, record, text, blocking) {
   const id = newMessageID();
   const askedAt = new Date().toISOString();
+  const question = String(text || "").trim();
   record.uuid = ensurePaneUUID(record);
-  writeQuestion(program, { id, task: record.task, from: record.uuid, to: record.parent, text: line, askedAt, blocking, state: "open" });
-  enqueueMessage(program, record.parent, wakeLine(program, record.task, "ask-coordinator", line, record.parent, { questionId: id }), wakeSummary(record.task, "ask-coordinator"), id, { event: { kind: "question", from: `worker:${record.task}`, thread: record.task } });
+  writeQuestion(program, { id, task: record.task, from: record.uuid, to: record.parent, text: question, askedAt, blocking, state: "open" });
+  enqueueMessage(program, record.parent, wakeLine(program, record.task, "ask-coordinator", question, record.parent, { questionId: id }), wakeSummary(record.task, "ask-coordinator"), id, { lines: true, event: { kind: "question", from: `worker:${record.task}`, thread: record.task } });
   writeMessageRecord(program, { id, program, target: record.parent, task: undefined, from: record.uuid, mode: "queue", question: true, createdAt: askedAt }, "queued", "the question, for the coordinator's prompt");
   return id;
 }

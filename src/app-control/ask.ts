@@ -31,10 +31,11 @@ export const ASK_MAX_TIMEOUT_MS = 10 * 60 * 1000;
 
 export async function runAgentAsk(command) {
   const params = command.params;
-  const line = oneLine(command.text);
+  const text = postText(command.text);
+  const line = oneLine(text);
   if (!line) fail(64, "usage", "agents ask requires the question.");
-  // The user reads the whole question on the thread's page; the report keeps its one line.
-  if (params.user) return askUser(params, line, postText(command.text));
+  // The user, and the coordinator, read the whole question; the report keeps its one line.
+  if (params.user) return askUser(params, line, text);
   const timeoutMs = params.timeout === undefined ? ASK_DEFAULT_TIMEOUT_MS : parseDuration(params.timeout, "agents ask --timeout");
   if (timeoutMs > ASK_MAX_TIMEOUT_MS) fail(64, "usage", "agents ask --timeout is at most 10m: wait longer by ending your turn; the answer comes in your prompt.");
   const record = ownCoordinationRecord(params, "agents ask");
@@ -50,7 +51,7 @@ export async function runAgentAsk(command) {
   }
   const program = record.program;
   writeOwnReport(record, "ask-coordinator", line);
-  const id = recordQuestion(program, record, line, true);
+  const id = recordQuestion(program, record, text, true);
   const wait = waitFile(program, id);
   const until = Date.now() + timeoutMs;
   writeFileAtomic(wait, `${JSON.stringify({ pid: process.pid, until })}\n`);

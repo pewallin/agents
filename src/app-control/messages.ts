@@ -352,12 +352,15 @@ export function wakeLine(program, task, event, detail, parentUUID, context = {})
     ? `It had reported done at ${whenText(Date.parse(context.done.at))}: "${oneLine(context.done.line, WAKE_DETAIL_LIMIT)}" `
     : "";
   switch (event) {
+  // Its report line whole (one short line); one the worker wrote longer goes on in its report,
+  // and the wake says so: nothing a coordinator must act on is cut away unseen.
   case "done":
-    return `Worker ${task} is done: ${oneLine(detail, WAKE_DETAIL_LIMIT)} Report: ${files.report}`;
+    return `Worker ${task} is done: ${oneLine(detail)}${context.cut ? " (it goes on in its report: read it all)" : ""} Report: ${files.report}`;
   case "blocked":
-    return `Worker ${task} is blocked: ${oneLine(detail, WAKE_DETAIL_LIMIT)} Report: ${files.report}`;
+    return `Worker ${task} is blocked: ${oneLine(detail)}${context.cut ? " (it goes on in its report: read it all)" : ""} Report: ${files.report}`;
+  // The question whole, as the worker wrote it.
   case "ask-coordinator":
-    return `Worker ${task} asks you: ${detail} Answer with: ${parentUUID ? shellQuote(sharedCLIPath()) : appControlCommandText()} send "<answer>" --to ${task}${context.questionId ? ` --reply-to ${context.questionId}` : ""}`;
+    return `Worker ${task} asks you: ${String(detail || "").trim()}\n\nAnswer with: ${parentUUID ? shellQuote(sharedCLIPath()) : appControlCommandText()} send "<answer>" --to ${task}${context.questionId ? ` --reply-to ${context.questionId}` : ""}`;
   case "stopped":
     if (context.ended) {
       return `Worker ${task} did not finish its turn: its agent's process ended in the middle of it. What it was running may go on or have ended, but nobody hears of it any more. Its session is kept: a message to it (${shellQuote(sharedCLIPath())} send --to ${task}) starts it again where it was; ask what it has and has not done. Tell the user in one sentence. Brief and report: ${files.dir}/`;
