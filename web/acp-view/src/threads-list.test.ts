@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rowsFromListing, shortAge, splitRows, threadSections, type RowMark, type ThreadRow } from "./threads-list";
+import { heldSections, placedSections, rowsFromListing, shortAge, splitRows, threadSections, type RowMark, type ThreadRow } from "./threads-list";
 
 describe("the Threads tab's rows", () => {
   it("reads the host's listing in the rows' words when the app does not feed the page", () => {
@@ -53,5 +53,25 @@ describe("Threads in sections", () => {
     ]);
     expect(sections.map((section) => [section.name, section.rows.map((r) => r.task)]))
       .toEqual([["Needs you", ["g", "d"]], ["Working", ["b", "e"]], ["Idle", ["f", "i", "a", "c", "h"]]]);
+  });
+});
+
+describe("Threads held under the pointer", () => {
+  const row = (task: string, mark: RowMark, at?: string): ThreadRow => ({ task, title: task, mark, ...(at ? { at } : {}) });
+  const names = (sections: Array<{ name: string; rows: ThreadRow[] }>) => sections.map((section) => [section.name, section.rows.map((r) => r.task)]);
+
+  it("keeps every row where it was drawn, with its new mark, while the pointer is over the list", () => {
+    const before = threadSections([row("a", "working"), row("b", "working"), row("c", "idle", "2026-12-11T10:00:00Z")]);
+    const now = [row("a", "waits", "2026-12-11T15:00:00Z"), row("b", "working"), row("c", "idle", "2026-12-11T10:00:00Z")];
+    const held = heldSections(placedSections(before), now);
+    expect(names(held)).toEqual([["Working", ["a", "b"]], ["Idle", ["c"]]]);
+    expect(held[0].rows[0].mark).toBe("waits");
+    // Once the pointer leaves, the row goes to its section.
+    expect(names(threadSections(now))).toEqual([["Needs you", ["a"]], ["Working", ["b"]], ["Idle", ["c"]]]);
+  });
+
+  it("drops a row that went and puts a new one last in its own section, sections in their order", () => {
+    const held = heldSections([{ name: "Working", tasks: ["a", "b"] }, { name: "Idle", tasks: ["c"] }], [row("b", "working"), row("c", "idle"), row("d", "waits"), row("e", "idle")]);
+    expect(names(held)).toEqual([["Needs you", ["d"]], ["Working", ["b"]], ["Idle", ["c", "e"]]]);
   });
 });

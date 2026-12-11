@@ -41,7 +41,8 @@ import { Usage } from "./usage-ring";
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
-import { type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
+import { heldSections, placedSections, type PlacedSection, type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
+import { useSoftMoves } from "./soft-moves";
 import { followOwnThread, PAGE_OPTIONS, useOwnThread, workLine, type OwnThread } from "./thread-page";
 import "./view.css";
 import { commandKey, isMac, keyNames } from "./keys";
@@ -3055,10 +3056,11 @@ function PaneGlyph() {
   );
 }
 
-/** The project's Threads list (P3, C3): its threads in the order they started, a row each with its
- *  mark, title, one line, age and where its own tab is; resolved ones folded at the foot. A row is
- *  a link to its thread like any other: the app's one link rule takes its clicks and their
- *  modifiers, and Return on the selected row is a click with the same ones. */
+/** The project's Threads list (P3, C3): its threads in sections, a row each with its mark, title,
+ *  one line, age and where its own tab is; resolved ones folded at the foot. A row is a link to its
+ *  thread like any other: the app's one link rule takes its clicks and their modifiers, and Return
+ *  on the selected row is a click with the same ones. A row that changes section glides there, and
+ *  while the pointer is over the list every row keeps its place (useSoftMoves, heldSections). */
 function ThreadsPage({ program: named, folder }: { program: string; folder: string }) {
   const { list, fromApp } = useThreadsList();
   const [failed, setFailed] = useState(false);
@@ -3078,7 +3080,14 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   // A tab New Project made names its project's folder: the rows name its program.
   const program = list?.program || named;
   const { open, resolved } = useMemo(() => splitRows(list?.threads ?? []), [list]);
-  const ordered = useMemo(() => (showsResolved ? [...open, ...resolved] : open), [open, resolved, showsResolved]);
+  // While the pointer is over the list, rows stay where they were drawn; they move when it leaves.
+  const [pointerOver, setPointerOver] = useState(false);
+  const drawnSections = useRef<PlacedSection[]>([]);
+  const sections = useMemo(() => (pointerOver ? heldSections(drawnSections.current, open) : threadSections(open)), [open, pointerOver]);
+  useLayoutEffect(() => { drawnSections.current = placedSections(sections); }, [sections]);
+  const listBox = useRef<HTMLDivElement>(null);
+  useSoftMoves(listBox);
+  const ordered = useMemo(() => [...sections.flatMap((section) => section.rows), ...(showsResolved ? resolved : [])], [sections, resolved, showsResolved]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!ordered.length) return;
@@ -3100,6 +3109,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
   const row = (thread: ThreadRow) => (
     <a key={thread.task} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
+      data-move={`row:${thread.task}`} data-mark={thread.mark}
       // The Threads page is a place: a row opens its thread here, as the page goes (link rule,
       // 2026-12-05); the tooltip said "beside".
       title="Click: open here · ⌥-click: as a tab"
@@ -3131,21 +3141,24 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
       </div>
       <div className="scroll"><div className="col">
       {open.length === 0 && resolved.length === 0 && <p className="threads-empty">Threads your coordinator starts show here.</p>}
-      {threadSections(open).map((section) => (
+      {/* The rows' own box: the pointer holds them only while it is over them, not the page's margins. */}
+      <div className="thread-list" ref={listBox} onPointerEnter={() => setPointerOver(true)} onPointerLeave={() => setPointerOver(false)}>
+      {sections.map((section) => (
         <section className="thread-group" key={section.name} aria-label={section.name}>
-          <h3 className="thread-section">{section.name}</h3>
+          <h3 className="thread-section" data-move={`section:${section.name}`}>{section.name}</h3>
           {section.rows.map(row)}
         </section>
       ))}
       {resolved.length > 0 && (
         <section className="thread-group">
-          <button type="button" className="thread-fold" aria-expanded={showsResolved} onClick={() => setShowsResolved(!showsResolved)}>
+          <button type="button" className="thread-fold" data-move="fold" aria-expanded={showsResolved} onClick={() => setShowsResolved(!showsResolved)}>
             <svg viewBox="0 0 10 10" aria-hidden="true" className={showsResolved ? "open" : undefined}><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
             Resolved · {resolved.length}
           </button>
           {showsResolved && resolved.map(row)}
         </section>
       )}
+      </div>
     </div></div></div></div>
   );
 }

@@ -910,6 +910,7 @@ button:disabled, select:disabled { cursor: default; }
 /* A coordinator's threads in the place of a thread beside you (/threads): drawn as the app's
    Conversations rows are, one line each: the thread's mark, its title, its age. */
 .threads-page .col { gap: 16px; }
+.thread-list { display: flex; flex-direction: column; gap: 16px; }
 .worker-page .col { gap: 16px; }
 .worker-page .worker-part h2 { margin-left: 0; }
 .worker-part .say p, .worker-part .plain { margin: 0; }

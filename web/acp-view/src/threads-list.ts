@@ -83,6 +83,41 @@ export function threadSections(threads: ThreadRow[]): Array<{ name: string; rows
   ].filter((section) => section.rows.length > 0);
 }
 
+/** A section as drawn: its name and its rows' tasks, in order. */
+export interface PlacedSection { name: string; tasks: string[] }
+
+const SECTION_ORDER = ["Needs you", "Working", "Idle"];
+
+export function placedSections(sections: Array<{ name: string; rows: ThreadRow[] }>): PlacedSection[] {
+  return sections.map((section) => ({ name: section.name, tasks: section.rows.map((row) => row.task) }));
+}
+
+/** The sections while the pointer is over the list (Peter's rule: nothing moves under the
+ *  pointer): every row keeps the place it was drawn in, with its new mark, line and age, until the
+ *  pointer leaves and the rows glide to their new places. A row that went leaves its place; a new
+ *  one comes last in its own section. */
+export function heldSections(held: readonly PlacedSection[], threads: ThreadRow[]): Array<{ name: string; rows: ThreadRow[] }> {
+  const byTask = new Map(threads.map((row) => [row.task, row]));
+  const placed = new Set<string>();
+  const sections = held.map((section) => ({
+    name: section.name,
+    rows: section.tasks.flatMap((task) => {
+      const row = byTask.get(task);
+      if (!row || placed.has(task)) return [];
+      placed.add(task);
+      return [row];
+    }),
+  }));
+  for (const fresh of threadSections(threads.filter((row) => !placed.has(row.task)))) {
+    const section = sections.find((each) => each.name === fresh.name);
+    if (section) section.rows.push(...fresh.rows);
+    else sections.push(fresh);
+  }
+  return sections
+    .filter((section) => section.rows.length > 0)
+    .sort((a, b) => SECTION_ORDER.indexOf(a.name) - SECTION_ORDER.indexOf(b.name));
+}
+
 export function splitRows(threads: ThreadRow[]): { open: ThreadRow[]; resolved: ThreadRow[] } {
   return { open: threads.filter((row) => row.mark !== "resolved"), resolved: threads.filter((row) => row.mark === "resolved") };
 }
