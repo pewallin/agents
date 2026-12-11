@@ -9,7 +9,7 @@ import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
 import type { SentAttachment } from "./session-state";
 
-export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice";
+export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice" | "deleted" | "restored";
 
 export interface RecordEntry {
   id: string;
@@ -50,6 +50,13 @@ export interface RecordEntry {
   /** The thread the coordinator started (a `started` entry), and its title then. */
   task?: string;
   title?: string;
+  /** Delete From Here (a `deleted` entry): what it cut (its `from` is the first entry's id), how
+   *  its agent forgot it, and the threads started in it (they stay); a `restored` entry names the
+   *  cut it took back. */
+  how?: "fork" | "fresh" | "none";
+  said?: { messages: number; relayed: number; posts: number };
+  started?: string[];
+  deleted?: string;
 }
 
 export interface RecordRun { id: string; agent: string; start?: string; why?: string; startedAt: string; endedAt?: string; session?: string }
@@ -332,7 +339,8 @@ function clockOf(at: string | number): string {
 }
 
 export type PageItem =
-  | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[] }
+  /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
+  | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[]; entry?: string }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean }
   | { kind: "event"; id: string; at: string; text: string; task?: string }
@@ -340,7 +348,55 @@ export type PageItem =
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
-  | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string };
+  | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string }
+  /** What Delete From Here cut, as one quiet line in its place; Undo while nothing happened since. */
+  | { kind: "deleted"; id: string; at: string; text: string; why?: string; undo: boolean };
+
+/** The record as it stands after Delete From Here (the CLI's liveEntries, record.ts): a cut leaves
+ *  out its message and everything after it up to its `deleted` entry, which stays for its line; a
+ *  cut taken back (`restored`) leaves nothing out, nor a line. A turn that began before the cut keeps its end
+ *  (the delete stopped it), so it does not work on for ever. */
+export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
+  const restored = new Set(entries.flatMap((entry) => (entry.kind === "restored" && entry.deleted ? [entry.deleted] : [])));
+  const index = new Map(entries.map((entry, at) => [entry.id, at]));
+  const gone = new Set<number>();
+  entries.forEach((entry, at) => {
+    if (entry.kind !== "deleted" || restored.has(entry.id)) return;
+    // Its first entry not among those the page has (paged, on an earlier page): all before it go.
+    const from = index.get(entry.from ?? "") ?? 0;
+    if (from >= at) return;
+    const open = openTurns(entries.slice(0, from));
+    for (let cut = from; cut < at; cut++) {
+      const inside = entries[cut];
+      if (inside.kind === "turn" && inside.phase === "end" && inside.run && open.has(inside.run)) { open.delete(inside.run); continue; }
+      gone.add(cut);
+    }
+  });
+  return entries.filter((entry, at) => !gone.has(at) && entry.kind !== "restored" && !(entry.kind === "deleted" && restored.has(entry.id)));
+}
+
+function openTurns(entries: RecordEntry[]): Set<string> {
+  const open = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== "turn" || !entry.run) continue;
+    if (entry.phase === "start") open.add(entry.run);
+    else open.delete(entry.run);
+  }
+  return open;
+}
+
+/** The quiet line a cut leaves: what went, in a few words. */
+export function deletedLine(said: RecordEntry["said"]): string {
+  const { messages = 0, relayed = 0, posts = 0 } = said ?? {};
+  const parts = [
+    messages === 1 ? "your message" : messages > 1 ? `${messages} of your messages` : "",
+    relayed === 1 ? "a message from another agent" : relayed > 1 ? `${relayed} messages from other agents` : "",
+    posts === 1 ? "its answer" : posts > 1 ? `${posts} answers` : "",
+  ].filter(Boolean);
+  if (!parts.length) return "Deleted";
+  const last = parts.pop()!;
+  return `Deleted ${parts.length ? `${parts.join(", ")} and ${last}` : last}`;
+}
 
 /** How long something worked, in a word: 40s, 3m, 1h 5m. */
 export function minutes(ms: number): string {
@@ -388,6 +444,11 @@ export function workedForPosts(items: PageItem[]): Map<string, Worked> {
  * A quiet turn leaves nothing; a turn nothing began (a wake) shows its row only once it posted.
  */
 export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number): PageItem[] {
+  // What Delete From Here cut is not drawn; its line is. Undo stays while nothing came after it.
+  entries = liveEntries(entries);
+  const lastCut = entries.findLastIndex((entry) => entry.kind === "deleted");
+  const undoable = lastCut >= 0 && !entries.slice(lastCut + 1).some((entry) => entry.kind === "message" || entry.kind === "answer" || (entry.kind === "turn" && entry.phase === "start"))
+    ? entries[lastCut].id : undefined;
   const edits = new Map<string, RecordEntry>();
   const answered = new Map<string, RecordEntry>();
   for (const entry of entries) {
@@ -445,12 +506,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         // forwarded, with the whole of what the agent got one click away (Peter, 2026-12-06).
         if (entry.from === "coordinator" && entry.forwarded?.length) said({ kind: "forwarded", id: entry.id, at: entry.at, whole: entry.text ?? "", messages: entry.forwarded.map((message) => ({ id: message.id, at: message.at, text: message.text, ...(message.files?.length ? { attachments: sentFiles(message.files) } : {}) })) });
         else if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "" });
-        else said({ kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) });
+        else said({ kind: "you", id: entry.cid ?? entry.id, entry: entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) });
         break;
       case "answer":
         if (entry.text || entry.files?.length) {
           // An answer to an open question goes on the turn that asked it.
-          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) };
+          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, entry: entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) };
           // Answered in the turn that asks it: the answer goes into that turn and the question,
           // under its row until then, goes (it is in the answer's words); answered after, the
           // question stays where it was asked and the answer opens the next turn under it.
@@ -540,6 +601,15 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text: entry.text ?? "", answered: true });
         else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
         break;
+      case "deleted": {
+        // Its own row where the cut began: what is written after it opens a group of its own.
+        pending = undefined;
+        failedGroup = undefined;
+        const why = [entry.how === "fresh" ? `Its agent starts afresh at your next message, told the conversation without it${entry.why ? ` (${entry.why})` : ""}` : "",
+          entry.started?.length ? `What it did stays done, also the threads it started: ${entry.started.join(", ")}` : "What it did stays done"].filter(Boolean).join(". ");
+        open(entry.id).content.push({ kind: "deleted", id: entry.id, at: entry.at, text: deletedLine(entry.said), why, undo: entry.id === undoable });
+        break;
+      }
       default:
         break;
     }

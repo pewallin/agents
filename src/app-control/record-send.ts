@@ -16,7 +16,7 @@ import { programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, COMPACTING_FILE, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun } from "./record.js";
+import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
@@ -41,7 +41,8 @@ export function recordAgent(program, task) {
 /** What a fresh subagent starts from: its brief, the record's recent entries and the memory. */
 export function freshPrompt(program, task) {
   const dir = recordDir(program, task || undefined);
-  const entries = readRecord(dir);
+  // What Delete From Here cut is not told again (Peter, 2026-12-11: it must leave the context).
+  const entries = liveEntries(readRecord(dir));
   // Permission asks and what the user picked on them are its agent's own tool asks, not something
   // said: in a project whose agents ask for each tool they would crowd out the user's words.
   const asks = new Set(entries.flatMap((entry) => (entry.kind === "card" && (entry.ask === "permission" || entry.terminal) ? [entry.card] : [])));
@@ -108,7 +109,7 @@ function startedBefore(file, at) {
  */
 export function answerCard(program, task, card, choice) {
   const dir = recordDir(program, task || undefined);
-  const open = openCard(readRecord(dir));
+  const open = openCard(liveEntries(readRecord(dir)));
   if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
     fail(2, "cardClosed", "That question is no longer open.", { card });
   }
@@ -171,7 +172,7 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   ensureSharedCLI();
   // An open card waits on the user: this is its answer (the card leaves), else a message. A card
   // for what a subagent asks in its terminal is answered there (Open Terminal), never here.
-  const open = from === "user" ? openCard(readRecord(dir)) : undefined;
+  const open = from === "user" ? openCard(liveEntries(readRecord(dir))) : undefined;
   const card = open && !open.terminal ? open : undefined;
   // A permission its agent asked for: an option's name is the pick, which its host answers with.
   // Words sent into the turn (⌥⏎) answer no option and go to the agent: the user redirects it.
@@ -248,7 +249,8 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
     // The coordinator's message to a thread that has no subagent running (it rested, it was
     // resolved): the thread starts on it, as on the user's (Peter, 2026-12-04: a reopened thread
     // never started, and the coordinator's message to it was refused).
-    enqueueMessage(program, uuid, `From your coordinator:\n${text}`, "Message from the coordinator", undefined, { lines: true, event: { kind: "message", from: "coordinator", thread: task || undefined } });
+    // Queued under its record entry's id too, so Delete From Here finds it (still queued, or its line).
+    enqueueMessage(program, uuid, `From your coordinator:\n${text}`, "Message from the coordinator", message.id, { lines: true, event: { kind: "message", from: "coordinator", thread: task || undefined } });
   } else {
     // Not the user's words: an agent made the project and gave it this goal (agents project new).
     enqueueMessage(program, uuid, `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, "Goal from an agent", undefined, { lines: true, event: { kind: "message", from: "agent", thread: task || undefined } });

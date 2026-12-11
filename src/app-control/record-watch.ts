@@ -21,7 +21,7 @@ import path from "node:path";
 import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, restCompaction, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
   type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed" | "window" | "earlier";
@@ -197,8 +197,11 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       for (const entry of fresh) out.push({ type: "entry", record: name, entry });
       watched.lastID = entries.at(-1)?.id ?? watched.lastID;
       watched.size = now;
-      const state = stateOf(dir, entries, name);
-      const line = name === "coordinator" ? undefined : lineOf(dir, entries);
+      // What Delete From Here cut no longer counts for its state or row line (the page gets every
+      // entry and leaves the cut out itself, so an Undo brings it back in place).
+      const live = liveEntries(entries);
+      const state = stateOf(dir, live, name);
+      const line = name === "coordinator" ? undefined : lineOf(dir, live);
       if (first || state !== watched.state || line !== watched.line) {
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
         watched.state = state;
@@ -344,7 +347,7 @@ export async function runWatch(program: string, options: { entries?: boolean; ta
  *  title and when it last changed, newest activity first within each state. No pane fields. */
 export function recordThreads(program: string): Array<{ task: string; title?: string; state: string; line?: string; at?: string }> {
   return records(program).filter((record) => record.name !== "coordinator").map(({ name, dir }) => {
-    const entries = readRecord(dir);
+    const entries = liveEntries(readRecord(dir));
     const line = lineOf(dir, entries);
     const title = titleOf(dir);
     const at = entries.at(-1)?.at;

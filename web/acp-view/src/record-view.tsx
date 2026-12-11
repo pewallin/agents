@@ -228,7 +228,7 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
   return (
     <div className={`record-forwarded${open ? " open" : ""}`}>
       {item.messages.map((message) => (
-        <div key={message.id} className="you forwarded" title={`${clock(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
+        <div key={message.id} className="you forwarded" data-entry={item.id} title={`${clock(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
           onClick={toggle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(event); } }}>
           <span className="from">
             <svg className="fwd" viewBox="0 0 12 12" aria-hidden="true"><path d="M7 2.5l3 3-3 3M10 5.5H5.5A3.5 3.5 0 0 0 2 9v.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -442,7 +442,8 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return (
         <>
           {item.answers && <div className="you-answers" title={item.answers}>{item.answers}</div>}
-          <div className="you">
+          {/* data-entry: the record entry the app's right-click menu deletes from (Delete From Here). */}
+          <div className="you" data-entry={item.entry}>
             {item.text}
             {item.attachments?.length ? <SentAttachments attachments={item.attachments} /> : null}
           </div>
@@ -467,6 +468,14 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return <div className="event"><span className="what">{item.text}</span></div>;
     case "relay":
       return <Relay item={item} />;
+    case "deleted":
+      // Delete From Here: what went, as one quiet line in its place, with Undo while nothing has
+      // happened since (Peter, 2026-12-11: no dialog; the line says what went).
+      return (
+        <div className="event deleted" title={item.why}>
+          <span className="what">{item.text}{item.undo && <> · <button type="button" className="link-button" onClick={() => act({ action: "undelete", task: data.task, deleted: item.id })}>Undo</button></>}</span>
+        </div>
+      );
     case "forwarded":
       return <Forwarded item={item} />;
     case "card":

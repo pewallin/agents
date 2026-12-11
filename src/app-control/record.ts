@@ -22,6 +22,9 @@
 //   notice    {notice, reason: silent|held, text, run?, since?, ended?}   something about its subagent
 //             the user should know while it lasts (no output for long, a message that cannot reach
 //             it); the same notice with ended closes it
+//   deleted   {from, run?, how, said, session?, fork?, why?}   Delete From Here: the entries from `from`
+//             up to this one are gone from the page and from its agent's context (record-delete.ts)
+//   restored  {deleted}                                     its Undo: that cut is taken back
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -55,7 +58,21 @@ export type RecordEntry = EntryBase & (
    *  record, whether or not the coordinator's turn posts anything (Peter, 2026-12-09). */
   | { kind: "started"; task: string; title?: string }
   | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean }
+  /** Delete From Here (Peter, 2026-12-11): everything from the entry `from` up to this one is cut,
+   *  from the page and from what its agent knows. `how` says how its agent forgot it: its session
+   *  went on in a copy cut before the message (fork: `session` the old one, `fork` the copy), or
+   *  its next start is a fresh session told the record without it (fresh, with why). `said`
+   *  counts what went, for the line the page shows in its place. */
+  | { kind: "deleted"; from: string; run?: string; how: CutHow; said: CutCount; session?: string; fork?: string; why?: string; started?: string[] }
+  | { kind: "restored"; deleted: string }
 );
+
+/** How an agent forgot what was deleted: a copy of its session cut before it, a fresh start, or
+ *  none needed (it had not reached the agent, or the agent had no session yet). */
+export type CutHow = "fork" | "fresh" | "none";
+
+/** What a cut took: the user's messages (the one deleted first), other agents' messages, posts. */
+export interface CutCount { messages: number; relayed: number; posts: number }
 
 /** The user's own message from the project chat that a coordinator's message passes on (agents send
  *  --forward): their words as they wrote them, copied from the coordinator's record by its id, so a
@@ -91,6 +108,9 @@ export interface RunLine {
   host?: string;
   /** Switch Now while it was in a turn: it ends once the turn does (Project Agent Settings). */
   switchAfterTurn?: boolean;
+  /** Delete From Here could not cut its session: its next start is a fresh session, told the
+   *  record without what was deleted (an agent that cannot fork, such as Copilot). */
+  freshNext?: boolean;
   /** Whether its session offered `compact` among its commands, once it said which it has: an
    *  agent that offers none (Copilot before 1.0.39) is never asked to compact (Compact when
    *  resting), since it takes "/compact" as a message for its model. */
@@ -119,6 +139,7 @@ function newID(prefix: string, at: Date): string {
 
 const PREFIX: Record<RecordEntry["kind"], string> = {
   message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", notice: "n",
+  deleted: "d", restored: "d",
 };
 
 /** Runs `work` holding <dir>/record.lock; a lock older than 10 s is a writer that died. */
@@ -171,6 +192,52 @@ export function readRecord(dir: string, options: { after?: string } = {}): Recor
   if (!options.after) return entries;
   const from = entries.findIndex((entry) => entry.id === options.after);
   return from < 0 ? entries : entries.slice(from + 1);
+}
+
+/** The cuts that stand (Delete From Here): each `deleted` no `restored` took back, with the
+ *  index of its first entry and its own. */
+export function standingCuts(entries: RecordEntry[]): Array<{ entry: Extract<RecordEntry, { kind: "deleted" }>; from: number; at: number }> {
+  const restored = new Set(entries.flatMap((entry) => (entry.kind === "restored" ? [entry.deleted] : [])));
+  const index = new Map(entries.map((entry, at) => [entry.id, at]));
+  return entries.flatMap((entry, at) => {
+    if (entry.kind !== "deleted" || restored.has(entry.id)) return [];
+    const from = index.get(entry.from);
+    return from === undefined || from >= at ? [] : [{ entry, from, at }];
+  });
+}
+
+/** The record as its agent and its readers know it now: what Delete From Here cut is left out
+ *  (the `deleted` entry stays, the page draws its line from it); a cut taken back leaves nothing. */
+export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
+  const cuts = standingCuts(entries);
+  const restored = new Set(entries.flatMap((entry) => (entry.kind === "restored" ? [entry.deleted] : [])));
+  const kept = (entry: RecordEntry) => entry.kind !== "restored" && !(entry.kind === "deleted" && restored.has(entry.id));
+  if (cuts.length === 0) return entries.filter(kept);
+  const gone = new Set<number>();
+  for (const cut of cuts) {
+    // A turn that began before the cut keeps its end (the delete stopped it): else it would work
+    // on for ever in what readers make of the record.
+    const open = new Set<string>();
+    for (const entry of entries.slice(0, cut.from)) {
+      if (entry.kind === "turn") entry.phase === "start" ? open.add(entry.run) : open.delete(entry.run);
+    }
+    for (let index = cut.from; index < cut.at; index++) {
+      const entry = entries[index];
+      if (entry.kind === "turn" && entry.phase === "end" && open.has(entry.run)) { open.delete(entry.run); continue; }
+      gone.add(index);
+    }
+  }
+  return entries.filter((entry, index) => !gone.has(index) && kept(entry));
+}
+
+/** The cut Undo can still take back: the latest that stands, while no turn has begun and no
+ *  message come since (after that its agent has gone on from the cut). */
+export function undoableCut(entries: RecordEntry[]): Extract<RecordEntry, { kind: "deleted" }> | undefined {
+  const last = standingCuts(entries).at(-1);
+  if (!last) return undefined;
+  const after = entries.slice(last.at + 1);
+  if (after.some((entry) => entry.kind === "message" || entry.kind === "answer" || (entry.kind === "turn" && entry.phase === "start") || entry.kind === "deleted")) return undefined;
+  return last.entry;
 }
 
 /** Where a page of a long record may begin (cursor paging, Peter 2026-12-09: a long thread's page

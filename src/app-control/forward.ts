@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import { fail } from "./output.js";
-import { readRecord, recordDir } from "./record.js";
+import { liveEntries, readRecord, recordDir } from "./record.js";
 
 let cachedName;
 
@@ -32,7 +32,7 @@ export function userFirstName() {
 export function forwardedMessage(program, id, name = userFirstName()) {
   if (!program) fail(2, "noProgram", "agents send --forward passes on a message of the project's chat; this pane belongs to no project. Nothing was sent.");
   const theirs = (candidate) => candidate && ((candidate.kind === "message" && candidate.from === "user") || candidate.kind === "answer") && (candidate.text || candidate.files?.length);
-  const entries = readRecord(recordDir(program, undefined));
+  const entries = liveEntries(readRecord(recordDir(program, undefined)));
   const entry = id === "last" ? entries.filter(theirs).at(-1) : entries.find((candidate) => candidate.id === id || candidate.cid === id);
   if (!theirs(entry)) fail(2, "messageUnavailable", `No message of the user's in the project chat has id ${id}; nothing was sent. --forward takes the id="m-…" of the line that brought their message, or last.`, { messageId: id });
   return {

@@ -34,4 +34,15 @@ describe("a new run of a thread", () => {
     expect(resumeLaunch(program, "t", "kiro-cli chat", { transcriptOf: found })).toBeUndefined();
     expect(resumeLaunch(program, "t", "claude", { transcriptOf: () => null })).toBeUndefined();
   });
+
+  it("starts fresh once after Delete From Here could not cut its session", () => {
+    run("codex", "c1");
+    const dir = recordDir(program, "t");
+    const last = fs.readFileSync(path.join(dir, "runs.jsonl"), "utf8").trim().split("\n").at(-1)!;
+    fs.appendFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ ...JSON.parse(last), freshNext: true })}\n`);
+    expect(resumeLaunch(program, "t", "codex", { transcriptOf: found })).toBeUndefined();
+    // The fresh run that follows has its own session, and goes on in it.
+    run("codex", "c2");
+    expect(resumeLaunch(program, "t", "codex", { transcriptOf: found })).toEqual({ command: "codex resume c2", session: "c2" });
+  });
 });

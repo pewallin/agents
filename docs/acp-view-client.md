@@ -79,6 +79,32 @@ and a coordinator gets its threads' digest again after either.
 Without the host, Kiro takes "/compact" as text for the model, which answers that it compacted.
 Esc during Kiro's compaction answers the prompt as cancelled; Kiro may still finish the summary.
 
+### Delete From Here (2026-12-11)
+
+On a project's or a thread's page, a right-click on your own message (or on the coordinator's that
+forwards yours) offers Delete From Here: you wrote to the wrong agent. Your message and everything
+after it go from the page and from what its agent knows (`agents project delete <task|coordinator>
+--program <dir> --entry <id>`, record-delete.ts). The record keeps every entry and adds a `deleted`
+entry; every reader of the record (fresh starts, the threads digest, the page) leaves the range out
+(`liveEntries`), and the page shows one quiet line in its place with Undo (`--undo <id>`, a
+`restored` entry) until a message is sent or a turn begins. A turn under way is stopped first and
+the subagent rests; what the agent already did (files, posts, threads started) stays done.
+
+An agent can only cut its session from a point to the end, never drop one exchange in the middle,
+so the agent goes on in a copy of its session cut just before the prompt that brought the message
+(session-cut.ts); the run's `session` moves to the copy, and Undo moves it back:
+
+| Agent | How it forgets |
+| --- | --- |
+| Claude | The Claude Agent SDK's `forkSession(id, {dir, upToMessageId})` up to the message before that prompt (the SDK the pinned claude-agent-acp installs) |
+| Codex | Its app-server's `thread/fork {threadId, lastTurnId}` at the turn before |
+| Pi | A new session file beside the old one: the active branch up to the entry before, its header naming the old file as `parentSession` |
+| Copilot, Kiro, OpenCode | No cut over ACP: the run is marked `freshNext`, and its next start is a fresh session seeded with the record without the range |
+
+A message still in the queue (it never reached the agent) only leaves the queue. A cut that cannot
+find the prompt (a session compacted past it, or a message that was its first prompt) falls back
+to a fresh start too, and the line's tooltip says so.
+
 ## Steering and the queue
 
 Enter while the agent works sends the message into its running turn where the agent can take

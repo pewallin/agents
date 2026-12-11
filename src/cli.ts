@@ -107,10 +107,10 @@ if (firstArg === "agent" && args[1]) movedForm(["agents", ...args.slice(1).filte
 if (firstArg === "thread" && args[1] === "edit") movedForm(["agents", "edit", ...args.slice(2)], "`agents thread edit` is now `agents edit`.");
 if (firstArg === "program" && args[1] === "language") movedForm(["agents", "language", ...args.slice(2)], "`agents program language` is now `agents language`.");
 // What the app runs for the user on a project's records (threads rework): the user's message to a
-// thread or the coordinator, resolving a thread, its settings, stopping or switching its agent, and
-// the stream of its records the app follows, locally or over SSH (src/app-control/record-send.ts,
+// thread or the coordinator, resolving a thread, its settings, stopping or switching its agent,
+// deleting from a message (record-delete.ts), and the stream of its records the app follows, locally or over SSH (src/app-control/record-send.ts,
 // record-watch.ts). Only the app can vouch for the user (AppUserAct).
-if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "watch"].includes(args[1])) {
+if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "delete", "watch"].includes(args[1])) {
   const words = args.slice(2);
   const { outputResponse } = await import("./app-control/output.js");
   if (args[1] === "watch") {
@@ -126,6 +126,7 @@ if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "watc
     }
     process.exit(0);
   }
+  if (args[1] === "delete") outputResponse(await (await import("./app-control/record-delete.js")).runRecordDelete(words));
   const records = await import("./app-control/record-send.js");
   const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop, switch: records.runProjectSwitch }[args[1] as "send"];
   outputResponse(await run(words));

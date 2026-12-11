@@ -702,3 +702,55 @@ describe("Compact when resting in the context menu", () => {
     ]);
   });
 });
+
+describe("Delete From Here on the page", () => {
+  const at = (minute: number) => `2026-12-11T10:${String(minute).padStart(2, "0")}:00.000Z`;
+  const conversation = () => {
+    const first = e("message", { id: "m-1", from: "user", text: "Bygg exporten" }, at(1));
+    const wrong = e("message", { id: "m-2", from: "user", text: "Fel tråd", cid: "c-2" }, at(3));
+    return [
+      first,
+      e("turn", { run: "r1", phase: "start" }, at(1)),
+      e("post", { id: "p-1", run: "r1", text: "Klart." }, at(2)),
+      e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(2)),
+      wrong,
+      e("turn", { run: "r1", phase: "start" }, at(3)),
+      e("post", { id: "p-2", run: "r1", text: "Jag byter färg." }, at(4)),
+      e("turn", { run: "r1", phase: "end", outcome: "stopped" }, at(4)),
+    ];
+  };
+
+  it("draws one quiet line in place of what it cut, with Undo until something comes after", () => {
+    const entries = [...conversation(), e("deleted", { id: "d-1", from: "m-2", how: "fork", said: { messages: 1, relayed: 0, posts: 1 } }, at(5))];
+    const items = pageItems(entries, []);
+    expect(items.some((item) => item.kind === "post" && item.id === "p-2")).toBe(false);
+    expect(items.some((item) => item.kind === "you" && item.text === "Fel tråd")).toBe(false);
+    expect(items.at(-1)).toMatchObject({ kind: "deleted", id: "d-1", text: "Deleted your message and its answer", undo: true });
+    // The first message keeps its record id for the menu.
+    expect(items.find((item) => item.kind === "you")).toMatchObject({ entry: "m-1" });
+    const later = pageItems([...entries, e("message", { from: "user", text: "Nästa" }, at(6))], []);
+    expect(later.find((item) => item.kind === "deleted")).toMatchObject({ undo: false });
+  });
+
+  it("draws everything again once the cut is taken back", () => {
+    const entries = [...conversation(), e("deleted", { id: "d-1", from: "m-2", how: "fork", said: { messages: 1, relayed: 0, posts: 1 } }, at(5)), e("restored", { deleted: "d-1" }, at(6))];
+    const items = pageItems(entries, []);
+    expect(items.some((item) => item.kind === "post" && item.id === "p-2")).toBe(true);
+    // Its line goes with it.
+    expect(items.find((item) => item.kind === "deleted")).toBeUndefined();
+  });
+
+  it("leaves no Working row when the cut message was steered into a turn that it stopped", () => {
+    const entries = [
+      e("message", { id: "m-1", from: "user", text: "Bygg" }, at(1)),
+      e("turn", { run: "r1", phase: "start" }, at(1)),
+      e("message", { id: "m-2", from: "user", text: "Fel", steer: true }, at(2)),
+      e("turn", { run: "r1", phase: "end", outcome: "stopped" }, at(3)),
+      e("deleted", { id: "d-1", from: "m-2", how: "fresh", why: "Copilot cannot forget one message in its session", said: { messages: 1, relayed: 0, posts: 0 } }, at(4)),
+    ];
+    const items = pageItems(entries, []);
+    expect(items.some((item) => item.kind === "work" && item.working)).toBe(false);
+    expect(items.at(-1)).toMatchObject({ kind: "deleted", text: "Deleted your message" });
+    expect((items.at(-1) as { why?: string }).why).toContain("starts afresh");
+  });
+});

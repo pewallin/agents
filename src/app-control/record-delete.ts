@@ -1,0 +1,153 @@
+// @ts-nocheck
+// `agents project delete <task|coordinator> --program <dir> --entry <id>` and `--undo <id>`
+// (Delete From Here, Peter 2026-12-11): the user wrote to the wrong agent. Their message and
+// everything after it go from the thread's page and from what its agent knows: its turn stops, its
+// subagent rests, and its session goes on in a copy cut just before that message (session-cut.ts).
+// An agent that cannot be cut so (Copilot, Kiro, OpenCode) starts afresh at its next message, told
+// the record without what was deleted. What it did meanwhile (files, posts, threads it started)
+// stays done. Undo takes the cut back while nothing has happened since. From the app only.
+import fs from "node:fs";
+import path from "node:path";
+import { requestID } from "./app-socket.js";
+import { fail } from "./output.js";
+import { programMeta } from "./program.js";
+import { requireUserAct } from "./send.js";
+import { restSubagent, runningSubagent } from "./home.js";
+import { appendEntry, liveEntries, readRecord, readRuns, recordDir, undoableCut, updateRun } from "./record.js";
+import { dropQueued } from "./messages.js";
+import { stopRecord } from "./record-send.js";
+import { cutSession } from "../session-cut.js";
+
+/** How long a turn that was asked to stop has to end before its subagent rests anyway. */
+const STOP_WAIT_MS = 10_000;
+
+/** Whether an entry is one Delete From Here starts at: the user's message (or a coordinator's
+ *  message to a thread, which carries theirs), or their answer in words. */
+function deletable(entry) {
+  const said = entry && (entry.text || entry.files?.length);
+  return Boolean(said) && ((entry.kind === "message" && (entry.from === "user" || entry.from === "coordinator")) || entry.kind === "answer");
+}
+
+/** What the cut takes, counted for the line the page shows in its place. */
+export function cutCount(range) {
+  const said = { messages: 0, relayed: 0, posts: 0 };
+  for (const entry of range) {
+    if ((entry.kind === "message" && entry.from === "user") || (entry.kind === "answer" && (entry.text || entry.files?.length))) said.messages += 1;
+    else if (entry.kind === "message") said.relayed += 1;
+    else if (entry.kind === "post") said.posts += 1;
+  }
+  return said;
+}
+
+/** What finds the message's prompt in its agent's session (session-cut.ts). */
+export function needleOf(entry, range) {
+  if (entry.kind !== "message") return { text: entry.text ?? "" };
+  const needle = { id: entry.id, text: entry.text ?? "" };
+  // A coordinator's line (from before it was queued under its entry's id) says only that the
+  // coordinator wrote: the nth such line from the end.
+  if (entry.from === "coordinator" && !entry.forwarded?.length) {
+    return { ...needle, fromCoordinator: range.filter((candidate) => candidate.kind === "message" && candidate.from === "coordinator").length };
+  }
+  return needle;
+}
+
+/** Takes the lines of `ids` that still wait in any agent's queue of the project: what never went in
+ *  needs no cut. Answers the ids that did wait. */
+export function dropFromQueues(program, ids) {
+  const dropped = new Set();
+  let targets = [];
+  try { targets = fs.readdirSync(path.join(program, ".queue")); } catch { return dropped; }
+  for (const uuid of targets) {
+    for (const id of ids) {
+      const dir = path.join(program, ".queue", uuid);
+      let names = [];
+      try { names = fs.readdirSync(dir).filter((name) => name.endsWith(`-${id}.txt`)); } catch { continue; }
+      if (names.length) dropped.add(id);
+      dropQueued(program, uuid, id);
+    }
+  }
+  return dropped;
+}
+
+async function sleep(ms) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Stops the record's turn if one runs, waits a moment for it to end, and rests its subagent. */
+async function quiet(program, task, { stop = stopRecord, rest = restSubagent, running = runningSubagent, wait = STOP_WAIT_MS } = {}) {
+  const dir = recordDir(program, task || undefined);
+  const now = running(program, task);
+  if (!now) return;
+  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === now.run).at(-1);
+  if (last?.phase === "start") {
+    stop(program, task);
+    const until = Date.now() + wait;
+    while (Date.now() < until) {
+      const latest = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === now.run).at(-1);
+      if (latest?.phase === "end") break;
+      await sleep(250);
+    }
+  }
+  rest(program, task, "you deleted from a message");
+}
+
+/** Delete From Here: the cut, recorded. Answers the `deleted` entry. */
+export async function deleteFrom(program, task, entryID, { cut = cutSession, quieten = quiet } = {}) {
+  const dir = recordDir(program, task || undefined);
+  if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
+  const live = liveEntries(readRecord(dir));
+  const at = live.findIndex((entry) => entry.id === entryID || (entry.cid && entry.cid === entryID));
+  const entry = live[at];
+  if (!deletable(entry)) fail(2, "notDeletable", "Only a message, or an answer in words, can be deleted from.");
+  const range = live.slice(at).filter((candidate) => candidate.kind !== "deleted");
+  await quieten(program, task);
+  // A line that still waited never reached its agent: it only leaves the queue.
+  const messageIDs = range.filter((candidate) => candidate.kind === "message").map((candidate) => candidate.id);
+  const unsent = entry.kind === "message" && dropFromQueues(program, messageIDs).has(entry.id);
+  const said = cutCount(range);
+  const started = range.filter((candidate) => candidate.kind === "started").map((candidate) => candidate.title || candidate.task);
+  const base = { kind: "deleted", from: entry.id, said, ...(started.length ? { started } : {}) };
+  const run = readRuns(dir).find((candidate) => candidate.session);
+  if (unsent || !run) return appendEntry(dir, { ...base, how: "none", ...(run ? { run: run.id } : {}), why: unsent ? "it had not reached its agent" : "its agent had no session yet" });
+  const cwd = programMeta(program)?.folder || undefined;
+  const result = await cut(run.agent, run.session, cwd, needleOf(entry, range));
+  if (result.session) {
+    updateRun(dir, run.id, { session: result.session });
+    return appendEntry(dir, { ...base, how: "fork", run: run.id, session: run.session, fork: result.session });
+  }
+  // It cannot forget one message: its next start is a fresh session, told the record without it.
+  updateRun(dir, run.id, { freshNext: true });
+  return appendEntry(dir, { ...base, how: "fresh", run: run.id, session: run.session, why: result.why });
+}
+
+/** Undo: the cut taken back while nothing has happened since. Answers the `restored` entry. */
+export function undoDelete(program, task, deletedID, { rest = restSubagent } = {}) {
+  const dir = recordDir(program, task || undefined);
+  const cut = undoableCut(readRecord(dir));
+  if (!cut || cut.id !== deletedID) fail(2, "notUndoable", "That can no longer be undone: the thread has gone on since.");
+  rest(program, task, "you took a delete back");
+  if (cut.run) {
+    if (cut.fork && cut.session) {
+      for (const run of readRuns(dir)) if (run.session === cut.fork) updateRun(dir, run.id, { session: cut.session });
+    } else if (cut.how === "fresh") {
+      updateRun(dir, cut.run, { freshNext: false });
+    }
+  }
+  return appendEntry(dir, { kind: "restored", deleted: cut.id });
+}
+
+/** `agents project delete <task|coordinator> --program <dir> (--entry <id> | --undo <id>)`. */
+export async function runRecordDelete(args) {
+  const words = [...args];
+  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const program = flag("program");
+  const entry = flag("entry");
+  const undo = flag("undo");
+  const [record] = words.filter((word) => !word.startsWith("--"));
+  if (!program || !record || (!entry && !undo) || (entry && undo)) fail(64, "usage", "agents project delete <task|coordinator> --program <dir> (--entry <id> | --undo <id>)");
+  await requireUserAct();
+  const dir = path.resolve(program);
+  const task = record === "coordinator" ? undefined : record;
+  const result = undo ? undoDelete(dir, task, undo) : await deleteFrom(dir, task, entry);
+  return { id: requestID("cli"), ok: true, result };
+}

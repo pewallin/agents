@@ -14,8 +14,12 @@ import { transcriptLookup } from "./threads.js";
 export function resumeLaunch(program, task, command, { transcriptOf = transcriptLookup(), session = undefined } = {}) {
   // readRuns lists the newest first; a session asked for by name (an agent opened from its row) is
   // that one.
-  const last = readRuns(recordDir(program, task || undefined)).find((run) => run.session && (!session || run.session === session));
+  const last = readRuns(recordDir(program, task || undefined)).find((run) => (run.session || run.freshNext) && (!session || run.session === session));
   if (!last) return undefined;
+  // Delete From Here could not cut its session (an agent that cannot fork): it starts afresh,
+  // told the record without what was deleted.
+  if (last.freshNext && !session) return undefined;
+  if (!last.session) return undefined;
   const argv = String(command).trim().split(/\s+/);
   // Another agent than the session's cannot open it.
   if (!sameAgent(argv[0], last.agent)) return undefined;

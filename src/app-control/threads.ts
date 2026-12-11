@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { appendEntry, failure as recordFailure, openCard, readRecord, plainLine, readSteps, recordDir, recordState, rowLine } from "./record.js";
+import { appendEntry, failure as recordFailure, liveEntries, openCard, readRecord, plainLine, readSteps, recordDir, recordState, rowLine } from "./record.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -524,7 +524,7 @@ export function withRecordState(entry, program, task, files = taskPaths(program,
   // A thread of the record model has run subagents in the agents' home (runs.jsonl); one of the
   // old model, worked in a pane of its own, is listed as before until that model is removed.
   if (!fs.existsSync(path.join(recordDir(program, task), "runs.jsonl"))) return entry;
-  const entries = readRecord(recordDir(program, task));
+  const entries = liveEntries(readRecord(recordDir(program, task)));
   if (entries.length === 0) return entry;
   const state = recordState(entries);
   const card = openCard(entries);
@@ -915,7 +915,7 @@ export function threadsDigest(program) {
   const lines = [];
   for (const row of threadRows(program)) {
     const dir = recordDir(program, row.task);
-    const entries = readRecord(dir);
+    const entries = liveEntries(readRecord(dir));
     const record = fs.existsSync(path.join(dir, "runs.jsonl")) && entries.length > 0;
     const state = record ? recordState(entries) : row.meta.resolved ? "resolved" : (row.report?.state || "started");
     if (state === "resolved" || row.meta.resolved) continue;
