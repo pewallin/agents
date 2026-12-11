@@ -7,7 +7,7 @@
 // The look: a reading column, the agent's text straight on the page, its work as quiet gray lines
 // that open on demand, one floating field to write in.
 import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
-import { useAppDictation, withDictation } from "./dictation";
+import { ComposerBox, useComposer } from "./composer";
 import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
 import { createRoot } from "react-dom/client";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
@@ -27,7 +27,7 @@ import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, Pla
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
-import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment, type Attachment } from "./attachments";
+import { attachedPaths, attachmentBlocks, type Attachment } from "./attachments";
 import { AgentEventLine, BriefRow, DeliveryRow, StartRow, threadHref, useUserWords } from "./coordination-view";
 import { besideContext, isTurnLine, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
 import { makePageSize } from "./fold";
@@ -221,7 +221,7 @@ function ScrollThumb({ target }: { target: React.RefObject<HTMLDivElement | null
     window.addEventListener("pointerup", up);
   };
   return (
-    <div ref={thumb} className={`thumb${shown ? " on" : ""}${dragging ? " drag" : ""}`}
+    <div ref={thumb} className={`scroll-thumb${shown ? " on" : ""}${dragging ? " drag" : ""}`}
       style={{ top: geometry.top, height: geometry.height }} onPointerDown={onPointerDown} aria-hidden="true" />
   );
 }
@@ -1319,10 +1319,10 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
   placeholder?: string;
 }) {
   const [draft, setDraft] = useState("");
-  const [flying, setFlying] = useState(false);
-  // Files and images pasted or dropped into the field, sent with the message.
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [dropping, setDropping] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  // The field, its files, its microphone and Send: the composer every page shares (composer.tsx).
+  const composer = useComposer({ draft, setDraft, onNotice: setNotice });
+  const { attachments, setAttachments, input } = composer;
   const dock = useRef<HTMLDivElement>(null);
   // The conversation leaves room under its end for the field floating over it.
   useLayoutEffect(() => {
@@ -1378,15 +1378,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
     if (document.hasFocus()) focusField();
     return () => definePageEntry(PAGE_ENTRIES.focusField, undefined);
   }, []);
-  const dictation = useAppDictation((text) => {
-    setDraft((current) => withDictation(current, text));
-    requestAnimationFrame(() => {
-      const element = input.current;
-      if (!element) return;
-      element.focus();
-      element.setSelectionRange(element.value.length, element.value.length);
-    });
-  });
+  const dictation = composer.dictation;
   // Messages for after the turn, kept by the pane's host (a reload keeps them, every view of the
   // pane shows the same), and how the agent takes a message during its turn.
   const queue = useHostQueue();
@@ -1394,17 +1386,6 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [selectedHit, setSelectedHit] = useState(0);
-  const input = useRef<HTMLTextAreaElement>(null);
-  // The box fits its text after every change: typing, a paste, a cut or undo, and the clear after
-  // sending. Up to 40% of the view, then it scrolls inside; empty, it is one line again.
-  useLayoutEffect(() => {
-    const element = input.current;
-    if (!element) return;
-    element.style.height = "auto";
-    const limit = Math.max(80, Math.round(window.innerHeight * 0.4));
-    element.style.height = `${Math.min(element.scrollHeight, limit)}px`;
-    element.style.overflowY = element.scrollHeight > limit ? "auto" : "hidden";
-  }, [draft]);
   const prompting = useSession((s) => s.prompting);
   const working = useSession((s) => attention(s) === "working");
   const asking = useSession((s) => s.permissions.length > 0);
@@ -1428,7 +1409,6 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
   const [caret, setCaret] = useState(0);
   const [slashClosed, setSlashClosed] = useState(false);
   const [selectedSlash, setSelectedSlash] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
   const commands = useMemo(
     () => allCommands(agentCommands, viewCommands({ configOptions, modes, inApp: inMacApp(), conversations: conversationsInApp() })),
     [agentCommands, configOptions, modes],
@@ -1599,8 +1579,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
     setField("");
     setNotice(null);
     setMention(null);
-    setFlying(true);
-    setTimeout(() => setFlying(false), 360);
+    composer.fly();
     const save = (attachment: Attachment) => hostJson<{ path: string }>("/api/attachment", { name: attachment.name, data: attachment.data ?? "" }).then((value) => value.path);
     // The message with its attachments: images as images when the agent takes them, the rest as links.
     const withAttachments = async (text: string) => {
@@ -1640,48 +1619,6 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
     }, () => setNotice("The message could not be sent."));
   };
 
-  // A file dropped anywhere on the view goes into the field (a drop the page let through would
-  // open the file in its place). A chip dragged within the view is a link, not a drop to take.
-  const attachRef = useRef<(files: File[], uris: string) => boolean>(() => false);
-  useEffect(() => {
-    const carries = (event: DragEvent) => {
-      const types = [...(event.dataTransfer?.types ?? [])];
-      return types.includes("Files") || types.includes("text/uri-list");
-    };
-    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
-    const over = (event: DragEvent) => {
-      if (!carries(event)) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      clearTimeout(leaveTimer);
-      setDropping(true);
-    };
-    const leave = () => { clearTimeout(leaveTimer); leaveTimer = setTimeout(() => setDropping(false), 80); };
-    const drop = (event: DragEvent) => {
-      setDropping(false);
-      if (!carries(event) || !event.dataTransfer) return;
-      event.preventDefault();
-      attachRef.current([...event.dataTransfer.files], event.dataTransfer.getData("text/uri-list"));
-    };
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => { window.removeEventListener("dragover", over); window.removeEventListener("dragleave", leave); window.removeEventListener("drop", drop); clearTimeout(leaveTimer); };
-  }, []);
-
-  /** Files from a paste or a drop: read into the field, or named by path. */
-  const attach = (files: File[], uris: string) => {
-    const named = files.length === 0 ? attachmentsFromURIs(uris) : [];
-    if (named.length) setAttachments((current) => [...current, ...named]);
-    if (files.length === 0) return named.length > 0;
-    void Promise.all(files.map(readAttachment)).then(
-      (read) => setAttachments((current) => [...current, ...read]),
-      () => setNotice("The file could not be read."),
-    );
-    input.current?.focus();
-    return true;
-  };
-  attachRef.current = attach;
 
   const pick = (path: string) => {
     if (!mention) return;
@@ -1809,171 +1746,115 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
               : <><kbd>↵</kbd> steer · <kbd>⌥↵</kbd> queue · <kbd>esc</kbd> stop</>}</span>
           </div>
         )}
-        <form className={`box${dropping ? " dropping" : ""}`} onSubmit={(event) => { event.preventDefault(); submit("send"); }}>
-          {attachments.length > 0 && (
-            <div className="attachments">
-              {attachments.map((attachment) => (
-                <span key={attachment.id} className={`att ${attachment.kind}`} title={attachment.path ?? attachment.name}>
-                  {attachment.preview
-                    ? <img src={attachment.preview} alt="" />
-                    : <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 1.8h4l2.5 2.5v7.9H4z M8 1.8v2.5h2.5" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>}
-                  <span className="nm">{attachment.name}</span>
-                  <button type="button" className="qx" aria-label={`Remove ${attachment.name}`}
-                    onClick={() => setAttachments((current) => current.filter((entry) => entry.id !== attachment.id))}>
-                    <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          {compact && <CompactPageLink />}
-          <textarea
-            ref={input}
-            className="input"
-            value={draft}
-            rows={1}
-            placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}, @ for files and panes, / for commands`}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              // A resting agent starts as the user begins to write.
-              if (event.target.value) session.wake();
-              setCaret(event.target.selectionStart ?? event.target.value.length);
-              setMention(mentionAt(event.target.value, event.target.selectionStart ?? event.target.value.length));
-              setSelectedHit(0);
-              setSelectedSlash(0);
-              setSlashClosed(false);
-              setNotice(null);
-            }}
-            onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
-            onPaste={(event) => {
-              const files = [...event.clipboardData.files];
-              if (files.length === 0) return;
-              event.preventDefault();
-              attach(files, "");
-            }}
-            onKeyDown={(event) => {
-              if (slashItems.length > 0 && !event.nativeEvent.isComposing) {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  setSelectedSlash((index) => (index + (event.key === "ArrowDown" ? 1 : slashItems.length - 1)) % slashItems.length);
-                  return;
-                }
-                const item = slashItems[Math.min(selectedSlash, slashItems.length - 1)];
-                if (event.key === "Tab") { event.preventDefault(); pickSlash(item, false); return; }
-                if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); pickSlash(item, true); return; }
-                if (event.key === "Escape") { event.preventDefault(); setSlashClosed(true); return; }
-              }
-              if (slashItems.length === 0 && mention && hits.length > 0) {
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  setSelectedHit((index) => (index + (event.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
-                  return;
-                }
-                if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); pick(hits[selectedHit].path); return; }
-                if (event.key === "Escape") { event.preventDefault(); setMention(null); return; }
-              }
-              if (event.key === "Backspace" && !draft && attachments.length > 0) {
+        <ComposerBox composer={composer} busy={busy} canStop={!asking}
+          sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"}
+          placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}, @ for files and panes, / for commands`}
+          leading={compact && <CompactPageLink />}
+          onSubmit={(alt) => submit(alt ? "queue" : "send")}
+          onStop={() => void session.cancel()}
+          onChange={(event) => {
+            // A resting agent starts as the user begins to write.
+            if (event.target.value) session.wake();
+            setCaret(event.target.selectionStart ?? event.target.value.length);
+            setMention(mentionAt(event.target.value, event.target.selectionStart ?? event.target.value.length));
+            setSelectedHit(0);
+            setSelectedSlash(0);
+            setSlashClosed(false);
+            setNotice(null);
+          }}
+          onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+          onKeyDown={(event) => {
+            if (slashItems.length > 0 && !event.nativeEvent.isComposing) {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
-                setAttachments((current) => current.slice(0, -1));
+                setSelectedSlash((index) => (index + (event.key === "ArrowDown" ? 1 : slashItems.length - 1)) % slashItems.length);
                 return;
               }
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              const item = slashItems[Math.min(selectedSlash, slashItems.length - 1)];
+              if (event.key === "Tab") { event.preventDefault(); pickSlash(item, false); return; }
+              if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); pickSlash(item, true); return; }
+              if (event.key === "Escape") { event.preventDefault(); setSlashClosed(true); return; }
+            }
+            if (slashItems.length === 0 && mention && hits.length > 0) {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
-                submit(event.altKey ? "queue" : "send");
-              } else if (event.key === "Escape" && busy && !asking) {
-                event.preventDefault();
-                void session.cancel();
+                setSelectedHit((index) => (index + (event.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
+                return;
               }
-            }}
-          />
-          <div className="row">
-            <button className="icon" type="button" aria-label="Add a file" onClick={() => {
-              const next = draft.endsWith(" ") || !draft ? `${draft}@` : `${draft} @`;
-              setDraft(next);
-              setMention({ start: next.length - 1, query: "" });
-              input.current?.focus();
-            }}>
-              <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2.5v9M2.5 7h9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
-            </button>
-            {/* While the agent still opens the session its history shows above, and the row says
-                so where the session's choices come once it is open. */}
-            {opening ? <span className="opening-line" role="status"><i className="pulse" />{opening}</span> : <>
-              {showModes && (
-                <label className="opt" title={modesLabel(info.agent.id)}>
-                  <span className="lb">{modesLabel(info.agent.id)}</span>
-                  <span className="v">{modes!.availableModes.find((mode) => mode.id === modes!.currentModeId)?.name ?? modes!.currentModeId}</span> <Down />
+              if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); pick(hits[selectedHit].path); return; }
+              if (event.key === "Escape") { event.preventDefault(); setMention(null); return; }
+            }
+          }}
+          chips={<>
+          <button className="icon" type="button" aria-label="Add a file" onClick={() => {
+            const next = draft.endsWith(" ") || !draft ? `${draft}@` : `${draft} @`;
+            setDraft(next);
+            setMention({ start: next.length - 1, query: "" });
+            input.current?.focus();
+          }}>
+            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2.5v9M2.5 7h9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+          </button>
+          {/* While the agent still opens the session its history shows above, and the row says
+              so where the session's choices come once it is open. */}
+          {opening ? <span className="opening-line" role="status"><i className="pulse" />{opening}</span> : <>
+            {showModes && (
+              <label className="opt" title={modesLabel(info.agent.id)}>
+                <span className="lb">{modesLabel(info.agent.id)}</span>
+                <span className="v">{modes!.availableModes.find((mode) => mode.id === modes!.currentModeId)?.name ?? modes!.currentModeId}</span> <Down />
+                <select value={modes!.currentModeId} onChange={(event) => void session.setMode(event.target.value)} aria-label={modesLabel(info.agent.id)}>
+                  {modes!.availableModes.map((mode) => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
+                </select>
+              </label>
+            )}
+            {options.map((option) => (
+              <label className={`opt${option.category === "model" ? " model" : ""}`} key={option.id} title={`${settingTitle(option, info.agent.id)}: ${currentName(option)}`}>
+                <span className="lb">{settingLabel(option, info.agent.id)}</span> <span className="v">{currentName(option)}</span> <Down />
+                <select value={String(option.currentValue)} aria-label={settingLabel(option, info.agent.id)}
+                  onChange={(event) => void session.setConfigOption(option.id, event.target.value)}>
+                  {choicesOf(option).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
+                </select>
+              </label>
+            ))}
+            {allowAll.offered && (
+              <button className={`opt level allow fold${allowAll.on ? " on" : ""}`} type="button" aria-pressed={allowAll.on}
+                aria-label={`Approvals: ${allowAll.on ? "Allow all" : "Ask"}`} title={allowAllTitle(allowAll.on)}
+                onClick={() => void allowAll.set(!allowAll.on)}>
+                <ApprovalsIcon on={allowAll.on} />
+                <span className="lb">Approvals</span> <span className="v">{allowAll.on ? "Allow all" : "Ask"}</span>
+              </button>
+            )}
+            {/* A thread page has no Steps or Results (P9): every step is in its session (Show Agent). */}
+            {!PAGE_OPTIONS.threadPresentation && (
+              <button className="opt level fold" type="button" aria-label={`Detail: ${DETAIL_TITLES[level]}`} title={`How much of the work shows: ${DETAIL_TITLES[level]} (⌃O)`} onClick={onCycleLevel}>
+                <LevelIcon level={level} />
+                <span className="v">{DETAIL_TITLES[level]}</span>
+              </button>
+            )}
+            <MoreOptions options={compact ? [...options, ...moreOptions] : moreOptions} session={session} agentId={info.agent.id}>
+              {compact && showModes && (
+                <label className="it" title={modesLabel(info.agent.id)}>
+                  <span>{modesLabel(info.agent.id)}</span>
+                  <span className="mv">{modes!.availableModes.find((mode) => mode.id === modes!.currentModeId)?.name ?? modes!.currentModeId} <Down /></span>
                   <select value={modes!.currentModeId} onChange={(event) => void session.setMode(event.target.value)} aria-label={modesLabel(info.agent.id)}>
                     {modes!.availableModes.map((mode) => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
                   </select>
                 </label>
               )}
-              {options.map((option) => (
-                <label className={`opt${option.category === "model" ? " model" : ""}`} key={option.id} title={`${settingTitle(option, info.agent.id)}: ${currentName(option)}`}>
-                  <span className="lb">{settingLabel(option, info.agent.id)}</span> <span className="v">{currentName(option)}</span> <Down />
-                  <select value={String(option.currentValue)} aria-label={settingLabel(option, info.agent.id)}
-                    onChange={(event) => void session.setConfigOption(option.id, event.target.value)}>
-                    {choicesOf(option).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
-                  </select>
-                </label>
-              ))}
+              {/* What the row folds in when the field is too narrow for it (view.css). */}
               {allowAll.offered && (
-                <button className={`opt level allow fold${allowAll.on ? " on" : ""}`} type="button" aria-pressed={allowAll.on}
-                  aria-label={`Approvals: ${allowAll.on ? "Allow all" : "Ask"}`} title={allowAllTitle(allowAll.on)}
-                  onClick={() => void allowAll.set(!allowAll.on)}>
-                  <ApprovalsIcon on={allowAll.on} />
-                  <span className="lb">Approvals</span> <span className="v">{allowAll.on ? "Allow all" : "Ask"}</span>
+                <button className="it folded" type="button" aria-pressed={allowAll.on} title={allowAllTitle(allowAll.on)} onClick={() => void allowAll.set(!allowAll.on)}>
+                  <span>Approvals</span><span className={`mv${allowAll.on ? " on" : ""}`}>{allowAll.on ? "Allow all" : "Ask"}</span>
                 </button>
               )}
-              {/* A thread page has no Steps or Results (P9): every step is in its session (Show Agent). */}
               {!PAGE_OPTIONS.threadPresentation && (
-                <button className="opt level fold" type="button" aria-label={`Detail: ${DETAIL_TITLES[level]}`} title={`How much of the work shows: ${DETAIL_TITLES[level]} (⌃O)`} onClick={onCycleLevel}>
-                  <LevelIcon level={level} />
-                  <span className="v">{DETAIL_TITLES[level]}</span>
+                <button className="it folded" type="button" title="How much of the work shows (⌃O)" onClick={onCycleLevel}>
+                  <span>Detail</span><span className="mv"><LevelIcon level={level} /> {DETAIL_TITLES[level]}</span>
                 </button>
               )}
-              <MoreOptions options={compact ? [...options, ...moreOptions] : moreOptions} session={session} agentId={info.agent.id}>
-                {compact && showModes && (
-                  <label className="it" title={modesLabel(info.agent.id)}>
-                    <span>{modesLabel(info.agent.id)}</span>
-                    <span className="mv">{modes!.availableModes.find((mode) => mode.id === modes!.currentModeId)?.name ?? modes!.currentModeId} <Down /></span>
-                    <select value={modes!.currentModeId} onChange={(event) => void session.setMode(event.target.value)} aria-label={modesLabel(info.agent.id)}>
-                      {modes!.availableModes.map((mode) => <option key={mode.id} value={mode.id}>{mode.name}</option>)}
-                    </select>
-                  </label>
-                )}
-                {/* What the row folds in when the field is too narrow for it (view.css). */}
-                {allowAll.offered && (
-                  <button className="it folded" type="button" aria-pressed={allowAll.on} title={allowAllTitle(allowAll.on)} onClick={() => void allowAll.set(!allowAll.on)}>
-                    <span>Approvals</span><span className={`mv${allowAll.on ? " on" : ""}`}>{allowAll.on ? "Allow all" : "Ask"}</span>
-                  </button>
-                )}
-                {!PAGE_OPTIONS.threadPresentation && (
-                  <button className="it folded" type="button" title="How much of the work shows (⌃O)" onClick={onCycleLevel}>
-                    <span>Detail</span><span className="mv"><LevelIcon level={level} /> {DETAIL_TITLES[level]}</span>
-                  </button>
-                )}
-              </MoreOptions>
-            </>}
-            <span className="sp" />
-            {dictation.available && (
-              <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
-                aria-label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
-                title={dictation.error ?? (dictation.state === "recording" ? "Stop, and write it into the field (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
-                disabled={dictation.state === "transcribing"}
-                onClick={dictation.toggle}>
-                {dictation.state === "transcribing"
-                  ? <span className="mic-wait" aria-hidden="true" />
-                  : <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="5" y="1.6" width="4" height="7" rx="2" fill={dictation.state === "recording" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" /><path d="M3 6.8a4 4 0 0 0 8 0M7 10.8v1.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
-              </button>
-            )}
-            {usage && <Usage usage={usage} />}
-            {busy && !draft.trim()
-              ? <button className="go stop" type="button" aria-label="Stop" onClick={() => void session.cancel()}>
-                  <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3.8" y="3.8" width="6.4" height="6.4" rx="1.3" fill="currentColor" /></svg>
-                </button>
-              : <SendButton ready={Boolean(draft.trim()) || attachments.length > 0} flying={flying} label={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"} />}
-          </div>
-        </form>
+            </MoreOptions>
+          </>}
+          </>}
+          figures={usage && <Usage usage={usage} />} />
       </div>
     </div>
   );
@@ -2065,14 +1946,6 @@ function useAllowAll(session: AcpSession): AllowAll & { set: (on: boolean) => Pr
 }
 
 /** Send, in ink: grey until there is something to send; the arrow flies off when it sends. */
-function SendButton({ ready, flying, label }: { ready: boolean; flying: boolean; label: string }) {
-  return (
-    <button className={`go${ready ? "" : " off"}${flying ? " fly" : ""}`} type="submit" aria-label={label} disabled={!ready && !flying}>
-      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-    </button>
-  );
-}
-
 /** The agent's todo list above the field: the step under way and how many are done, which opens to
  *  every step with its mark. */
 /** A host that runs an older agents CLI than this view (the CLI was updated while the agent ran):

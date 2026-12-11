@@ -5,11 +5,11 @@
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
-import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
+import type { Attachment } from "./attachments";
+import { ComposerBox, useComposer } from "./composer";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { WorkerChip } from "./coordination-view";
-import { useAppDictation, withDictation } from "./dictation";
 import { Usage } from "./usage-ring";
 import type { SessionUsage } from "./usage";
 import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
@@ -859,89 +859,17 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
     : { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data ?? "" };
 }
 
-/** What the app reads of the pasteboard for a paste that came empty: its text, and its files or
- *  images as attachments. Nothing when the app does not answer. */
-async function pasteFromApp(): Promise<{ text?: string; attachments: Attachment[] }> {
-  const app = appHandler(APP_HANDLERS.pasteboard);
-  if (!app) return { attachments: [] };
-  try {
-    const reply = (await app.postMessage({})) as { text?: string; files?: Array<{ name: string; path: string }>; images?: Array<{ name: string; mimeType: string; data: string }> } | undefined;
-    const files: Attachment[] = (reply?.files ?? []).flatMap((file) => attachmentsFromURIs(fileURI(file.path)));
-    const images: Attachment[] = (reply?.images ?? []).map((image, index) => ({
-      id: `att-paste-${Date.now()}-${index}`, name: image.name, kind: "image", mimeType: image.mimeType, data: image.data,
-      preview: `data:${image.mimeType};base64,${image.data}`,
-    }));
-    return { ...(reply?.text && !files.length && !images.length ? { text: reply.text } : {}), attachments: [...files, ...images] };
-  } catch {
-    return { attachments: [] };
-  }
-}
-
-/** Files pasted or dropped into the field, waiting to go with the message, as the ACP view's are. */
-function FieldAttachments({ attachments, remove }: { attachments: Attachment[]; remove: (id: string) => void }) {
-  if (attachments.length === 0) return null;
-  return (
-    <div className="attachments">
-      {attachments.map((attachment) => (
-        // A picture is its thumbnail alone, its name in the tooltip (Peter, 2026-12-05: "Pasted
-        // image.png" says nothing); another file keeps its name.
-        <span key={attachment.id} className={`att ${attachment.kind}${attachment.preview ? " thumb" : ""}`} title={attachment.path ?? attachment.name}>
-          {attachment.preview
-            ? <img src={attachment.preview} alt={attachment.name} />
-            : <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 1.8h4l2.5 2.5v7.9H4z M8 1.8v2.5h2.5" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>}
-          {!attachment.preview && <span className="nm">{attachment.name}</span>}
-          <button type="button" className="qx" aria-label={`Remove ${attachment.name}`} onClick={() => remove(attachment.id)}>
-            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
-          </button>
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const [text, setText] = useState("");
-  // A screenshot pasted (or a file dropped) into the field goes with the message (Peter,
+  // The field, its files, its microphone and Send: the composer every page shares with the ACP
+  // view (composer.tsx). A screenshot pasted (or a file dropped) goes with the message (Peter,
   // 2026-12-05: pasting one did nothing).
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [dropping, setDropping] = useState(false);
-  const attach = (files: File[], uris = "") => {
-    const named = files.length === 0 ? attachmentsFromURIs(uris) : [];
-    if (named.length) setAttachments((current) => [...current, ...named]);
-    if (files.length === 0) return named.length > 0;
-    void Promise.all(files.map(readAttachment)).then(
-      (read) => setAttachments((current) => [...current, ...read]),
-      () => useRecordNotice.setState({ text: "The file could not be read." }),
-    );
-    ref.current?.focus();
-    return true;
-  };
-  const ready = Boolean(text.trim()) || attachments.length > 0;
+  const composer = useComposer({ draft: text, setDraft: setText, onNotice: (notice) => useRecordNotice.setState({ text: notice }) });
+  const { attachments, setAttachments, ready } = composer;
   // A question waits on the user: what is written answers it.
   const asked = data.state === "needs-you" && data.entries.some((entry) => entry.kind === "card" && entry.ask === "question" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
   const usage = pageUsage(data);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  // The field fits its text as the ACP view's does: up to 40% of the page, then it scrolls inside;
-  // empty, it is one line again (Peter, 2026-12-04: it stayed one line).
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    element.style.height = "auto";
-    const limit = Math.max(80, Math.round(window.innerHeight * 0.4));
-    element.style.height = `${Math.min(element.scrollHeight, limit)}px`;
-    element.style.overflowY = element.scrollHeight > limit ? "auto" : "hidden";
-  }, [text]);
   const notice = useRecordNotice((state) => state.text);
-  // Voice, as in the ACP view: the app records and writes it down, the words land in the field.
-  const dictation = useAppDictation((spoken) => {
-    setText((current) => withDictation(current, spoken));
-    requestAnimationFrame(() => {
-      const element = ref.current;
-      if (!element) return;
-      element.focus();
-      element.setSelectionRange(element.value.length, element.value.length);
-    });
-  });
   // A notice goes once the user does something else here, or after a while.
   useEffect(() => {
     if (!notice) return;
@@ -959,6 +887,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     act({ action: "send", task: data.task, text: value, cid, ...(steer ? { steer: true } : {}), ...(attachments.length ? { files: attachments.map(sentFile) } : {}) });
     setText("");
     setAttachments([]);
+    composer.fly();
   };
   const settings = data.settings;
   // Above the box, so the chip under the pointer never moves.
@@ -982,61 +911,15 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
             )}
           </div>
         )}
-      <form className={`box${dropping ? " dropping" : ""}${asked ? " answering" : ""}`} onSubmit={(event) => { event.preventDefault(); send(false); }}
-        onDragOver={(event) => { if (event.dataTransfer.types.includes("Files") || event.dataTransfer.types.includes("text/uri-list")) { event.preventDefault(); setDropping(true); } }}
-        onDragLeave={() => setDropping(false)}
-        onDrop={(event) => {
-          setDropping(false);
-          if (attach([...event.dataTransfer.files], event.dataTransfer.getData("text/uri-list"))) event.preventDefault();
-        }}>
-        <FieldAttachments attachments={attachments} remove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))} />
-        <textarea ref={ref} className="input" rows={1} value={text} placeholder={asked ? "Answer the question" : data.task ? "Write to the thread" : "Write to the coordinator"}
-          onChange={(event) => setText(event.target.value)}
-          onPaste={(event) => {
-            const files = [...event.clipboardData.files];
-            if (files.length === 0) {
-              // A paste with nothing at all: the page's process could not reach the pasteboard
-              // (macOS refuses it now and then), and a screenshot pasted then was lost without a
-              // word (Peter, 2026-12-06). The app reads the pasteboard instead.
-              if (event.clipboardData.types.length === 0) {
-                event.preventDefault();
-                void pasteFromApp().then((pasted) => {
-                  if (pasted.text) setText((current) => current + pasted.text);
-                  if (pasted.attachments.length) setAttachments((current) => [...current, ...pasted.attachments]);
-                });
-              }
-              return;
-            }
-            event.preventDefault();
-            attach(files);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Backspace" && !text && attachments.length > 0) {
-              event.preventDefault();
-              setAttachments((current) => current.slice(0, -1));
-              return;
-            }
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              send(event.altKey);
-            }
-          }} />
-        <div className="row">
-          {settings && <SettingsRow data={data} settings={settings} />}
-          <span className="sp" />
-          {busy && ready && <span className="queued-hint">Sends when the turn ends · ⌥⏎ steers</span>}
-          {dictation.available && (
-            <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
-              aria-label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
-              title={dictation.error ?? (dictation.state === "recording" ? "Stop, and write it into the field (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
-              disabled={dictation.state === "transcribing"}
-              onClick={dictation.toggle}>
-              {dictation.state === "transcribing"
-                ? <span className="mic-wait" aria-hidden="true" />
-                : <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="5" y="1.6" width="4" height="7" rx="2" fill={dictation.state === "recording" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" /><path d="M3 6.8a4 4 0 0 0 8 0M7 10.8v1.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
-            </button>
-          )}
-          {/* As in the ACP view: how full its context is, and its spend, beside Send. */}
+      <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}
+        sendLabel={busy ? "Queue" : "Send"}
+        placeholder={asked ? "Answer the question" : data.task ? "Write to the thread" : "Write to the coordinator"}
+        onSubmit={(steer) => send(steer)}
+        onStop={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}
+        chips={settings && <SettingsRow data={data} settings={settings} />}
+        hint={busy && ready && <span className="queued-hint">Sends when the turn ends · ⌥⏎ steers</span>}
+        figures={
+          // As in the ACP view: how full its context is, and its spend, beside Send.
           <FiguresSlot>
             {(usage || large || acting) && (
               <ContextUsage usage={usage ?? { used: data.usage?.tokens ?? 0, size: 0 }} large={Boolean(large)} acting={acting}
@@ -1045,17 +928,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
                 setRest={(key, on) => act({ action: "settings", target: key === "workers" ? "workers" : data.task ? "thread" : "coordinator", ...(data.task && key !== "workers" ? { task: data.task } : {}), restCompact: key === "follow" ? "follow" : on ? "on" : "off" })} />
             )}
           </FiguresSlot>
-          {/* As in the ACP view: Stop while the agent works and nothing is typed, else Send. */}
-          {busy && !ready
-            ? <button className="go stop" type="button" aria-label="Stop" title="Stop the turn"
-                onClick={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}>
-                <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6" fill="currentColor" /></svg>
-              </button>
-            : <button className={`go${ready ? "" : " off"}`} type="submit" aria-label={busy ? "Queue" : "Send"} disabled={!ready}>
-                <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              </button>}
-        </div>
-      </form>
+        } />
     </div></div>
   );
 }

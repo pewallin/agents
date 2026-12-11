@@ -194,10 +194,10 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
    scroll bars always show, so it fades a second after scrolling stops. */
 .scroll::-webkit-scrollbar { display: none; }
 .scroll-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.thumb { position: absolute; right: 2px; width: 7px; border-radius: var(--radius-xs); background: var(--faint); opacity: 0;
+.scroll-thumb { position: absolute; right: 2px; width: 7px; border-radius: var(--radius-xs); background: var(--faint); opacity: 0;
   transition: opacity var(--duration-slow) ease, width .15s ease; z-index: 2; cursor: default; }
-.thumb.on, .thumb:hover, .thumb.drag { opacity: .85; transition: opacity .1s ease, width .15s ease; }
-.thumb:hover, .thumb.drag { width: 9px; }
+.scroll-thumb.on, .scroll-thumb:hover, .scroll-thumb.drag { opacity: .85; transition: opacity .1s ease, width .15s ease; }
+.scroll-thumb:hover, .scroll-thumb.drag { width: 9px; }
 /* The column is the line length (Settings › Fonts; Wide, 100 characters, by default) with its
    padding: running text, code, tables, the steps and your messages all end at the same edge,
    and the field below takes the same width (Peter, 2026-12-08: your bubbles end where the
@@ -812,12 +812,12 @@ th, td { overflow-wrap: break-word; }
 .att .qx:hover { color: var(--fg); background: var(--tint); }
 .att .qx svg { width: 9px; height: 9px; margin: 0; color: inherit; }
 /* A picture waiting in the field: its thumbnail alone, × over its corner under the pointer. */
-.att.thumb { position: relative; width: 48px; max-width: none; height: 48px; padding: 0; overflow: hidden; }
-.att.thumb img { width: 100%; height: 100%; border-radius: 0; }
-.att.thumb .qx { position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; opacity: 0; transition: opacity var(--duration-fast); }
-.att.thumb:hover .qx, .att.thumb .qx:focus-visible { opacity: 1; }
-.att.thumb .qx:hover { background: rgba(0, 0, 0, .8); color: #fff; }
-@media (hover: none) { .att.thumb .qx { opacity: 1; } }
+.att.pic { position: relative; width: 48px; max-width: none; height: 48px; padding: 0; overflow: hidden; }
+.att.pic img { width: 100%; height: 100%; border-radius: 0; }
+.att.pic .qx { position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; opacity: 0; transition: opacity var(--duration-fast); }
+.att.pic:hover .qx, .att.pic .qx:focus-visible { opacity: 1; }
+.att.pic .qx:hover { background: rgba(0, 0, 0, .8); color: #fff; }
+@media (hover: none) { .att.pic .qx { opacity: 1; } }
 .you-attachments { margin: 2px 0; white-space: normal; }
 .you-body + .you-attachments { margin-top: 8px; }
 .you-attachments .snap.still { cursor: default; }
@@ -1206,8 +1206,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-page .dock .plan-line .pl-list { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 2px 4px 4px; }
 .record-page .dock .box { position: relative; z-index: 1; }
 /* Send and Stop keep the field's disc; their glyphs are larger in it (Peter, 2026-12-06: he meant
-   the icon, not the disc). */
-.record-page .box .go svg { width: 16px; height: 16px; }
+   the icon, not the disc), in every page's composer. */
+.box .go svg { width: 16px; height: 16px; }
 /* Ligatures in code follow Settings › Fonts. A `font` shorthand resets them, so this comes last
    and wins over every rule that sets the code face. */
 code,

@@ -1,0 +1,281 @@
+// The field a message is written in: one composer for an agent's ACP view and for a project's
+// and a thread's page. What it holds (the text, pasted and dropped files, dictation) and how it
+// behaves (it fits its text, a paste or a drop attaches, Backspace takes back the last file,
+// Enter sends, Esc stops, the microphone dictates, Send turns into Stop while the agent works)
+// live here once; each page brings what is its own: the chips in its row, its figures, what its
+// keys do first (the ACP view's / commands and @ mentions) and where a message goes.
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
+import { APP_HANDLERS, appHandler } from "./bridge";
+import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
+import { useAppDictation, withDictation, type DictationState } from "./dictation";
+
+/** What the app reads of the pasteboard for a paste that came empty: its text, and its files or
+ *  images as attachments. Nothing when the app does not answer. */
+export async function pasteFromApp(): Promise<{ text?: string; attachments: Attachment[] }> {
+  const app = appHandler(APP_HANDLERS.pasteboard);
+  if (!app) return { attachments: [] };
+  try {
+    const reply = (await app.postMessage({})) as { text?: string; files?: Array<{ name: string; path: string }>; images?: Array<{ name: string; mimeType: string; data: string }> } | undefined;
+    const files: Attachment[] = (reply?.files ?? []).flatMap((file) => attachmentsFromURIs(fileURI(file.path)));
+    const images: Attachment[] = (reply?.images ?? []).map((image, index) => ({
+      id: `att-paste-${Date.now()}-${index}`, name: image.name, kind: "image", mimeType: image.mimeType, data: image.data,
+      preview: `data:${image.mimeType};base64,${image.data}`,
+    }));
+    return { ...(reply?.text && !files.length && !images.length ? { text: reply.text } : {}), attachments: [...files, ...images] };
+  } catch {
+    return { attachments: [] };
+  }
+}
+
+/** What a paste into the field does: `files` attaches what it carries, `uris` attaches files it
+ *  names by path (a file copied in Finder whose bytes the page was not handed), `app` asks the
+ *  app for the pasteboard (the page got no text and no files: its process could not reach the
+ *  pasteboard, which macOS refuses now and then, or WebKit kept a picture's bytes to itself), and
+ *  `text` leaves it to the field. */
+export function pasteWay(paste: { files: number; types: string[]; uris: string }): "files" | "uris" | "app" | "text" {
+  if (paste.files > 0) return "files";
+  if (attachmentsFromURIs(paste.uris).length > 0) return "uris";
+  if (!paste.types.some((type) => type.startsWith("text/"))) return "app";
+  return "text";
+}
+
+export interface Composer {
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  attachments: Attachment[];
+  setAttachments: Dispatch<SetStateAction<Attachment[]>>;
+  input: RefObject<HTMLTextAreaElement | null>;
+  /** A file is dragged over the page. */
+  dropping: boolean;
+  /** Files from a paste or a drop: read into the field, or named by path. */
+  attach: (files: File[], uris: string) => boolean;
+  dictation: { available: boolean; state: DictationState; error: string | null; toggle: () => void };
+  /** Send's arrow flies off as a message goes. */
+  flying: boolean;
+  fly: () => void;
+  /** Text or files are in the field. */
+  ready: boolean;
+}
+
+/** The composer's state. `onNotice` says what went wrong with a file quietly above the field. */
+export function useComposer({ draft, setDraft, onNotice }: {
+  draft: string; setDraft: Dispatch<SetStateAction<string>>; onNotice: (text: string) => void;
+}): Composer {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const [flying, setFlying] = useState(false);
+  const notice = useRef(onNotice);
+  notice.current = onNotice;
+
+  const attach = (files: File[], uris: string) => {
+    const named = files.length === 0 ? attachmentsFromURIs(uris) : [];
+    if (named.length) setAttachments((current) => [...current, ...named]);
+    if (files.length === 0) return named.length > 0;
+    void Promise.all(files.map(readAttachment)).then(
+      (read) => setAttachments((current) => [...current, ...read]),
+      () => notice.current("The file could not be read."),
+    );
+    input.current?.focus();
+    return true;
+  };
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
+
+  // A file dropped anywhere on the page goes into the field (a drop the page let through would
+  // open the file in its place). A chip dragged within the page is a link, not a drop to take.
+  useEffect(() => {
+    const carries = (event: DragEvent) => {
+      const types = [...(event.dataTransfer?.types ?? [])];
+      return types.includes("Files") || types.includes("text/uri-list");
+    };
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const over = (event: DragEvent) => {
+      if (!carries(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      clearTimeout(leaveTimer);
+      setDropping(true);
+    };
+    const leave = () => { clearTimeout(leaveTimer); leaveTimer = setTimeout(() => setDropping(false), 80); };
+    const drop = (event: DragEvent) => {
+      setDropping(false);
+      if (!carries(event) || !event.dataTransfer) return;
+      event.preventDefault();
+      attachRef.current([...event.dataTransfer.files], event.dataTransfer.getData("text/uri-list"));
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => { window.removeEventListener("dragover", over); window.removeEventListener("dragleave", leave); window.removeEventListener("drop", drop); clearTimeout(leaveTimer); };
+  }, []);
+
+  // Voice: the app records and writes it down, the words land at the end of the field.
+  const dictation = useAppDictation((spoken) => {
+    setDraft((current) => withDictation(current, spoken));
+    requestAnimationFrame(() => {
+      const element = input.current;
+      if (!element) return;
+      element.focus();
+      element.setSelectionRange(element.value.length, element.value.length);
+    });
+  });
+
+  // The field fits its text after every change: typing, a paste, a cut or undo, and the clear
+  // after sending. Up to 40% of the page, then it scrolls inside; empty, it is one line again.
+  useLayoutEffect(() => {
+    const element = input.current;
+    if (!element) return;
+    element.style.height = "auto";
+    const limit = Math.max(80, Math.round(window.innerHeight * 0.4));
+    element.style.height = `${Math.min(element.scrollHeight, limit)}px`;
+    element.style.overflowY = element.scrollHeight > limit ? "auto" : "hidden";
+  }, [draft]);
+
+  const flyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(flyTimer.current), []);
+  const fly = () => {
+    setFlying(true);
+    clearTimeout(flyTimer.current);
+    flyTimer.current = setTimeout(() => setFlying(false), 360);
+  };
+
+  return {
+    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly,
+    ready: Boolean(draft.trim()) || attachments.length > 0,
+  };
+}
+
+/** Files pasted or dropped into the field, waiting to go with the message. */
+export function FieldAttachments({ attachments, remove }: { attachments: Attachment[]; remove: (id: string) => void }) {
+  if (attachments.length === 0) return null;
+  return (
+    <div className="attachments">
+      {attachments.map((attachment) => (
+        // A picture is its thumbnail alone, its name in the tooltip (Peter, 2026-12-05: "Pasted
+        // image.png" says nothing); another file keeps its name.
+        <span key={attachment.id} className={`att ${attachment.kind}${attachment.preview ? " pic" : ""}`} title={attachment.path ?? attachment.name}>
+          {attachment.preview
+            ? <img src={attachment.preview} alt={attachment.name} />
+            : <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 1.8h4l2.5 2.5v7.9H4z M8 1.8v2.5h2.5" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>}
+          {!attachment.preview && <span className="nm">{attachment.name}</span>}
+          <button type="button" className="qx" aria-label={`Remove ${attachment.name}`} onClick={() => remove(attachment.id)}>
+            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The field's microphone, in a page shown in the app: a click (or ⇧⌘M) records, again writes it down. */
+export function MicButton({ dictation }: { dictation: Composer["dictation"] }) {
+  if (!dictation.available) return null;
+  return (
+    <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
+      aria-label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
+      title={dictation.error ?? (dictation.state === "recording" ? "Stop, and write it into the field (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
+      disabled={dictation.state === "transcribing"}
+      onClick={dictation.toggle}>
+      {dictation.state === "transcribing"
+        ? <span className="mic-wait" aria-hidden="true" />
+        : <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="5" y="1.6" width="4" height="7" rx="2" fill={dictation.state === "recording" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" /><path d="M3 6.8a4 4 0 0 0 8 0M7 10.8v1.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
+    </button>
+  );
+}
+
+/** Send, which turns into Stop while the agent works and nothing is in the field. */
+export function SendOrStop({ composer, busy, label, onStop }: { composer: Composer; busy: boolean; label: string; onStop: () => void }) {
+  if (busy && !composer.ready) {
+    return (
+      <button className="go stop" type="button" aria-label="Stop" title="Stop the turn (esc)" onClick={onStop}>
+        <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6" fill="currentColor" /></svg>
+      </button>
+    );
+  }
+  return (
+    <button className={`go${composer.ready ? "" : " off"}${composer.flying ? " fly" : ""}`} type="submit" aria-label={label} disabled={!composer.ready && !composer.flying}>
+      <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </button>
+  );
+}
+
+/** The composer's box: files waiting, the field, and its row (the page's chips, a hint, the
+ *  microphone, the page's figures, Send or Stop). */
+export function ComposerBox({ composer, placeholder, className, busy, sendLabel, canStop, onSubmit, onStop, onChange, onSelect, onKeyDown, leading, chips, hint, figures }: {
+  composer: Composer;
+  placeholder: string;
+  /** More classes for the box (`answering`). */
+  className?: string;
+  /** The agent works: Send turns into Stop while the field is empty. */
+  busy: boolean;
+  sendLabel: string;
+  /** Esc stops the turn (not while the agent asks something the page shows). */
+  canStop: boolean;
+  /** Enter (or Send) with ⌥ held or not: each page says what ⌥ does. */
+  onSubmit: (alt: boolean) => void;
+  onStop: () => void;
+  /** Called after the field took the new text. */
+  onChange?: (event: ChangeEvent<HTMLTextAreaElement>) => void;
+  onSelect?: (event: SyntheticEvent<HTMLTextAreaElement>) => void;
+  /** The page's keys first: one it handles calls preventDefault. */
+  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** Before the field, in the box (a compact page's way to its threads). */
+  leading?: ReactNode;
+  chips?: ReactNode;
+  hint?: ReactNode;
+  figures?: ReactNode;
+}) {
+  const { draft, setDraft, attachments, setAttachments, input, attach } = composer;
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const data = event.clipboardData;
+    const files = [...data.files];
+    const uris = data.getData("text/uri-list");
+    const way = pasteWay({ files: files.length, types: [...data.types], uris });
+    if (way === "text") return;
+    event.preventDefault();
+    if (way === "files" || way === "uris") { attach(files, uris); return; }
+    void pasteFromApp().then((pasted) => {
+      if (pasted.text) setDraft((current) => current + pasted.text);
+      if (pasted.attachments.length) setAttachments((current) => [...current, ...pasted.attachments]);
+    });
+  };
+  return (
+    <form className={`box${composer.dropping ? " dropping" : ""}${className ? ` ${className}` : ""}`} onSubmit={(event) => { event.preventDefault(); onSubmit(false); }}>
+      <FieldAttachments attachments={attachments} remove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))} />
+      {leading}
+      <textarea
+        ref={input}
+        className="input"
+        value={draft}
+        rows={1}
+        placeholder={placeholder}
+        onChange={(event) => { setDraft(event.target.value); onChange?.(event); }}
+        onSelect={onSelect}
+        onPaste={onPaste}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (event.defaultPrevented) return;
+          if (event.key === "Backspace" && !draft && attachments.length > 0) {
+            event.preventDefault();
+            setAttachments((current) => current.slice(0, -1));
+          } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onSubmit(event.altKey);
+          } else if (event.key === "Escape" && busy && canStop) {
+            event.preventDefault();
+            onStop();
+          }
+        }}
+      />
+      <div className="row">
+        {chips}
+        <span className="sp" />
+        {hint}
+        <MicButton dictation={composer.dictation} />
+        {figures}
+        <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} />
+      </div>
+    </form>
+  );
+}
