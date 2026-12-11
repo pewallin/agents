@@ -7,7 +7,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
-import { useAppDictation, withDictation, type DictationState } from "./dictation";
+import { flushSync } from "react-dom";
+import { caretAfterPlacing, followEdit, placeSpoken, spotAt, useAppDictation, type DictationState, type SpokenSpot } from "./dictation";
 
 /** What the app reads of the pasteboard for a paste that came empty: its text, and its files or
  *  images as attachments. Nothing when the app does not answer. */
@@ -55,6 +56,8 @@ export interface Composer {
   fly: () => void;
   /** Text or files are in the field. */
   ready: boolean;
+  /** The user changed the field's text (dictated words make way for it). */
+  typed: (previous: string, next: string) => void;
 }
 
 /** The composer's state. `onNotice` says what went wrong with a file quietly above the field. */
@@ -110,16 +113,55 @@ export function useComposer({ draft, setDraft, onNotice }: {
     return () => { window.removeEventListener("dragover", over); window.removeEventListener("dragleave", leave); window.removeEventListener("drop", drop); clearTimeout(leaveTimer); };
   }, []);
 
-  // Voice: the app records and writes it down, the words land at the end of the field.
-  const dictation = useAppDictation((spoken) => {
-    setDraft((current) => withDictation(current, spoken));
-    requestAnimationFrame(() => {
+  // Voice: the words go in where the caret is, the text around them kept. With a provider that
+  // streams they show while they are spoken and the final text replaces them; otherwise the whole
+  // text comes when it stops. The caret moves with the words when it was at them.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const caret = useRef<number | null>(null);
+  useEffect(() => {
+    const note = () => {
       const element = input.current;
-      if (!element) return;
+      if (element && document.activeElement === element) caret.current = element.selectionEnd;
+    };
+    document.addEventListener("selectionchange", note);
+    return () => document.removeEventListener("selectionchange", note);
+  }, []);
+  const spot = useRef<SpokenSpot | null>(null);
+  const spoken = useRef("");
+  const place = (text: string, settle: boolean) => {
+    const current = spot.current;
+    if (!current) return;
+    spoken.current = text;
+    const element = input.current;
+    const focused = element !== null && document.activeElement === element;
+    const placed = placeSpoken(draftRef.current, current, text);
+    spot.current = settle ? null : placed.spot;
+    const at = caretAfterPlacing(focused ? element.selectionEnd : caret.current ?? draftRef.current.length, current, placed.caret, placed.spot);
+    draftRef.current = placed.draft;
+    // The field takes the text and the caret in one go, so the caret never flashes at the end.
+    flushSync(() => setDraft(placed.draft));
+    caret.current = at;
+    if (element && focused) element.setSelectionRange(at, at);
+    if (element && settle && !focused) {
       element.focus();
-      element.setSelectionRange(element.value.length, element.value.length);
-    });
+      element.setSelectionRange(at, at);
+    }
+  };
+  const dictation = useAppDictation({
+    onStart: () => {
+      spoken.current = "";
+      spot.current = spotAt(draftRef.current, caret.current);
+    },
+    onLive: (text) => place(text, false),
+    onEnd: (text) => {
+      if (text !== undefined) place(text, true);
+      spot.current = null;
+    },
   });
+  const typed = (previous: string, next: string) => {
+    if (spot.current) spot.current = followEdit(previous, next, spot.current, spoken.current);
+  };
 
   // The field fits its text after every change: typing, a paste, a cut or undo, and the clear
   // after sending. Up to 40% of the page, then it scrolls inside; empty, it is one line again.
@@ -141,7 +183,7 @@ export function useComposer({ draft, setDraft, onNotice }: {
   };
 
   return {
-    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly,
+    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly, typed,
     ready: Boolean(draft.trim()) || attachments.length > 0,
   };
 }
@@ -174,7 +216,7 @@ export function MicButton({ dictation }: { dictation: Composer["dictation"] }) {
   return (
     <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
       aria-label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
-      title={dictation.error ?? (dictation.state === "recording" ? "Stop, and write it into the field (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
+      title={dictation.error ?? (dictation.state === "recording" ? "Stop dictating (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
       disabled={dictation.state === "transcribing"}
       onClick={dictation.toggle}>
       {dictation.state === "transcribing"
@@ -250,7 +292,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
         value={draft}
         rows={1}
         placeholder={placeholder}
-        onChange={(event) => { setDraft(event.target.value); onChange?.(event); }}
+        onChange={(event) => { composer.typed(draft, event.target.value); setDraft(event.target.value); onChange?.(event); }}
         onSelect={onSelect}
         onPaste={onPaste}
         onKeyDown={(event) => {

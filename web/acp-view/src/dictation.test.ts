@@ -1,11 +1,60 @@
 import { describe, expect, it } from "vitest";
-import { withDictation } from "./dictation";
+import { caretAfterPlacing, followEdit, placeSpoken, spotAt } from "./dictation";
 
 describe("dictation into the field", () => {
-  it("goes after what is there, a space between", () => {
-    expect(withDictation("", " Fix the build ")).toBe("Fix the build");
-    expect(withDictation("Look at", "the tests")).toBe("Look at the tests");
-    expect(withDictation("First line\n", "second")).toBe("First line\nsecond");
-    expect(withDictation("Keep", "  ")).toBe("Keep");
+  it("goes in at the caret, a space joining it to the text around", () => {
+    expect(placeSpoken("", spotAt("", null), " Fix the build ").draft).toBe("Fix the build");
+    expect(placeSpoken("Look at", spotAt("Look at", null), "the tests").draft).toBe("Look at the tests");
+    expect(placeSpoken("First line\n", spotAt("First line\n", null), "second").draft).toBe("First line\nsecond");
+    expect(placeSpoken("Keep", spotAt("Keep", null), "  ").draft).toBe("Keep");
+    const middle = placeSpoken("Look at please", spotAt("Look at please", 7), "the tests");
+    expect(middle.draft).toBe("Look at the tests please");
+    expect(middle.caret).toBe("Look at the tests".length);
+    expect(placeSpoken("x", spotAt("x", 0), "Before").draft).toBe("Before x");
+  });
+
+  it("replaces the words said so far as more come, the text around kept", () => {
+    let spot = spotAt("Look at please", 7);
+    let draft = "Look at please";
+    for (const said of ["the", "the test", "the tests", "The tests."]) {
+      const placed = placeSpoken(draft, spot, said);
+      draft = placed.draft;
+      spot = placed.spot;
+    }
+    expect(draft).toBe("Look at The tests. please");
+  });
+
+  it("moves the caret with the words when it was at them, and along when it was after", () => {
+    const spot = spotAt("ab cd", 2);
+    const placed = placeSpoken("ab cd", spot, "xyz");
+    expect(placed.draft).toBe("ab xyz cd");
+    expect(caretAfterPlacing(2, spot, placed.caret, placed.spot)).toBe(6);
+    expect(caretAfterPlacing(1, spot, placed.caret, placed.spot)).toBe(1);
+    expect(caretAfterPlacing(5, spot, placed.caret, placed.spot)).toBe(9);
+  });
+
+  it("follows an edit before the words, and leaves them be for one after", () => {
+    const first = placeSpoken("one two", spotAt("one two", 3), "spoken");
+    expect(first.draft).toBe("one spoken two");
+    const typedBefore = "ONE! spoken two";
+    const moved = followEdit(first.draft, "ONE!" + first.draft.slice(3), first.spot, "spoken");
+    expect(moved.start).toBe(4);
+    expect(placeSpoken(typedBefore, moved, "spoken more").draft).toBe("ONE! spoken more two");
+    const after = followEdit(first.draft, first.draft + "!", first.spot, "spoken");
+    expect(after).toEqual(first.spot);
+  });
+
+  it("settles the words an edit touched, and goes on where the edit ended", () => {
+    const first = placeSpoken("", spotAt("", 0), "fix the bild");
+    expect(first.draft).toBe("fix the bild");
+    const corrected = "fix the build";
+    const spot = followEdit(first.draft, corrected, first.spot, "fix the bild");
+    expect(spot).toEqual({ start: corrected.length, placed: "", consumed: 3 });
+    expect(placeSpoken(corrected, spot, "fix the bild and the tests").draft).toBe("fix the build and the tests");
+  });
+
+  it("puts the typed text first when typed at the caret before any word came", () => {
+    const spot = followEdit("", "Hi", spotAt("", 0), "");
+    expect(placeSpoken("Hi", spot, "there").draft).toBe("Hi there");
   });
 });
