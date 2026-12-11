@@ -65,6 +65,10 @@ export type RecordEntry = EntryBase & (
    *  counts what went, for the line the page shows in its place. */
   | { kind: "deleted"; from: string; run?: string; how: CutHow; said: CutCount; session?: string; fork?: string; why?: string; started?: string[]; only?: string[] }
   | { kind: "restored"; deleted: string }
+  /** Purge on a cut's line (Peter, 2026-12-11): what the cut took is gone from the record file for
+   *  good, and its line from the page; the `deleted` entry stays (it holds no words) so readers and
+   *  the stream keep their place. */
+  | { kind: "purged"; deleted: string }
 );
 
 /** How an agent forgot what was deleted: a copy of its session cut before it, a fresh start, or
@@ -139,7 +143,7 @@ function newID(prefix: string, at: Date): string {
 
 const PREFIX: Record<RecordEntry["kind"], string> = {
   message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", notice: "n",
-  deleted: "d", restored: "d",
+  deleted: "d", restored: "d", purged: "d",
 };
 
 /** Runs `work` holding <dir>/record.lock; a lock older than 10 s is a writer that died. */
@@ -195,41 +199,43 @@ export function readRecord(dir: string, options: { after?: string } = {}): Recor
 }
 
 /** The cuts that stand (Delete From Here): each `deleted` no `restored` took back, with the
- *  index of its first entry and its own. */
+ *  index of its first entry and its own. A purged cut no longer stands: what it took is gone. */
 export function standingCuts(entries: RecordEntry[]): Array<{ entry: Extract<RecordEntry, { kind: "deleted" }>; from: number; at: number }> {
-  const restored = new Set(entries.flatMap((entry) => (entry.kind === "restored" ? [entry.deleted] : [])));
+  const over = new Set(entries.flatMap((entry) => (entry.kind === "restored" || entry.kind === "purged" ? [entry.deleted] : [])));
   const index = new Map(entries.map((entry, at) => [entry.id, at]));
   return entries.flatMap((entry, at) => {
-    if (entry.kind !== "deleted" || restored.has(entry.id)) return [];
+    if (entry.kind !== "deleted" || over.has(entry.id)) return [];
     const from = index.get(entry.from);
     return from === undefined || from >= at ? [] : [{ entry, from, at }];
   });
 }
 
-/** The record as its agent and its readers know it now: what Delete From Here cut is left out
- *  (the `deleted` entry stays, the page draws its line from it); a cut taken back leaves nothing. */
-export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
-  const cuts = standingCuts(entries);
-  const restored = new Set(entries.flatMap((entry) => (entry.kind === "restored" ? [entry.deleted] : [])));
-  const kept = (entry: RecordEntry) => entry.kind !== "restored" && !(entry.kind === "deleted" && restored.has(entry.id));
-  if (cuts.length === 0) return entries.filter(kept);
-  const gone = new Set<number>();
-  for (const cut of cuts) {
-    // A turn that began before the cut keeps its end (the delete stopped it): else it would work
-    // on for ever in what readers make of the record.
-    const open = new Set<string>();
-    for (const entry of entries.slice(0, cut.from)) {
-      if (entry.kind === "turn") entry.phase === "start" ? open.add(entry.run) : open.delete(entry.run);
-    }
-    // Lines taken out of the queue (`only`): those go, and the turn that ran goes on.
-    const only = cut.entry.only ? new Set(cut.entry.only) : undefined;
-    for (let index = cut.from; index < cut.at; index++) {
-      const entry = entries[index];
-      if (only) { if (only.has(entry.id)) gone.add(index); continue; }
-      if (entry.kind === "turn" && entry.phase === "end" && open.has(entry.run)) { open.delete(entry.run); continue; }
-      gone.add(index);
-    }
+/** The entries a cut takes, by index: from its first up to its own `deleted`, but the end of a
+ *  turn that began before it (the delete stopped that turn; else it would work on for ever in what
+ *  readers make of the record), and only the lines taken out of the queue for such a cut. */
+export function cutIndexes(entries: RecordEntry[], cut: { entry: Extract<RecordEntry, { kind: "deleted" }>; from: number; at: number }): number[] {
+  const open = new Set<string>();
+  for (const entry of entries.slice(0, cut.from)) {
+    if (entry.kind === "turn") entry.phase === "start" ? open.add(entry.run) : open.delete(entry.run);
   }
+  const only = cut.entry.only ? new Set(cut.entry.only) : undefined;
+  const gone: number[] = [];
+  for (let index = cut.from; index < cut.at; index++) {
+    const entry = entries[index];
+    if (only) { if (only.has(entry.id)) gone.push(index); continue; }
+    if (entry.kind === "turn" && entry.phase === "end" && open.has(entry.run)) { open.delete(entry.run); continue; }
+    gone.push(index);
+  }
+  return gone;
+}
+
+/** The record as its agent and its readers know it now: what Delete From Here cut is left out
+ *  (the `deleted` entry stays, the page draws its line from it); a cut taken back or purged leaves
+ *  nothing, not even its line. */
+export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
+  const over = new Set(entries.flatMap((entry) => (entry.kind === "restored" || entry.kind === "purged" ? [entry.deleted] : [])));
+  const kept = (entry: RecordEntry) => entry.kind !== "restored" && entry.kind !== "purged" && !(entry.kind === "deleted" && over.has(entry.id));
+  const gone = new Set(standingCuts(entries).flatMap((cut) => cutIndexes(entries, cut)));
   return entries.filter((entry, index) => !gone.has(index) && kept(entry));
 }
 

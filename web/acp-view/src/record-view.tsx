@@ -470,10 +470,14 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return <Relay item={item} />;
     case "deleted":
       // Delete From Here: what went, as one quiet line in its place, with Undo while nothing has
-      // happened since (Peter, 2026-12-11: no dialog; the line says what went).
+      // happened since (Peter, 2026-12-11: no dialog; the line says what went). Purge takes it out
+      // of the record for good, and the line with it (Peter, 2026-12-11).
       return (
         <div className="event deleted" title={item.why}>
-          <span className="what">{item.text}{item.undo && <> · <button type="button" className="link-button" onClick={() => act({ action: "undelete", task: data.task, deleted: item.id })}>Undo</button></>}</span>
+          <span className="what">{item.text}
+            {item.undo && <> · <button type="button" className="link-button" onClick={() => act({ action: "undelete", task: data.task, deleted: item.id })}>Undo</button></>}
+            {" · "}<button type="button" className="link-button" title="Remove what was deleted from the record for good, and this line" onClick={() => act({ action: "purge", task: data.task, deleted: item.id })}>Purge</button>
+          </span>
         </div>
       );
     case "forwarded":

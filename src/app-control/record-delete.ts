@@ -1,5 +1,5 @@
 // @ts-nocheck
-// `agents project delete <task|coordinator> --program <dir> --entry <id>` and `--undo <id>`
+// `agents project delete <task|coordinator> --program <dir> --entry <id>`, `--undo <id>` and `--purge <id>`
 // (Delete From Here, Peter 2026-12-11): the user wrote to the wrong agent. Their message and
 // everything after it go from the thread's page and from what its agent knows: its turn stops, its
 // subagent rests, and its session goes on in a copy cut just before that message (session-cut.ts).
@@ -13,7 +13,7 @@ import { fail } from "./output.js";
 import { programMeta } from "./program.js";
 import { requireUserAct } from "./send.js";
 import { restSubagent, runningSubagent } from "./home.js";
-import { appendEntry, liveEntries, readRecord, readRuns, recordDir, undoableCut, updateRun } from "./record.js";
+import { CONVERSATION_FILE, appendEntry, cutIndexes, liveEntries, readRecord, readRuns, recordDir, standingCuts, undoableCut, updateRun, withRecordLock } from "./record.js";
 import { dropQueued } from "./messages.js";
 import { stopRecord } from "./record-send.js";
 import { cutSession } from "../session-cut.js";
@@ -141,18 +141,54 @@ export function undoDelete(program, task, deletedID, { rest = restSubagent } = {
   return appendEntry(dir, { kind: "restored", deleted: cut.id });
 }
 
-/** `agents project delete <task|coordinator> --program <dir> (--entry <id> | --undo <id>)`. */
+/** Purge (Peter, 2026-12-11, beside Undo on a cut's line): what the cut took leaves the record
+ *  file for good and its line leaves the page; Undo can no longer take it back. The `deleted` entry
+ *  stays (it holds no words) with a `purged` one after it, so the stream and readers that go on
+ *  from an entry keep their place. The agent's own session files are its history and stay. */
+export function purgeCut(program, task, deletedID) {
+  const dir = recordDir(program, task || undefined);
+  const file = path.join(dir, CONVERSATION_FILE);
+  const removed = withRecordLock(dir, () => {
+    const raw = fs.readFileSync(file, "utf8").split("\n").filter((line) => line.trim());
+    const parsed = raw.map((line) => { try { return JSON.parse(line); } catch { return undefined; } });
+    // Indexes of whole entries, as readRecord has them, mapped to their lines.
+    const lineOf = [];
+    const entries = [];
+    parsed.forEach((entry, line) => { if (entry && typeof entry.id === "string" && typeof entry.kind === "string") { lineOf.push(line); entries.push(entry); } });
+    const cut = standingCuts(entries).find((candidate) => candidate.entry.id === deletedID);
+    if (!cut) return undefined;
+    const indexes = cutIndexes(entries, cut);
+    const gone = new Set(indexes.map((index) => lineOf[index]));
+    const kept = raw.filter((_, line) => !gone.has(line));
+    const temporary = `${file}.${process.pid}.purge`;
+    fs.writeFileSync(temporary, `${kept.join("\n")}\n`, { mode: 0o600 });
+    fs.renameSync(temporary, file);
+    // The copies of files those entries carried (attachFiles: <record>/files/<stamp>/<name>) go too.
+    const own = path.join(dir, "files") + path.sep;
+    const copies = indexes.flatMap((index) => [...(entries[index].files ?? []), ...(entries[index].forwarded ?? []).flatMap((message) => message.files ?? [])]);
+    for (const copy of copies.map((name) => path.resolve(String(name))).filter((name) => name.startsWith(own))) {
+      fs.rmSync(copy, { force: true });
+      try { fs.rmdirSync(path.dirname(copy)); } catch { /* still holds other files */ }
+    }
+    return gone.size;
+  });
+  if (removed === undefined) fail(2, "notPurgeable", "That delete was taken back or purged already.");
+  return appendEntry(dir, { kind: "purged", deleted: deletedID });
+}
+
+/** `agents project delete <task|coordinator> --program <dir> (--entry <id> | --undo <id> | --purge <id>)`. */
 export async function runRecordDelete(args) {
   const words = [...args];
   const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
   const program = flag("program");
   const entry = flag("entry");
   const undo = flag("undo");
+  const purge = flag("purge");
   const [record] = words.filter((word) => !word.startsWith("--"));
-  if (!program || !record || (!entry && !undo) || (entry && undo)) fail(64, "usage", "agents project delete <task|coordinator> --program <dir> (--entry <id> | --undo <id>)");
+  if (!program || !record || [entry, undo, purge].filter(Boolean).length !== 1) fail(64, "usage", "agents project delete <task|coordinator> --program <dir> (--entry <id> | --undo <id> | --purge <id>)");
   await requireUserAct();
   const dir = path.resolve(program);
   const task = record === "coordinator" ? undefined : record;
-  const result = undo ? undoDelete(dir, task, undo) : await deleteFrom(dir, task, entry);
+  const result = purge ? purgeCut(dir, task, purge) : undo ? undoDelete(dir, task, undo) : await deleteFrom(dir, task, entry);
   return { id: requestID("cli"), ok: true, result };
 }

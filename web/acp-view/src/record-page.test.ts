@@ -770,3 +770,24 @@ describe("Delete From Here on the page", () => {
     expect((items.at(-1) as { why?: string }).why).toContain("starts afresh");
   });
 });
+
+describe("Purge on the page", () => {
+  const at = (minute: number) => `2026-12-11T14:${String(minute).padStart(2, "0")}:00.000Z`;
+  it("leaves out the cut and its line, from memory and once the record no longer holds them", () => {
+    const before = [
+      e("message", { id: "m-1", from: "user", text: "Bygg" }, at(1)),
+      e("post", { id: "p-1", text: "Klart" }, at(2)),
+      e("message", { id: "m-2", from: "user", text: "Hemligt" }, at(3)),
+      e("post", { id: "p-2", text: "Svar" }, at(4)),
+    ];
+    const cut = e("deleted", { id: "d-1", from: "m-2", how: "fork", said: { messages: 1, relayed: 0, posts: 1 } }, at(5));
+    const purged = e("purged", { deleted: "d-1" }, at(6));
+    const kinds = (items: PageItem[]) => items.filter((item) => item.kind !== "work").map((item) => item.kind);
+    // The page held the entries before the purge.
+    const held = pageItems([...before, cut, purged], []);
+    expect(kinds(held)).toEqual(["you", "post"]);
+    // Read again from the record file, which no longer has them: nothing before the line goes.
+    const read = pageItems([...before.slice(0, 2), cut, purged], []);
+    expect(kinds(read)).toEqual(["you", "post"]);
+  });
+});

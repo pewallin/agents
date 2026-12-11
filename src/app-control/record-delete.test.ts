@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendEntry, appendRun, liveEntries, readRecord, readRuns, recordDir, standingCuts, undoableCut } from "./record.js";
-import { cutCount, deleteFrom, needleOf, undoDelete } from "./record-delete.js";
+import { cutCount, deleteFrom, needleOf, purgeCut, undoDelete } from "./record-delete.js";
 import { enqueueMessage } from "./messages.js";
 import { freshPrompt } from "./record-send.js";
 
@@ -156,5 +156,40 @@ describe("what a cut counts and looks for", () => {
     const message = { id: "m1", at, kind: "message" as const, from: "coordinator" as const, text: "Gör x" };
     expect(needleOf(message, [message, { id: "m2", at, kind: "message", from: "coordinator", text: "Gör y" }])).toEqual({ id: "m1", text: "Gör x", fromCoordinator: 2 });
     expect(needleOf({ id: "a1", at, kind: "answer", card: "q", text: "ja" }, [])).toEqual({ text: "ja" });
+  });
+});
+
+describe("Purge", () => {
+  it("takes what a cut took out of the record file for good, its copied files too, and its line", async () => {
+    const { dir, first } = thread();
+    const copy = path.join(dir, "files", "k1-ab12", "skiss.png");
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.writeFileSync(copy, "png");
+    const wrong = appendEntry(dir, { kind: "message", from: "user", text: "Hemligt till fel agent", via: "page", files: [copy] });
+    appendEntry(dir, { kind: "post", run: "run-1", text: "Svar på det hemliga" });
+    const deleted = await deleteFrom(program, "beryl-1", wrong.id, { cut: async () => ({ session: "s-new" }), quieten });
+    const purged = purgeCut(program, "beryl-1", deleted.id);
+    expect(purged).toMatchObject({ kind: "purged", deleted: deleted.id });
+    const text = fs.readFileSync(path.join(dir, "conversation.jsonl"), "utf8");
+    expect(text).not.toContain("Hemligt");
+    expect(text).not.toContain("Svar på det hemliga");
+    expect(text).toContain("Bygg exporten");
+    expect(fs.existsSync(copy)).toBe(false);
+    expect(fs.existsSync(path.dirname(copy))).toBe(false);
+    // Nothing is left to show or take back; what came before stays.
+    const live = liveEntries(readRecord(dir));
+    expect(live.some((entry) => entry.kind === "deleted" || entry.kind === "purged")).toBe(false);
+    expect(live[0].id).toBe(first.id);
+    expect(undoableCut(readRecord(dir))).toBeUndefined();
+  });
+
+  it("refuses a cut that was taken back", async () => {
+    thread();
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const deleted = await deleteFrom(program, "beryl-1", "c-9", { cut: async () => ({ session: "s-new" }), quieten });
+    undoDelete(program, "beryl-1", deleted.id, { rest: () => false });
+    expect(() => purgeCut(program, "beryl-1", deleted.id)).toThrow("exit 2");
+    expect(exit).toHaveBeenCalledWith(2);
   });
 });

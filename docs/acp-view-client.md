@@ -101,6 +101,12 @@ so the agent goes on in a copy of its session cut just before the prompt that br
 | Pi | A new session file beside the old one: the active branch up to the entry before, its header naming the old file as `parentSession` |
 | Copilot, Kiro, OpenCode | No cut over ACP: the run is marked `freshNext`, and its next start is a fresh session seeded with the record without the range |
 
+Purge, beside Undo on the line (and on it after Undo has gone), takes what the cut took out of
+the record file for good, with the copies of files it carried, and the line with it
+(`--purge <id>`, a `purged` entry; the `deleted` entry stays, holding no words, so the stream keeps
+its place). The agent's own session files are its history and stay; the agent already goes on
+without the message.
+
 A message still in the queue (it never reached the agent) only leaves the queue. A cut that cannot
 find the prompt (a session compacted past it, or a message that was its first prompt) falls back
 to a fresh start too, and the line's tooltip says so.

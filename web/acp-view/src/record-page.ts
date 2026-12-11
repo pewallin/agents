@@ -9,7 +9,7 @@ import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
 import type { SentAttachment } from "./session-state";
 
-export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice" | "deleted" | "restored";
+export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice" | "deleted" | "restored" | "purged";
 
 export interface RecordEntry {
   id: string;
@@ -360,13 +360,17 @@ export type PageItem =
  *  (the delete stopped it), so it does not work on for ever. */
 export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
   const restored = new Set(entries.flatMap((entry) => (entry.kind === "restored" && entry.deleted ? [entry.deleted] : [])));
+  // Purged (Purge on its line): what it took is gone from the record file, and its line goes too;
+  // the page may still hold those entries from before, which stay left out.
+  const purged = new Set(entries.flatMap((entry) => (entry.kind === "purged" && entry.deleted ? [entry.deleted] : [])));
   const index = new Map(entries.map((entry, at) => [entry.id, at]));
   const gone = new Set<number>();
   entries.forEach((entry, at) => {
     if (entry.kind !== "deleted" || restored.has(entry.id)) return;
-    // Its first entry not among those the page has (paged, on an earlier page): all before it go.
-    const from = index.get(entry.from ?? "") ?? 0;
-    if (from >= at) return;
+    // Its first entry not among those the page has (paged, on an earlier page): all before it go;
+    // purged, it is gone from the record, and nothing before the line goes with it.
+    const from = index.get(entry.from ?? "") ?? (purged.has(entry.id) ? undefined : 0);
+    if (from === undefined || from >= at) return;
     const open = openTurns(entries.slice(0, from));
     const only = entry.only ? new Set(entry.only) : undefined;
     for (let cut = from; cut < at; cut++) {
@@ -376,7 +380,8 @@ export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
       gone.add(cut);
     }
   });
-  return entries.filter((entry, at) => !gone.has(at) && entry.kind !== "restored" && !(entry.kind === "deleted" && restored.has(entry.id)));
+  return entries.filter((entry, at) => !gone.has(at) && entry.kind !== "restored" && entry.kind !== "purged"
+    && !(entry.kind === "deleted" && (restored.has(entry.id) || purged.has(entry.id))));
 }
 
 function openTurns(entries: RecordEntry[]): Set<string> {
