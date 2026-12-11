@@ -812,7 +812,7 @@ export function shortAsk(asked: string): string {
 export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: number): string {
   if (item.reason === "silent" && item.since) {
     const minutes = Math.max(1, Math.round((now - Date.parse(item.since)) / 60_000));
-    return `No output from ${agentLabel(item.agent ?? "its agent")} for ${minutes}m`;
+    return `No output from ${item.agent ? agentLabel(item.agent) : "its agent"} for ${minutes}m`;
   }
   return item.text;
 }

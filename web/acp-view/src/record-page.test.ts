@@ -241,6 +241,8 @@ describe("a notice about a subagent", () => {
     const notice = items.at(-1);
     expect(notice).toMatchObject({ kind: "notice", reason: "silent", agent: "kiro-cli", run: "r1" });
     expect(noticeText(notice as Extract<typeof notice, { kind: "notice" }>, Date.parse("2026-12-03T10:19:00Z"))).toBe("No output from Kiro for 14m");
+    const nameless = e("notice", { notice: "silent-r2", reason: "silent", run: "r2", text: "No output", since: "2026-12-03T10:05:00Z" });
+    expect(noticeText(nameless as Extract<typeof nameless, { kind: "notice" }>, Date.parse("2026-12-03T10:06:00Z"))).toBe("No output from its agent for 1m");
     expect(pageItems([e("turn", { run: "r1", phase: "start" }), opened, e("notice", { notice: "silent-r1", reason: "silent", run: "r1", text: "", ended: true })], runs).some((item) => item.kind === "notice")).toBe(false);
   });
 });

@@ -38,7 +38,7 @@
   --bg: #fcfcfd;
   --fg: var(--app-text, #1d1d1f);
   --fg2: #48484e;
-  --dim: #6e6e73;
+  --dim: #636368;
   --faint: #a3a3a8;
   --hair: rgba(0, 0, 0, .09);
   --edge: rgba(0, 0, 0, .10);
@@ -252,7 +252,7 @@ th, td { overflow-wrap: break-word; }
 [data-streamdown="code-block"] { position: relative; background: var(--codebg); border-radius: var(--radius-md); margin: 0; box-shadow: 0 0 0 1px var(--hair); }
 /* Over the wallpaper, code and the field blur what is behind them, as the sidebar does. */
 :root[data-wallpaper="true"] [data-streamdown="code-block"], :root[data-wallpaper="true"] .say pre { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-[data-streamdown="code-block-header"] { position: absolute; top: 7px; right: 10px; font: calc(var(--fs) - 3px) var(--sans); color: var(--faint); z-index: 1; transition: opacity var(--duration-fast); }
+[data-streamdown="code-block-header"] { position: absolute; top: 7px; right: 10px; font: calc(var(--fs) - 3px) var(--sans); color: var(--dim); z-index: 1; transition: opacity var(--duration-fast); }
 [data-streamdown="code-block-actions"] { position: absolute; top: 4px; right: 6px; z-index: 2; opacity: 0; transition: opacity var(--duration-fast); }
 [data-streamdown="code-block"]:hover [data-streamdown="code-block-actions"] { opacity: 1; }
 [data-streamdown="code-block"]:hover [data-streamdown="code-block-header"] { opacity: 0; }
@@ -402,7 +402,7 @@ th, td { overflow-wrap: break-word; }
 .qd.editing { width: max(80%, min(100%, 22em)); font: inherit; font-size: var(--prose-small); color: var(--fg); background: transparent; border-style: solid; resize: none; outline: none; }
 .box { background: var(--field); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--edge), var(--shadow); padding: 9px 10px 7px 13px; display: flex; flex-direction: column; gap: 6px; }
 .box .input { all: unset; display: block; width: 100%; min-height: 20px; line-height: 1.45; cursor: text; max-height: 40vh; overflow-y: hidden; resize: none; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
-.box .input::placeholder { color: var(--faint); }
+.box .input::placeholder { color: var(--dim); }
 .box { container: field / inline-size; }
 /* The field's controls stay on one row at any width; only what is typed makes the field taller.
    Labels go first, then the words beside icons and the usage figures (the ring stays), and in the
@@ -496,7 +496,7 @@ th, td { overflow-wrap: break-word; }
 .fi { all: unset; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 5px 9px; border-radius: var(--radius-sm); color: var(--fg2); min-width: 0; }
 .fi:hover, .fi.on { background: var(--tint2); color: var(--fg); }
 .fi .fn, .fh .fn { font: var(--fs-mono) var(--mono); white-space: nowrap; }
-.fi .fd, .fh .fd { font: calc(var(--fs-mono) - 1px) var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; direction: rtl; text-align: left; }
+.fi .fd, .fh .fd { font: calc(var(--fs-mono) - 1px) var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; direction: rtl; text-align: left; }
 .fi .stat { margin-left: auto; padding-left: 12px; }
 /* A commit's message: its first lines, the rest on a click. */
 .rmsg { color: var(--fg2); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 860px; }
@@ -508,12 +508,15 @@ th, td { overflow-wrap: break-word; }
 .rf + .rf { border-top: 1px solid var(--hair); }
 .fh { position: sticky; top: 0; z-index: 2; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 12px; font-size: var(--prose-small); background: var(--bg); border-bottom: 1px solid var(--hair); cursor: pointer; user-select: none; min-width: 0; }
 :root[data-agents-next="native"] .review-page .fh { background: var(--field); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+/* In light the field is near white: a file's header is a step below the pane's backdrop instead
+   of a white band across it (light-mode review 2026-12-11). */
+:root[data-agents-next="native"][data-theme="light"] .review-page .fh { background: rgba(236, 236, 238, .9); }
 .fh:hover .fn { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .fh .fn { color: var(--fg); font-weight: 500; flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .rf.shut .fh { border-bottom-color: transparent; }
 .ftag { flex: none; font-size: calc(var(--fs) - 3px); color: var(--dim); background: var(--tint); padding: 1px 6px; border-radius: var(--radius-xs); }
-.fempty { padding: 12px 18px; color: var(--faint); font-size: calc(var(--fs) - 1.5px); font-family: var(--sans); }
-.rend { padding: 18px; text-align: center; color: var(--faint); font: var(--prose-caption) var(--sans); }
+.fempty { padding: 12px 18px; color: var(--dim); font-size: calc(var(--fs) - 1.5px); font-family: var(--sans); }
+.rend { padding: 18px; text-align: center; color: var(--dim); font: var(--prose-caption) var(--sans); }
 .dv table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .dv td { padding: 0 10px 0 0; vertical-align: top; }
 /* Long lines wrap: a review beside an agent is narrow, and a line read in two parts beats one scrolled. */
@@ -665,7 +668,7 @@ th, td { overflow-wrap: break-word; }
 .code .ch .cf { font: calc(var(--fs-mono) - 1px) var(--mono); color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code .ch .cf.can { cursor: pointer; }
 .code .ch .cf.can:hover { color: var(--link); }
-.code .ch .cl { color: var(--faint); }
+.code .ch .cl { color: var(--dim); }
 .code .ch .sp { flex: 1; }
 .code .ch button { all: unset; cursor: pointer; padding: 1px 6px; border-radius: var(--radius-xs); color: var(--dim); }
 .code .ch button:hover { background: var(--tint2); color: var(--fg); }
@@ -1027,7 +1030,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* Written past: the same row, quiet, in place. */
 .record-failure.past { background: transparent; padding: 0; flex-direction: row; align-items: baseline; gap: 10px; transition: background-color var(--duration-base) ease, padding var(--duration-base) ease; }
 .record-failure.past .record-failure-text { color: color-mix(in srgb, var(--red) 55%, var(--dim)); font-size: calc(var(--fs) - .5px); }
-.record-notice { display: flex; align-items: baseline; gap: 10px; color: var(--orange); font-size: calc(var(--fs) - .5px); }
+/* The words in fg2 beside an orange dot: orange text is too pale in light (2.6:1), README, Colour. */
+.record-notice { display: flex; align-items: baseline; gap: 8px; color: var(--fg2); font-size: calc(var(--fs) - .5px); }
+.record-notice::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); align-self: center; }
 .record-notice-text { min-width: 0; }
 .record-steps { margin: 0; padding: 6px 12px 6px 30px; font-size: calc(var(--fs) - 1px); color: var(--dim); background: var(--field); border-radius: var(--radius-md); }
 .record-steps li.done { color: var(--faint); text-decoration: line-through; }

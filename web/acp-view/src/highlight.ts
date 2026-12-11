@@ -58,6 +58,41 @@ export async function highlightLines(code: string, path: string, language?: stri
   const result = highlighter.codeToTokens(code, { lang: lang as never, themes: { light: "github-light", dark: "github-dark" } });
   return result.tokens.map((line) => line.map((token) => {
     const style = (token.htmlStyle ?? {}) as Record<string, string>;
-    return { content: token.content, color: style.color ?? token.color, dark: style["--shiki-dark"] };
+    const light = style.color ?? token.color;
+    return { content: token.content, color: light && readableOnLight(light), dark: style["--shiki-dark"] };
   }));
+}
+
+/** The light ground code sits on: `codebg` over the pane's light backdrop, about `#ededef`. */
+const LIGHT_CODE_GROUND = 0.846;
+/** The text the light colours deepen toward: `fg` light. */
+const LIGHT_TEXT = [0x1d, 0x1d, 0x1f];
+
+/** A light theme's colour deepened toward `fg`, in steps of 5 %, until it reads at 4.5:1 on the
+ *  light code ground (light-mode review 2026-12-11: github-light's red, green and comment grey
+ *  were 3.9 to 4.1:1 there). A colour that already reads is returned as it is. */
+export function readableOnLight(hex: string): string {
+  const rgb = parseHex(hex);
+  if (!rgb) return hex;
+  const ratio = (c: number[]) => (LIGHT_CODE_GROUND + 0.05) / (luminance(c) + 0.05);
+  if (ratio(rgb) >= 4.5) return hex;
+  let mixed = rgb;
+  for (let fraction = 0.05; fraction <= 1.0001 && ratio(mixed) < 4.5; fraction += 0.05) {
+    mixed = rgb.map((channel, i) => Math.round(channel + (LIGHT_TEXT[i] - channel) * fraction));
+  }
+  return "#" + mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("");
+}
+
+function parseHex(hex: string): number[] | null {
+  const match = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(hex);
+  if (!match) return null;
+  return [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16));
+}
+
+function luminance(rgb: number[]): number {
+  const [r, g, b] = rgb.map((channel) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
