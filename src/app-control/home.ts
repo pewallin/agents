@@ -20,6 +20,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
 import { promptHosted } from "./spawn-support.js";
+import { readAgentStateForPane } from "./agent-state.js";
+import { AT_PROMPT_STATES } from "./processes.js";
 import { restCompaction } from "./agent-settings.js";
 
 export const HIDDEN_OPTION = "@agents_hidden";
@@ -315,6 +317,63 @@ function waitsFile(program) {
   return path.join(program, ".run", "home-waits.json");
 }
 
+/** Whether the pane's ACP host shares its agent's session with the TUI (a Codex's live mode): it
+ *  sees the TUI's turns and records them itself. */
+function liveHost(pane) {
+  try {
+    const meta = JSON.parse(fs.readFileSync(acpHostMetadataPath(acpHostRuntimeTempDir(), pane), "utf8"));
+    if (meta?.mode !== "live" || !Number(meta.processId)) return false;
+    process.kill(Number(meta.processId), 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What a menu on a pane's screen asks: the line over its first option ("Do you want to proceed?"),
+ *  not the first of the lines above it, which may be the end of a command it shows. */
+export function menuAsks(text) {
+  const first = text.findIndex((line) => /^[›❯▶➤➜→>]?\s*1[.)]\s/.test(line.trim()));
+  return first > 0 ? text[first - 1] : text[0];
+}
+
+/** Hook states in which an agent works on a turn. */
+const TURN_STATES = new Set(["working", "compacting", "attention", "approval"]);
+
+/**
+ * The turns of a subagent whose agent runs in its terminal (the user switched its pane there, or
+ * it has no ACP host): no host sees them, so its own hooks' state says when one begins and ends.
+ * Without them its page said Working for as long as it ran, never took a message written then as
+ * taken, and never asked it to post what it answered (Peter, 2026-12-11: a Kiro thread switched to
+ * its terminal showed "Working 10m" over an answer it had finished).
+ * `stateAt` is when the agent last reported (ms), `deliveredAt` when a line was last typed into
+ * its pane: a turn shorter than a supervisor tick still counts once the agent reported back at its
+ * prompt after a line went in. Answers what it wrote: "started", "ended", "both" or undefined.
+ */
+export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt } = {}) {
+  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+  const open = last?.phase === "start";
+  const lastAt = Date.parse(last?.at ?? "") || 0;
+  const typedAt = Date.parse(deliveredAt ?? "") || 0;
+  if (!open && TURN_STATES.has(status)) {
+    // No line of ours went in since the last turn: someone wrote in its terminal, and reads its answer there.
+    appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true, ...(typedAt > lastAt ? {} : { typedThere: true }) });
+    return "started";
+  }
+  if (!AT_PROMPT_STATES.has(status)) return undefined;
+  // Back at its prompt since the turn began (a report from before it says nothing of it).
+  if (open && (!stateAt || stateAt >= lastAt - 1_000)) {
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true });
+    return "ended";
+  }
+  if (!open && stateAt && typedAt > lastAt && stateAt > typedAt) {
+    appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true });
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true });
+    return "both";
+  }
+  return undefined;
+}
+
 /**
  * A subagent in the home that waits on something in its terminal (its agent's state is attention
  * or question) is seen by nobody: its thread gets an orange card saying so, with what it asks when
@@ -323,7 +382,11 @@ function waitsFile(program) {
 export function noteTerminalWaits(program, dir, run, status, now = Date.now()) {
   let waits = {};
   try { waits = JSON.parse(fs.readFileSync(waitsFile(program), "utf8")); } catch { /* none yet */ }
-  const waiting = status?.status === "attention" || status?.status === "question";
+  // Only a wait its terminal alone can answer (a permission, a menu): an agent at its prompt whose
+  // last words asked something ("question") waits on words, which the page's field gives it. Its
+  // answer reaching the page is the post a turn's end asks for (Peter, 2026-12-11: a Kiro thread in
+  // its terminal showed its answer as "Kiro asks in its terminal: Här är en lite mer neutral version:").
+  const waiting = status?.status === "attention";
   const open = waits[run];
   let changed = false;
   if (waiting && !open && !openCard(readRecord(dir))) {
@@ -331,7 +394,7 @@ export function noteTerminalWaits(program, dir, run, status, now = Date.now()) {
     const name = `${agent.replace(/-cli$/, "").charAt(0).toUpperCase()}${agent.replace(/-cli$/, "").slice(1)}`;
     const asks = typeof status.detail === "string" && status.detail.trim() ? `: ${status.detail.trim().slice(0, 300)}` : "";
     const card = `wait-${run}-${now}`;
-    appendEntry(dir, { kind: "card", card, ask: status.status === "attention" ? "permission" : "question", run, terminal: true, text: `${name} asks in its terminal${asks}` });
+    appendEntry(dir, { kind: "card", card, ask: "permission", run, terminal: true, text: `${name} asks in its terminal${asks}` });
     waits[run] = card;
     changed = true;
   } else if (!waiting && open) {
@@ -563,9 +626,9 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       noteNotices(program, dir, run, { agent: runLine?.agent, ended: true }, now);
       continue;
     }
-    const entries = readRecord(dir);
-    const turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
-    const last = turns.at(-1);
+    let entries = readRecord(dir);
+    let turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
+    let last = turns.at(-1);
     const agent = readRuns(dir).find((entry) => entry.id === run)?.agent;
     if (dead === "1") {
       // Said on its page with how it ended and the last it printed, in its turn or not: a
@@ -594,8 +657,19 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     const question = hosted !== "1" ? parseTerminalQuestion(runTMux(["capture-pane", "-p", "-t", pane]) || "") : null;
     // A pane whose host holds the session asks for permission through its host, which puts the
     // card on the page itself: the agent's state then says nothing about its terminal.
-    const asked = question ? { status: "attention", detail: question.kind === "menu" ? question.text[0] : question.text.join(" ") } : hosted === "1" ? undefined : statuses?.get(pane);
+    const asked = question ? { status: "attention", detail: question.kind === "menu" ? menuAsks(question.text) : question.text.join(" ") } : hosted === "1" ? undefined : statuses?.get(pane);
     noteTerminalWaits(program, dir, run, asked, now);
+    if (hosted !== "1" && !liveHost(pane)) {
+      // Its state and when it was said, read now from the same report: the tick's statuses were
+      // read before it typed a line in, and took that line's turn for one already over.
+      const state = readAgentStateForPane(pane);
+      const changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt: state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined, deliveredAt: deliveryNote(program, uuid)?.deliveredAt });
+      if (changed) {
+        entries = readRecord(dir);
+        turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
+        last = turns.at(-1);
+      }
+    }
     // No output for long in its turn, or a message it cannot be given: said on its page.
     const turnOpen = last?.phase === "start";
     noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined, handoff: hosted !== "1" ? handoffError(pane) : undefined }, now);
@@ -642,7 +716,8 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       continue;
     }
     // A turn that ended ok with neither a post nor quiet since it began: one short reminder.
-    if (last?.phase === "end" && last.outcome === "ok" && !reminded[last.id]) {
+    // A turn someone began by writing in its terminal is answered there: no reminder in their way.
+    if (last?.phase === "end" && last.outcome === "ok" && !reminded[last.id] && !turns.filter((entry) => entry.phase === "start").at(-1)?.typedThere) {
       const startAt = turns.findLast?.((entry) => entry.phase === "start")?.at ?? turns.filter((entry) => entry.phase === "start").at(-1)?.at;
       // A question for the user (a card) or a report says something too.
       // A permission its agent asked for (or a wait in its terminal) is the agent's own question,

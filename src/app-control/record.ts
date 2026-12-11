@@ -50,7 +50,7 @@ export type RecordEntry = EntryBase & (
   | { kind: "report"; run?: string; text: string; outputs?: string[] }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean }
   | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean; files?: string[] }
-  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean }
+  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean }
   | { kind: "edit"; post: string; text: string }
   | { kind: "resolved"; who: string }
   | { kind: "reopened"; who: string }

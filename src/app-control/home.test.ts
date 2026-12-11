@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, noteNotices, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import { appendEntry, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
@@ -14,7 +14,7 @@ import { forwardedMessage, forwardText } from "./forward.js";
 let root: string;
 let program: string;
 let socket: string;
-const saved = { socket: process.env.AGENTS_APP_TMUX_SOCKET, tmux: process.env.TMUX };
+const saved = { socket: process.env.AGENTS_APP_TMUX_SOCKET, tmux: process.env.TMUX, state: process.env.AGENTS_STATE_DIR };
 const tmux = (...args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" }).trim();
 
 beforeEach(() => {
@@ -25,12 +25,16 @@ beforeEach(() => {
   fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Shop", folder: root }));
   delete process.env.TMUX;
   process.env.AGENTS_APP_TMUX_SOCKET = socket;
+  // The panes' hook states are the test's own: none of the machine's panes of the same number.
+  process.env.AGENTS_STATE_DIR = path.join(root, "state");
+  fs.mkdirSync(process.env.AGENTS_STATE_DIR, { recursive: true });
   execFileSync("tmux", ["-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "work", "sh"]);
 });
 afterEach(() => {
   spawnSync("tmux", ["-S", socket, "kill-server"]);
   if (saved.socket === undefined) delete process.env.AGENTS_APP_TMUX_SOCKET; else process.env.AGENTS_APP_TMUX_SOCKET = saved.socket;
   if (saved.tmux !== undefined) process.env.TMUX = saved.tmux;
+  if (saved.state === undefined) delete process.env.AGENTS_STATE_DIR; else process.env.AGENTS_STATE_DIR = saved.state;
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -485,6 +489,63 @@ describe("the agents' home", () => {
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer" });
   });
 
+  it("takes an agent at its prompt whose last words ask something for no wait in its terminal", () => {
+    const dir = recordDir(program, "w");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ id: "r1", agent: "kiro-cli", start: "fresh", startedAt: "2026-12-03T09:00:00Z" })}\n`);
+    // Kiro's hooks say "question" when its answer's last lines hold a "?": it waits on words, which the page gives it.
+    expect(noteTerminalWaits(program, dir, "r1", { status: "question", detail: "Här är en lite mer neutral version:" })).toBe(false);
+    expect(readRecord(dir).filter((entry) => entry.kind === "card")).toHaveLength(0);
+  });
+
+  it("says what a menu in a terminal asks by the line over its options", () => {
+    expect(menuAsks(["│  gånger.\" --status \"Klar\"", "Do you want to proceed?", "❯ 1. Yes", "2. No"])).toBe("Do you want to proceed?");
+    expect(menuAsks(["Trust this folder?", "❯ Yes", "No"])).toBe("Trust this folder?");
+  });
+
+  it("ends the turn of a subagent in its terminal once its hooks say it is back at its prompt", () => {
+    const started = startSubagent(program, "t", { command: "cat", agent: "kiro" });
+    const dir = recordDir(program, "t");
+    const state = (value: string, at = Date.now()) => fs.writeFileSync(path.join(process.env.AGENTS_STATE_DIR!, `kiro-${started.pane}.json`), JSON.stringify({ state: value, ts: Math.floor(at / 1000) + 1, agent: "kiro", session: started.pane }));
+    state("working");
+    homeTick(program, () => undefined);
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "start", terminal: true });
+    // Its answer ends in a question: back at its prompt, no card.
+    state("question");
+    homeTick(program, () => undefined);
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end", outcome: "ok" });
+    expect(readRecord(dir).some((entry) => entry.kind === "card")).toBe(false);
+    // Its host holds the session: the host records its turns, not this.
+    tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+    state("working");
+    homeTick(program, () => undefined);
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end" });
+  });
+
+  it("records the turns of a subagent in its terminal from its agent's hooks, which no host sees", () => {
+    const dir = recordDir(program, "w");
+    fs.mkdirSync(dir, { recursive: true });
+    const turns = () => readRecord(dir).filter((entry) => entry.kind === "turn").map((entry) => `${entry.phase}${entry.outcome ? `:${entry.outcome}` : ""}`);
+    // At its prompt with nothing typed in: no turn.
+    expect(noteTerminalTurns(dir, "r1", "idle", { stateAt: Date.now() - 5_000 })).toBeUndefined();
+    expect(noteTerminalTurns(dir, "r1", "working")).toBe("started");
+    // Nothing typed in by the CLI: someone wrote in its terminal.
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: "r1", phase: "start", terminal: true, typedThere: true });
+    // Still at work, then a report of idle from before the turn began: it goes on.
+    expect(noteTerminalTurns(dir, "r1", "working")).toBeUndefined();
+    expect(noteTerminalTurns(dir, "r1", "idle", { stateAt: Date.now() - 60_000 })).toBeUndefined();
+    // Back at its prompt, its answer ending in a question: the turn has ended.
+    expect(noteTerminalTurns(dir, "r1", "question", { stateAt: Date.now() })).toBe("ended");
+    expect(turns()).toEqual(["start", "end:ok"]);
+    // A line typed in and answered between two looks: the turn is still said, once.
+    const other = recordDir(program, "v");
+    fs.mkdirSync(other, { recursive: true });
+    const typed = { stateAt: Date.now() - 1_000, deliveredAt: new Date(Date.now() - 3_000).toISOString() };
+    expect(noteTerminalTurns(other, "r2", "idle", typed)).toBe("both");
+    expect(noteTerminalTurns(other, "r2", "idle", typed)).toBeUndefined();
+    expect(readRecord(other).map((entry) => `${entry.kind}:${entry.phase}`)).toEqual(["turn:start", "turn:end"]);
+  });
+
   it("says a rate limit on the page with when it tries again, instead of no output, and takes it back when the wait is over", () => {
     const dir = recordDir(program, "n");
     fs.mkdirSync(dir, { recursive: true });
@@ -668,6 +729,11 @@ describe("the agents' home", () => {
     appendEntry(bdir, { kind: "card", card: "perm-9", ask: "permission", text: "May it: ls?", options: ["Allow"] });
     appendEntry(bdir, { kind: "answer", card: "perm-9", choice: "Allow" });
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    expect(reminders).toHaveLength(remindedSoFar);
+    // A turn someone began by writing in its terminal is answered there: no reminder.
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "start", terminal: true, typedThere: true });
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok", terminal: true });
     homeTick(program, remind);
     expect(reminders).toHaveLength(remindedSoFar);
     expect(homeTick(program, remind, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
