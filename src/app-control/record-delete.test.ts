@@ -183,6 +183,35 @@ describe("Purge", () => {
     expect(undoableCut(readRecord(dir))).toBeUndefined();
   });
 
+  it("also takes the coordinator's delivered lines and its conversation over the cut, but nothing kept", async () => {
+    const dir = recordDir(program, undefined);
+    fs.mkdirSync(dir, { recursive: true });
+    appendRun(dir, { id: "run-1", agent: "claude", session: "s-old", start: "fresh", startedAt: "2026-12-11T10:00:00.000Z" });
+    const kept = appendEntry(dir, { kind: "message", from: "user", text: "Bygg exporten", via: "app" }, new Date("2026-12-11T10:00:00.000Z"));
+    const wrong = appendEntry(dir, { kind: "message", from: "user", text: "Hemligt till fel agent", via: "app" }, new Date("2026-12-11T10:05:00.000Z"));
+    appendEntry(dir, { kind: "post", text: "Svar på det hemliga" }, new Date("2026-12-11T10:05:30.000Z"));
+    const messages = path.join(program, "messages");
+    fs.mkdirSync(messages, { recursive: true });
+    const line = (id: string, text: string) => `<agents-event kind="message" id="${id}" from="user" words="verbatim">\n${text}\n</agents-event>\n\n<agents-event kind="note" from="agents">\n(Reminder)\n</agents-event>\n`;
+    fs.writeFileSync(path.join(messages, "a.md"), line(kept.id, "Bygg exporten"));
+    fs.writeFileSync(path.join(messages, "b.md"), line(wrong.id, "Hemligt till fel agent"));
+    fs.writeFileSync(path.join(messages, "c.md"), `${line(kept.id, "Bygg exporten")}${line(wrong.id, "Hemligt till fel agent")}`);
+    const reply = path.join(program, "replies", "t-2.md");
+    fs.mkdirSync(path.dirname(reply), { recursive: true });
+    fs.writeFileSync(reply, "Svar på det hemliga");
+    fs.writeFileSync(path.join(program, "thread.jsonl"), [
+      { kind: "turn", id: "t-1", at: "2026-12-11T10:00:30.000Z", startedAt: "2026-12-11T10:00:01.000Z", wokeBy: "Bygg exporten", reply: "Klart." },
+      { kind: "turn", id: "t-2", at: "2026-12-11T10:05:40.000Z", startedAt: "2026-12-11T10:05:01.000Z", wokeBy: "Hemligt till fel agent", replyFile: reply },
+    ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+    const deleted = await deleteFrom(program, undefined, wrong.id, { cut: async () => ({ session: "s-new" }), quieten });
+    purgeCut(program, undefined, deleted.id);
+    expect(fs.readdirSync(messages).sort()).toEqual(["a.md", "c.md"]);
+    const conversation = fs.readFileSync(path.join(program, "thread.jsonl"), "utf8");
+    expect(conversation).toContain("Bygg exporten");
+    expect(conversation).not.toContain("Hemligt");
+    expect(fs.existsSync(reply)).toBe(false);
+  });
+
   it("refuses a cut that was taken back", async () => {
     thread();
     const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);

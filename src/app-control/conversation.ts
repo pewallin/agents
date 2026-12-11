@@ -141,6 +141,34 @@ export function appendThreadTurn(program: string, turn: Omit<ThreadTurn, "kind" 
   return entry;
 }
 
+/** Purge (Delete From Here): the conversation's messages and turns from `from` to `to` (ISO times,
+ *  a turn by when it began) leave thread.jsonl for good, with the replies kept apart for them.
+ *  Answers how many lines went. */
+export function purgeThreadSpan(program: string, from: string, to: string): number {
+  const file = threadFile(program);
+  if (!fs.existsSync(file)) return 0;
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  return withThreadLock(program, () => {
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter((line) => line.trim());
+    const replies: string[] = [];
+    const kept = lines.filter((line) => {
+      let entry: { kind?: string; at?: string; startedAt?: string; replyFile?: string };
+      try { entry = JSON.parse(line); } catch { return true; }
+      const when = Date.parse(String((entry.kind === "turn" && entry.startedAt) || entry.at || ""));
+      if (!(entry.kind === "message" || entry.kind === "turn") || !Number.isFinite(when) || when < start || when > end) return true;
+      if (entry.replyFile) replies.push(entry.replyFile);
+      return false;
+    });
+    if (kept.length === lines.length) return 0;
+    const temporary = `${file}.${process.pid}.purge`;
+    fs.writeFileSync(temporary, kept.length ? `${kept.join("\n")}\n` : "", { mode: 0o600 });
+    fs.renameSync(temporary, file);
+    for (const reply of replies) fs.rmSync(reply, { force: true });
+    return lines.length - kept.length;
+  });
+}
+
 /** The conversation, entries after `after` (an id) only; a line that does not parse is skipped. */
 export function readThread(program: string, options: { after?: string; withReplies?: boolean } = {}): ThreadEntry[] {
   let text = "";

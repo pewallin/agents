@@ -15,6 +15,7 @@ import { requireUserAct } from "./send.js";
 import { restSubagent, runningSubagent } from "./home.js";
 import { CONVERSATION_FILE, appendEntry, cutIndexes, liveEntries, readRecord, readRuns, recordDir, standingCuts, undoableCut, updateRun, withRecordLock } from "./record.js";
 import { dropQueued } from "./messages.js";
+import { purgeThreadSpan } from "./conversation.js";
 import { stopRecord } from "./record-send.js";
 import { cutSession } from "../session-cut.js";
 
@@ -170,10 +171,30 @@ export function purgeCut(program, task, deletedID) {
       fs.rmSync(copy, { force: true });
       try { fs.rmdirSync(path.dirname(copy)); } catch { /* still holds other files */ }
     }
+    // Where else its words were written: the lines its messages were delivered in, and for a
+    // coordinator the conversation its pane shows (thread.jsonl), over the cut's span.
+    const ids = new Set(indexes.map((index) => entries[index].id));
+    purgeDeliveries(program, ids);
+    if (!task && !cut.entry.only) purgeThreadSpan(program, entries[cut.from].at, entries[cut.at].at);
     return gone.size;
   });
   if (removed === undefined) fail(2, "notPurgeable", "That delete was taken back or purged already.");
   return appendEntry(dir, { kind: "purged", deleted: deletedID });
+}
+
+/** The delivery files (<program>/messages/*.md, messages.ts deliveryLine) that hold only messages of
+ *  `ids`: a file that also holds a message still kept stays. */
+export function purgeDeliveries(program, ids) {
+  const dir = path.join(program, "messages");
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((name) => name.endsWith(".md")); } catch { return; }
+  for (const name of names) {
+    const file = path.join(dir, name);
+    let text = "";
+    try { text = fs.readFileSync(file, "utf8"); } catch { continue; }
+    const named = [...text.matchAll(/<agents-event [^>]*\bid="([^"]+)"/g)].map((match) => match[1]);
+    if (named.length && named.every((id) => ids.has(id))) fs.rmSync(file, { force: true });
+  }
 }
 
 /** `agents project delete <task|coordinator> --program <dir> (--entry <id> | --undo <id> | --purge <id>)`. */
