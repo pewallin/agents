@@ -64,17 +64,22 @@ export function waitsLine(waits: { text?: string; until?: string }): string {
   return waits.text ? `Waits for: ${waits.text}` : "Waits for a check of its own";
 }
 
-/** The open rows in the order the app gives them (the order they started, so a row never
- *  moves), and the resolved ones apart. */
 /** Threads in sections (threads rework, D2): Needs you (only while there is one; a failed thread
- *  is there too, its mark red), Working, Idle. A row keeps its place in the listing's order and
- *  moves section only when its state changes, never by age. */
+ *  is there too, its mark red), Working, Idle. Needs you and Idle go by the age their rows show,
+ *  newest first: there that age is when the thread asked or went quiet, so a row still moves only
+ *  when it changes section (Peter, 2026-12-11). Working keeps the listing's order (the order they
+ *  started), since a working thread's age changes with every report. */
 export function threadSections(threads: ThreadRow[]): Array<{ name: string; rows: ThreadRow[] }> {
   const of = (marks: RowMark[]) => threads.filter((row) => marks.includes(row.mark));
+  const time = (row: ThreadRow) => {
+    const at = row.at ? Date.parse(row.at) : NaN;
+    return Number.isFinite(at) ? at : -Infinity;
+  };
+  const newestFirst = (rows: ThreadRow[]) => [...rows].sort((a, b) => time(a) === time(b) ? 0 : time(a) < time(b) ? 1 : -1);
   return [
-    { name: "Needs you", rows: of(["waits", "failed"]) },
+    { name: "Needs you", rows: newestFirst(of(["waits", "failed"])) },
     { name: "Working", rows: of(["working"]) },
-    { name: "Idle", rows: of(["idle", "watches", "dead"]) },
+    { name: "Idle", rows: newestFirst(of(["idle", "watches", "dead"])) },
   ].filter((section) => section.rows.length > 0);
 }
 

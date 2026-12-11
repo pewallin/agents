@@ -37,4 +37,21 @@ describe("Threads in sections", () => {
       .toEqual([["Needs you", ["c", "d"]], ["Working", ["b"]], ["Idle", ["a", "e"]]]);
     expect(threadSections([row("a", "idle")]).map((section) => section.name)).toEqual(["Idle"]);
   });
+
+  it("orders Needs you and Idle by the age their rows show, newest first, and leaves Working in the listing's order", () => {
+    const row = (task: string, mark: RowMark, at?: string): ThreadRow => ({ task, title: task, mark, ...(at ? { at } : {}) });
+    const sections = threadSections([
+      row("a", "idle", "2026-12-11T14:50:00Z"),
+      row("b", "working", "2026-12-11T15:10:00Z"),
+      row("c", "idle", "2026-12-10T21:00:00Z"),
+      row("d", "waits", "2026-12-11T14:00:00Z"),
+      row("e", "working", "2026-12-11T15:18:00Z"),
+      row("f", "idle", "2026-12-11T15:13:00Z"),
+      row("g", "failed", "2026-12-11T15:00:00Z"),
+      row("h", "watches"),
+      row("i", "dead", "2026-12-11T14:52:00Z"),
+    ]);
+    expect(sections.map((section) => [section.name, section.rows.map((r) => r.task)]))
+      .toEqual([["Needs you", ["g", "d"]], ["Working", ["b", "e"]], ["Idle", ["f", "i", "a", "c", "h"]]]);
+  });
 });
