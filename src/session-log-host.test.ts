@@ -8,7 +8,7 @@ import { startAcpHost, type AcpHost } from "./acp-host.js";
 import { parseSessionLog, sessionLogPath } from "./session-log.js";
 import { ENVELOPE_CLOSE, envelopeOpening } from "./agent-envelope.js";
 import { markTurnQuiet } from "./app-control/conversation.js";
-import { readRecord } from "./app-control/record.js";
+import { appendEntry, readRecord } from "./app-control/record.js";
 
 // A stand-in agent with one session: a prompt streams two chunks and ends the turn.
 const AGENT = `
@@ -143,6 +143,28 @@ rl.on("line", (line) => {
 });
 `;
 
+// A stand-in agent that posts (a tool), reads something (another tool, a second later) and ends its
+// turn restating its post in a paragraph, as a Kiro did.
+const POSTS_THEN_RESTATES_AGENT = `
+const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+const update = (sessionId, u) => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: u } });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  else if (msg.method === "session/new") send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "fake-1" } });
+  else if (msg.method === "session/prompt") {
+    const id = msg.params.sessionId;
+    update(id, { sessionUpdate: "tool_call", toolCallId: "t1", title: "post", status: "completed" });
+    setTimeout(() => {
+      update(id, { sessionUpdate: "tool_call", toolCallId: "t2", title: "Read", status: "completed" });
+      update(id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Svaret i korthet: det fungerar.\\n\\nJag har postat detaljerna till dig." } });
+      send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+    }, 1200);
+  } else if (msg.id !== undefined) send({ jsonrpc: "2.0", id: msg.id, result: {} });
+});
+`;
+
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 
 // A private tmux server: never the user's (whose $TMUX the host's tmux calls would otherwise reach).
@@ -198,6 +220,33 @@ describe.skipIf(!hasTmux)("a home subagent's host loading its session again", ()
     await host.hostedPrompt("Short now");
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(queued(program)).toBe(1);
+  });
+
+  it("does not ask a thread to post what it wrote in a turn that posted (feedback 2026-12-11)", async () => {
+    const pane = tmux("display-message", "-p", "-t", "t", "#{pane_id}");
+    tmux("set-option", "-p", "-t", pane, "@agents_run", "run-home-1");
+    tmux("set-option", "-p", "-t", pane, "@agents_parent", "coordinator-uuid");
+    const program = join(dir, "program");
+    const record = join(program, "tasks", "fix");
+    mkdirSync(record, { recursive: true });
+    writeFileSync(join(record, "task.json"), JSON.stringify({ title: "Fix" }));
+    host = await startAcpHost({
+      paneId: pane, agent: { id: "test-acp", name: "Test" }, runtimeTempDir: join(dir, "rt"), webRoot: join(dir, "web"), cwd: dir,
+      agentCommand: { command: process.execPath, args: ["-e", POSTS_THEN_RESTATES_AGENT], env: process.env },
+      sessionLog: { harness: "test", root: join(dir, "sessions"), origin: () => ({ pane }) },
+      ownThread: () => ({ program, task: "fix" }),
+    });
+    expect(await host.startHostedSession()).toBe("fake-1");
+    const ends = () => readRecord(record).filter((entry) => entry.kind === "turn" && entry.phase === "end").map((entry) => entry.outcome);
+    // Its post tool records the post a moment into the turn.
+    const posting = setTimeout(() => appendEntry(record, { kind: "post", text: "Det fungerar: detaljerna nedan." }), 200);
+    await host.hostedPrompt(`${envelopeOpening({ kind: "message", from: "coordinator" })}\nFungerar det?\n${ENVELOPE_CLOSE}`);
+    for (let i = 0; i < 150 && ends().length < 1; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    // An ask to post would start a turn of its own at once.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    clearTimeout(posting);
+    expect(readRecord(record).filter((entry) => entry.kind === "turn" && entry.phase === "start")).toHaveLength(1);
+    expect(ends()).toEqual(["ok"]);
   });
 
   it("does not ask a thread to post after a turn it ended quiet, unless the user's message began it (feedback 2026-12-08)", async () => {

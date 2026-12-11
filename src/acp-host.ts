@@ -558,6 +558,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   let saidInTurn: Array<{ at: number; text: string }> = [];
   /** The turn under way is the host's own ask to post: it is not asked again after it. */
   let askedToPost = false;
+  /** When the turn under way began: a turn that posted (or asked the user) since then is not
+   *  asked to post what it wrote. */
+  let turnStartedAt = 0;
   /** When the agent last began a tool in this turn: text that ends a turn right after a post or a
    *  question (Claude sums up what it posted) is said already. */
   let lastToolAt = 0;
@@ -622,6 +625,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   };
   const recordTurnStart = (sessionId: string, prompt = "") => {
     turnOpen = true;
+    if (!promptAgain) turnStartedAt = Date.now();
     compactedInTurn = false;
     writing = "";
     saidInTurn = [];
@@ -718,9 +722,12 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   const askToPost = (dir: string, said: Array<{ at: number; text: string }>, asked: boolean) => {
     const own = options.ownThread?.();
     if (!own || said.length === 0) return;
-    const after = readRecord(dir).filter((entry) => entry.kind === "post" || entry.kind === "card").map((entry) => Date.parse(entry.at));
-    const unposted = said.filter((piece) => !after.some((at) => at >= piece.at - 500));
-    if (unposted.length === 0) return;
+    // A turn that posted, or asked the user, has said its piece: what it wrote besides is not held
+    // against it, before or after the post. Its last words often restate the post, and the ask
+    // then made it post twice or go quiet over its own answer (Peter's work Mac, 2026-12-11).
+    const posted = readRecord(dir).filter((entry) => entry.kind === "post" || (entry.kind === "card" && entry.ask !== "permission" && !entry.terminal));
+    if (posted.some((entry) => Date.parse(entry.at) >= turnStartedAt - 500)) return;
+    const unposted = said;
     if (asked) {
       let parent = "";
       try { parent = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_parent"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { parent = ""; }
