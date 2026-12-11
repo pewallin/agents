@@ -1057,6 +1057,10 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .wk-mark { transition: color var(--duration-fast) ease-out; }
 /* Quiet lines in a row (permissions allowed one after another) read as one list, not a stack of gaps. */
 .record-item.kind-event + .record-item.kind-event { margin-top: -8px; }
+/* A line that goes folds shut, its gap with it (foldAway in record-view.tsx): the page closes up
+   instead of jumping by its height. */
+.record-item.folding { overflow: hidden; opacity: 0; pointer-events: none;
+  transition: height var(--duration-fast) ease-out, margin-top var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .record-item.arrive, .record-item.kind-you.arrive, .record-page .txt.flip, .record-page .brief-body, .record-page .record-work[open] > :not(summary),
   .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: none; }

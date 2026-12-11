@@ -4,6 +4,7 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
+import { foldAway } from "./fold-away";
 import { chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
 import type { Attachment } from "./attachments";
 import { ComposerBox, useComposer } from "./composer";
@@ -475,8 +476,8 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return (
         <div className="event deleted" title={item.why}>
           <span className="what">{item.text}
-            {item.undo && <> · <button type="button" className="link-button" onClick={() => act({ action: "undelete", task: data.task, deleted: item.id })}>Undo</button></>}
-            {" · "}<button type="button" className="link-button" title="Remove what was deleted from the record for good, and this line" onClick={() => act({ action: "purge", task: data.task, deleted: item.id })}>Purge</button>
+            {item.undo && <> · <button type="button" className="link-button" onClick={(event) => foldAway(event.currentTarget, () => act({ action: "undelete", task: data.task, deleted: item.id }))}>Undo</button></>}
+            {" · "}<button type="button" className="link-button" title="Remove what was deleted from the record for good, and this line" onClick={(event) => foldAway(event.currentTarget, () => act({ action: "purge", task: data.task, deleted: item.id }))}>Purge</button>
           </span>
         </div>
       );
