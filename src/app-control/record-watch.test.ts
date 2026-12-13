@@ -15,13 +15,13 @@ describe("agents watch", () => {
   it("starts with each record's state, then streams new entries, states and step lists", () => {
     appendEntry(recordDir(program), { kind: "message", from: "user", text: "Bygg det" });
     fs.mkdirSync(recordDir(program, "a"), { recursive: true });
-    fs.writeFileSync(path.join(recordDir(program, "a"), "task.json"), JSON.stringify({ title: "Bygg parsern" }));
+    fs.writeFileSync(path.join(recordDir(program, "a"), "task.json"), JSON.stringify({ title: "Bygg parsern", createdAt: "2026-12-13T10:00:00.000Z" }));
     appendEntry(recordDir(program, "a"), { kind: "post", text: "Jag börjar. Det tar en stund." });
     const seen = new Map();
     const lines = (step: ReturnType<typeof watchStep>) => step.filter((line) => line.type !== "settings");
     expect(lines(watchStep(program, seen))).toEqual([
       { type: "state", record: "coordinator", state: "working" },
-      { type: "meta", record: "a", title: "Bygg parsern" },
+      { type: "meta", record: "a", title: "Bygg parsern", createdAt: "2026-12-13T10:00:00.000Z" },
       { type: "state", record: "a", state: "idle", line: "Jag börjar.", title: "Bygg parsern" },
     ]);
     expect(lines(watchStep(program, seen))).toEqual([]);
@@ -72,6 +72,9 @@ describe("agents watch", () => {
     appendEntry(recordDir(program, "a"), { kind: "turn", run: "r1", phase: "end", outcome: "interrupted", why: "Claude avslutades" });
     appendEntry(recordDir(program, "b"), { kind: "resolved", who: "user" });
     expect(recordThreads(program).map(({ task, state }) => [task, state])).toEqual([["a", "failed"], ["b", "resolved"]]);
+    // When each started, which orders Working on the Threads page.
+    fs.writeFileSync(path.join(recordDir(program, "a"), "task.json"), JSON.stringify({ createdAt: "2026-12-13T09:00:00.000Z" }));
+    expect(recordThreads(program).map(({ task, createdAt }) => [task, createdAt])).toEqual([["a", "2026-12-13T09:00:00.000Z"], ["b", undefined]]);
   });
 
   it("lists no folder an agent made under tasks/ that is not a thread", () => {

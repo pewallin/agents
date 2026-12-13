@@ -15,8 +15,10 @@ export interface ThreadRow {
   mark: RowMark;
   /** Where it stands now, in plain words: the open question while it waits on you, the step under way while it works, else the status its agent last gave. */
   line?: string;
-  /** What its age counts from (ISO). */
+  /** What its age counts from (ISO): its last change. */
   at?: string;
+  /** When it started (ISO), which orders Working. */
+  startedAt?: string;
   pane?: string;
   /** Where its tab is: "here" in this workspace, else that workspace's name. */
   place?: string;
@@ -37,7 +39,7 @@ if (typeof window !== "undefined") {
 }
 
 /** The host's listing (GET /api/threads) in the rows' words, for a page the app does not feed. */
-export function rowsFromListing(listing: { name: string; program?: string; threads: Array<{ task: string; title: string; state: string; dead?: { text: string }; waits?: { text?: string; until?: string }; updatedAt?: string | null; resolvedAt?: string | null; line?: string | null; pane?: string | null }> }, program: string): ThreadsList {
+export function rowsFromListing(listing: { name: string; program?: string; threads: Array<{ task: string; title: string; state: string; dead?: { text: string }; waits?: { text?: string; until?: string }; updatedAt?: string | null; resolvedAt?: string | null; createdAt?: string | null; line?: string | null; pane?: string | null }> }, program: string): ThreadsList {
   const mark = ({ state, dead, waits }: { state: string; dead?: unknown; waits?: unknown }): RowMark => dead ? "dead" : waits ? "watches" : state === "working" ? "working" : state === "needs-you" ? "waits" : state === "resolved" ? "resolved" : "idle";
   return {
     program,
@@ -48,6 +50,7 @@ export function rowsFromListing(listing: { name: string; program?: string; threa
       mark: mark(thread),
       ...(thread.dead ? { line: thread.dead.text } : thread.waits ? { line: waitsLine(thread.waits) } : thread.line ? { line: thread.line } : {}),
       ...((thread.state === "resolved" ? thread.resolvedAt : thread.updatedAt) ? { at: (thread.state === "resolved" ? thread.resolvedAt : thread.updatedAt) as string } : {}),
+      ...(thread.createdAt ? { startedAt: thread.createdAt } : {}),
       ...(thread.pane && thread.state !== "resolved" ? { pane: thread.pane } : {}),
     })),
   };
@@ -64,21 +67,31 @@ export function waitsLine(waits: { text?: string; until?: string }): string {
   return waits.text ? `Waits for: ${waits.text}` : "Waits for a check of its own";
 }
 
+const time = (at: string | undefined) => {
+  const value = at ? Date.parse(at) : NaN;
+  return Number.isFinite(value) ? value : -Infinity;
+};
+
+/** Rows by their last change, newest first; rows without one last, in the order they came. */
+function newestFirst(rows: ThreadRow[]): ThreadRow[] {
+  return [...rows].sort((a, b) => time(b.at) - time(a.at) || 0);
+}
+
 /** Threads in sections (threads rework, D2): Needs you (only while there is one; a failed thread
- *  is there too, its mark red), Working, Idle. Needs you and Idle go by the age their rows show,
- *  newest first: there that age is when the thread asked or went quiet, so a row still moves only
- *  when it changes section (Peter, 2026-12-11). Working keeps the listing's order (the order they
- *  started), since a working thread's age changes with every report. */
+ *  is there too, its mark red), Working, Idle. Only Working keeps a fixed place, the order the
+ *  threads started in, since a working thread's age changes with every report; every other section,
+ *  Resolved too (splitRows), goes by the age its rows show, newest first: there that age is when
+ *  the thread asked, went quiet or was resolved, so a row still moves only when it changes section
+ *  (Peter, 2026-12-11 and 2026-12-13). */
 export function threadSections(threads: ThreadRow[]): Array<{ name: string; rows: ThreadRow[] }> {
   const of = (marks: RowMark[]) => threads.filter((row) => marks.includes(row.mark));
-  const time = (row: ThreadRow) => {
-    const at = row.at ? Date.parse(row.at) : NaN;
-    return Number.isFinite(at) ? at : -Infinity;
-  };
-  const newestFirst = (rows: ThreadRow[]) => [...rows].sort((a, b) => time(a) === time(b) ? 0 : time(a) < time(b) ? 1 : -1);
+  const startOrder = (rows: ThreadRow[]) => [...rows].sort((a, b) => {
+    const [x, y] = [time(a.startedAt), time(b.startedAt)];
+    return x === y ? 0 : x === -Infinity ? 1 : y === -Infinity ? -1 : x - y;
+  });
   return [
     { name: "Needs you", rows: newestFirst(of(["waits", "failed"])) },
-    { name: "Working", rows: of(["working"]) },
+    { name: "Working", rows: startOrder(of(["working"])) },
     { name: "Idle", rows: newestFirst(of(["idle", "watches", "dead"])) },
   ].filter((section) => section.rows.length > 0);
 }
@@ -118,8 +131,9 @@ export function heldSections(held: readonly PlacedSection[], threads: ThreadRow[
     .sort((a, b) => SECTION_ORDER.indexOf(a.name) - SECTION_ORDER.indexOf(b.name));
 }
 
+/** The open rows, and the resolved ones (folded at the foot) newest first by their last change. */
 export function splitRows(threads: ThreadRow[]): { open: ThreadRow[]; resolved: ThreadRow[] } {
-  return { open: threads.filter((row) => row.mark !== "resolved"), resolved: threads.filter((row) => row.mark === "resolved") };
+  return { open: threads.filter((row) => row.mark !== "resolved"), resolved: newestFirst(threads.filter((row) => row.mark === "resolved")) };
 }
 
 /** How long ago, as the app's rows say it: "now", "5m", "3h", "2d". */

@@ -6,8 +6,9 @@ describe("the Threads tab's rows", () => {
     const list = rowsFromListing({ name: "Shop", threads: [
       { task: "a", title: "A", state: "needs-you", updatedAt: "2026-11-28T10:00:00Z", line: "Which bucket?", pane: "%1" },
       { task: "b", title: "", state: "done", updatedAt: "2026-11-28T10:00:00Z", pane: "%2" },
-      { task: "c", title: "C", state: "resolved", resolvedAt: "2026-11-28T11:00:00Z", pane: "%3" },
+      { task: "c", title: "C", state: "resolved", resolvedAt: "2026-11-28T11:00:00Z", createdAt: "2026-11-27T09:00:00Z", pane: "%3" },
     ] }, "/p");
+    expect(list.threads[2].startedAt).toBe("2026-11-27T09:00:00Z");
     expect(list.threads.map((row) => row.mark)).toEqual(["waits", "idle", "resolved"]);
     expect(list.threads[1].title).toBe("b");
     const marks = rowsFromListing({ name: "Shop", threads: [
@@ -38,7 +39,7 @@ describe("Threads in sections", () => {
     expect(threadSections([row("a", "idle")]).map((section) => section.name)).toEqual(["Idle"]);
   });
 
-  it("orders Needs you and Idle by the age their rows show, newest first, and leaves Working in the listing's order", () => {
+  it("orders Needs you and Idle by the age their rows show, newest first, and leaves Working in the listing's order without start times", () => {
     const row = (task: string, mark: RowMark, at?: string): ThreadRow => ({ task, title: task, mark, ...(at ? { at } : {}) });
     const sections = threadSections([
       row("a", "idle", "2026-12-11T14:50:00Z"),
@@ -53,6 +54,34 @@ describe("Threads in sections", () => {
     ]);
     expect(sections.map((section) => [section.name, section.rows.map((r) => r.task)]))
       .toEqual([["Needs you", ["g", "d"]], ["Working", ["b", "e"]], ["Idle", ["f", "i", "a", "c", "h"]]]);
+  });
+});
+
+describe("Threads in a fixed place and newest first", () => {
+  const row = (task: string, mark: RowMark, at?: string, startedAt?: string): ThreadRow => ({ task, title: task, mark, ...(at ? { at } : {}), ...(startedAt ? { startedAt } : {}) });
+
+  it("keeps Working in the order its threads started, whatever order the rows came in", () => {
+    // The app's rows come by task name: b started first, a last, c without a start goes last.
+    const working = threadSections([
+      row("a", "working", "2026-12-13T13:00:00Z", "2026-12-13T12:00:00Z"),
+      row("b", "working", "2026-12-13T13:05:00Z", "2026-12-13T09:00:00Z"),
+      row("c", "working", "2026-12-13T13:06:00Z"),
+      row("d", "working", "2026-12-13T12:59:00Z", "2026-12-13T10:00:00Z"),
+    ])[0];
+    expect(working.rows.map((r) => r.task)).toEqual(["b", "d", "a", "c"]);
+  });
+
+  it("folds Resolved newest first by its last change, not in the rows' order", () => {
+    const { open, resolved } = splitRows([
+      row("fa-firefox", "resolved", "2026-12-06T11:56:25Z"),
+      row("gor-inloggning", "resolved", "2026-12-13T12:06:26Z"),
+      row("open", "idle", "2026-12-13T13:00:00Z"),
+      row("kartlagg", "resolved", "2026-12-05T13:54:14Z"),
+      row("no-age", "resolved"),
+      row("ratta-buggar", "resolved", "2026-12-13T12:05:58Z"),
+    ]);
+    expect(open.map((r) => r.task)).toEqual(["open"]);
+    expect(resolved.map((r) => r.task)).toEqual(["gor-inloggning", "ratta-buggar", "fa-firefox", "kartlagg", "no-age"]);
   });
 });
 

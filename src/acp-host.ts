@@ -2280,7 +2280,7 @@ function handleBridge(
           program,
           name: entry.name ?? program.split("/").pop(),
           threads: (entry.threads ?? []).map((thread) => ({
-            task: thread.task, title: thread.title, state: thread.state, updatedAt: thread.updatedAt ?? null, resolvedAt: thread.resolvedAt ?? null,
+            task: thread.task, title: thread.title, state: thread.state, updatedAt: thread.updatedAt ?? null, resolvedAt: thread.resolvedAt ?? null, createdAt: thread.createdAt ?? null,
             agent: thread.harness ?? (Array.isArray(thread.sessions) ? (thread.sessions[0] as { agent?: unknown } | undefined)?.agent ?? null : null),
             line: typeof thread.line === "string" ? thread.line : null,
             pane: typeof thread.pane === "string" ? thread.pane : null,

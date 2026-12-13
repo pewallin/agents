@@ -4,7 +4,7 @@
 //   {type: "entry", record, entry}                             a new entry of a record
 //   {type: "steps", record, steps?}                            a record's live step list, whole
 //   {type: "runs", record, runs}                               its subagents, newest first, whole
-//   {type: "meta", record, title?, brief?}                     a thread's title and brief, at start
+//   {type: "meta", record, title?, brief?, createdAt?}         a thread's title, brief and start, at start
 //   {type: "report", record, report: {state, line, at}}         what its worker last reported, when it changes
 //   {type: "settings", record, settings}                       the agent, model and effort it runs,
 //                                                              whole, whenever they change
@@ -163,6 +163,14 @@ function stateOf(dir: string, entries: RecordEntry[], name: string): string {
   return state;
 }
 
+/** When a thread started (its task.json `createdAt`), which orders Working in Threads. */
+function createdOf(dir: string): string | undefined {
+  try {
+    const at = (JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { createdAt?: unknown }).createdAt;
+    return typeof at === "string" && at ? at : undefined;
+  } catch { return undefined; }
+}
+
 function titleOf(dir: string): string | undefined {
   try {
     const title = (JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { title?: unknown }).title;
@@ -180,7 +188,8 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
     if (first && name !== "coordinator") {
       const brief = briefOf(dir)?.split(/^## How to work here[ \t]*$/m)[0].trim();
       const title = titleOf(dir);
-      out.push({ type: "meta", record: name, ...(title ? { title } : {}), ...(brief ? { brief } : {}) });
+      const createdAt = createdOf(dir);
+      out.push({ type: "meta", record: name, ...(title ? { title } : {}), ...(brief ? { brief } : {}), ...(createdAt ? { createdAt } : {}) });
     }
     const now = size(path.join(dir, CONVERSATION_FILE));
     if (now !== watched.size) {
@@ -344,14 +353,15 @@ export async function runWatch(program: string, options: { entries?: boolean; ta
 }
 
 /** A project's threads from their records alone (`agents threads --program`): state, row line,
- *  title and when it last changed, newest activity first within each state. No pane fields. */
-export function recordThreads(program: string): Array<{ task: string; title?: string; state: string; line?: string; at?: string }> {
+ *  title, when it last changed and when it started, by task. No pane fields. */
+export function recordThreads(program: string): Array<{ task: string; title?: string; state: string; line?: string; at?: string; createdAt?: string }> {
   return records(program).filter((record) => record.name !== "coordinator").map(({ name, dir }) => {
     const entries = liveEntries(readRecord(dir));
     const line = lineOf(dir, entries);
     const title = titleOf(dir);
     const at = entries.at(-1)?.at;
-    return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name), ...(line ? { line } : {}), ...(at ? { at } : {}) };
+    const createdAt = createdOf(dir);
+    return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name), ...(line ? { line } : {}), ...(at ? { at } : {}), ...(createdAt ? { createdAt } : {}) };
   });
 }
 
