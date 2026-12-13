@@ -2868,16 +2868,35 @@ function TerminalQuestion({ agentName, lines, floating = false }: { agentName: s
   );
 }
 
+/** How long a view whose open session lost its connection waits before each look at its host:
+ * about two and a half minutes in all, as the app's terminals try (a network back, a Mac awake). */
+const RECONNECT_AFTER_SECONDS = [1, 2, 4, 8, 15, 30, 30, 30, 30];
+
+/** Whether the view's host serves its page again. */
+async function hostAnswers(): Promise<boolean> {
+  try {
+    const response = await fetch("/", { cache: "no-store" });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** The session, loaded and followed live; with no session given, one the view starts. */
 function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | null }) {
   const dispatch = useSession((s) => s.dispatch);
   const [phase, send] = useReducer(nextViewPhase, { kind: "connecting" } as ViewPhase);
+  const phaseNow = useRef(phase);
+  phaseNow.current = phase;
   // A new connection for a retry, or for "Take over here", which asks the host for the session
   // another view has.
   const [reconnects, setReconnects] = useState(0);
   const [takeOvers, setTakeOvers] = useState(0);
   const takeOverHere = () => setTakeOvers((count) => count + 1);
   const opening = useOpeningConversation((s) => s.text);
+  // An open session whose connection closed (a remote pane's tunnel dropped, a laptop slept):
+  // the view connects again by itself once its host answers, as Reconnect does.
+  const [lost, setLost] = useState(0);
   const session = useMemo(() => !token ? null : connectSession({
       url: `ws://${location.host}/acp?token=${encodeURIComponent(token)}`,
       sessionId, cwd: info.cwd, agentId: info.agent.id, dispatch, takeOver: takeOvers > 0,
@@ -2887,6 +2906,7 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
+    let loaded = false;
     send({ type: "connect" });
     Promise.all([session.load(), markdownReady.catch(() => undefined)])
       // The pictures under its answers are looked up before it shows (prefetchResults).
@@ -2897,6 +2917,7 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
         // A reload opens the session the view started.
         if (!sessionId) history.replaceState(null, "", `/thread/${encodeURIComponent(loadedSession.sessionId)}${location.search}${location.hash}`);
         mark("loaded");
+        loaded = true;
         send({ type: "loaded" });
       })
       .catch((reason: unknown) => {
@@ -2906,11 +2927,36 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
         send({ type: "failed", failure: { title: "The session could not be opened", detail: errorDetail(reason) } });
       });
     session.closed.then(
-      () => { if (!cancelled) send({ type: "failed", failure: { title: `The connection to ${info.agent.name} closed`, detail: { message: `The view lost its connection, or ${info.agent.name} exited.` } } }); },
+      () => {
+        if (cancelled) return;
+        send({ type: "failed", failure: { title: `The connection to ${info.agent.name} closed`, detail: { message: loaded
+          ? `The view lost its connection, or ${info.agent.name} exited. It reconnects by itself when its host answers again.`
+          : `The view lost its connection, or ${info.agent.name} exited.` } } });
+        if (loaded) setLost((count) => count + 1);
+      },
       (reason: unknown) => { if (!cancelled) send({ type: "failed", failure: { title: `The connection to ${info.agent.name} broke`, detail: errorDetail(reason) } }); },
     );
     return () => { cancelled = true; };
   }, [session, info.agent.name]);
+
+  useEffect(() => {
+    if (lost === 0) return;
+    let stopped = false;
+    void (async () => {
+      for (const seconds of RECONNECT_AFTER_SECONDS) {
+        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+        if (stopped) return;
+        // Only the lost connection: never one another view took over, nor a view the user
+        // already reconnected.
+        if (phaseNow.current.kind !== "failed") return;
+        if (await hostAnswers()) {
+          if (!stopped && phaseNow.current.kind === "failed") setReconnects((count) => count + 1);
+          return;
+        }
+      }
+    })();
+    return () => { stopped = true; };
+  }, [lost]);
 
   // The host keeps the agent of the pane in front awake.
   useEffect(() => {
