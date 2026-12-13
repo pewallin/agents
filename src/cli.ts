@@ -7,12 +7,15 @@ import type { ModelSource } from "./state.js";
 import type { AgentDoneRecordInput } from "./done.js";
 import { switchBack } from "./back.js";
 import { getBuildInfo, getRuntimeTempDir, getSelfArgv } from "./paths.js";
-import { insideTmux } from "./tmux-env.js";
+import { fillInUTF8CharacterSet, insideTmux } from "./tmux-env.js";
 import { parseHookInput, planHook } from "./native-hook.js";
 import {
   runCodexAppServerWebSocketProxy,
   shouldRunCodexAppServerProxy,
 } from "./codex-app-server-proxy.js";
+
+// Before any tmux runs (`agents list` over ssh had none and read no panes).
+fillInUTF8CharacterSet();
 
 type AgentsPackageJSON = {
   version?: string;
