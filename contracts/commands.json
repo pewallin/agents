@@ -2617,8 +2617,30 @@
       "handler": "app"
     },
     {
-      "id": "setting.background.image",
-      "title": "Wallpaper image path",
+      "id": "setting.background.lightImage",
+      "title": "Light wallpaper image path",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "text"
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.background.darkImage",
+      "title": "Dark wallpaper image path",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [
