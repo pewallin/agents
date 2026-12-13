@@ -134,6 +134,22 @@ if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "dele
   const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop, switch: records.runProjectSwitch }[args[1] as "send"];
   outputResponse(await run(words));
 }
+// The projects of this computer for an app on another (remote projects, src/app-control/project-list.ts):
+// `agents project list [--watch]`, and `agents project icon` for the symbol chosen there.
+if (firstArg === "project" && (args[1] === "list" || args[1] === "icon")) {
+  const words = args.slice(2);
+  const value = (name: string) => { const at = words.indexOf(name); return at >= 0 ? words[at + 1] : undefined; };
+  const projects = await import("./app-control/project-list.js");
+  if (args[1] === "list") {
+    await projects.runProjectList({ watch: words.includes("--watch") });
+    process.exit(0);
+  }
+  const program = value("--program");
+  if (!program) { console.error("agents project icon needs --program <dir>"); process.exit(64); }
+  const answer = projects.setProjectIcon(program, { color: value("--color"), letter: value("--letter"), nerd: value("--nerd") });
+  console.log(JSON.stringify(answer));
+  process.exit(answer.ok ? 0 : 1);
+}
 // A subagent's window in the agents' home, for the app (src/app-control/home.ts, record-send.ts).
 if (firstArg === "subagent-window") {
   const { outputResponse } = await import("./app-control/output.js");

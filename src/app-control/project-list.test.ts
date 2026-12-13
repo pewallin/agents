@@ -1,0 +1,79 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { appendEntry, recordDir } from "./record.js";
+import { listProjects, runProjectList, setProjectIcon } from "./project-list.js";
+
+let dir: string;
+const realHome = process.env.HOME;
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "project-list-")); process.env.HOME = dir; });
+afterEach(() => { process.env.HOME = realHome; fs.rmSync(dir, { recursive: true, force: true }); });
+
+function project(name: string, record: Record<string, unknown>): string {
+  const program = path.join(dir, name);
+  fs.mkdirSync(program, { recursive: true });
+  fs.writeFileSync(path.join(program, "program.json"), JSON.stringify(record));
+  return program;
+}
+
+function thread(program: string, task: string): string {
+  const at = recordDir(program, task);
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(path.join(at, "task.json"), JSON.stringify({ title: task }));
+  return at;
+}
+
+describe("agents project list", () => {
+  it("lists every project in the order made, with its symbol, and leaves out a folder without one", () => {
+    project("docs-site", { name: "Docs site", folder: "/w/docs", created: "2026-12-02T10:00:00.000Z", color: "teal", icon: { letter: "D" } });
+    project("shop", { name: "Shop", folder: "/w/shop", created: "2026-12-01T10:00:00.000Z", archived: true, icon: { nerd: "nf-md-cart" } });
+    project("old-coordinator", { name: "Old" });
+    fs.mkdirSync(path.join(dir, "empty"));
+    expect(listProjects(dir)).toEqual([
+      { program: path.join(dir, "shop"), name: "Shop", folder: "/w/shop", created: "2026-12-01T10:00:00.000Z", archived: true, icon: { nerd: "nf-md-cart" }, state: "idle", needsYou: 0 },
+      { program: path.join(dir, "docs-site"), name: "Docs site", folder: "/w/docs", created: "2026-12-02T10:00:00.000Z", color: "teal", icon: { letter: "D" }, state: "idle", needsYou: 0 },
+    ]);
+  });
+
+  it("says where the project stands from its records: needs you before working, and counts what waits", () => {
+    const program = project("docs-site", { name: "Docs site", folder: "/w/docs" });
+    appendEntry(recordDir(program), { kind: "message", from: "user", text: "Bygg det" });
+    expect(listProjects(dir)[0]).toMatchObject({ state: "working", needsYou: 0 });
+    appendEntry(thread(program, "a"), { kind: "card", card: "q1", ask: "question", text: "Postgres eller SQLite?" });
+    appendEntry(thread(program, "b"), { kind: "card", card: "q2", ask: "question", text: "Vilken port?" });
+    expect(listProjects(dir)[0]).toMatchObject({ state: "needs-you", needsYou: 2 });
+    appendEntry(recordDir(program, "a"), { kind: "resolved", who: "user" });
+    expect(listProjects(dir)[0]).toMatchObject({ state: "needs-you", needsYou: 1 });
+  });
+
+  it("names a project without a name by its directory", () => {
+    project("plain", { folder: "/w/plain" });
+    expect(listProjects(dir)[0]).toMatchObject({ name: "plain" });
+  });
+
+  it("prints one JSON object without --watch", async () => {
+    project("docs-site", { name: "Docs site", folder: "/w/docs" });
+    const lines: string[] = [];
+    await runProjectList({ dir, write: (line) => lines.push(line) });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]).projects[0]).toMatchObject({ name: "Docs site", state: "idle" });
+  });
+});
+
+describe("agents project icon", () => {
+  it("writes the colour and letter or glyph, keeping the rest, and takes away what is the default", () => {
+    const program = project("docs-site", { name: "Docs site", folder: "/w/docs", color: "teal", icon: { letter: "D" } });
+    expect(setProjectIcon(program, { color: "plum", nerd: "nf-md-book" }, dir)).toEqual({ ok: true });
+    expect(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))).toEqual({ name: "Docs site", folder: "/w/docs", color: "plum", icon: { nerd: "nf-md-book" } });
+    expect(setProjectIcon(program, {}, dir)).toEqual({ ok: true });
+    expect(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))).toEqual({ name: "Docs site", folder: "/w/docs" });
+  });
+
+  it("refuses a folder that is not one of this computer's projects", () => {
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "elsewhere-"));
+    fs.writeFileSync(path.join(elsewhere, "program.json"), "{}");
+    expect(setProjectIcon(elsewhere, { color: "plum" }, dir)).toMatchObject({ ok: false });
+    fs.rmSync(elsewhere, { recursive: true, force: true });
+  });
+});
