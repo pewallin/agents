@@ -12,7 +12,7 @@ import { fail, usage } from "./output.js";
 import { failIfTMuxUnreachable, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
 import { paneRunsAgent } from "./processes.js";
-import { getProgramsDir } from "../paths.js";
+import { TMUX_EVENT_LOG, getProgramsDir } from "../paths.js";
 
 // Without tmux (a restart, a server that does not answer) the list is empty, or with `strict`
 // undefined: to the supervisor an unanswered list is not a list of no panes.
@@ -98,7 +98,7 @@ export function notifyApp(sessionName) {
   const dir = path.join(runtimeDirectory(), "tmux-events");
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, "agents-app-events.log"), `${Math.floor(Date.now() / 1000)}\tagents-coordination\t${sessionName || ""}\t\t\n`);
+    fs.appendFileSync(path.join(dir, TMUX_EVENT_LOG), `${Math.floor(Date.now() / 1000)}\tagents-coordination\t${sessionName || ""}\t\t\n`);
   } catch {
     // Without the app nothing reads it.
   }

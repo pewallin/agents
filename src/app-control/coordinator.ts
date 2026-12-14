@@ -57,7 +57,7 @@ export async function inheritCoordinatorBackground(coordinatorPaneID, workerPane
 }
 
 // The skill that describes the whole CLI, for coordinators and workers to look up: the
-// agents-app skill whose launcher ran this command.
+// app's skill whose launcher ran this command.
 export function skillFile() {
   const directory = appControlSkillDirectory();
   return directory ? path.join(directory, "SKILL.md") : undefined;

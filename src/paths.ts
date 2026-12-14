@@ -56,11 +56,20 @@ export function getSelfArgv(): string[] {
 }
 
 // Every folder the CLI and the app share is worked out here, from two names: the shared folder
-// (~/.agents, AGENTS_SHARED_HOME) and the app's folder in it (agents-app, AGENTS_PRODUCT_DIRNAME,
-// which a private app instance sets). Renaming the app changes DEFAULT_PRODUCT_DIRNAME alone.
-// Agents Next follows the same rules (AgentsPaths in AgentsCore).
+// (~/.agents, AGENTS_SHARED_HOME) and the app's folder in it (agents-next, AGENTS_PRODUCT_DIRNAME,
+// which a private app instance sets). Renaming the app changes DEFAULT_PRODUCT_DIRNAME here and
+// the hook scripts' own fallback in extensions/ (paths-rules.test.ts holds them to it); files in
+// the app's folder never repeat its name. Agents Next follows the same rules (AgentsPaths in
+// AgentsCore, acp_view.rs in its shared core).
 const DEFAULT_SHARED_FOLDER = ".agents";
-export const DEFAULT_PRODUCT_DIRNAME = "agents-app";
+export const DEFAULT_PRODUCT_DIRNAME = "agents-next";
+
+/** The app's skill, named after the app (its folder skills/<name> in the app). */
+export const APP_SKILL_NAME = DEFAULT_PRODUCT_DIRNAME;
+
+/** The app's tmux event log in <app runtime>/tmux-events (AgentsAppTMuxLifecycleEventPaths):
+ *  a line there makes the app read tmux again. */
+export const TMUX_EVENT_LOG = "events.log";
 
 function homeOf(env: NodeJS.ProcessEnv): string {
   return env.HOME || homedir();
@@ -71,7 +80,7 @@ export function getSharedAgentsHome(env: NodeJS.ProcessEnv = process.env): strin
   return env.AGENTS_SHARED_HOME || join(homeOf(env), DEFAULT_SHARED_FOLDER);
 }
 
-/** The app instance's folder in it: ~/.agents/agents-app, or a private instance's own. */
+/** The app instance's folder in it: ~/.agents/agents-next, or a private instance's own. */
 export function getProductHome(env: NodeJS.ProcessEnv = process.env): string {
   return join(getSharedAgentsHome(env), env.AGENTS_PRODUCT_DIRNAME || DEFAULT_PRODUCT_DIRNAME);
 }

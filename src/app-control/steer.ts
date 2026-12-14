@@ -93,7 +93,7 @@ export async function codexRPC(url) {
       if (pending.delete(id)) reject(new Error(`the Codex app-server did not answer ${method}`));
     }, 8000);
   });
-  await call("initialize", { clientInfo: { name: "agents-app-control", version: "1" }, capabilities: { experimentalApi: true } });
+  await call("initialize", { clientInfo: { name: "agents", version: "1" }, capabilities: { experimentalApi: true } });
   socket.send(JSON.stringify({ jsonrpc: "2.0", method: "initialized" }));
   return { call, close: () => socket.close() };
 }

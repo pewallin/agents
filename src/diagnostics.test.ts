@@ -106,7 +106,7 @@ test("the file holds the whole feedback log, the active project's lines from the
   const sparkbot = path.join(shared, "projects", "sparkbot");
   write(path.join(sparkbot, "program.json"), JSON.stringify({ name: "Sparkbot" }), range.since - 86400e3);
   write(path.join(sparkbot, "conversation.jsonl"), JSON.stringify({ at: "2026-12-09T10:00:00Z" }) + "\n", range.since - 86400e3);
-  write(path.join(shared, "agents-app", "runtime", "tmp", "acp-session", "pane-7.log"), "2026-12-10T10:31:00Z host http://127.0.0.1:1 for Copilot in %7\n", inside);
+  write(path.join(shared, "agents-next", "runtime", "tmp", "acp-session", "pane-7.log"), "2026-12-10T10:31:00Z host http://127.0.0.1:1 for Copilot in %7\n", inside);
   write(path.join(home, ".copilot", "logs", "process-1-2.log"), "2026-12-10T10:32:00.000Z [ERROR] ACP request failed\n", inside);
 
   const result = await exportDiagnostics({ range, cliVersion: "1.0.0+test", appVersion: "build-test", appLog: false, probeVersions: false, env, now: range.until });

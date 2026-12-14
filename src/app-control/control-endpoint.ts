@@ -1,5 +1,5 @@
 // Where a client connects for the app's control socket. On Windows Node reaches only named pipes,
-// so the app writes its pipe's name (\\.\pipe\agents-app-control-...) into the socket file and
+// so the app writes its pipe's name (\\.\pipe\agents-next-control-...) into the socket file and
 // listens there; elsewhere the file is the socket itself.
 
 import fs from "node:fs";

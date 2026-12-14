@@ -325,7 +325,7 @@ describe("an answer its agent reports after writing it", () => {
     .reduce(reduce, emptySession()))[0];
   const run = (id: string, command: string, title = "Run") => ({ sessionUpdate: "tool_call", toolCallId: id, title, kind: "execute", status: "completed", rawInput: { command } });
   const says = (words: string) => ({ sessionUpdate: "agent_message_chunk", content: text(words) });
-  const cli = "/u/.agents/agents-app/bin/agents-app-control";
+  const cli = "/u/.agents/agents-next/bin/agents-app-control";
 
   it("stays the answer when only notes to the project follow it", () => {
     const turn = turnOf(says("Looking."), run("a", "git diff"), says("The report is built, tests pass."),
@@ -335,7 +335,7 @@ describe("an answer its agent reports after writing it", () => {
   });
 
   it("knows the agents CLI's short forms as notes, by its launcher's path or a variable", () => {
-    const launcher = "'/u/.agents/agents-app/bin/agents'";
+    const launcher = "'/u/.agents/agents-next/bin/agents'";
     expect(turnOf(says("It is built."), run("a", `${launcher} resolve build-it 2>/dev/null`)).answer.map((item) => item.text)).toEqual(["It is built."]);
     expect(turnOf(says("It is built."), run("a", `C=${launcher}; $C report "built" --done`)).answer.map((item) => item.text)).toEqual(["It is built."]);
     expect(turnOf(says("It is built."), run("a", `agents steps "Export" --done 1`)).answer.map((item) => item.text)).toEqual(["It is built."]);
@@ -387,7 +387,7 @@ describe("a coordinator's quiet turn", () => {
   it("is told by the call that ended it quiet", () => {
     expect(isQuietCall(call("Run", "execute", { command: "/Users/p/.agents/agents/bin/agents-app-control agent quiet" }))).toBe(true);
     expect(isQuietCall(call("Run", "execute", { command: "agents quiet" }))).toBe(true);
-    expect(isQuietCall(call("Run", "execute", { command: "'/Users/p/.agents/agents-app/bin/agents' quiet --json" }))).toBe(true);
+    expect(isQuietCall(call("Run", "execute", { command: "'/Users/p/.agents/agents-next/bin/agents' quiet --json" }))).toBe(true);
     expect(isQuietCall(call("Run", "execute", { command: ["agents", "app", "agent", "quiet", "--json"] }))).toBe(true);
     expect(isQuietCall(call("mcp__agents__quiet", "other", {}))).toBe(true);
     expect(isQuietCall(call("Run", "execute", { command: "agents-app-control agent status" }))).toBe(false);

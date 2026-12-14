@@ -37,7 +37,7 @@ const HOOK_LIB = (() => {
 // hook-runtime.env (a compiled agents.exe, or node and its cli.js), else `agents` on PATH.
 function windowsAgentsCommand(args) {
   const home = process.env.AGENTS_HOME
-    || join(process.env.AGENTS_SHARED_HOME || join(homedir(), ".agents"), process.env.AGENTS_PRODUCT_DIRNAME || "agents-app");
+    || join(process.env.AGENTS_SHARED_HOME || join(homedir(), ".agents"), process.env.AGENTS_PRODUCT_DIRNAME || "agents-next");
   let text = "";
   try { text = readFileSync(join(home, "hook-runtime.env"), "utf-8"); } catch {}
   const value = (key) => text.match(new RegExp(`^${key}='(.*)'\\r?$`, "m"))?.[1]?.replace(/'\\''/g, "'");

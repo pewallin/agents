@@ -40,7 +40,7 @@ function snapshot(root: string): Record<string, string> {
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
       // The launcher is the CLI's own (setup writes it), not a harness's config.
-      else if (name !== "claude-calls.log" && relative(root, path) !== join(".agents", "agents-app", "bin", "agents")) files[relative(root, path)] = readFileSync(path, "utf-8");
+      else if (name !== "claude-calls.log" && relative(root, path) !== join(".agents", "agents-next", "bin", "agents")) files[relative(root, path)] = readFileSync(path, "utf-8");
     }
   };
   walk(root);
@@ -58,12 +58,12 @@ beforeEach(() => {
   mkdirSync(tools, { recursive: true });
   write(join(tools, "claude"), FAKE_CLAUDE);
   chmodSync(join(tools, "claude"), 0o755);
-  const command = join(home, ".agents", "agents-app", "bin", "agents");
+  const command = join(home, ".agents", "agents-next", "bin", "agents");
   write(command, "#!/bin/sh\nexit 0\n");
   chmodSync(command, 0o755);
   vi.stubEnv("HOME", home);
   vi.stubEnv("AGENTS_SHARED_HOME", join(home, ".agents"));
-  vi.stubEnv("AGENTS_HOME", join(home, ".agents", "agents-app"));
+  vi.stubEnv("AGENTS_HOME", join(home, ".agents", "agents-next"));
   vi.stubEnv("AGENTS_SETUP_HASH_PATH", join(home, "setup-hash"));
   vi.stubEnv("AGENTS_NO_AUTO_SETUP", "1");
   vi.stubEnv("AGENTS_CLAUDE_BIN", join(tools, "claude"));
@@ -142,7 +142,7 @@ describe("agents setup --mcp", () => {
     await realShapedHome();
     const before = snapshot(home);
     const { setupMcpServer, uninstallMcpServer, doctorMcpServer } = await load();
-    const command = join(home, ".agents", "agents-app", "bin", "agents");
+    const command = join(home, ".agents", "agents-next", "bin", "agents");
 
     const results = setupMcpServer();
     // The command it registers is the launcher it writes for this app instance, which runs this CLI.
@@ -256,7 +256,7 @@ describe("agents setup --mcp", () => {
 });
 
 describe("Codex's config.toml", () => {
-  const command = "/Users/me/.agents/agents-app/bin/agents";
+  const command = "/Users/me/.agents/agents-next/bin/agents";
 
   it("takes our table back out with the tables Codex added under it, also before other tables", () => {
     const original = `model = "x"\n\n[mcp_servers.github]\ncommand = "gh"\n`;
@@ -281,7 +281,7 @@ describe("the server's command on Windows", () => {
   it("is ours as agents.exe, whatever the case and the kind of slash", () => {
     expect(isAgentsExecutable(String.raw`C:\Users\dev\.agents\agents-cli\app\agents.exe`)).toBe(true);
     expect(isAgentsExecutable("C:/Users/dev/.agents/agents-cli/app/AGENTS.EXE")).toBe(true);
-    expect(isAgentsExecutable("/Users/dev/.agents/agents-app/bin/agents")).toBe(true);
+    expect(isAgentsExecutable("/Users/dev/.agents/agents-next/bin/agents")).toBe(true);
     expect(isAgentsExecutable(String.raw`C:\tools\agents-helper.exe`)).toBe(false);
     expect(isAgentsExecutable(String.raw`C:\Program Files\nodejs\node.exe`)).toBe(false);
   });

@@ -111,7 +111,7 @@ export function paneShellState(paneID, stillMs) {
 // The marker also says whether that shell finds the agent's executable: `exec` of a missing one
 // ends the shell and closes the pane, leaving nothing to read the error from.
 export async function waitForExecutableShell(currentSocketPath, token, paneRef, executable, cwd, shellAt = paneShellState) {
-  const marker = `agents-app-shell-ready-${requestID("probe")}`;
+  const marker = `agents-shell-ready-${requestID("probe")}`;
   const found = `${marker}-found`;
   const missing = `${marker}-missing`;
   const check = executable.includes("/")

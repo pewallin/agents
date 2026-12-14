@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { NOTIFY_OPTION } from "./app-control/conversation.js";
-import { getAppRuntimeDir, getSharedAgentsHome } from "./paths.js";
+import { APP_SKILL_NAME, TMUX_EVENT_LOG, getAppRuntimeDir, getSharedAgentsHome } from "./paths.js";
 import type { SessionLogOrigin } from "./session-log.js";
 
 export const SESSION_LOG_OPTION = "@agents_session_log";
@@ -84,7 +84,7 @@ export const COORDINATOR_SKILLS_OPTION = "@agents_coordinator_skills";
 export function paneCoordinatorReads(paneId: string): () => string[] {
   return () => [join(getSharedAgentsHome(), "skills"), paneOption(paneId, COORDINATOR_SKILLS_OPTION)]
     .filter((folder): folder is string => Boolean(folder))
-    .flatMap((folder) => ["agents-coordinator", "agents-app"].map((skill) => join(folder, skill)));
+    .flatMap((folder) => ["agents-coordinator", APP_SKILL_NAME].map((skill) => join(folder, skill)));
 }
 
 /** The thread a pane is (@agents_role worker, @agents_task in @agents_program), read at most every
@@ -111,7 +111,7 @@ export function paneNotify(paneId: string): (value: string) => void {
     try {
       const dir = join(getAppRuntimeDir(), "tmux-events");
       mkdirSync(dir, { recursive: true });
-      appendFileSync(join(dir, "agents-app-events.log"), `${Math.floor(Date.now() / 1000)}\tagents-coordination\t\t\t\n`);
+      appendFileSync(join(dir, TMUX_EVENT_LOG), `${Math.floor(Date.now() / 1000)}\tagents-coordination\t\t\t\n`);
     } catch {
       // Without the app nothing reads it.
     }

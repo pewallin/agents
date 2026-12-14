@@ -28,7 +28,7 @@ describe("coordination lines", () => {
     expect(parseAgentCommand(`'/x/agents-app-control' agent report "All 13 pass" --done`)).toEqual({ kind: "report", state: "done", line: "All 13 pass" });
     expect(parseAgentCommand(`agents-app-control agent close ios-tests ui`)).toEqual({ kind: "close", tasks: ["ios-tests", "ui"] });
     expect(parseAgentCommand(`agents app-control agent close ios-tests`)).toEqual({ kind: "close", tasks: ["ios-tests"] });
-    expect(parseAgentCommand(`'/Users/p/.agents/agents-app/bin/agents' report "All 13 pass" --done`)).toEqual({ kind: "report", state: "done", line: "All 13 pass" });
+    expect(parseAgentCommand(`'/Users/p/.agents/agents-next/bin/agents' report "All 13 pass" --done`)).toEqual({ kind: "report", state: "done", line: "All 13 pass" });
     expect(parseAgentCommand(`agents send "Use the other fixture" --to ios-tests --mode steer`)).toEqual({ kind: "send", task: "ios-tests", steer: true });
     expect(parseAgentCommand(`agents close ios-tests`)).toEqual({ kind: "close", tasks: ["ios-tests"] });
     expect(parseAgentCommand(`agents ls`)).toBeNull();

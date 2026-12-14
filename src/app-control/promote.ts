@@ -61,7 +61,7 @@ export function coordinatorStartMessage({ name, program, protocol, context, memo
 export async function runAgentProtocol(command) {
   const record = ownCoordinationRecord(command.params, "agents protocol");
   const protocol = protocolFile();
-  if (!protocol) fail(1, "protocolUnavailable", `The agents-coordinator skill's coordinator.md is missing beside ${appControlSkillDirectory() || "the agents-app skill"}; reinstall the skills.`);
+  if (!protocol) fail(1, "protocolUnavailable", `The agents-coordinator skill's coordinator.md is missing beside ${appControlSkillDirectory() || "the app's skill"}; reinstall the skills.`);
   if (record.role !== "coordinator") {
     return { id: requestID("cli"), ok: true, result: { pane: localPaneRef(record.paneID), role: record.role || null } };
   }

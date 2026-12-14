@@ -91,7 +91,7 @@ afterEach(async () => {
 });
 
 describe("implementation runtime targets", () => {
-  it("lists local plus enabled SSH targets from shared agents-app config", async () => {
+  it("lists local plus enabled SSH targets from shared app config", async () => {
     const sandboxRoot = await mkdtemp(path.join(tmpdir(), "agents-targets-"));
     cleanupPaths.push(sandboxRoot);
     const configPath = path.join(sandboxRoot, "remote-hosts.json");
@@ -124,7 +124,7 @@ describe("implementation runtime targets", () => {
     expect(result.targets[1]?.repoRoots).toEqual(["~/dev"]);
   });
 
-  it("uses agents-app connection addresses as shared SSH target ids", async () => {
+  it("uses the app's connection addresses as shared SSH target ids", async () => {
     const sandboxRoot = await mkdtemp(path.join(tmpdir(), "agents-targets-connection-"));
     cleanupPaths.push(sandboxRoot);
     const configPath = path.join(sandboxRoot, "remote-hosts.json");

@@ -48,7 +48,7 @@ agents_home() {
     printf '%s' "$AGENTS_HOME"
     return
   fi
-  printf '%s/%s' "${AGENTS_SHARED_HOME:-$HOME/.agents}" "${AGENTS_PRODUCT_DIRNAME:-agents-app}"
+  printf '%s/%s' "${AGENTS_SHARED_HOME:-$HOME/.agents}" "${AGENTS_PRODUCT_DIRNAME:-agents-next}"
 }
 
 runtime_tmp_dir() {

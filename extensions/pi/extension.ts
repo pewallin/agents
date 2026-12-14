@@ -288,7 +288,7 @@ export function steerInboxDirectory(env: NodeJS.ProcessEnv = process.env): strin
   const serverPid = env.TMUX?.split(",")[1];
   const pane = env.TMUX_PANE;
   if (!serverPid || !pane?.startsWith("%")) return undefined;
-  const home = env.AGENTS_HOME || join(env.AGENTS_SHARED_HOME || join(homedir(), ".agents"), env.AGENTS_PRODUCT_DIRNAME || "agents-app");
+  const home = env.AGENTS_HOME || join(env.AGENTS_SHARED_HOME || join(homedir(), ".agents"), env.AGENTS_PRODUCT_DIRNAME || "agents-next");
   return join(env.AGENTS_TMP_DIR || join(home, "runtime", "tmp"), "steer", `${serverPid}-pane-${pane.slice(1)}`);
 }
 

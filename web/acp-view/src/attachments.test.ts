@@ -41,9 +41,9 @@ describe("attachments", () => {
 
 describe("files a message names as @paths", () => {
   it("shows a pasted image as the message's attachment, not as text", () => {
-    expect(attachedPaths("menat till tråden @/Users/p/.agents/agents-app/attachments/a-x1/Pasted_image_12_14_01.png")).toEqual({
+    expect(attachedPaths("menat till tråden @/Users/p/.agents/agents-next/attachments/a-x1/Pasted_image_12_14_01.png")).toEqual({
       text: "menat till tråden",
-      attachments: [{ kind: "image", name: "Pasted_image_12_14_01.png", path: "/Users/p/.agents/agents-app/attachments/a-x1/Pasted_image_12_14_01.png" }],
+      attachments: [{ kind: "image", name: "Pasted_image_12_14_01.png", path: "/Users/p/.agents/agents-next/attachments/a-x1/Pasted_image_12_14_01.png" }],
     });
   });
 

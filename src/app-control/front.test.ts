@@ -190,7 +190,7 @@ const daemonRows = `
   952   951   951   951 ttys030  S    codex            /Users/p/.codex/packages/app-server-daemon/releases/0.167.0/bin/codex app-server --listen unix:// --managed-daemon
   960   900   960   961 ttys031  Ss   zsh              -zsh
   961   960   961   961 ttys031  S+   codex            /usr/local/bin/codex
-  970   952   951   951 ttys030  S    node             node /Users/p/.agents/agents-app/bin/agents-app-control mcp
+  970   952   951   951 ttys030  S    node             node /Users/p/.agents/agents-next/bin/agents-app-control mcp
 `;
 const daemonPanes = new Map([[950, "%0"], [960, "%1"]]);
 
@@ -215,7 +215,7 @@ test("an MCP server of a harness in its pane serves that pane; one of a daemon w
   const own = identifyMCPCaller({ table: parseProcessTable(`
   950   900   950   951 ttys030  Ss   zsh              -zsh
   951   950   951   951 ttys030  S+   2.1.319          claude
-  980   951   951   951 ttys030  S    node             node /Users/p/.agents/agents-app/bin/agents-app-control mcp
+  980   951   951   951 ttys030  S    node             node /Users/p/.agents/agents-next/bin/agents-app-control mcp
 `), pid: 980, panes: new Map([[950, "%4"]]), threadPane: () => assert.fail("no thread lookup outside Codex's daemon") });
   assert.deepEqual(own, { paneID: "%4", via: "process tree" });
   const noDaemon = identifyMCPCaller({ table: parseProcessTable(`

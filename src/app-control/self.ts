@@ -1,11 +1,11 @@
 // How the CLI starts itself again (a supervisor, the MCP server, the shared launcher every agent of
-// the app instance runs), and where the agents-app skill it describes itself in is.
+// the app instance runs), and where the app's skill it describes itself in is.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getBuildInfo, getSelfArgv, getSharedAgentsHome, getSharedCLIPath } from "../paths.js";
+import { APP_SKILL_NAME, getBuildInfo, getSelfArgv, getSharedAgentsHome, getSharedCLIPath } from "../paths.js";
 
 /** The command that runs this CLI again. */
 export function appControlArgv(): string[] {
@@ -48,8 +48,8 @@ export function appControlVersion(): string {
   return versionCache;
 }
 
-/** The agents-app skill's folder: AGENTS_APP_SKILL_DIR when set, else the one beside this CLI in
- *  the app bundle (Resources/agents-cli/agents and Resources/skills/agents-app), else where the
+/** The app's skill's folder: AGENTS_APP_SKILL_DIR when set, else the one beside this CLI in
+ *  the app bundle (Resources/agents-cli/agents and Resources/skills/agents-next), else where the
  *  app links skills for the agents. Its SKILL.md describes the CLI; the agents-coordinator skill
  *  beside it holds the protocol. */
 export function appControlSkillDirectory(): string | undefined {
@@ -57,9 +57,9 @@ export function appControlSkillDirectory(): string | undefined {
   const candidates = [
     process.env.AGENTS_APP_SKILL_DIR,
     bundledSkillDirectory(),
-    path.join(getSharedAgentsHome(), "skills", "agents-app"),
-    path.join(home, ".claude", "skills", "agents-app"),
-    path.join(home, ".kiro", "skills", "agents-app"),
+    path.join(getSharedAgentsHome(), "skills", APP_SKILL_NAME),
+    path.join(home, ".claude", "skills", APP_SKILL_NAME),
+    path.join(home, ".kiro", "skills", APP_SKILL_NAME),
   ].filter((candidate): candidate is string => Boolean(candidate));
   return candidates.find(candidate => fs.existsSync(path.join(candidate, "SKILL.md")));
 }
@@ -68,7 +68,7 @@ export function appControlSkillDirectory(): string | undefined {
  *  and its skills at Resources/skills. */
 function bundledSkillDirectory(): string | undefined {
   const executable = getSelfArgv().at(-1);
-  return executable ? path.join(path.dirname(executable), "..", "skills", "agents-app") : undefined;
+  return executable ? path.join(path.dirname(executable), "..", "skills", APP_SKILL_NAME) : undefined;
 }
 
 // Settings the shared launcher keeps as they were where it was written, so an agent whose

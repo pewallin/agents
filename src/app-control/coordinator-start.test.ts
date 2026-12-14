@@ -8,7 +8,7 @@ import { isCoordinatorPromptFor } from "./threads.js";
 const base = {
   name: "Security triage", program: "/h/.agents/programs/app", protocol: "/skills/coordinator.md",
   context: "/h/.agents/programs/app/CONTEXT.md", memoryFile: "/h/.agents/programs/app/MEMORY.md",
-  cli: "/h/.agents/agents-app/bin/agents-app-control", hint: "It finds your pane by itself.", skill: "/skills/SKILL.md",
+  cli: "/h/.agents/agents-next/bin/agents", hint: "It finds your pane by itself.", skill: "/skills/SKILL.md",
 };
 
 test("a coordinator's start says the role, then numbered first steps, then where things are", () => {
@@ -22,7 +22,7 @@ test("a coordinator's start says the role, then numbered first steps, then where
   ]);
   // OVERVIEW.md is no longer kept, and nothing opens beside the coordinator.
   assert.doesNotMatch(text, /OVERVIEW|beside you/);
-  assert.match(where, /^- Program directory: \/h\/\.agents\/programs\/app\n- The CLI: \/h\/\.agents\/agents-app\/bin\/agents-app-control\. It finds your pane by itself\.\n- Everything else/);
+  assert.match(where, /^- Program directory: \/h\/\.agents\/programs\/app\n- The CLI: \/h\/\.agents\/agents-next\/bin\/agents\. It finds your pane by itself\.\n- Everything else/);
   assert.doesNotMatch(text, /user's own instructions/);
   // The repair pass still knows a coordinator's session by it.
   assert.equal(isCoordinatorPromptFor(text, base.program), true);

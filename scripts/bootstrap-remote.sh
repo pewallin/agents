@@ -12,7 +12,7 @@ REPO_URL="${AGENTS_BOOTSTRAP_REPO_URL:-https://github.com/pewallin/agents.git}"
 REPO_REF="${AGENTS_BOOTSTRAP_REF:-main}"
 INSTALL_ROOT="${AGENTS_BOOTSTRAP_INSTALL_ROOT:-$HOME/.agents/agents-cli/source}"
 WRAPPER_PATH="${AGENTS_BOOTSTRAP_BIN:-$HOME/.local/bin/agents}"
-MANIFEST_PATH="${AGENTS_BOOTSTRAP_MANIFEST:-$HOME/.agents/agents-app/install.json}"
+MANIFEST_PATH="${AGENTS_BOOTSTRAP_MANIFEST:-$HOME/.agents/agents-next/install.json}"
 
 ACTION_IDS=()
 ACTION_STATES=()

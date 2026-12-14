@@ -53,7 +53,7 @@ they were. Kiro reports only while the `agents-reporting` agent is active (`kiro
 
 Hooks and extensions call `agents report --agent <name> --state <state> --session $TMUX_PANE`
 with optional detail, intent, response preview, model, context-window and spend fields. Each
-report lands in `~/.agents/agents-app/state/<agent>-<pane>.json`.
+report lands in `~/.agents/agents-next/state/<agent>-<pane>.json`.
 
 The scanner lists tmux panes, walks each pane's process tree for known agent binaries (also
 behind `node`/`bun`/`npx` wrappers), and merges in the state files. It never reads terminal
@@ -67,7 +67,7 @@ content. Agents without hooks get an activity-only status from tmux's window act
 | `◐` | stalled | Codex stream disconnected, or a hookless agent with output in the last 2 min |
 | `○` | idle | |
 
-Hooks run the CLI recorded in `~/.agents/agents-app/hook-runtime.env` (a binary, or a node plus
+Hooks run the CLI recorded in `~/.agents/agents-next/hook-runtime.env` (a binary, or a node plus
 `cli.js`) and log failures to `logs/hooks.log`. `agents doctor` checks each integration's
 installed events against what it should have, runs the hook lookup with a minimal PATH, and warns
 when another `agents` version shadows this one on PATH.
@@ -136,8 +136,8 @@ agents app open <file|url> | review | snapshot | resize
 agents mcp                  The `agents` MCP server: post, report, ask, send and more as tools
 ```
 
-Every one prints one JSON line. The app's agents-app skill documents them; agents run the CLI by
-the launcher `~/.agents/agents-app/bin/agents` (it keeps the app instance's environment). An old
+Every one prints one JSON line. The app's agents-next skill documents them; agents run the CLI by
+the launcher `~/.agents/agents-next/bin/agents` (it keeps the app instance's environment). An old
 form (`agents-app-control`, `agents app agent post`, `agents app controls invoke`) answers
 `{"ok":false,"error":{"code":"moved","try":"agents post …"}}` with the form to run instead.
 
@@ -149,7 +149,7 @@ For a global jump-back key: `bind -n M-b run-shell "agents back || tmux last-win
 
 ## Configuration
 
-`~/.agents/agents-app/config.json` (override with `AGENTS_CONFIG_PATH`). Everything is optional;
+`~/.agents/agents-next/config.json` (override with `AGENTS_CONFIG_PATH`). Everything is optional;
 without a file there is one `claude` profile and built-in `default` and `small` layouts.
 
 ```json
@@ -186,7 +186,7 @@ without a file there is one `claude` profile and built-in `default` and `small` 
 Each agent pane can have an ACP host: a server on 127.0.0.1 that serves the React client in
 `web/acp-view` and starts one ACP adapter process per WebSocket client. The WebSocket needs the
 pane's token, a matching Origin and Host; the token and address are in a 0600 metadata file under
-`~/.agents/agents-app/runtime/tmp`, which is where Agents Next finds them.
+`~/.agents/agents-next/runtime/tmp`, which is where Agents Next finds them.
 
 There are two modes:
 
@@ -236,7 +236,7 @@ agent-side pieces:
 - After a compaction, the Claude and Codex `SessionStart` hooks give a pane marked
   `@agents_role=coordinator` its protocol back as context.
 - `agents setup --mcp` registers the app's `agents` MCP server (`agents mcp`, run through the
-  stable launcher `~/.agents/agents-app/bin/agents`, which it writes) with each harness
+  stable launcher `~/.agents/agents-next/bin/agents`, which it writes) with each harness
   found, so agents report, ask and send as tools, also where their shell is sandboxed. Claude
   Code: `claude mcp add --scope user` and `mcp__agents` in `permissions.allow`; Codex: a
   `[mcp_servers.agents]` table under a `# added by agents setup` line, with
@@ -245,7 +245,7 @@ agent-side pieces:
   first); OpenCode: `mcp.agents` in `~/.config/opencode/config.json`; Pi: `~/.pi/agent/mcp.json`
   with direct exposure. Only entries it recognises as its own (name plus command, or the marker)
   are changed; a foreign `agents` server is kept. What it adds without a marker (the Claude rule,
-  files and objects it created) is recorded in `~/.agents/agents-app/integration.json`, and
+  files and objects it created) is recorded in `~/.agents/agents-next/integration.json`, and
   `agents uninstall --mcp` takes back exactly that, leaving each file byte for byte as before.
   Agents Next runs both for its `agents-mcp` component.
 
@@ -297,7 +297,7 @@ reports blocked steps instead. The app passes `--expected-agents-commit <sha>` s
 remote is updated even when the semver matches.
 
 `agents target list` returns `local` plus the SSH hosts in
-`~/.agents/agents-app/app/config/remote-hosts.json` (written by the app). `agents checkout
+`~/.agents/agents-next/app/config/remote-hosts.json` (written by the app). `agents checkout
 create --name <seed>` makes a worktree at `<repo parent>/.shape-worktrees/<repo>/<name>` on a
 `shape/<name>` branch, locally or on a target (with a local landing checkout when asked).
 `agents session start|resume|list` run agents in those checkouts. All of them take `--json` and
@@ -305,8 +305,8 @@ return structured errors with the failing phase.
 
 ## Files and environment
 
-Everything lives under `~/.agents/agents-app/` (`AGENTS_HOME`, or
-`$AGENTS_SHARED_HOME/$AGENTS_PRODUCT_DIRNAME`, defaults `~/.agents` and `agents-app`):
+Everything lives under `~/.agents/agents-next/` (`AGENTS_HOME`, or
+`$AGENTS_SHARED_HOME/$AGENTS_PRODUCT_DIRNAME`, defaults `~/.agents` and `agents-next`):
 
 | Path | Contents |
 | --- | --- |

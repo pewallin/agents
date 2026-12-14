@@ -161,7 +161,7 @@ export function isPlumbingAsk(toolCall: AskedToolCall | undefined, places: Plumb
 /** The folders of the skills a subagent is pointed at, which it may read without asking: the
  *  app's skills as the shared CLI pins them (AGENTS_APP_SKILL_DIR, the app bundle's, which
  *  a coordinator's start names), and where this host finds them itself, each also through its links
- *  (~/.agents/skills/agents-app links into the bundle). */
+ *  (~/.agents/skills/agents-next links into the bundle). */
 export function skillFolders(cli: string, found: string | undefined = undefined, env: NodeJS.ProcessEnv = process.env): string[] {
   let pinned: string | undefined;
   try {

@@ -37,7 +37,7 @@ src/
   app-control/      — `agents app ...` (Agents Next's control socket) and an agent's own verbs
                       (`agents post|report|ask|send|spawn|...`, supervisor, `agents mcp`); agents
                       run them by ~/.agents/<app>/bin/agents (self.ts writes it) and read the
-                      app's agents-app skill (its modules start `// @ts-nocheck` until each is
+                      app's agents-next skill (its modules start `// @ts-nocheck` until each is
                       typed; `self.ts` is typed)
   acp-handoff.ts    — `acp-session --tui`: an agent without a shared session runs its TUI under
                       a supervisor that hands the session to the ACP view and back

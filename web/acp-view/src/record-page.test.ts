@@ -327,7 +327,7 @@ describe("an answered permission", () => {
     expect(shortAsk("python3 -I -c '\nimport sys\n'")).toBe("python3 -I -c …");
     expect(shortAsk("Load skill: agents-coordinator")).toBe("Load skill: agents-coordinator");
     expect(shortAsk("cd /Users/Shared/code/shop && git add -A && git commit -m \"Fix VAT\"")).toBe("git add …");
-    expect(shortAsk("/Users/p/.agents/agents-app/bin/agents-app-control agent send \"Rabatt före moms\" --to lista --reply-to m-1 2>&1")).toBe("agents-app-control agent send …");
+    expect(shortAsk("/Users/p/.agents/agents-next/bin/agents-app-control agent send \"Rabatt före moms\" --to lista --reply-to m-1 2>&1")).toBe("agents-app-control agent send …");
     expect(shortAsk("C=/x/agents-app-control; $C agent status --json")).toBe("$C agent status …");
     expect(shortAsk("python3 -m pytest -v")).toBe("python3 -m pytest -v");
   });
