@@ -1,4 +1,5 @@
 // @ts-nocheck
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -22,6 +23,28 @@ describe("agents app commands", () => {
   it("resolves paths where the command runs", () => {
     expect(normalizeControlParams("file.open", { path: "README.md" }).path).toBe(path.resolve("README.md"));
     expect(normalizeControlParams("workspace.new", { cwd: "~/src" }).cwd).toBe(path.join(os.homedir(), "src"));
+  });
+
+  it("takes a verb's text as words, from --file, or a brief by its name, once", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "verb-text-"));
+    const file = path.join(dir, "q.md");
+    fs.writeFileSync(file, "Which goes first?\n\n- import\n- export\n");
+    expect(parseCommand(["agent", "ask", "--user", "--file", file])).toEqual({ kind: "agent-ask", text: "Which goes first?\n\n- import\n- export\n", params: { user: true } });
+    expect(parseCommand(["agent", "spawn", "--title", "Do it", "--brief", "ROLE: worker\n\n## Goal"])).toEqual({ kind: "agent-spawn", prompt: "ROLE: worker\n\n## Goal", params: { title: "Do it" } });
+    expect(parseCommand(["agent", "spawn", "--file", file, "--title", "Do it"]).prompt).toBe("Which goes first?\n\n- import\n- export\n");
+    expect(parseCommand(["agent", "post", "--file", file]).text).toBe("Which goes first?\n\n- import\n- export\n");
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code) => { throw new Error(`exit ${code}`); }) as never);
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      expect(() => parseCommand(["agent", "ask", "Which?", "--file", file])).toThrow("exit 64");
+      expect(() => parseCommand(["agent", "spawn", "Go", "--brief", "Go", "--title", "Do it"])).toThrow("exit 64");
+      expect(() => parseCommand(["agent", "spawn", "--title", "Do it"])).toThrow("exit 64");
+      expect(() => parseCommand(["agent", "ask", "--user", "--file", path.join(dir, "none.md")])).toThrow("exit 2");
+    } finally {
+      exit.mockRestore();
+      write.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("parses the commands an agent reaches for", () => {

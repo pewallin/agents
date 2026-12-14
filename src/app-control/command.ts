@@ -48,6 +48,31 @@ export function parseOptions(tokens, booleanOptions = new Set(), repeatableOptio
   return { positional, params };
 }
 
+// The text of an agent's verb (a post, a question, a brief): its words, or the file that holds them
+// (`--file <file>`, which no shell quotes away), once. `named` is the option a verb's docs call its
+// text by: a coordinator's guide calls the spawn text the brief, and `agents spawn --brief "<…>"`
+// was refused as having no prompt (Peter's work computer, 2026-12-14), as `agents ask --user --file
+// <file>` was as having no question. Answers undefined when none is given.
+export function verbText(verb, positional, params, named) {
+  const given = [
+    positional.length > 0 ? "words" : undefined,
+    params.file !== undefined ? "--file" : undefined,
+    named && params[named] !== undefined ? `--${named}` : undefined,
+  ].filter(Boolean);
+  if (given.length > 1) fail(64, "usage", `agents ${verb} takes its text once: as words${named ? `, --${named} <text>` : ""} or --file <file>, not ${given.join(" and ")}.`);
+  if (params.file !== undefined) {
+    const file = String(params.file);
+    delete params.file;
+    try { return fs.readFileSync(path.resolve(file), "utf8"); } catch { fail(2, "fileUnavailable", `Could not read ${file}.`); }
+  }
+  if (named && params[named] !== undefined) {
+    const text = params[named];
+    delete params[named];
+    return text === true ? undefined : String(text);
+  }
+  return positional.length > 0 ? positional.join(" ") : undefined;
+}
+
 export function rejectExtraArguments(commandName, tokens) {
   const { positional, params } = parseOptions(tokens);
   if (positional.length > 0 || Object.keys(params).length > 0) {
@@ -317,10 +342,11 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "spawn") {
     const { positional, params } = parseOptions(rest, new Set(["dry-run", "no-parent", "approved"]));
-    if (positional.length === 0) {
-      fail(64, "usage", "agents spawn requires a prompt.");
+    const prompt = verbText("spawn", positional, params, "brief");
+    if (!prompt?.trim()) {
+      fail(64, "usage", "agents spawn needs the brief: agents spawn \"<brief>\" --title \"<title>\", or --brief \"<brief>\", or --file <file>.");
     }
-    return { kind: "agent-spawn", prompt: positional.join(" "), params };
+    return { kind: "agent-spawn", prompt, params };
   }
 
   if (command === "agent" && subcommand === "respawn") {
@@ -338,14 +364,15 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "ask") {
     const { positional, params } = parseOptions(rest, new Set(["user"]));
-    if (positional.length === 0) fail(64, "usage", "agents ask requires the question.");
+    const text = verbText("ask", positional, params);
+    if (!text?.trim()) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\", or --file <file>.");
     if (params.to !== undefined && params.to !== "parent") {
       fail(64, "usage", "agents ask --to takes parent: a worker asks its coordinator, or the user with --user.");
     }
     if (params.user && (params.to !== undefined || params.timeout !== undefined)) {
       fail(64, "usage", "agents ask --user asks the user and does not wait: it takes no --to or --timeout.");
     }
-    return { kind: "agent-ask", text: positional.join(" "), params };
+    return { kind: "agent-ask", text, params };
   }
 
   if (command === "agent" && subcommand === "status") {
@@ -389,10 +416,7 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "post") {
     const { positional, params } = parseOptions(rest, new Set(), new Set(["attach"]));
-    let text = positional.join(" ");
-    if (params.file !== undefined) {
-      try { text = fs.readFileSync(String(params.file), "utf8"); } catch { fail(2, "fileUnavailable", `Could not read ${params.file}.`); }
-    }
+    const text = verbText("post", positional, params) || "";
     if (!text.trim()) fail(64, "usage", "agents post needs what the user reads: agents post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed] [--attach <file>]..., or --file <file>.");
     return { kind: "agent-post", text, params };
   }

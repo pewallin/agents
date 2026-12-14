@@ -33,7 +33,7 @@ export async function runAgentAsk(command) {
   const params = command.params;
   const text = postText(command.text);
   const line = oneLine(text);
-  if (!line) fail(64, "usage", "agents ask requires the question.");
+  if (!line) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\", or --file <file>.");
   // The user, and the coordinator, read the whole question; the report keeps its one line.
   if (params.user) return askUser(params, line, text);
   const timeoutMs = params.timeout === undefined ? ASK_DEFAULT_TIMEOUT_MS : parseDuration(params.timeout, "agents ask --timeout");
