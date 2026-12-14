@@ -481,8 +481,11 @@ const extension: ExtensionFactory = (pi: ExtensionAPI) => {
     );
   });
 
-  pi.on("session_start", async () => {
+  pi.on("session_start", async (_event: any, ctx: any) => {
     steerInbox.announce();
+    // Present and idle from the start, as Claude Code and Kiro are: a Pi that has not run a turn
+    // is known to Agents Next, which can then restart it in ACP mode on a new session.
+    setState("idle", ctx, null, true, { clearIntent: true });
   });
 
   pi.on("message_start", async (event: any) => {

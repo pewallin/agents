@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { kiroSessionLock, kiroSessionLocks } from "./kiro-sessions.js";
-import { agentWords, codexResumeCommand, isPtyWrapper, planAcpRestart, sessionHeldBy, WORD_SPACE, wrapperOption, type PaneProcess } from "./acp-restart.js";
+import { agentWords, codexDaemonCommand, codexExitThreads, codexResumeCommand, codexThreadHasTurns, isPtyWrapper, planAcpRestart, sessionHeldBy, WORD_SPACE, wrapperOption, type PaneProcess } from "./acp-restart.js";
 import { cmdQuote, pwshQuote } from "./windows-spawn.js";
 
 const AGENTS_BIN = "/Users/me/.agents/agents-cli/app/agents";
@@ -42,7 +42,45 @@ describe("acp-restart", () => {
       ok: true, agent: "codex", stateAgent: "codex", sessionId: "thread-1", agentPid: 200, viaShell: true, shell: "-zsh",
       command: `${AGENTS_BIN} codex-session --command '/x/bin/codex --model gpt-6.1 resume thread-1'`,
       argv: [AGENTS_BIN, "codex-session", "--command", "/x/bin/codex --model gpt-6.1 resume thread-1"],
+      codexDaemon: ["/x/bin/codex", "--model", "gpt-6.1"],
+      line: expect.stringContaining("a minute"),
     });
+  });
+
+  it("restarts a Codex on the shared daemon that reports nothing, on the thread its exit line names", () => {
+    const processes = [{ pid: 100, ppid: 1, args: "-zsh" }, { pid: 200, ppid: 100, args: "codex -a never" }];
+    const result = plan(processes, {});
+    expect(result).toMatchObject({ ok: true, agent: "codex", sessionId: undefined, codexDaemon: ["codex", "-a", "never"] });
+    // Its own app-server (--no-daemon) reports for itself: one that reports nothing is not known.
+    expect(plan([processes[0], { pid: 200, ppid: 100, args: "codex --no-daemon" }], {})).toMatchObject({ ok: false, reason: expect.stringContaining("reports nothing") });
+    // A turn on its screen: not now.
+    const working = planAcpRestart({
+      paneId: "%7", panePid: 100, processes, stateOf: () => undefined, agentsCommand: AGENTS_BIN,
+      screen: "• Working (12s • esc to interrupt)\n› \n",
+    });
+    expect(working).toMatchObject({ ok: false, reason: expect.stringContaining("working") });
+    const exit = "codex resume 01a27511-e818-7262-8d7b-b2e45bb3aee5\nDisconnected from this task. Any running work continues.\nTo reconnect, run:\n  codex resume 01a27517-2123-71b1-86ca-f2217e2f4b61\n";
+    expect(codexExitThreads(exit)).toEqual(["01a27511-e818-7262-8d7b-b2e45bb3aee5", "01a27517-2123-71b1-86ca-f2217e2f4b61"]);
+    expect(codexDaemonCommand(["codex", "-a", "never"], "01a27517-2123-71b1-86ca-f2217e2f4b61", { agentsCommand: AGENTS_BIN }).command)
+      .toBe(`${AGENTS_BIN} codex-session --command 'codex -a never resume 01a27517-2123-71b1-86ca-f2217e2f4b61'`);
+    expect(codexDaemonCommand(["codex", "-a", "never"], undefined, { agentsCommand: AGENTS_BIN }).command)
+      .toBe(`${AGENTS_BIN} codex-session --command 'codex -a never'`);
+  });
+
+  it("tells a Codex thread a turn ran in from one Codex only opened", () => {
+    const home = mkdtempSync(join(tmpdir(), "codex-turns-"));
+    try {
+      const day = join(home, "sessions", "2026", "12", "14");
+      mkdirSync(day, { recursive: true });
+      writeFileSync(join(day, "rollout-2026-12-14T16-06-19-t-open.jsonl"), `{"type":"session_meta","payload":{}}\n`);
+      writeFileSync(join(day, "rollout-2026-12-14T16-00-37-t-used.jsonl"), `{"type":"session_meta","payload":{}}\n{"type":"turn_context","payload":{}}\n`);
+      const env = { HOME: home, CODEX_HOME: home };
+      expect(codexThreadHasTurns("t-used", env)).toBe(true);
+      expect(codexThreadHasTurns("t-open", env)).toBe(false);
+      expect(codexThreadHasTurns("t-none", env)).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("restarts a hand-off agent that is the pane's own command under acp-session --tui, by a respawn", () => {
@@ -91,9 +129,11 @@ describe("acp-restart", () => {
     expect(plan(claude, {})).toMatchObject({ ok: false, reason: expect.stringContaining("reports nothing") });
     expect(plan([{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "htop" }], {})).toMatchObject({ ok: false, reason: "This pane runs no agent with an ACP view." });
     expect(plan([{ pid: 100, ppid: 1, args: "/x/agents codex-session --command codex" }, { pid: 200, ppid: 100, args: "/x/codex" }], { codex: { state: "idle", externalSessionId: "t" } }))
-      .toMatchObject({ ok: false, reason: expect.stringContaining("restart its view host") });
+      .toMatchObject({ ok: false, waitForHost: true, reason: expect.stringContaining("restart its view host") });
     expect(plan([{ pid: 100, ppid: 1, args: "/x/agents acp-session --agent nobody --tui claude" }], {}))
-      .toMatchObject({ ok: false, reason: expect.stringContaining("already runs with its ACP view") });
+      .toMatchObject({ ok: false, waitForHost: true, reason: expect.stringContaining("already runs with its ACP view") });
+    // Nothing comes of waiting for one that reports nothing.
+    expect(plan(claude, {})).not.toHaveProperty("waitForHost");
   });
 
   // A hand-off agent whose host runs an earlier agents CLI: the pane's acp-session starts again,

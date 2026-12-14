@@ -334,6 +334,18 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
         : { command: "npx", args: ["-y", "pi-acp@0.0.34"], env: { ...process.env } };
     },
     ...sessionOptions(["--session", "--session-id", "--fork"], ["--continue", "-c", "--resume", "-r"], (id) => ["--session", id]),
+    // Pi names its session as it starts and writes it with the first turn:
+    // ~/.pi/agent/sessions/<project>/<time>_<session>.jsonl.
+    sessionWritten: (sessionId) => {
+      const sessions = join(homedir(), ".pi", "agent", "sessions");
+      try {
+        return readdirSync(sessions).some((project) => {
+          try { return readdirSync(join(sessions, project)).some((name) => name.endsWith(`_${sessionId}.jsonl`)); } catch { return false; }
+        });
+      } catch {
+        return true;
+      }
+    },
   },
   "github-copilot-cli": {
     id: "github-copilot-cli",

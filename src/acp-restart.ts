@@ -5,15 +5,18 @@
 // Codex (the pane's app-server, shared live), `acp-session --tui` for the others (hand-off).
 //
 //   --check   says whether the pane can be restarted, and why not, without touching it.
-import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { HOSTED_OPTION, agentPaneTitle } from "./acp-handoff.js";
 import { acpHostMetadataPath, readAcpHostMetadata } from "./acp-host.js";
 import { ACP_AGENTS } from "./acp-host-cli.js";
 import { acpViewAgent } from "./agent-registry.js";
 import { withApprovals } from "./app-control/approvals.js";
+import { isCodexSharedAppServerClient } from "./codex-shared-app-server.js";
 import { getSelfArgv, getStateDir } from "./paths.js";
+import { transcriptPath } from "./replay-times.js";
 import { respawnPane } from "./tmux-respawn.js";
 import { windowsProcesses } from "./windows-processes.js";
 import { cmdQuote, pwshQuote } from "./windows-spawn.js";
@@ -62,8 +65,19 @@ export type RestartPlan =
     shell?: string;
     /** agentPid is the pane's acp-session, which ends its TUI or view session itself. */
     wrapper?: boolean;
+    /** Codex's TUI on its shared app-server daemon: its thread is the one its exit line names,
+     *  and the daemon keeps it until a minute after the TUI leaves. Its command's words. */
+    codexDaemon?: string[];
+    /** What the pane says while the restart runs, when it may take a while. */
+    line?: string;
   }
-  | { ok: false; reason: string; agent?: string };
+  | {
+    ok: false;
+    reason: string;
+    agent?: string;
+    /** The pane's view host may still come up (the agent starts in its view): worth waiting for. */
+    waitForHost?: boolean;
+  };
 
 function shellQuote(value: string): string {
   return /^[A-Za-z0-9_./:=@%+-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
@@ -142,7 +156,7 @@ export function planAcpRestart(input: {
 }): RestartPlan {
   const tree = descendants(input.processes, input.panePid);
   if (tree.some((process) => / codex-session( |$)/.test(process.args))) {
-    return { ok: false, reason: "Codex already runs with its ACP view: restart its view host, or quit Codex and start it again from Agents Next." };
+    return { ok: false, waitForHost: true, reason: "Codex already runs with its ACP view: restart its view host, or quit Codex and start it again from Agents Next." };
   }
   // A hand-off agent under acp-session already (its host is gone, or runs an earlier agents
   // CLI): the wrapper starts again, on the session it has, in the terminal or in the view.
@@ -163,10 +177,17 @@ export function planAcpRestart(input: {
   const held = input.heldSession?.(agent.registryId, descendants(input.processes, agentProcess.pid).map((process) => process.pid));
   const kept = held ?? state?.externalSessionId?.trim() ?? resumeIdOf(words);
   const continued = kept && !agent.live ? input.continuedSession?.(agent.registryId, kept) ?? kept : kept;
+  // Codex's TUI on the shared app-server daemon (no --no-daemon or --remote): the daemon runs its
+  // hooks with the environment of the Codex that started it, so its reports reach no pane. Its
+  // thread is the one it names as it leaves (`codex resume <id>`), read when it has left.
+  const codexDaemon = agent.live && isCodexSharedAppServerClient(agentProcess) ? words : undefined;
+  if (codexDaemon && !state && input.screen !== undefined && CODEX_WORKING.test(input.screen)) {
+    return { ok: false, agent: name, reason: "The agent is working – restart it in ACP mode when it is done." };
+  }
   // An agent that reports to Agents Next but has named no session has not run a turn (Codex,
   // OpenCode and Pi name theirs with the first): there is nothing to keep, so it starts again as
   // its command says. One that reports nothing at all may have a conversation no one knows of.
-  if (!continued && !state) {
+  if (!continued && !state && !codexDaemon) {
     return { ok: false, agent: name, reason: "The agent reports nothing to Agents Next, so its conversation is not known. Quit it and start it again from Agents Next to get the view." };
   }
   // A session the agent named but never wrote (Copilot's before its first prompt) holds nothing:
@@ -190,7 +211,51 @@ export function planAcpRestart(input: {
   return {
     ok: true, agent: name, stateAgent: agent.stateAgent, sessionId, agentPid: agentProcess.pid, viaShell: shell !== undefined,
     ...(shell ? { shell } : {}), ...commandOf(input, restart),
+    ...(codexDaemon ? { codexDaemon, line: CODEX_DAEMON_LINE } : {}),
   };
+}
+
+/** Codex's TUI while a turn runs ("Working (12s • esc to interrupt)"). */
+const CODEX_WORKING = /esc to interrupt/i;
+const CODEX_DAEMON_LINE = "Codex's shared server lets go of the conversation, which can take a minute";
+
+/** The restart of a Codex that ran on the shared daemon, on `threadId` or on a new thread. */
+export function codexDaemonCommand(
+  words: string[],
+  threadId: string | undefined,
+  agents: { agentsCommand: string; agentsArgv?: string[] },
+): { command: string; argv: string[] } {
+  const resumed = threadId ? codexResumeCommand(words, threadId) : words.map(shellQuote).join(" ");
+  return commandOf(agents, ["codex-session", "--command", resumed]);
+}
+
+const CODEX_EXIT_THREAD = /codex resume ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+
+/** The threads Codex named as it left ("To reconnect, run: codex resume <id>"), oldest first. */
+export function codexExitThreads(text: string): string[] {
+  return [...text.matchAll(CODEX_EXIT_THREAD)].map((match) => match[1]);
+}
+
+/** Whether a Codex thread has run a turn: its rollout has a turn in it. A thread no turn ran in
+ *  has nothing to resume (and `codex resume` refuses one never written). */
+export function codexThreadHasTurns(threadId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const file = transcriptPath("codex", threadId, undefined, env);
+  if (!file) return false;
+  try {
+    return /"type"\s*:\s*"turn_context"/.test(readFileSync(file, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a Codex app-server still has the thread: one holds its writer lock while it has it
+ *  loaded, and removes the lock when it lets it go. A lock no process holds is a leftover. */
+export function codexThreadHeld(threadId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (WINDOWS) return false;
+  const lock = join(env.CODEX_HOME || join(env.HOME || homedir(), ".codex"), "thread-writer-locks", `${threadId}.lock`);
+  if (!existsSync(lock)) return false;
+  const holders = spawnSync("lsof", ["-t", lock], { encoding: "utf8", timeout: 5_000 });
+  return (holders.stdout ?? "").trim().length > 0;
 }
 
 /** The words after `<name>` in a process's command line, up to the next of the wrapper's own
@@ -216,7 +281,7 @@ function planWrapperRestart(
   // Only a wrapper whose host runs (to bring it up to date): one still starting its host is
   // waited for, and one whose host could not start says why in its status.
   if (!entry?.resume || !tuiCommand || input.hostProcessId !== wrapper.pid) {
-    return { ok: false, reason: "The agent already runs with its ACP view, but the view's host is not running. Quit the agent and start it again from Agents Next." };
+    return { ok: false, waitForHost: true, reason: "The agent already runs with its ACP view, but the view's host is not running. Quit the agent and start it again from Agents Next." };
   }
   const tuiWords = tuiCommand.split(/\s+/);
   const name = agentWords(tuiCommand)?.name ?? entry.name;
@@ -255,7 +320,7 @@ function shellOf(input: Parameters<typeof planAcpRestart>[0], process: PaneProce
 }
 
 /** The restart's command, as shell words and as words, after the agents CLI's own. */
-function commandOf(input: Parameters<typeof planAcpRestart>[0], words: string[]): { command: string; argv: string[] } {
+function commandOf(input: { agentsCommand: string; agentsArgv?: string[] }, words: string[]): { command: string; argv: string[] } {
   return {
     command: [input.agentsCommand, ...words.map(shellQuote)].join(" "),
     argv: [...(input.agentsArgv ?? [input.agentsCommand]), ...words],
@@ -426,7 +491,7 @@ export async function runAcpRestart(args: string[], runtimeTempDir?: string): Pr
 
   log(`${plan.agent} ${plan.agentPid} in ${paneId} on ${plan.sessionId ? `session ${plan.sessionId}` : "a new session"}: ${plan.command}`);
   try {
-    return await restartAgent(plan, paneId, cwd, remainOnExit, processes, log, say);
+    return await restartAgent(plan, paneId, cwd, remainOnExit, processes, log, say, { agentsCommand: self.map(shellQuote).join(" "), agentsArgv: self });
   } catch (error) {
     // Whatever stops the restart is said, in the pane's log and to the app: never a silent end.
     const reason = `The restart stopped: ${error instanceof Error ? error.message : String(error)}`;
@@ -443,7 +508,12 @@ async function restartAgent(
   processes: PaneProcess[],
   log: (message: string) => void,
   say: (value: unknown) => void,
+  agents: { agentsCommand: string; agentsArgv?: string[] },
 ): Promise<number> {
+  let restart = { command: plan.command, argv: plan.argv, sessionId: plan.sessionId };
+  // What the pane showed before Codex left: an exit line in it is an earlier Codex's.
+  const history = () => { try { return tmux(["capture-pane", "-p", "-J", "-S", "-200", "-t", paneId]); } catch { return ""; } };
+  const exitLinesBefore = plan.codexDaemon ? codexExitThreads(history()).length : 0;
   // The agent and every process it runs (Kiro v3: kiro-cli, kiro-cli-chat, its TUI and the ACP
   // child that holds the session's lock): all of them end before the agent starts again.
   const tree = [plan.agentPid, ...descendantPids(processes, plan.agentPid)];
@@ -487,9 +557,10 @@ async function restartAgent(
     }
     }
     log(aliveOf(tree).length === 0 ? "the agent ended" : `processes left running: ${aliveOf(tree).join(" ")}`);
+    if (plan.codexDaemon) restart = await codexDaemonRestart(plan, plan.codexDaemon, codexExitThreads(history()).slice(exitLinesBefore).at(-1), agents, log);
     if (plan.viaShell) {
       await new Promise((resolve) => setTimeout(resolve, 300));
-      tmux(["send-keys", "-t", paneId, "-l", typedCommand(plan, plan.shell)]);
+      tmux(["send-keys", "-t", paneId, "-l", typedCommand(restart, plan.shell)]);
       tmux(["send-keys", "-t", paneId, "Enter"]);
     } else {
       // The pane starts again with the PATH and agents settings this CLI runs with (the app's), not
@@ -498,7 +569,7 @@ async function restartAgent(
         .filter(([name, value]) => value !== undefined && (name === "PATH" || name.startsWith("AGENTS_")) && name !== "AGENTS_APP_TMUX_PANE_ID")
         .flatMap(([name, value]) => ["-e", `${name}=${value}`]);
       // Windows: the command as words after `--`, started without a shell around it.
-      const command = WINDOWS ? ["--", ...plan.argv] : [plan.command];
+      const command = WINDOWS ? ["--", ...restart.argv] : [restart.command];
       respawnPane(paneId, ["-k", "-t", paneId, "-c", cwd, ...environment, ...command], tmux);
       log("respawned the pane");
     }
@@ -509,6 +580,36 @@ async function restartAgent(
         : ["set-option", "-p", "-u", "-t", paneId, "remain-on-exit"]);
     }
   }
-  say({ ...plan, restarted: true });
+  say({ ...plan, ...restart, restarted: true });
   return 0;
 }
+
+/** A Codex that left the shared daemon starts again on the thread it named as it left, once the
+ *  daemon has let it go (a minute after its last client left): a pane's own app-server cannot
+ *  load a thread another one has ("This conversation is open in another app"). A thread no turn
+ *  ran in is left behind: Codex starts on a new one at once. */
+async function codexDaemonRestart(
+  plan: Extract<RestartPlan, { ok: true }>,
+  words: string[],
+  exitThread: string | undefined,
+  agents: { agentsCommand: string; agentsArgv?: string[] },
+  log: (message: string) => void,
+): Promise<{ command: string; argv: string[]; sessionId: string | undefined }> {
+  const named = exitThread ?? plan.sessionId;
+  const threadId = named && (codexThreadHasTurns(named) || (named === plan.sessionId && !exitThread)) ? named : undefined;
+  log(exitThread ? `Codex left thread ${exitThread}${threadId ? "" : ", which no turn ran in: a new thread"}` : `Codex named no thread as it left${threadId ? `; the reported ${threadId}` : ": a new thread"}`);
+  if (threadId) {
+    const deadline = Date.now() + CODEX_RELEASE_WAIT_MS;
+    let held = codexThreadHeld(threadId);
+    if (held) log(`waits for Codex's shared server to let go of ${threadId}`);
+    while (held && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      held = codexThreadHeld(threadId);
+    }
+    log(held ? `Codex's shared server still has ${threadId}; Codex starts anyway and offers to retry` : `${threadId} is free`);
+  }
+  return { ...codexDaemonCommand(words, threadId, agents), sessionId: threadId };
+}
+
+/** Codex's shared daemon lets a thread go a minute after its last client leaves, if it is idle. */
+const CODEX_RELEASE_WAIT_MS = 90_000;
