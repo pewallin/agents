@@ -22,6 +22,7 @@ import { activityTime, readActivity, useActivity } from "./activity";
 import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
+import { drawnFrom, earlierFrom, trimmedFrom } from "./drawn-turns";
 import { buildTurns, liveTurnIsSince, stepsSince, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
@@ -2043,6 +2044,25 @@ function PlanLine() {
 }
 
 
+/** Where the earlier turns of a long conversation begin: the view draws a batch more while this
+ *  line is within a few screens of the top, and again after each batch while it still is. */
+function EarlierTurns({ scroller, from, onReach }: { scroller: RefObject<HTMLDivElement | null>; from: number; onReach: (line: HTMLElement) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reach = useRef(onReach);
+  reach.current = onReach;
+  useEffect(() => {
+    const root = scroller.current;
+    const line = ref.current;
+    if (!root || !line) return;
+    const observer = new IntersectionObserver((seen) => {
+      if (seen.some((entry) => entry.isIntersecting)) reach.current(line);
+    }, { root, rootMargin: "1600px 0px 0px 0px" });
+    observer.observe(line);
+    return () => observer.disconnect();
+  }, [from, scroller]);
+  return <div ref={ref} className="turns-earlier">Earlier messages</div>;
+}
+
 function Conversation({ session, info, opening }: { session: AcpSession; info: HostInfo; opening?: string }) {
   const items = useSession((s) => s.items);
   const toolCalls = useSession((s) => s.toolCalls);
@@ -2224,7 +2244,9 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }, []);
   // Sending brings the conversation to its end, where the message and the reply to it show,
   // however far up it was read.
+  const atEnd = useRef(() => {});
   const toEnd = useCallback(() => {
+    atEnd.current();
     pinned.current = true;
     const element = scroller.current;
     if (element) element.scrollTop = element.scrollHeight;
@@ -2253,6 +2275,32 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     return () => observer.disconnect();
   }, []);
 
+  // Only the latest turns are drawn (drawn-turns.ts); earlier ones come in as the reader scrolls
+  // up to them, and what is read stays where it is meanwhile (Peter's rule: nothing jumps).
+  const [takenFrom, setTakenFrom] = useState<number | null>(null);
+  const from = drawnFrom(turns.length, takenFrom);
+  const drawnTurns = from > 0 ? turns.slice(from) : turns;
+  const held = useRef<{ element: Element; top: number } | null>(null);
+  const stepUp = (line: HTMLElement) => {
+    const next = line.nextElementSibling;
+    held.current = next ? { element: next, top: next.getBoundingClientRect().top } : null;
+    setTakenFrom(earlierFrom(from));
+  };
+  useLayoutEffect(() => {
+    const kept = held.current;
+    held.current = null;
+    const element = scroller.current;
+    if (!kept || !element || !kept.element.isConnected) return;
+    element.scrollTop += kept.element.getBoundingClientRect().top - kept.top;
+  }, [from]);
+  // Back at the end (scrolled there, or sent from higher up), the turns drawn go back to the latest
+  // ones: what goes is far above what is in view, so nothing in view moves.
+  const backAtEnd = () => {
+    const trimmed = trimmedFrom(turns.length, from);
+    if (trimmed !== null) setTakenFrom(trimmed);
+  };
+  atEnd.current = backAtEnd;
+
   const lastTurn = turns.at(-1);
   return (
     <ChipHostContext.Provider value={chipHost}>
@@ -2267,15 +2315,18 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
         <ScrollThumb target={scroller} />
         <div className="scroll under-dock" ref={scroller} onScroll={(event) => {
           const element = event.currentTarget;
+          const wasPinned = pinned.current;
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
+          if (pinned.current && !wasPinned) backAtEnd();
         }}>
           <div className={arrives ? "col arrive" : "col"} ref={column}>
             <ThreadBrief />
             {beforeFirstMessage && firstMessage ? <YouMessage text={firstMessage} pending />
               : beforeFirstMessage ? <CoordinatorIntro cwd={info.cwd} />
               : turns.length === 0 && !awaitsRole && <div className="empty">Nothing in the session yet. Write to {info.agent.name} below.</div>}
-            {turns.map((turn, index) => (
-              <TurnView key={turn.id} turn={turn} last={index === turns.length - 1} working={working && index === turns.length - 1} cwd={info.cwd} />
+            {from > 0 && <EarlierTurns scroller={scroller} from={from} onReach={stepUp} />}
+            {drawnTurns.map((turn, index) => (
+              <TurnView key={turn.id} turn={turn} last={from + index === turns.length - 1} working={working && from + index === turns.length - 1} cwd={info.cwd} />
             ))}
             {/* A thread page's work line is in its turn (WorkLine). */}
             {working && asks.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
