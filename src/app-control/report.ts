@@ -22,7 +22,7 @@ import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
 import { threadState } from "./threads.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
-import { markResolved, reopenedAfterDone, reportStateOf, resolvesOnClose, updateTaskMeta } from "./threads.js";
+import { doneAt as lastDoneAt, markResolved, reopenedAfterDone, reportStateOf, resolvesOnClose, updateTaskMeta } from "./threads.js";
 
 export async function runAgentReport(command) {
   const params = command.params;
@@ -38,7 +38,7 @@ export async function runAgentReport(command) {
   if (!record.task || !record.program) {
     fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agents spawn' report.`);
   }
-  await requireReopenAfterDone(record);
+  await requireReopenAfterDone(record, state);
   let details;
   if (params["details-file"]) {
     details = readFileOr(path.resolve(params["details-file"]), undefined);
@@ -85,13 +85,16 @@ export async function runAgentReport(command) {
 
 // A report after the worker's own done needs a reopen: work after done is visible. New input since
 // the done (a line typed in for it, the user's prompt) reopens it here, when the supervisor has not
-// yet; without any, the report is refused (doneAlready).
-export async function requireReopenAfterDone(record) {
+// yet. Without any, a done again is taken as it is: the same result, with what the worker adds to
+// it (a PR's body updated, CI green). A worker refused for that kept its update to itself, and
+// later left a reopened thread without the done its coordinator then could not resolve it without
+// (Peter's work computer, 2026-12-14). Any other report is refused (doneAlready).
+export async function requireReopenAfterDone(record, state) {
   const files = taskPaths(record.program, record.task);
   const report = readJSON(files.reportJSON, undefined);
   const own = lastWorkerReport(report);
   if (own?.state !== "done" || reopenedAfterDone(report)) return;
-  const doneAt = Date.parse(own.at) || 0;
+  const doneAt = lastDoneAt(report);
   const userAt = await userInputAt(record);
   const lineAt = deliveredAt(record.program, record.uuid);
   if (userAt > doneAt && userAt >= lineAt) {
@@ -102,8 +105,9 @@ export async function requireReopenAfterDone(record) {
     recordReopen(record.program, record.task, "supervisor", "Reopened: a message came after its done.");
     return;
   }
+  if (state === "done") return;
   const cli = shellQuote(sharedCLIPath());
-  fail(2, "doneAlready", `You reported ${record.task} done at ${whenText(doneAt)}, and nothing has come in since. Say why you work on it again with ${cli} reopen ${record.task} "<why>", then report as usual; or leave the done as it is.`, { task: record.task, doneAt: own.at });
+  fail(2, "doneAlready", `You reported ${record.task} done at ${whenText(doneAt)}, and nothing has come in since. To add to that result, report done again. To work on it again, say why first with ${cli} reopen ${record.task} "<why>", then report as usual.`, { task: record.task, doneAt: own.at });
 }
 
 // A worker's status in a word, from what its agent does now and what it last reported: working

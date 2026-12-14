@@ -21,7 +21,7 @@ import { closedReportState, lastWorkerReport, setWorkerReportState } from "./rep
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
 import { hostEnded } from "./alive.js";
-import { markResolved, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, resolvesOnClose, threadsEpoch } from "./threads.js";
+import { doneAt, markResolved, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, resolvesOnClose, threadsEpoch } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
 import { processWatches, readWatches } from "./watch.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
@@ -272,7 +272,8 @@ export async function runSupervisor(command) {
       const own = lastWorkerReport(report);
       // When the worker last reported, or was started. report.json keeps it where a tmux restore
       // drops the pane's @agents_report_at.
-      const reportedAt = Math.max(Date.parse(own?.at || "") || 0, record.reportAt * 1000);
+      // A done that stands again after a round counts from then: the input of that round is spent.
+      const reportedAt = Math.max(Date.parse(own?.at || "") || 0, record.reportAt * 1000, own?.state === "done" ? doneAt(report) : 0);
       const settled = SETTLED_REPORTS.has(own?.state);
       // The user's prompt answers their open questions: each leaves their list, and the worker's
       // row says progress again (by "user") once none is open. No report is needed for it.
@@ -428,6 +429,17 @@ export async function runSupervisor(command) {
         // One line per stop: the same report and the same input make the same stop, however
         // often the agent stops again or the supervisor starts anew.
         const episode = `${reportedAt}:${tracked.inputAt || 0}`;
+        // A round after done (a reopen: a message, the user's prompt) that its worker ended at its
+        // prompt without a report brings no new result: its done stands, and the thread is done
+        // again. Before, it stayed reopened with nobody to end it, and its coordinator's resolve
+        // was refused until it had the worker report done once more (Peter's work computer,
+        // 2026-12-14). A worker that waits on a watch, its sub-workers or a question is still at it.
+        const stands = Boolean(!reportedThisTurn && !waitsOnWatch && status === "idle" && own?.state === "done" && reopenedAfterDone(report));
+        if (stands) {
+          setWorkerReportState(program, record, "done", "Its done stands: it ended its turn on the new input without a report.", "supervisor", { entryState: "stands" });
+          record.reportState = "done";
+          supervisorLog(`${record.task}: its done stands`);
+        }
         // A thread in the agents' home tells through its record (a post, a report, a failure the
         // home says): a turn that ended without a report is no event for its coordinator.
         if (home) {
@@ -444,7 +456,7 @@ export async function runSupervisor(command) {
               enqueueThreadEvent(program, record.parent, record.task, "worker", preview);
               supervisorLog(`${record.task} answered the user; its coordinator gets a line of it`);
             } else {
-              enqueueMessage(program, record.parent, wakeLine(program, record.task, "stopped", preview, undefined, { done, ended }), wakeSummary(record.task, ended ? "ended" : "stopped"), undefined, { event: { kind: "wake", thread: record.task } });
+              enqueueMessage(program, record.parent, wakeLine(program, record.task, "stopped", preview, undefined, { done, ended, stands }), wakeSummary(record.task, ended ? "ended" : "stopped"), undefined, { event: { kind: "wake", thread: record.task } });
               supervisorLog(`${record.task} stopped without a report`);
             }
             notified[record.task] = episode;

@@ -365,6 +365,9 @@ export function wakeLine(program, task, event, detail, parentUUID, context = {})
     if (context.ended) {
       return `Worker ${task} did not finish its turn: its agent's process ended in the middle of it. What it was running may go on or have ended, but nobody hears of it any more. Its session is kept: a message to it (${shellQuote(sharedCLIPath())} send --to ${task}) starts it again where it was; ask what it has and has not done. Tell the user in one sentence. Brief and report: ${files.dir}/`;
     }
+    if (done && context.stands) {
+      return `Worker ${task} worked on new input after its done report and ended its turn without a new report, so its done stands and the thread is done again. ${done}${detail ? `Its last reply began: "${oneLine(detail, 400)}" ` : "It left no reply text. "}If the input asked for work it has not finished, send it what is left; otherwise it resolves as done. Brief and report: ${files.dir}/`;
+    }
     if (done) {
       return `Worker ${task} worked on new input after its done report and stopped without reporting on it. ${done}${detail ? `Its last reply began: "${oneLine(detail, 400)}" ` : "It left no reply text. "}Brief and report: ${files.dir}/`;
     }

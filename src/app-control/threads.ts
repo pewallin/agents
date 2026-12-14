@@ -157,17 +157,40 @@ export function markUnresolved(program, task, who = "user") {
 
 // The worker's own done that its report ends on (lastWorkerReport), unless the thread was reopened
 // after it: work after done is a visible reopen (`state: "reopened"` in the report's history, by
-// the coordinator's message, the user's prompt in the pane, or `agents reopen`).
+// the coordinator's message, the user's prompt in the pane, or `agents reopen`). A round that its
+// worker ended without a report leaves the done standing (`state: "stands"`, by the supervisor):
+// the thread is done again, and a later reopen opens another round.
 export function reopenedAfterDone(report) {
   const history = report?.history || [];
   const done = history.map((entry, index) => ({ entry, index })).filter(({ entry }) => !entry.by && entry.state === "done").at(-1);
   if (!done) return undefined;
-  return history.slice(done.index + 1).filter(entry => entry.state === "reopened").at(-1);
+  const last = history.slice(done.index + 1).filter(entry => entry.state === "reopened" || entry.state === "stands").at(-1);
+  return last?.state === "reopened" ? last : undefined;
 }
 
-// How many times the worker reported its thread done: each reopen starts another round.
+// When the thread was last done: its worker's own done, or a round after it that left the done
+// standing. Input before then is spent: it reopens nothing again.
+export function doneAt(report) {
+  const history = report?.history || [];
+  const done = history.map((entry, index) => ({ entry, index })).filter(({ entry }) => !entry.by && entry.state === "done").at(-1);
+  if (!done) return 0;
+  const stands = history.slice(done.index + 1).filter(entry => entry.state === "stands").at(-1);
+  return Math.max(Date.parse(done.entry.at) || 0, Date.parse(stands?.at || "") || 0);
+}
+
+// How many rounds the worker finished: the first done, and each done after a reopen. A done it
+// says again with nothing in between (what it adds to the same result) is the same round.
 export function threadRounds(report) {
-  return (report?.history || []).filter(entry => !entry.by && entry.state === "done").length;
+  let rounds = 0;
+  let open = true;
+  for (const entry of report?.history || []) {
+    if (entry.state === "reopened") open = true;
+    else if (!entry.by && entry.state === "done" && open) {
+      rounds += 1;
+      open = false;
+    }
+  }
+  return rounds;
 }
 
 // A thread the worker finished and nobody reopened.

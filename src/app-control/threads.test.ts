@@ -11,7 +11,7 @@ import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
   appendSessionLine, derivedTitle, folderPrograms, programDeleteRefusal, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
-  isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
+  doneAt, isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
 } from "./threads.js";
 import { appendEntry, recordDir, writeSteps } from "./record.js";
 
@@ -419,6 +419,25 @@ test("work after done is a visible reopen, and the done before it an earlier rou
   assert.equal(reopenedAfterDone(again), undefined);
   assert.equal(isFinished(again), true);
   assert.equal(threadRounds(again), 2);
+});
+
+test("a done said again is the same round, and a round that ends without a report leaves the done standing", () => {
+  const done = { at: "2026-12-14T10:00:00.000Z", state: "done", line: "PR is up" };
+  const said = { state: "done", history: [done, { at: "2026-12-14T10:02:00.000Z", state: "done", line: "PR is up, CI green" }] };
+  assert.equal(isFinished(said), true);
+  assert.equal(threadRounds(said), 1);
+  const reopened = { ...said, history: [...said.history, { at: "2026-12-14T10:20:00.000Z", state: "reopened", line: "Reopened by coordinator: a question", by: "coordinator" }] };
+  assert.equal(isFinished(reopened), false);
+  assert.equal(doneAt(reopened), Date.parse("2026-12-14T10:02:00.000Z"));
+  const stands = { ...reopened, history: [...reopened.history, { at: "2026-12-14T10:25:00.000Z", state: "stands", line: "Its done stands", by: "supervisor" }] };
+  assert.equal(reopenedAfterDone(stands), undefined);
+  assert.equal(isFinished(stands), true);
+  assert.equal(threadRounds(stands), 1);
+  assert.equal(doneAt(stands), Date.parse("2026-12-14T10:25:00.000Z"));
+  // A later reopen opens another round.
+  const later = { ...stands, history: [...stands.history, { at: "2026-12-14T11:00:00.000Z", state: "reopened", line: "Reopened: the user wrote in its pane.", by: "user" }] };
+  assert.equal(reopenedAfterDone(later).by, "user");
+  assert.equal(isFinished(later), false);
 });
 
 test("a thread lists its outcome, its rounds and its reopen", () => {
