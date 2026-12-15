@@ -7,7 +7,7 @@ import path from "node:path";
 import { helpTopics } from "./app-commands.js";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
 import { agentUsage, fail, usage } from "./output.js";
-import { AGENT_VERBS, appNouns, CLI_COMMANDS, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
+import { AGENT_VERBS, appCommandIDs, appNouns, CLI_COMMANDS, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
 
 // Flags that never take a value, wherever they stand: `--approved "<brief>"` keeps its brief, `--user
 // "<question>"` its question.
@@ -118,7 +118,8 @@ export function movedAppCommand(argv) {
   if (command === "settings") return moved(rest[0] ? ["agents", "app", "setting", rest[0]] : ["agents", "app", "help", "settings"], "Settings are `agents app setting <key> [--value <value>]` now.");
   if (command === "project") return moved(["agents", ...words], `\`agents app project\` is now \`agents project\`.`);
   // `agents app app surface read`: one `app` too many (an agent that ran agents-app-control with it).
-  if (command === "app" && subcommand) {
+  // `agents app app welcome` is the app's own command `app.welcome`, which says `app` twice.
+  if (command === "app" && subcommand && !appCommandIDs().has(`app.${subcommand}`)) {
     const inner = movedAppCommand(argv.slice(1));
     return inner ? { ...inner, message: `\`agents app\` is said once. ${inner.message}` } : moved(["agents", ...words], "`agents app` is said once.");
   }

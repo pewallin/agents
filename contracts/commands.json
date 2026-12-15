@@ -972,7 +972,13 @@
       },
       "summary": "Shows the pane's folder in the right panel's Files.",
       "subject": "pane",
-      "args": [],
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
       "consent": {
         "agent": "asks"
       },
@@ -983,7 +989,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "pane.copy-id",
@@ -1135,7 +1141,13 @@
       "title": "Close Workspace",
       "summary": "Closes the workspace and ends what its panes run.",
       "subject": "workspace",
-      "args": [],
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "A pane of the workspace to close, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
       "consent": {
         "agent": "asks",
         "alwaysAllow": false
@@ -1146,7 +1158,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "thread.show-coordinator",
@@ -2167,7 +2179,13 @@
       },
       "summary": "Shows or hides the column of workspaces.",
       "subject": "app",
-      "args": [],
+      "args": [
+        {
+          "name": "shown",
+          "kind": "bool",
+          "summary": "true shows the workspaces column, false hides it; left out, it turns over."
+        }
+      ],
       "consent": {
         "agent": "asks"
       },
@@ -2178,7 +2196,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "app.toggle-right-panel",
@@ -2188,7 +2206,13 @@
       },
       "summary": "Shows or hides the right panel.",
       "subject": "app",
-      "args": [],
+      "args": [
+        {
+          "name": "shown",
+          "kind": "bool",
+          "summary": "true shows the right panel, false hides it; left out, it turns over."
+        }
+      ],
       "consent": {
         "agent": "asks"
       },
@@ -2199,7 +2223,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "app.agent-monitor",
@@ -2230,7 +2254,13 @@
       },
       "summary": "Goes back a page in the web pane.",
       "subject": "web",
-      "args": [],
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
       "consent": {
         "agent": "own"
       },
@@ -2241,7 +2271,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "web.forward",
@@ -2251,7 +2281,13 @@
       },
       "summary": "Goes forward a page in the web pane.",
       "subject": "web",
-      "args": [],
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
       "consent": {
         "agent": "own"
       },
@@ -2262,7 +2298,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "web.reload",
@@ -2272,7 +2308,13 @@
       },
       "summary": "Loads the web pane's page again.",
       "subject": "web",
-      "args": [],
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The pane to act on, as `agents app ls` lists it (local:%12, or %12). The agents CLI fills in your own pane when you leave it out."
+        }
+      ],
       "consent": {
         "agent": "own"
       },
@@ -2283,7 +2325,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "web.find",

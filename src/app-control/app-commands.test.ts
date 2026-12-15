@@ -110,6 +110,9 @@ describe("agents app commands", () => {
     // `app` once too often, and an old name under it.
     expect(movedAppCommand(["app", "surface", "read-text", "--pane", "%25", "--lines", "400"]).try).toBe("agents app surface read --pane %25 --lines 400");
     expect(movedAppCommand(["app", "pane", "close"]).try).toBe("agents app pane close");
+    // The app's own commands say `app` twice: `agents app app welcome` runs app.welcome.
+    expect(movedAppCommand(["app", "welcome"])).toBeUndefined();
+    expect(parseCommand(["app", "welcome"])).toEqual({ kind: "invoke", controlID: "app.welcome", params: {} });
     // An app noun that is also a verb stays the app's.
     expect(movedAppCommand(["pane", "split"])).toBeUndefined();
     const refusal = (argv) => {

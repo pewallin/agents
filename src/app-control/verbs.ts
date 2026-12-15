@@ -51,6 +51,10 @@ export function nearestVerb(wanted: string | undefined): string | undefined {
 }
 
 // The app's nouns (pane, surface, workspace, ...), from the command catalog.
+export function appCommandIDs(): Set<string> {
+  return new Set(((catalogCommands() as Array<{ id: string }> | null) ?? []).map((command) => String(command.id)));
+}
+
 export function appNouns(): Set<string> {
   return new Set(((catalogCommands() as Array<{ id: string }> | null) ?? []).map((command) => String(command.id).split(".")[0]));
 }
