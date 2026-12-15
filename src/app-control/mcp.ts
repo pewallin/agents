@@ -219,6 +219,40 @@ export const MCP_TOOLS = [
   },
 ];
 
+// The app's commands as three tools, not one per command (each listed tool costs every call its
+// tokens): what is open, help, and run one. They run `agents app ...` as the agent the server
+// belongs to, so an agent whose shell cannot reach the app (Codex's sandbox) drives it as any
+// agent does, with the same consent and the same answers.
+export const MCP_APP_TOOLS = [
+  {
+    name: "app_ls",
+    description: "What is open in Agents Next: every session, its workspaces and their panes, each with its ref (what subject and the pane argument take), kind (terminal, agent, agent-view, web, markdown, file), title, folder and agent status. `you` is your own pane, isFocused the user's focus.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "app_help",
+    description: "The app's commands. Without command: every command with what it does. With a command id (pane.split): that one, with its arguments and allowed values. With a topic (open, review, surface, setting, asks, settings): that topic.",
+    inputSchema: {
+      type: "object",
+      properties: { command: { type: "string", description: "A command id such as pane.split or web.open, or a topic." } },
+    },
+  },
+  {
+    name: "app_run",
+    description: "Run one of the app's commands (app_help lists them), as `agents app <noun> <verb>` does: it acts on your own pane unless subject names another, a command that opens a pane answers with its ref in result.newPane (and made), and one that asks the user first waits for the answer, then answers result.pending with an id if none came (read it later with command pending, args {id}). Also: open {target: file or URL}, review {cwd, base, commit}, window.snapshot, setting.<key> {value}, pending {id}, activity {limit}, surface.run {text} (types a command into a terminal pane, waits for its prompt and answers its new output).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "The command id, e.g. pane.split, file.open, web.open, workspace.rename, surface.read, setting.appearance.mode." },
+        args: { type: "object", description: "The command's arguments by name, e.g. {\"direction\": \"right\"} or {\"path\": \"README.md\"}; true and false for a bool.", additionalProperties: true },
+        subject: { type: "string", description: "The pane it acts on, as app_ls lists it (local:%12 or %12); your own pane when left out." },
+        wait_seconds: { type: "number", description: "For a command that asks the user first: how long to wait for the answer, 0-600 seconds; 50 by default." },
+      },
+      required: ["command"],
+    },
+  },
+];
+
 // Listed only while Agents Next's development setting collects feedback, so nobody else pays for it.
 export const MCP_FEEDBACK_TOOL = {
   name: "report_feedback",
@@ -235,7 +269,8 @@ export const MCP_FEEDBACK_TOOL = {
 };
 
 export function mcpTools(env = process.env) {
-  return feedbackEnabled(env) ? [...MCP_TOOLS, MCP_FEEDBACK_TOOL] : MCP_TOOLS;
+  const tools = [...MCP_TOOLS, ...MCP_APP_TOOLS];
+  return feedbackEnabled(env) ? [...tools, MCP_FEEDBACK_TOOL] : tools;
 }
 
 // The CLI arguments of a tool call, or a usage error.
@@ -295,6 +330,14 @@ export function mcpArguments(name, input) {
     return { argv: ["status", ...(args.all ? ["--all"] : [])] };
   case "delivery":
     return { argv: ["delivery", text(args.message_id) || "", ...(args.cancel ? ["--cancel"] : [])] };
+  case "app_ls":
+    return { argv: ["app", "ls"], app: true };
+  case "app_help": {
+    const topic = text(args.command)?.trim().replace(/^agents\s+app\s+/, "");
+    return { argv: ["app", "help", ...(topic ? topic.split(/[\s.]+/).filter(Boolean).slice(0, 2) : ["commands"])], text: true };
+  }
+  case "app_run":
+    return appRunArguments(args);
   case "report_feedback": {
     const argv = ["feedback", text(args.happened) || "", "--command", text(args.command) || ""];
     if (args.suggestion !== undefined) argv.push("--suggestion", String(args.suggestion));
@@ -303,6 +346,73 @@ export function mcpArguments(name, input) {
   default:
     return { error: `Unknown tool ${name}.` };
   }
+}
+
+// Commands whose words come as a positional argument on the command line, by the argument's name.
+const APP_POSITIONAL = {
+  "surface.send-text": "text",
+  "surface.send-key": "key",
+  "surface.run": "text",
+  "workspace.rename": "name",
+  "open": "target",
+  "pending": "id",
+};
+// Flags that stand alone on those command lines (no value).
+const APP_FLAGS = { "surface.send-text": ["submit"], "pane.new-tab": ["dry-run"], "pane.split": ["dry-run"] };
+
+// `agents app ...` for an app_run call: {command, args, subject, wait_seconds}.
+export function appRunArguments(input) {
+  const raw = input.command === undefined || input.command === null ? "" : String(input.command).trim();
+  const id = raw.replace(/^agents\s+app\s+/, "").replace(/\s+/, ".").replace(/\s+/g, "-");
+  if (!/^[a-z][a-z0-9-]*(\.[a-zA-Z0-9.-]+)?$/.test(id)) return { error: "command is a command id such as pane.split (app_help lists them)." };
+  if (id === "ls") return { argv: ["app", "ls"], app: true };
+  if (id === "help" || id.startsWith("help.")) return { error: "Use the app_help tool for help." };
+  const args = input.args && typeof input.args === "object" && !Array.isArray(input.args) ? { ...input.args } : {};
+  if (input.subject !== undefined && input.subject !== null && String(input.subject).trim()) {
+    const subject = String(input.subject).trim();
+    if (!/^([A-Za-z0-9._-]+:)?%?\d+$/.test(subject)) return { error: `subject is a pane ref as app_ls lists it (local:%12 or %12), not '${subject}'; a workspace's commands take one of its panes.` };
+    if (args.pane !== undefined && String(args.pane) !== subject) return { error: "Give the pane once: subject or args.pane." };
+    args.pane = subject;
+  }
+  if (input.wait_seconds !== undefined) {
+    const seconds = Math.round(Number(input.wait_seconds));
+    if (!(seconds >= 0 && seconds <= 600)) return { error: "wait_seconds is 0-600." };
+    args.wait = seconds;
+  }
+  let words;
+  if (id === "open" || id === "review" || id === "pending" || id === "activity") words = [id];
+  else if (id.startsWith("setting.")) {
+    words = ["setting", id.slice("setting.".length)];
+  } else if (id.includes(".")) {
+    const dot = id.indexOf(".");
+    words = [id.slice(0, dot), id.slice(dot + 1)];
+  } else return { error: `No command '${id}': a command id is <noun>.<verb>, such as pane.split (app_help lists them).` };
+  const positionalName = APP_POSITIONAL[id];
+  const positional = [];
+  if (positionalName) {
+    const value = args[positionalName] ?? (id === "open" ? (args.path ?? args.url) : undefined);
+    if (value === undefined || value === null) return { error: `${id} needs args.${positionalName}.` };
+    if (id === "open") { delete args.path; delete args.url; }
+    positional.push(String(value));
+    delete args[positionalName];
+  }
+  const flags = [];
+  const standalone = new Set(APP_FLAGS[id] || []);
+  for (const [name, value] of Object.entries(args)) {
+    if (value === undefined || value === null) continue;
+    if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(name)) return { error: `'${name}' is not an argument name.` };
+    if (standalone.has(name)) {
+      if (value === true || value === "true") flags.push(`--${name}`);
+      continue;
+    }
+    for (const item of Array.isArray(value) ? value : [value]) {
+      const textValue = typeof item === "object" ? JSON.stringify(item) : String(item);
+      if (textValue.startsWith("--")) return { error: `args.${name} cannot start with --.` };
+      flags.push(`--${name}`, textValue);
+    }
+  }
+  if (positional.some(value => value.startsWith("--"))) return { error: `args.${positionalName} cannot start with --.` };
+  return { argv: ["app", ...words, ...positional, ...flags], app: true };
 }
 
 export function runCLIChild(argv, env) {
@@ -320,7 +430,7 @@ export function runCLIChild(argv, env) {
 export async function mcpToolCall(params, serverAs) {
   const name = params?.name;
   const input = params?.arguments || {};
-  const { argv, error } = mcpArguments(name, input);
+  const { argv, error, app, text: answersText } = mcpArguments(name, input);
   const answer = (payload, isError) => ({ content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload) }], ...(isError ? { isError: true } : {}) });
   // A call refused here fails like a command: kept for the agent's feedback while that is collected.
   const refuse = (code, message) => {
@@ -334,8 +444,20 @@ export async function mcpToolCall(params, serverAs) {
   if (error) return refuse("usage", error);
   const as = input.as || serverAs;
   const identity = [];
-  // Feedback names its agent by the harness above it, so it needs no pane.
-  if (as && name !== "report_feedback") {
+  // An app command acts as the pane the agent runs in (its own pane, and the actor the app's
+  // consent goes by), which the environment names; `--pane` is what it acts on. Help needs no one.
+  const appTool = app || answersText;
+  let appPane;
+  if (answersText) {
+    // Nothing to identify.
+  } else if (appTool) {
+    const panes = mcpPanes();
+    const table = processTable();
+    const threadId = params?._meta?.threadId || params?._meta?.["x-codex-turn-metadata"]?.thread_id;
+    const caller = identifyMCPCaller({ table, pid: process.pid, panes, threadId, threadPane: id => codexPaneOfThread(id, panes, table) });
+    if (caller.refused) return refuse("identityUnavailable", caller.refused);
+    appPane = caller.paneID;
+  } else if (as && name !== "report_feedback") {
     identity.push("--as", String(as));
   } else if (name !== "report_feedback") {
     const panes = mcpPanes();
@@ -348,11 +470,20 @@ export async function mcpToolCall(params, serverAs) {
   // The pane named above, never one an inherited environment names: the shared daemon's is
   // another agent's.
   const env = { ...process.env };
-  if (identity.length > 0) {
+  if (identity.length > 0 || appTool) {
     delete env.AGENTS_APP_TMUX_PANE_ID;
     delete env.AGENTS_APP_AGENT_UUID;
   }
+  if (appTool) {
+    // Never the user's: a user-act token the harness inherited would make the agent's command theirs.
+    delete env.AGENTS_USER_ACT;
+    if (appPane) env.AGENTS_APP_TMUX_PANE_ID = appPane;
+  }
   const result = await runCLIChild([...argv, ...identity], env);
+  if (answersText) {
+    const helpText = result.stdout.trim();
+    return answer(helpText || (result.stderr || `agents exited with ${result.status}`).trim(), result.status !== 0 || !helpText);
+  }
   const line = result.stdout.trim().split("\n").pop() || "";
   let parsed;
   try {
@@ -379,7 +510,7 @@ export async function runMCPServer(command) {
           protocolVersion: message.params?.protocolVersion || MCP_PROTOCOL_VERSION,
           capabilities: { tools: {} },
           serverInfo: { name: "agents", version: cliVersion().slice(0, 12) || "dev" },
-          instructions: "Agents Next coordination: report your status, ask your coordinator, send messages to other agents, and see your workers. The same commands as `agents ...`.",
+          instructions: "Agents Next: report your status, ask your coordinator, send messages to other agents and see your workers (the same commands as `agents ...`), and drive the app with app_ls, app_help and app_run (the same commands as `agents app ...`).",
         },
       });
     case "ping":
