@@ -73,6 +73,10 @@ async function runCommand(argv) {
   if (command.kind === "invoke") {
     outputResponse(await invokeControl(currentSocketPath, command.controlID, command.params));
   }
+  if (command.kind === "surface-run") {
+    const { runInPane } = await import("./surface-run.js");
+    outputResponse(await runInPane(currentSocketPath, command.params));
+  }
   if (command.kind === "workspace-new") {
     outputResponse(await createWorkspace(currentSocketPath, command.params));
   }

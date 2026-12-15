@@ -259,6 +259,16 @@ export function parseCommand(argv) {
     return { kind: "invoke", controlID: "surface.send-key", params: { ...params, key } };
   }
 
+  // `surface run <command> --pane <ref> [--timeout <seconds>]`: type a command at a shell's prompt,
+  // wait for the prompt, answer what it wrote.
+  if (command === "surface" && subcommand === "run") {
+    const { positional, params } = parseOptions(rest);
+    if (positional.length !== 1) fail(64, "usage", "surface run takes one command line, quoted: agents app surface run \"npm test\" --pane %12.");
+    const extra = Object.keys(params).filter(name => !["pane", "timeout", "wait"].includes(name));
+    if (extra.length > 0) fail(64, "usage", `surface run takes --pane, --timeout and --wait, not --${extra[0]}.`);
+    return { kind: "surface-run", params: { ...params, text: positional[0] } };
+  }
+
   if (command === "surface" && subcommand === "read") {
     const { positional, params } = parseOptions(rest);
     if (positional.length > 0) {

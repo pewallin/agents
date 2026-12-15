@@ -146,6 +146,10 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   }
   if (controlID === "surface.read" && typeof result.output === "string") {
     result.output = result.output.replace(/\s+$/, "");
+    // Whether a shell waits at its prompt there, so an agent knows it may type a command.
+    const { paneAtPrompt } = await import("./surface-run.js");
+    const atPrompt = paneAtPrompt(params.pane);
+    if (atPrompt !== undefined) result.atPrompt = atPrompt;
   }
   return { ...response, ...whatHappened(controlID, params, result), result };
 }
@@ -288,8 +292,10 @@ const HELP = {
   surface: [
     "agents app surface send-text <text> --pane <ref> [--submit] --json   types into a terminal pane (Return with --submit)",
     "agents app surface send-key <key> --pane <ref> --json               enter, escape, tab, backspace, up, down, left, right, ctrl-c",
-    "agents app surface read --pane <ref> [--lines 80] --json        the last lines the pane shows",
-    "Name the pane: `agents app ls` lists them. Check a pane is at a prompt (surface read) before typing a command into it.",
+    "agents app surface read --pane <ref> [--lines 80] --json        the last lines the pane shows; atPrompt: a shell waits for a command",
+    "agents app surface run <command> --pane <ref> [--timeout 60] --json   types a command at the shell's prompt, waits for the prompt and",
+    "                                                                 answers only what it wrote (result.output; finished false if still running)",
+    "Name the pane: `agents app ls` lists them. Run commands in a terminal pane with surface run; send-text types into any program.",
   ],
   panel: [
     "agents app panel show palette|switcher|open [--query <text>] [--activate] --json",
