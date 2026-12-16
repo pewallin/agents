@@ -5,7 +5,9 @@
 // none of its turns, so the view's first prompt starts the turn on the app-server itself. Nor does
 // codex-acp follow a turn already running when it loads the thread: the view loads it once the
 // first turn is done, and follows every turn after it live.
-import { existsSync } from "node:fs";
+import { existsSync, readlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import WebSocket from "ws";
 
 interface AppServer {
@@ -21,7 +23,8 @@ interface ThreadInfo {
   status?: { type?: string };
 }
 
-/** Runs `use` on a connection to the pane's app-server, initialized, and closes it. */
+/** Runs `use` on a connection to an app-server (the pane's, or a `ws+unix://` socket's), initialized,
+ *  and closes it. */
 async function withAppServer<T>(appServerUrl: string, use: (server: AppServer) => Promise<T>, timeoutMs = 5_000): Promise<T> {
   const ws = new WebSocket(appServerUrl);
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -114,4 +117,26 @@ export async function codexResumeWithPermissions(
       ...(settings.sandbox ? { sandbox: settings.sandbox } : {}),
     });
   }, 15_000);
+}
+
+/** The socket of Codex's shared app-server daemon: Codex links it from its home to a short path
+ *  (a socket's path has a length limit). */
+export function codexDaemonSocket(env: NodeJS.ProcessEnv = process.env): string {
+  const link = join(env.CODEX_HOME || join(env.HOME || homedir(), ".codex"), "app-server-control", "app-server-control.sock");
+  try { return readlinkSync(link); } catch { return link; }
+}
+
+/** Asks Codex's shared daemon to let go of a thread now, not a minute after its last client left.
+ *  The daemon keeps an idle thread no one follows only as a cache, and loads it again when a resume
+ *  asks for other settings: resumed with no delay to unload it, and left, the thread is unloaded at
+ *  once and its writer lock freed. A thread another client still follows stays as it is. Says
+ *  whether the daemon had the thread. */
+export async function codexDaemonLetGo(threadId: string, socket = codexDaemonSocket()): Promise<boolean> {
+  return await withAppServer(`ws+unix://${socket}:/`, async (server) => {
+    const loaded = await server.request("thread/loaded/list", {}) as { data?: string[] };
+    if (!loaded.data?.includes(threadId)) return false;
+    await server.request("thread/resume", { threadId, excludeTurns: true, config: { thread_unload_delay_secs: 0 } });
+    await server.request("thread/unsubscribe", { threadId });
+    return true;
+  }, 10_000);
 }

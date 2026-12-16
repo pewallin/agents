@@ -217,7 +217,7 @@ export function planAcpRestart(input: {
 
 /** Codex's TUI while a turn runs ("Working (12s • esc to interrupt)"). */
 const CODEX_WORKING = /esc to interrupt/i;
-const CODEX_DAEMON_LINE = "Codex's shared server lets go of the conversation, which can take a minute";
+const CODEX_DAEMON_LINE = "Moving the conversation from the terminal to the view";
 
 /** The restart of a Codex that ran on the shared daemon, on `threadId` or on a new thread. */
 export function codexDaemonCommand(
@@ -585,9 +585,10 @@ async function restartAgent(
 }
 
 /** A Codex that left the shared daemon starts again on the thread it named as it left, once the
- *  daemon has let it go (a minute after its last client left): a pane's own app-server cannot
- *  load a thread another one has ("This conversation is open in another app"). A thread no turn
- *  ran in is left behind: Codex starts on a new one at once. */
+ *  daemon has let it go: a pane's own app-server cannot load a thread another one has ("This
+ *  conversation is open in another app"). The daemon is asked to let go at once (by itself it does
+ *  a minute after its last client left), and waited for while another client still has the thread.
+ *  A thread no turn ran in is left behind: Codex starts on a new one at once. */
 async function codexDaemonRestart(
   plan: Extract<RestartPlan, { ok: true }>,
   words: string[],
@@ -601,9 +602,15 @@ async function codexDaemonRestart(
   if (threadId) {
     const deadline = Date.now() + CODEX_RELEASE_WAIT_MS;
     let held = codexThreadHeld(threadId);
-    if (held) log(`waits for Codex's shared server to let go of ${threadId}`);
+    if (held) {
+      // Asked, the daemon lets an idle thread go at once; left alone, a minute after Codex left.
+      const asked = await (await import("./codex-current-thread.js")).codexDaemonLetGo(threadId)
+        .then((had) => had ? "asked Codex's shared server to let go" : "Codex's shared server does not have it")
+        .catch((error: unknown) => `could not ask Codex's shared server to let go (${error instanceof Error ? error.message : String(error)})`);
+      log(`${threadId}: ${asked}`);
+    }
     while (held && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, 200));
       held = codexThreadHeld(threadId);
     }
     log(held ? `Codex's shared server still has ${threadId}; Codex starts anyway and offers to retry` : `${threadId} is free`);
@@ -611,5 +618,6 @@ async function codexDaemonRestart(
   return { ...codexDaemonCommand(words, threadId, agents), sessionId: threadId };
 }
 
-/** Codex's shared daemon lets a thread go a minute after its last client leaves, if it is idle. */
+/** Codex's shared daemon lets a thread go a minute after its last client leaves, if it is idle:
+ *  the wait for one it was asked to let go and still has. */
 const CODEX_RELEASE_WAIT_MS = 90_000;

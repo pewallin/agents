@@ -43,7 +43,7 @@ describe("acp-restart", () => {
       command: `${AGENTS_BIN} codex-session --command '/x/bin/codex --model gpt-6.1 resume thread-1'`,
       argv: [AGENTS_BIN, "codex-session", "--command", "/x/bin/codex --model gpt-6.1 resume thread-1"],
       codexDaemon: ["/x/bin/codex", "--model", "gpt-6.1"],
-      line: expect.stringContaining("a minute"),
+      line: expect.stringContaining("to the view"),
     });
   });
 
