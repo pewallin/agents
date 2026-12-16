@@ -156,7 +156,7 @@ export function planAcpRestart(input: {
 }): RestartPlan {
   const tree = descendants(input.processes, input.panePid);
   if (tree.some((process) => / codex-session( |$)/.test(process.args))) {
-    return { ok: false, waitForHost: true, reason: "Codex already runs with its ACP view: restart its view host, or quit Codex and start it again from Agents Next." };
+    return { ok: false, waitForHost: true, reason: "Codex already runs with its chat view: restart its view host, or quit Codex and start it again from Agents Next." };
   }
   // A hand-off agent under acp-session already (its host is gone, or runs an earlier agents
   // CLI): the wrapper starts again, on the session it has, in the terminal or in the view.
@@ -164,13 +164,13 @@ export function planAcpRestart(input: {
   if (wrapper) return planWrapperRestart(input, tree, wrapper);
   // The shallowest agent process: the agent itself, not the processes it runs.
   const agentProcess = tree.find((process) => agentWords(process.args) !== undefined);
-  if (!agentProcess) return { ok: false, reason: "This pane runs no agent with an ACP view." };
+  if (!agentProcess) return { ok: false, reason: "This pane runs no agent with a chat view." };
   const { name, words } = agentWords(agentProcess.args)!;
   const view = acpViewAgent(name)!;
   const agent = { ...view, stateAgent: view.agent };
   const state = input.stateOf(agent.stateAgent);
   if (state?.state && BUSY.has(state.state)) {
-    return { ok: false, agent: name, reason: "The agent is working – restart it in ACP mode when it is done." };
+    return { ok: false, agent: name, reason: "The agent is working – restart it with its chat view when it is done." };
   }
   // The session the running agent holds is the one to resume; a reported one may be from the
   // agent before it in the pane. A command that names its session says it too.
@@ -182,7 +182,7 @@ export function planAcpRestart(input: {
   // thread is the one it names as it leaves (`codex resume <id>`), read when it has left.
   const codexDaemon = agent.live && isCodexSharedAppServerClient(agentProcess) ? words : undefined;
   if (codexDaemon && !state && input.screen !== undefined && CODEX_WORKING.test(input.screen)) {
-    return { ok: false, agent: name, reason: "The agent is working – restart it in ACP mode when it is done." };
+    return { ok: false, agent: name, reason: "The agent is working – restart it with its chat view when it is done." };
   }
   // An agent that reports to Agents Next but has named no session has not run a turn (Codex,
   // OpenCode and Pi name theirs with the first): there is nothing to keep, so it starts again as
@@ -281,7 +281,7 @@ function planWrapperRestart(
   // Only a wrapper whose host runs (to bring it up to date): one still starting its host is
   // waited for, and one whose host could not start says why in its status.
   if (!entry?.resume || !tuiCommand || input.hostProcessId !== wrapper.pid) {
-    return { ok: false, waitForHost: true, reason: "The agent already runs with its ACP view, but the view's host is not running. Quit the agent and start it again from Agents Next." };
+    return { ok: false, waitForHost: true, reason: "The agent already runs with its chat view, but the view's host is not running. Quit the agent and start it again from Agents Next." };
   }
   const tuiWords = tuiCommand.split(/\s+/);
   const name = agentWords(tuiCommand)?.name ?? entry.name;

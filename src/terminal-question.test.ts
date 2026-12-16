@@ -153,7 +153,7 @@ describe("parseTerminalQuestion", () => {
   });
 
   it("takes nothing the hand-off host shows while its view has the session for a question", () => {
-    const placeholder = "Kiro is in the ACP view (session sess_0d05d413-86da-442a-a15c-89b4a2ac55be).\nPress Enter here to go on in the terminal.\n";
+    const placeholder = "Kiro is in the chat view (session sess_0d05d413-86da-442a-a15c-89b4a2ac55be).\nPress Enter here to go on in the terminal.\n";
     expect(parseTerminalQuestion(placeholder)).toBeNull();
     // The view's transcript under it, a question of the agent's in the view included.
     expect(parseTerminalQuestion(`${placeholder}\n• Let me read the message file first\n  Overwrite it? [y/N]\n`)).toBeNull();
@@ -164,7 +164,7 @@ describe("parseTerminalQuestion", () => {
 
   it("reads Kiro's workspace trust after the hand-off host gave the session back to its TUI", () => {
     const screen = [
-      "Kiro is in the ACP view (session sess_b890822f-3bd6-4de9-b04a-da13962f13a8).",
+      "Kiro is in the chat view (session sess_b890822f-3bd6-4de9-b04a-da13962f13a8).",
       "Press Enter here to go on in the terminal.",
       "Back to Kiro in the terminal…",
       " ──────────────────────────────────────────────────",

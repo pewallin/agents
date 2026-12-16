@@ -29,7 +29,7 @@
         {
           "name": "acpAgent",
           "kind": "bool",
-          "summary": "true when the new pane will run an agent that should open in its ACP view."
+          "summary": "true when the new pane will run an agent that should open in its chat view."
         },
         {
           "name": "beside",
@@ -87,7 +87,7 @@
         {
           "name": "acpAgent",
           "kind": "bool",
-          "summary": "true when the new pane will run an agent that should open in its ACP view."
+          "summary": "true when the new pane will run an agent that should open in its chat view."
         },
         {
           "name": "axis",
@@ -336,14 +336,8 @@
     {
       "id": "pane.zoom",
       "title": "Toggle Pane Zoom",
-      "titles": {
-        "zoom": "Zoom Pane",
-        "all": "Show All Panes"
-      },
       "shortcuts": {
-        "default": "cmd+z",
-        "zoom": "cmd+z",
-        "all": "cmd+z"
+        "default": "cmd+z"
       },
       "summary": "Zooms the pane to fill its workspace, or ends the zoom; output says pane=<ref> zoomed=true or false. Disabled for a pane alone in its workspace: it fills it already.",
       "subject": "pane",
@@ -377,18 +371,11 @@
     },
     {
       "id": "pane.toggle-view",
-      "title": "Toggle View",
-      "titles": {
-        "acp": "Show ACP View",
-        "terminal": "Show Terminal",
-        "none": "Toggle View Mode"
-      },
+      "title": "Switch View",
       "shortcuts": {
-        "acp": "cmd+opt+e",
-        "terminal": "cmd+opt+e",
-        "none": "cmd+opt+e"
+        "default": "cmd+opt+e"
       },
-      "summary": "Switches an agent pane between its terminal and its rich view (the agent's ACP view).",
+      "summary": "Switches a pane between its terminal and its other view: an agent's chat, or a preview.",
       "subject": "pane",
       "args": [
         {
@@ -1030,10 +1017,7 @@
     },
     {
       "id": "web.show-address-bar",
-      "title": "Show Address Bar",
-      "titles": {
-        "hide": "Hide Address Bar"
-      },
+      "title": "Toggle Address Bar",
       "summary": "Shows or hides a web page's address bar.",
       "subject": "web",
       "args": [
@@ -1677,9 +1661,6 @@
     {
       "id": "file.watch-folder",
       "title": "Watch Folder",
-      "titles": {
-        "stop": "Stop Watching"
-      },
       "summary": "Keeps a folder in Files with its changes, or stops.",
       "subject": "file",
       "args": [],
@@ -2413,13 +2394,9 @@
     },
     {
       "id": "web.inspector",
-      "title": "Enable Safari Web Inspector",
-      "titles": {
-        "on": "Safari Web Inspector Enabled"
-      },
+      "title": "Safari Web Inspector",
       "shortcuts": {
-        "default": "cmd+opt+j",
-        "on": "cmd+opt+j"
+        "default": "cmd+opt+j"
       },
       "summary": "Lets Safari's Web Inspector look at the web pane's page.",
       "subject": "web",
@@ -2660,8 +2637,8 @@
     },
     {
       "id": "setting.background.lightImage",
-      "title": "Light wallpaper image path",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "Light wallpaper",
+      "summary": "Reads the setting, or changes it to the value given: the path of the image the app background shows in light mode.",
       "subject": "setting",
       "args": [
         {
@@ -2682,8 +2659,8 @@
     },
     {
       "id": "setting.background.darkImage",
-      "title": "Dark wallpaper image path",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "Dark wallpaper",
+      "summary": "Reads the setting, or changes it to the value given: the path of the image the app background shows in dark mode.",
       "subject": "setting",
       "args": [
         {
@@ -2780,8 +2757,8 @@
     },
     {
       "id": "setting.panes.spacing",
-      "title": "Space between panes (points)",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "Space between panes",
+      "summary": "Reads the setting, or changes it to the value given, in points.",
       "subject": "setting",
       "args": [
         {
@@ -2922,8 +2899,8 @@
     },
     {
       "id": "setting.editor.command",
-      "title": "Editor command (empty is $EDITOR)",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "Editor command",
+      "summary": "Reads the setting, or changes it to the value given: the command that opens a file in a terminal; empty uses $EDITOR.",
       "subject": "setting",
       "args": [
         {
@@ -2966,7 +2943,7 @@
     },
     {
       "id": "setting.web.externalLinks",
-      "title": "Open links to other sites in the default browser",
+      "title": "Open other sites in your browser",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [
@@ -2988,7 +2965,7 @@
     },
     {
       "id": "setting.speech.provider",
-      "title": "Speech to text provider",
+      "title": "Dictation service",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [
@@ -3015,8 +2992,8 @@
     },
     {
       "id": "setting.agents.ticketLinks",
-      "title": "Ticket links (a line per tracker: its prefixes, then its address with {id}, e.g. TH WT https://example.atlassian.net/browse/{id}; empty for none)",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "Ticket links",
+      "summary": "Reads the setting, or changes it to the value given: a line per tracker, its prefixes and then its address with {id}, such as TH WT https://example.atlassian.net/browse/{id}; empty for none.",
       "subject": "setting",
       "args": [
         {
@@ -3037,8 +3014,8 @@
     },
     {
       "id": "setting.tmux.scrollback",
-      "title": "Scrollback lines (0 is tmux's default)",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "Scrollback lines",
+      "summary": "Reads the setting, or changes it to the value given; 0 keeps tmux's default.",
       "subject": "setting",
       "args": [
         {
@@ -3065,8 +3042,8 @@
     },
     {
       "id": "setting.tmux.choice",
-      "title": "Which tmux a new server uses: automatic, agents-next (shows agent status) or own",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "tmux to use",
+      "summary": "Reads the setting, or changes it to the value given: which tmux a new server uses, automatic, agents-next (Agents Next's own, which shows agent status) or own.",
       "subject": "setting",
       "args": [
         {
@@ -3122,7 +3099,7 @@
     },
     {
       "id": "setting.fonts.reading.face",
-      "title": "Reading face",
+      "title": "Reading font",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [
@@ -3222,7 +3199,7 @@
     },
     {
       "id": "setting.fonts.reading.labels",
-      "title": "Labels and buttons",
+      "title": "Label font",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [
@@ -3248,8 +3225,8 @@
     },
     {
       "id": "setting.fonts.reading.codeFace",
-      "title": "Code face in pages (empty is the Terminal face)",
-      "summary": "Reads the setting, or changes it to the value given.",
+      "title": "Code font in pages",
+      "summary": "Reads the setting, or changes it to the value given; empty uses the Terminal font.",
       "subject": "setting",
       "args": [
         {
@@ -3270,7 +3247,7 @@
     },
     {
       "id": "setting.fonts.terminal.face",
-      "title": "Terminal face",
+      "title": "Terminal font",
       "summary": "Reads the setting, or changes it to the value given.",
       "subject": "setting",
       "args": [

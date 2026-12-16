@@ -187,7 +187,7 @@ export class TranscriptPrinter {
     const lines = held.replace(/^\n+|\n+$/g, "").split("\n");
     const earlier = lines.length - REPLAYED_LINES;
     const shown = earlier > 0 ? lines.slice(earlier) : lines;
-    if (earlier > 0) this.out(`(${earlier} earlier lines are in the ACP view)\n`);
+    if (earlier > 0) this.out(`(${earlier} earlier lines are in the chat view)\n`);
     if (shown.join("").trim()) this.out(`${shown.join("\n")}\n`);
     this.role = undefined;
     this.column = 0;
@@ -448,7 +448,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   };
   if (input.problem) {
     log(`no ACP view for ${agent.name}: ${input.problem}`);
-    status("no-view", "no view", `${agent.name} has no ACP view here: ${input.problem}`);
+    status("no-view", "no view", `${agent.name} has no chat view here: ${input.problem}`);
   }
 
   let mode: "tui" | "switching" | "view" = "tui";
@@ -734,7 +734,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     reportSession(sessionId);
     status("in-view", "in the view");
     transcript.title(paneTitle ?? agent.name);
-    transcript.say(`${agent.name} is in the ACP view (${sessionId ? `session ${sessionId}` : "a new session"}).\nPress Enter here to go on in the terminal.\n`);
+    transcript.say(`${agent.name} is in the chat view (${sessionId ? `session ${sessionId}` : "a new session"}).\nPress Enter here to go on in the terminal.\n`);
     transcript.endReplay();
     mode = "view";
     process.stdin.resume();
@@ -787,7 +787,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
       transcript.say(`\nThe login did not finish. Press Enter to try again.\n`);
       return;
     }
-    transcript.say(`\n${agent.name} is logged in; its turn goes on in the ACP view.\nPress Enter here to go on in the terminal.\n`);
+    transcript.say(`\n${agent.name} is logged in; its turn goes on in the chat view.\nPress Enter here to go on in the terminal.\n`);
     await host?.loggedIn();
   };
 

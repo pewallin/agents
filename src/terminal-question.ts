@@ -48,7 +48,7 @@ const YES_NO = /[[(]\s*(?:(?:y|yes)\s*\/\s*(?:n|no)(?:\s*\/\s*\w+)*|(?:n|no)\s*\
 /** "Press Enter to continue", "Press any key…", "Hit return": a whole line, and a short one. */
 const CONTINUE = /^(?:press|hit)\s+(?:enter|return|any key|a key)\b.{0,60}$/i;
 /** The hand-off host's lines while the view has the session, also when a narrow pane wraps the first. */
-const HANDOFF_PLACEHOLDER = /\bis in the ACP view \(|^Press Enter here to go on in the terminal\.$/;
+const HANDOFF_PLACEHOLDER = /\bis in the chat view \(|^Press Enter here to go on in the terminal\.$/;
 /** The hand-off host's line as it gives the session back to the TUI (acp-handoff.ts, giveBack). */
 const HANDOFF_BACK = /^Back to .+ in the terminal…$/;
 /** A dialog's frame: box-drawing characters and the spaces inside them. */

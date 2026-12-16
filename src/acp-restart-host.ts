@@ -41,7 +41,7 @@ export async function runAcpRestartHost(args: string[], runtimeTempDir: string):
   }
   const appServer = paneAppServer(runtimeTempDir, paneId);
   if (!appServer) {
-    say({ ok: false, reason: "This pane's agent shares no running app-server with a view: restart it in ACP mode." });
+    say({ ok: false, reason: "This pane's agent shares no running app-server with a view: restart it with its chat view." });
     return 1;
   }
   const metadataPath = acpHostMetadataPath(runtimeTempDir, paneId);

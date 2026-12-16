@@ -112,11 +112,11 @@ describe("what the pane's transcript writes", () => {
     for (let index = 0; index < 300; index += 1) printer.agentLine(say(`line ${index}\n`));
     printer.agentLine(update("session_info_update", { title: "old title" }));
     expect(out).toBe("");
-    printer.say("Copilot is in the ACP view.\n");
+    printer.say("Copilot is in the chat view.\n");
     printer.endReplay();
     const lines = out.trimEnd().split("\n");
-    expect(lines[0]).toBe("Copilot is in the ACP view.");
-    expect(lines[1]).toMatch(/^\(\d+ earlier lines are in the ACP view\)$/);
+    expect(lines[0]).toBe("Copilot is in the chat view.");
+    expect(lines[1]).toMatch(/^\(\d+ earlier lines are in the chat view\)$/);
     expect(lines.length).toBe(REPLAYED_LINES + 2);
     expect(lines.at(-1)).toBe("line 299");
     expect(out).not.toContain("old title");

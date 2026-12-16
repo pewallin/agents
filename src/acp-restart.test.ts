@@ -127,11 +127,11 @@ describe("acp-restart", () => {
     const claude = [{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "claude" }];
     expect(plan(claude, { claude: { state: "working", externalSessionId: "s" } })).toMatchObject({ ok: false, reason: expect.stringContaining("working") });
     expect(plan(claude, {})).toMatchObject({ ok: false, reason: expect.stringContaining("reports nothing") });
-    expect(plan([{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "htop" }], {})).toMatchObject({ ok: false, reason: "This pane runs no agent with an ACP view." });
+    expect(plan([{ pid: 100, ppid: 1, args: "zsh" }, { pid: 200, ppid: 100, args: "htop" }], {})).toMatchObject({ ok: false, reason: "This pane runs no agent with a chat view." });
     expect(plan([{ pid: 100, ppid: 1, args: "/x/agents codex-session --command codex" }, { pid: 200, ppid: 100, args: "/x/codex" }], { codex: { state: "idle", externalSessionId: "t" } }))
       .toMatchObject({ ok: false, waitForHost: true, reason: expect.stringContaining("restart its view host") });
     expect(plan([{ pid: 100, ppid: 1, args: "/x/agents acp-session --agent nobody --tui claude" }], {}))
-      .toMatchObject({ ok: false, waitForHost: true, reason: expect.stringContaining("already runs with its ACP view") });
+      .toMatchObject({ ok: false, waitForHost: true, reason: expect.stringContaining("already runs with its chat view") });
     // Nothing comes of waiting for one that reports nothing.
     expect(plan(claude, {})).not.toHaveProperty("waitForHost");
   });
@@ -167,7 +167,7 @@ describe("acp-restart", () => {
       .toMatchObject({ ok: false, reason: expect.stringContaining("working") });
     // A wrapper still starting its host is waited for, not restarted.
     expect(plan([{ pid: 100, ppid: 1, args: "/x/agents acp-session --agent claude-acp --tui claude" }], { claude: { state: "idle", externalSessionId: "s" } }))
-      .toMatchObject({ ok: false, reason: expect.stringContaining("already runs with its ACP view") });
+      .toMatchObject({ ok: false, reason: expect.stringContaining("already runs with its chat view") });
   });
 
   // Kiro's shell integration (kiro-cli-term) runs the pane's shell in a pty of its own: the pane's
