@@ -319,6 +319,15 @@ const HELP = {
     "agents app pending <id> [--wait <seconds>] --json   (allowed: the command's result; denied, expired: an error)",
     "agents app activity [--limit <n>] --json            what agents ran through the app, newest last",
   ],
+  host: [
+    "agents app host list --json                         the remote hosts in Settings, with their last test",
+    "agents app host add --target user@hostname[:port] [--name <name>] [--via <address>] [--cliPath <path>] [--enabled false] --json",
+    "                                                    adds one and tests the connection (asks the user)",
+    "agents app host edit --host <name> [--name|--target|--via|--cliPath|--enabled <value>] --json   (asks)",
+    "agents app host test --host <name> --json           does this Mac's ssh reach it without a password, with tmux",
+    "agents app host remove|install-cli|set-up-access --host <name> --json   (ask the user)",
+    "Add, change or remove a host only when the user asked for it.",
+  ],
   window: [
     "agents app snapshot [--path window.png] [--window panel|settings] --json   a picture of the app window (also window snapshot)",
     "agents app resize --width 1400 --height 900 --json                         (also window resize)",

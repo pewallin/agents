@@ -694,7 +694,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "app.export-diagnostics",
@@ -1975,7 +1975,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "workspace.open-in-new-window",
@@ -2108,7 +2108,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "app.palette",
@@ -2225,7 +2225,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "web.back",
@@ -2457,7 +2457,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "workspace.forward",
@@ -2478,7 +2478,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "tmux.edit-config",
@@ -2499,7 +2499,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "tmux.reload-config",
@@ -2517,14 +2517,23 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "host.show",
       "title": "Show Host {n}: {name}",
       "summary": "Shows the workspace of a host (⌃⌘1 to ⌃⌘9).",
       "subject": "session",
-      "args": [],
+      "args": [
+        {
+          "name": "n",
+          "kind": "number",
+          "required": true,
+          "min": 1,
+          "max": 9,
+          "summary": "Its place, 1 to 9, as ⌃⌘1 to ⌃⌘9 count them."
+        }
+      ],
       "consent": {
         "agent": "asks"
       },
@@ -2535,14 +2544,235 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
+    },
+    {
+      "id": "host.list",
+      "title": "Remote Hosts",
+      "summary": "Lists the remote hosts in Settings: each one's name, its address, whether it is on, and its last connection test.",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "host.add",
+      "title": "Add Remote Host…",
+      "summary": "Adds a remote host, connects to it with this Mac's ssh and tests the connection; output says host=<name> reachable=true or false and why.",
+      "subject": "app",
+      "args": [
+        {
+          "name": "target",
+          "kind": "text",
+          "required": true,
+          "summary": "The host as ssh reaches it: user@hostname, with :port when it is not 22."
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "summary": "What the app calls the host; its hostname when left out."
+        },
+        {
+          "name": "via",
+          "kind": "text",
+          "summary": "Another address for the same host to connect to (a Tailscale name, an IP address); empty for none."
+        },
+        {
+          "name": "cliPath",
+          "kind": "path",
+          "summary": "Where the agents CLI is on the host, when it is not on the host's PATH; empty to look on the PATH."
+        },
+        {
+          "name": "enabled",
+          "kind": "bool",
+          "summary": "false keeps the host listed without connecting to it."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "host.edit",
+      "title": "Edit Remote Host…",
+      "summary": "Changes a remote host's name, address, other address, agents CLI path or whether it is on; what is left out stays as it is.",
+      "subject": "app",
+      "args": [
+        {
+          "name": "host",
+          "kind": "choice",
+          "required": true,
+          "provider": "hosts",
+          "summary": "The host, by its name or its address as `agents app host list` gives them (Mac mini, or peter@mac-mini)."
+        },
+        {
+          "name": "target",
+          "kind": "text",
+          "summary": "A new address as ssh reaches it: user@hostname, with :port when it is not 22."
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "summary": "What the app calls the host; its hostname when left out."
+        },
+        {
+          "name": "via",
+          "kind": "text",
+          "summary": "Another address for the same host to connect to (a Tailscale name, an IP address); empty for none."
+        },
+        {
+          "name": "cliPath",
+          "kind": "path",
+          "summary": "Where the agents CLI is on the host, when it is not on the host's PATH; empty to look on the PATH."
+        },
+        {
+          "name": "enabled",
+          "kind": "bool",
+          "summary": "false keeps the host listed without connecting to it."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "host.remove",
+      "title": "Remove Remote Host…",
+      "summary": "Removes a remote host from Settings: the app stops connecting to it and ends what it started there. Nothing on the host changes.",
+      "subject": "app",
+      "args": [
+        {
+          "name": "host",
+          "kind": "choice",
+          "required": true,
+          "provider": "hosts",
+          "summary": "The host, by its name or its address as `agents app host list` gives them (Mac mini, or peter@mac-mini)."
+        }
+      ],
+      "consent": {
+        "agent": "asks",
+        "alwaysAllow": false
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "host.test",
+      "title": "Test Connection",
+      "summary": "Tests whether this Mac's ssh reaches a remote host without a password and the host has tmux; output says reachable=true or false and why.",
+      "subject": "app",
+      "args": [
+        {
+          "name": "host",
+          "kind": "choice",
+          "required": true,
+          "provider": "hosts",
+          "summary": "The host, by its name or its address as `agents app host list` gives them (Mac mini, or peter@mac-mini)."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "host.install-cli",
+      "title": "Install agents CLI",
+      "summary": "Installs the agents CLI on a remote host from GitHub, into ~/.agents/agents-cli/source, so the app sees what its agents do. Nothing else on the host changes.",
+      "subject": "app",
+      "args": [
+        {
+          "name": "host",
+          "kind": "choice",
+          "required": true,
+          "provider": "hosts",
+          "summary": "The host, by its name or its address as `agents app host list` gives them (Mac mini, or peter@mac-mini)."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "host.set-up-access",
+      "title": "Set Up in Terminal",
+      "summary": "Opens a terminal on this Mac that copies this Mac's ssh key to a remote host; you confirm the host's fingerprint and type your password there.",
+      "subject": "app",
+      "args": [
+        {
+          "name": "host",
+          "kind": "choice",
+          "required": true,
+          "provider": "hosts",
+          "summary": "The host, by its name or its address as `agents app host list` gives them (Mac mini, or peter@mac-mini)."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
     },
     {
       "id": "workspace.show",
       "title": "Show Workspace {n}: {name}",
       "summary": "Shows a workspace by its place in the title bar (⌘1 to ⌘9).",
       "subject": "workspace",
-      "args": [],
+      "args": [
+        {
+          "name": "n",
+          "kind": "number",
+          "required": true,
+          "min": 1,
+          "max": 9,
+          "summary": "Its place, 1 to 9, as ⌘1 to ⌘9 count them."
+        }
+      ],
       "consent": {
         "agent": "asks"
       },
@@ -2553,7 +2783,7 @@
       "platforms": [
         "mac"
       ],
-      "handler": "menu"
+      "handler": "app"
     },
     {
       "id": "setting.appearance.mode",
