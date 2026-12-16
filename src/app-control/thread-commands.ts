@@ -103,7 +103,7 @@ export async function runAgentResolve(command) {
       resolved: command.tasks,
       outcomes: Object.fromEntries(outcomes),
       closed: closed.length ? closed : undefined,
-      next: who === "coordinator" ? `Take ${command.tasks.join(", ")} out of Current state in MEMORY.md; ${command.tasks.length === 1 ? "its report.md keeps" : "their report.md files keep"} the detail.` : undefined,
+      next: who === "coordinator" ? `Move any lasting fact from ${command.tasks.length === 1 ? "its report" : "their reports"} into MEMORY.md or the repository's document it belongs in, then take ${command.tasks.join(", ")} out of Current state in MEMORY.md. A report.md is history: never the only place a lasting fact is written, and not what MEMORY.md points to.` : undefined,
     },
   };
 }

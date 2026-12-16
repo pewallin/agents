@@ -731,15 +731,20 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // Every turn looked at is noted, so it is looked at once; only one that was reminded says so.
       const previous = ends.length > 1 ? reminded[ends[ends.length - 2].id] : undefined;
       const afterReminder = Boolean(previous) && previous !== "checked";
-      const remindNow = !posted && !afterReminder;
+      // A turn the user's own message began is an answer they wait for.
+      const asked = entries.some((entry) => entry.kind === "message" && entry.from === "user" && startAt && entry.at <= startAt && entry.at > (ends.at(-2)?.at ?? ""));
+      // A thread posts only what is for the user (Peter, 2026-12-16: threads ended every turn by
+      // posting their report to him): a turn that only moved the work along owes them nothing. One
+      // that reported done or blocked does: the result, or what stops it, is theirs to read.
+      const outcome = entries.find((entry) => entry.kind === "report" && entry.state && (!startAt || entry.at >= startAt));
+      const owesUser = !task || asked || Boolean(outcome);
+      const remindNow = !posted && !afterReminder && owesUser;
       if (remindNow) {
         const uuid = runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]);
-        // A turn the user's own message began is an answer they wait for.
-        const asked = entries.some((entry) => entry.kind === "message" && entry.from === "user" && startAt && entry.at <= startAt && entry.at > (ends.at(-2)?.at ?? ""));
         if (uuid) remind(uuid, asked
           ? "The user wrote to you and sees nothing of your turn's text: post your answer to them now with `agents post \"<answer>\"`."
           : task
-            ? "Your turn ended without a post: the user reads only what you post, never your turn's text or your report. Post your result now with `agents post \"<text>\"`, and ask anything they must decide with `agents ask --user \"<question>\"` (the MCP tool ask with to_user), or end with `agents quiet` if there is nothing for them."
+            ? `You reported ${outcome?.kind === "report" && outcome.state === "blocked" ? "blocked" : "done"}, and the user reads only what you post, never your report. Post ${outcome?.kind === "report" && outcome.state === "blocked" ? "what stops you" : "the result"} for them now with \`agents post "<text>"\`, and ask anything they must decide with \`agents ask --user "<question>"\` (the MCP tool ask with to_user), or end with \`agents quiet\` if they have it already.`
             : "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
       }
       reminded[last.id] = remindNow ? new Date(now).toISOString() : "checked";

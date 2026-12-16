@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { workerGuideLines } from "./briefs.js";
 import { appendThreadTurn, isTurnLine, markTurnNotify, markTurnQuiet, notifyOptionValue, pendingTurnNotify, takeTurnNotify, takeTurnQuiet, threadUpdates, type ThreadEntry } from "./conversation.js";
-import { coordinatorReminder, workerReminder } from "./messages.js";
+import { coordinatorReminder, memoryReminder, workerReminder } from "./messages.js";
 import { programLanguage, setProgramLanguage } from "./program.js";
 import { slug, taskPaths, uniqueTaskName } from "./program.js";
 import { quietThreadLine, quietThreadMs, threadActivityAt, wakeForQuietThreads } from "./quiet-threads.js";
@@ -254,5 +254,27 @@ describe("every thread keeps the project's memory (M1)", () => {
     expect(text).toContain(path.join(program, "MEMORY.md"));
     expect(text).toMatch(/in the user's language, one subject per section/);
     expect(text).not.toMatch(/open a file or preview for the user, split a pane/);
+  });
+
+  it("keeps lasting facts out of task reports: the fact itself, pointers only to kept documents", () => {
+    const text = workerGuideLines(program, "agents-app-control").join("\n");
+    expect(text).toMatch(/Write the fact itself, not where to find it/);
+    expect(text).toMatch(/never to a task's folder or report\.md/);
+    expect(text).toMatch(/never the only place a\s+lasting fact is written/);
+    fs.writeFileSync(path.join(program, "MEMORY.md"), "x".repeat(9000));
+    const reminder = memoryReminder(program) ?? "";
+    expect(reminder).toMatch(/repository's document/);
+    expect(reminder).toMatch(/Never move a fact into a task's report\.md/);
+  });
+});
+
+describe("a thread posts only what is for the user (Peter, 2026-12-16)", () => {
+  it("is told to end a turn that only moves the work along quietly, and never to post its report again", () => {
+    const text = workerGuideLines(program, "agents-app-control").join("\n");
+    expect(text).not.toMatch(/Every turn of yours ends with a post/);
+    expect(text).not.toMatch(/never instead of it/);
+    expect(text).toMatch(/posts nothing: it ends with `agents-app-control quiet`/);
+    expect(text).toMatch(/Never post your report again in other words/);
+    expect(text).toMatch(/report\s+done or blocked, the user needs it too/);
   });
 });

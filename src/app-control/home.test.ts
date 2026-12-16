@@ -701,10 +701,12 @@ describe("the agents' home", () => {
     const live = startSubagent(program, "b", { command: "cat", agent: "kiro" });
     const bdir = recordDir(program, "b");
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
+    appendEntry(bdir, { kind: "report", text: "Hittade felet", state: "blocked" });
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
     expect(homeTick(program, remind)).toBe(1);
     expect(homeTick(program, remind)).toBe(1);
     expect(reminders).toHaveLength(1);
+    expect(reminders[0]).toMatch(/You reported blocked/);
     expect(reminders[0]).toMatch(/agents post/);
     // The turn the reminder began gets none of its own, and a turn that asked the user (a card)
     // said something: neither is reminded.
@@ -717,12 +719,22 @@ describe("the agents' home", () => {
     homeTick(program, remind);
     expect(reminders).toHaveLength(1);
     appendEntry(bdir, { kind: "answer", card: "q1", text: "8080" });
-    // A report is for the coordinator: a turn that only reported is reminded to post.
+    // A turn that only moved the work along (a progress report, nothing else) owes the user
+    // nothing: it is not reminded to post (Peter, 2026-12-16).
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
-    appendEntry(bdir, { kind: "report", text: "Klart, väntar på beslut" });
+    appendEntry(bdir, { kind: "report", text: "Halvvägs" });
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
     homeTick(program, remind);
-    expect(reminders.at(-1)).toMatch(/report/);
+    expect(reminders).toHaveLength(1);
+    // A report is for the coordinator: a turn that reported done and posted nothing is reminded
+    // to post its result.
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });
+    appendEntry(bdir, { kind: "report", text: "Klart, väntar på beslut", state: "done" });
+    appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    expect(reminders).toHaveLength(2);
+    expect(reminders.at(-1)).toMatch(/You reported done/);
+    expect(reminders.at(-1)).toMatch(/agents post/);
     const remindedSoFar = reminders.length;
     // A permission it asked for says nothing to the user: that turn is reminded.
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "start" });

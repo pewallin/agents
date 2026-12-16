@@ -322,7 +322,7 @@ export function memoryBytes(program) {
 export function memoryReminder(program) {
   const bytes = memoryBytes(program);
   if (!(bytes > MEMORY_CAP_BYTES)) return undefined;
-  return `MEMORY.md is ${Math.ceil(bytes / 1024)} KB; bring it under 8 KB: keep decisions and current state, move detail into the threads' report.md files.`;
+  return `MEMORY.md is ${Math.ceil(bytes / 1024)} KB; bring it under 8 KB: keep decisions and current state, move lasting detail into the repository's document where it belongs (one line here names it), and drop what is done. Never move a fact into a task's report.md: a report is a snapshot that goes stale.`;
 }
 
 // What every delivery to a worker ends with: a message from its coordinator is work to report

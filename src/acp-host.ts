@@ -773,7 +773,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     trackedPrompt(`${envelopeOpening({ kind: "note", from: "agents" })}
 The user does not see what you write in a turn, only what you post. In the turn that just ended you wrote this to them and did not post it:
 ${quoted}
-Post it now in your own words with \`agents post\` (add \`--notify waiting\` when you wait on them, and say what you wait for), or ask with \`agents ask --user\`. The post stands on its own: when they are to decide, include what the decision rests on (the plan, the options and your pick) or link the file or PR that holds it; never point at "above" or your session, which they cannot see. Post nothing else; if it is said already, end this turn without a word.
+Post it now in your own words with \`agents post\` (add \`--notify waiting\` when you wait on them, and say what you wait for), or ask with \`agents ask --user\`. The post stands on its own: when they are to decide, include what the decision rests on (the plan, the options and your pick) or link the file or PR that holds it; never point at "above" or your session, which they cannot see. Post nothing else; if it is said already, or it is only how the work goes with nothing in it for them, end this turn without a word.
 ${ENVELOPE_CLOSE}`);
     log(`asked ${own.task} to post what it wrote to the user (${unposted.length} piece${unposted.length === 1 ? "" : "s"})`);
   };

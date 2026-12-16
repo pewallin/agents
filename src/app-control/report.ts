@@ -50,7 +50,7 @@ export async function runAgentReport(command) {
   const { files, rendered } = writeOwnReport(record, state, line, { outputs: [].concat(params.output || []), details });
   // The thread's record keeps each report as an entry, for the coordinator (threads rework, M2).
   const outputs = [].concat(params.output || []).map(String);
-  appendEntry(recordDir(record.program, record.task), { kind: "report", text: details ? `${line}\n\n${details}` : line, ...(outputs.length ? { outputs } : {}) });
+  appendEntry(recordDir(record.program, record.task), { kind: "report", text: details ? `${line}\n\n${details}` : line, ...(outputs.length ? { outputs } : {}), ...(state === "done" || state === "blocked" ? { state } : {}) });
   // A finished task has no questions left to answer: a late answer comes as a late reply.
   // The user's own questions stay: done may well wait on their choice.
   if (state === "done") closeOpenQuestions(record.program, record.uuid, "the worker reported done", { keepUser: true });
