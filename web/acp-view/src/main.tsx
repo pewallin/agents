@@ -26,7 +26,7 @@ import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { drawnFrom, earlierFrom, trimmedFrom } from "./drawn-turns";
 import { buildTurns, liveTurnIsSince, stepsSince, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
-import { changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
+import { ApprovalsIcon, changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
@@ -1801,14 +1801,6 @@ function allowAllTitle(on: boolean): string {
 }
 
 /** A shield, with a check while every tool call is allowed. */
-function ApprovalsIcon({ on }: { on: boolean }) {
-  return (
-    <svg viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M6 1.2 2.2 2.6v3c0 2.4 1.6 4.2 3.8 5.2 2.2-1 3.8-2.8 3.8-5.2v-3z" fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinejoin="round" />
-      {on && <path d="M4.2 6.1 5.5 7.4 7.9 4.8" fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round" />}
-    </svg>
-  );
-}
 
 function LevelIcon({ level }: { level: DetailLevel }) {
   return (

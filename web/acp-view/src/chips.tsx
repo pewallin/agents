@@ -918,3 +918,13 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
     </div>
   );
 }
+
+/** The approvals mark: a shield, checked while tool calls run without asking (Allow all). */
+export function ApprovalsIcon({ on }: { on: boolean }) {
+  return (
+    <svg viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M6 1.2 2.2 2.6v3c0 2.4 1.6 4.2 3.8 5.2 2.2-1 3.8-2.8 3.8-5.2v-3z" fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinejoin="round" />
+      {on && <path d="M4.2 6.1 5.5 7.4 7.9 4.8" fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" strokeLinejoin="round" />}
+    </svg>
+  );
+}

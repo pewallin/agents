@@ -737,10 +737,10 @@ th, td { overflow-wrap: break-word; }
 /* What each setting sets, before its choice: Agent, Model, Effort, Approvals. */
 .opt .lb { color: var(--faint); }
 .opt:hover .lb, .opt:focus-within .lb { color: var(--dim); }
-/* Tool calls run without asking: said in the warning colour, so it is not missed. */
-.opt.allow.on { color: var(--orange); }
-.opt.allow.on:hover { color: var(--orange); }
-.opt.allow.on .lb { color: color-mix(in srgb, var(--orange) 65%, transparent); }
+/* Tool calls run without asking: the choice at full strength, a step above the other chips, so it
+   is not missed. Never orange, which means only that something waits for you. */
+.opt.allow.on { color: var(--fg); }
+.opt.allow.on > svg:first-child { width: 11px; height: 11px; }
 .more { position: relative; display: inline-flex; }
 .opt.level.open { background: var(--tint); color: var(--fg); }
 .pop.more-pop { left: auto; right: 0; width: max-content; min-width: 220px; max-width: min(340px, 90vw); }
@@ -750,7 +750,7 @@ th, td { overflow-wrap: break-word; }
 .pop.more-pop .mv svg { width: 9px; height: 9px; }
 .pop.more-pop button.it { all: unset; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 5px 9px; border-radius: var(--radius-sm); color: var(--fg2); cursor: pointer; white-space: nowrap; }
 .pop.more-pop button.it:hover, .pop.more-pop button.it:focus-visible { background: var(--tint2); color: var(--fg); }
-.pop.more-pop .mv.on { color: var(--orange); }
+.pop.more-pop .mv.on { color: var(--fg); }
 .pop.more-pop select { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: var(--prose-small); }
 
 /* permission questions */
@@ -1069,7 +1069,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 @keyframes arrive-you { from { opacity: 0; transform: translateY(2px); } }
 @keyframes fade-in { from { opacity: 0; } }
 .record-page .txt.flip { animation: fade-in var(--duration-fast) ease-out both; }
-.record-page .brief-body, .record-page .record-work[open] > :not(summary), .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: fade-in var(--duration-fast) ease-out both; }
+.record-page .brief-body, .record-page .record-work[open] > :not(summary), .subagents-page .subagent-row, .keys-line, .context-warning, .note-line { animation: fade-in var(--duration-fast) ease-out both; }
 .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .post-foot button, .say.record-post button {
   transition: background-color var(--duration-fast) ease-out, color var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
 .wk-mark { transition: color var(--duration-fast) ease-out; }
@@ -1081,7 +1081,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
   transition: height var(--duration-fast) ease-out, margin-top var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .record-item.arrive, .record-item.kind-you.arrive, .record-page .txt.flip, .record-page .brief-body, .record-page .record-work[open] > :not(summary),
-  .subagents-page .subagent-row, .queued-hint, .context-warning, .note-line { animation: none; }
+  .subagents-page .subagent-row, .keys-line, .context-warning, .note-line { animation: none; }
   .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .wk-mark { transition: none; }
 }
 .record-top .crumb-mark { display: inline-flex; align-items: center; margin-left: 6px; vertical-align: -1px; }
@@ -1143,7 +1143,6 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
    model and effort the record runs, the workers' card on the coordinator's page, voice and
    Send or Stop. */
 .record-page .box { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 38%, var(--edge)), var(--shadow); }
-.record-page .box .row .queued-hint { color: var(--faint); font-size: calc(var(--fs) - 2.5px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .record-page .switch-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .link-button { all: unset; cursor: pointer; color: var(--link, var(--fg2)); border-bottom: 1px solid var(--hair); }
 .link-button:hover { color: var(--fg); }
@@ -1203,9 +1202,6 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-page .box .row .settings-chips .opt { flex: none; min-width: auto; }
 .record-page .box .row .settings-chips .more { flex: none; }
 .record-page .box .row .folded-chip { position: absolute; right: 0; top: 0; visibility: hidden; pointer-events: none; }
-@container field (max-width: 520px) {
-  .record-page .box .row .queued-hint { display: none; }
-}
 /* The conversation ends at a clean edge above the plan line and the field, in the ACP view and on
    a project's pages alike, instead of fading under them (Peter, 2026-12-04): nothing scrolls under
    the dock, and no line marks the edge. */

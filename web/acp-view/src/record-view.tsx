@@ -5,7 +5,7 @@
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { foldAway } from "./fold-away";
-import { chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
+import { ApprovalsIcon, chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
 import type { Attachment } from "./attachments";
 import { ComposerBox, useComposer } from "./composer";
 import { followSent, followsAfterScroll, keepAtEnd, type PageFollow } from "./page-follow";
@@ -646,7 +646,7 @@ function Chip({ label, value, title, model, allow, on, slot, children, onChange,
 }) {
   return (
     <label ref={slot?.ref} className={`opt${model ? " model" : ""}${allow ? " allow" : ""}${on ? " on" : ""}${slot?.folded ? " folded-chip" : ""}`} title={title} aria-hidden={slot?.folded || undefined}>
-      {label && <span className="lb">{label}</span>} <span className="v">{value}</span> <Down />
+      {allow && on && <ApprovalsIcon on />}{label && <span className="lb">{label}</span>} <span className="v">{value}</span> <Down />
       <select value={current} aria-label={label ?? "Agent"} tabIndex={slot?.folded ? -1 : undefined} onChange={(event) => onChange(event.target.value)}>{children}</select>
     </label>
   );
@@ -761,11 +761,11 @@ function useRowFold(keys: string[], hasWorkers: boolean) {
     if (!container || !row) return;
     const measure = () => {
       // The row's room for the chips: its width less what always stands at its end (the mic,
-      // Send or Stop), never less for a hint that comes and goes while typing.
+      // the figures, Send or Stop).
       let fixed = 0;
       let count = 0;
       for (const child of Array.from(row.children) as HTMLElement[]) {
-        if (child === container || child.classList.contains("sp") || child.classList.contains("queued-hint")) continue;
+        if (child === container || child.classList.contains("sp")) continue;
         fixed += child.offsetWidth;
         count += 1;
       }
@@ -906,7 +906,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   // view (composer.tsx). A screenshot pasted (or a file dropped) goes with the message (Peter,
   // 2026-12-05: pasting one did nothing).
   const composer = useComposer({ draft: text, setDraft: setText, onNotice: (notice) => useRecordNotice.setState({ text: notice }) });
-  const { attachments, setAttachments, ready } = composer;
+  const { attachments, setAttachments } = composer;
   // A question waits on the user: what is written answers it.
   const asked = data.state === "needs-you" && data.entries.some((entry) => entry.kind === "card" && entry.ask === "question" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
   const usage = pageUsage(data);
@@ -954,13 +954,20 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
             )}
           </div>
         )}
+      {/* What the keys do while the agent works, above the box as in the ACP view: in the field's
+          row it stood on the chips (Peter, 2026-12-16). */}
+      {busy && !asked && (
+        <div className="status keys-line">
+          <span className="sp" />
+          <span><kbd>↵</kbd> queue · <kbd>⌥↵</kbd> steer · <kbd>esc</kbd> stop</span>
+        </div>
+      )}
       <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}
         sendLabel={busy ? "Queue" : "Send"}
-        placeholder={asked ? "Answer the question" : data.task ? "Write to the thread" : "Write to the coordinator"}
+        placeholder={asked ? "Answer the question" : busy ? "Queue a message for when the turn ends" : data.task ? "Write to the thread" : "Write to the coordinator"}
         onSubmit={(steer) => send(steer)}
         onStop={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}
         chips={settings && <SettingsRow data={data} settings={settings} />}
-        hint={busy && ready && <span className="queued-hint">Sends when the turn ends · ⌥⏎ steers</span>}
         figures={
           // As in the ACP view: how full its context is, and its spend, beside Send.
           <FiguresSlot>

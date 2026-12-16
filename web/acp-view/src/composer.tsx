@@ -264,9 +264,10 @@ export function SendOrStop({ composer, busy, label, onStop }: { composer: Compos
   );
 }
 
-/** The composer's box: files waiting, the field, and its row (the page's chips, a hint, the
- *  microphone, the page's figures, Send or Stop). */
-export function ComposerBox({ composer, placeholder, className, busy, sendLabel, canStop, onSubmit, onStop, onChange, onSelect, onKeyDown, leading, chips, hint, figures }: {
+/** The composer's box: files waiting, the field, and its row (the page's chips, the microphone,
+ *  the page's figures, Send or Stop). What the keys do while the agent works is said above the
+ *  box, never in the row, where it would stand on the chips. */
+export function ComposerBox({ composer, placeholder, className, busy, sendLabel, canStop, onSubmit, onStop, onChange, onSelect, onKeyDown, leading, chips, figures }: {
   composer: Composer;
   placeholder: string;
   /** More classes for the box (`answering`). */
@@ -287,7 +288,6 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
   /** Before the field, in the box (a compact page's way to its threads). */
   leading?: ReactNode;
   chips?: ReactNode;
-  hint?: ReactNode;
   figures?: ReactNode;
 }) {
   const { draft, setDraft, attachments, setAttachments, input, attach } = composer;
@@ -335,7 +335,6 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
       <div className="row">
         {chips}
         <span className="sp" />
-        {hint}
         <MicButton dictation={composer.dictation} />
         {figures}
         <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} />
