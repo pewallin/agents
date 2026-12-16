@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { appendEntry, recordDir, writeSteps } from "./record.js";
 import { recordThreads, runWatch, watchSessionStep, watchStep } from "./record-watch.js";
 
@@ -77,6 +77,35 @@ describe("agents watch", () => {
     // Every record says its approval level, even one nobody chose.
     expect(next.coordinator.approvals).toEqual({ value: "ask", levels: [{ value: "ask", name: "Ask" }, { value: "all", name: "Allow all" }] });
     expect(next.a.approvals.value).toBe("agent");
+  });
+
+  it("lists the levels its agent's sessions offer, and says the one its running session has unless chosen since", () => {
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Butik", folder: "/w", agent: "copilot" }));
+    const dir = recordDir(program, "a");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ title: "Bygg parsern" }));
+    fs.writeFileSync(path.join(dir, "runs.jsonl"), `${JSON.stringify({ id: "r1", agent: "copilot", session: "s1", start: "fresh", startedAt: "2026-12-16T10:00:00Z" })}\n`);
+    const sessions = path.join(program, "sessions", "copilot");
+    process.env.AGENTS_SESSIONS_DIR = path.join(program, "sessions");
+    onTestFinished(() => { delete process.env.AGENTS_SESSIONS_DIR; });
+    fs.mkdirSync(sessions, { recursive: true });
+    const meta = (current: string) => fs.writeFileSync(path.join(sessions, "s1.meta.json"), JSON.stringify({ opened: { configOptions: [
+      { id: "allow_all", name: "Permissions", currentValue: current, options: [{ value: "off", name: "Manual" }, { value: "auto", name: "Assisted" }, { value: "on", name: "Allow All" }] },
+    ] } }));
+    meta("auto");
+    const seen = new Map();
+    const settings = (step: ReturnType<typeof watchStep>) => Object.fromEntries(step.filter((line) => line.type === "settings").map((line) => [line.record, line.settings]));
+    const first = settings(watchStep(program, seen));
+    // Copilot's own names, as its chat view shows them; it runs Assisted though its command says nothing.
+    expect(first.a.approvals).toEqual({ value: "auto", levels: [{ value: "off", name: "Manual" }, { value: "auto", name: "Assisted" }, { value: "on", name: "Allow All" }] });
+    // Chosen since: its host sets it from the next turn.
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ title: "Bygg parsern", agent: "copilot", approvals: "on" }));
+    fs.utimesSync(path.join(dir, "task.json"), new Date(), new Date(Date.now() + 5000));
+    expect(settings(watchStep(program, seen)).a.approvals.value).toBe("on");
+    // Its session took another since (its chat view): that one.
+    meta("off");
+    fs.utimesSync(path.join(sessions, "s1.meta.json"), new Date(), new Date(Date.now() + 10_000));
+    expect(settings(watchStep(program, seen)).a.approvals.value).toBe("off");
   });
 
   it("says a record's context and spend, as its host last wrote them", () => {

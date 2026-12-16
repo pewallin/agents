@@ -230,19 +230,20 @@ export class HostedSession {
   }
 
   /**
-   * Sets the session's model or effort ("model", "effort") as the user chose in the project's
-   * settings, from its next turn: through the agent's own config option (or its models field), and
+   * Sets the session's model, effort or approval level ("model", "effort", "approvals": the
+   * agent's own permissions option, else its mode) as the user chose in the project's settings,
+   * from its next turn: through the agent's own config option (or its models field), and
    * told to an attached view as the agent's own update, so its chip follows. Answers "set", "same",
    * or why it could not.
    */
-  async setSetting(setting: "model" | "effort" | "mode", wanted: string): Promise<string> {
+  async setSetting(setting: "model" | "effort" | "mode" | "approvals", wanted: string): Promise<string> {
     const sessionId = this.sessionId;
     if (!sessionId || !this.opened) return "the host holds no session";
     const request = settingRequest(setting, wanted, this.opened);
     if (!request) return "same";
     if ("missing" in request) return request.missing;
     if (request.method === "session/set_mode") {
-      if (setting !== "mode") return `the agent offers no ${setting} setting`;
+      if (setting !== "mode" && setting !== "approvals") return `the agent offers no ${setting} setting`;
       await this.request(request.method, { sessionId, modeId: request.modeId }, 15_000);
       const modes = this.opened.modes as Record<string, unknown> | undefined;
       this.opened = { ...this.opened, modes: { ...modes, currentModeId: request.modeId } };

@@ -631,12 +631,15 @@ export class SessionLogTap {
       if (opened && Array.isArray(opened.configOptions)) {
         opened.configOptions = (opened.configOptions as Array<Record<string, unknown>>).map((option) => option.id === params.configId ? { ...option, currentValue: params.value } : option);
       }
+      // Written at once: a project's page shows the level its session has (record-watch).
+      this.saveMeta(open);
     } else if (message.method === "session/set_mode" && sessionId && typeof params.modeId === "string") {
       const open = this.logs.get(sessionId);
       if (!open) return;
       open.config.mode = params.modeId;
       const modes = open.meta.opened?.modes as Record<string, unknown> | undefined;
       if (open.meta.opened && modes) open.meta.opened.modes = { ...modes, currentModeId: params.modeId };
+      this.saveMeta(open);
     } else if (message.method === "session/set_model" && sessionId && typeof params.modelId === "string") {
       const open = this.logs.get(sessionId);
       if (!open) return;
@@ -805,9 +808,11 @@ export class SessionLogTap {
       open.config.mode = update.currentModeId;
       const modes = opened?.modes as Record<string, unknown> | undefined;
       if (opened && modes) opened.modes = { ...modes, currentModeId: update.currentModeId };
+      this.saveMeta(open);
     } else if (update?.sessionUpdate === "config_option_update" && Array.isArray(update.configOptions)) {
       this.followOpened(open, { configOptions: update.configOptions });
       if (opened) opened.configOptions = update.configOptions;
+      this.saveMeta(open);
     } else if (update?.sessionUpdate === "available_commands_update" && Array.isArray(update.availableCommands)) {
       open.meta.commands = update.availableCommands;
       this.saveMeta(open);

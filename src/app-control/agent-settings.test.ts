@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, approvalLevels, approvalsOf, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noCompactionReason, noEffortReason, restCompaction, workersSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noCompactionReason, noEffortReason, restCompaction, workersSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { recordDir } from "./record.js";
 
 let program: string;
@@ -65,6 +65,30 @@ describe("an agent's effort and approval levels", () => {
     expect(commandWithApprovals("kiro-cli chat -a --agent x", "ask")).toBe("kiro-cli chat --agent x");
     expect(commandWithApprovals("opencode", "all")).toBe("opencode --auto");
     expect(commandWithApprovals("pi", "all")).toBe("pi");
+  });
+
+  it("has Copilot's own Permissions levels: only Allow All is an option of its command", () => {
+    expect(approvalLevels("copilot").map((level) => level.name)).toEqual(["Manual", "Assisted", "Allow All"]);
+    expect(approvalsOf("copilot --allow-all-tools")).toBe("on");
+    expect(approvalsOf("copilot")).toBeUndefined();
+    expect(commandWithApprovals("copilot --model x", "on")).toBe("copilot --model x --allow-all-tools");
+    expect(commandWithApprovals("copilot --yolo --model x", "auto")).toBe("copilot --model x");
+    // By name, as Copilot's own session names the level.
+    expect(commandWithApprovals("copilot", "allow-all", [{ value: "allow-all", name: "Allow All" }])).toBe("copilot --allow-all-tools");
+  });
+
+  it("takes an agent's levels from what its sessions offer, as its chat view shows them", () => {
+    const copilot = { configOptions: [
+      { id: "mode", category: "mode", currentValue: "interactive", options: [{ value: "interactive", name: "Interactive" }, { value: "plan", name: "Plan" }] },
+      { id: "allow_all", name: "Permissions", currentValue: "auto", options: [{ value: "off", name: "Manual" }, { value: "auto", name: "Assisted" }, { value: "on", name: "Allow All" }] },
+    ] };
+    expect(sessionApprovals("copilot", copilot)).toEqual({ levels: [{ value: "off", name: "Manual" }, { value: "auto", name: "Assisted" }, { value: "on", name: "Allow All" }], current: "auto" });
+    // Claude's are its modes, without Plan; Kiro's modes are its agents, no levels.
+    const claude = { modes: { currentModeId: "plan", availableModes: [{ id: "default", name: "Manual" }, { id: "plan", name: "Plan" }, { id: "auto", name: "Auto" }] } };
+    expect(sessionApprovals("claude", claude)).toEqual({ levels: [{ value: "default", name: "Manual" }, { value: "auto", name: "Auto" }], current: "plan" });
+    expect(sessionApprovals("kiro", claude)).toBeUndefined();
+    expect(approvalLevels("copilot", [{ value: "x", name: "X" }])).toEqual([{ value: "x", name: "X" }]);
+    expect(approvalLevels("kiro-cli chat", [{ value: "x", name: "X" }]).map((level) => level.value)).toEqual(["ask", "all"]);
   });
 });
 

@@ -17,6 +17,7 @@ import { sessionLogsRoot } from "../session-log.js";
 import { readJSON, writeFileAtomic } from "./program.js";
 import { recordDir } from "./record.js";
 import { kiroSetting } from "../kiro-sessions.js";
+import { approvalsConfigOption } from "../acp-launch-settings.js";
 
 /** What a subagent starts without any setting: the agent the home always started. */
 export const DEFAULT_AGENT = "kiro-cli";
@@ -174,14 +175,63 @@ const APPROVALS: Record<string, { levels: Level[]; owned: { flags: string[]; bar
     levels: [{ value: "ask", name: "Ask", words: [] }, { value: "all", name: "Allow all", words: ["--auto"] }],
     owned: { flags: [], bare: ["--auto"] },
   },
+  // Copilot's own Permissions option, by its ACP values: Manual and Assisted have no option of
+  // its command (--assisted-approval is for -p only), so its host sets them on each session.
   copilot: {
-    levels: [{ value: "ask", name: "Ask", words: [] }, { value: "all", name: "Allow all", words: ["--allow-all-tools"] }],
+    levels: [
+      { value: "off", name: "Manual", words: [] },
+      { value: "auto", name: "Assisted", words: [] },
+      { value: "on", name: "Allow All", words: ["--allow-all-tools"] },
+    ],
     owned: { flags: [], bare: ["--allow-all-tools", "--allow-all", "--yolo"] },
   },
 };
 
-/** The approval levels the agent of `command` has, mildest first; none for one that asks nothing. */
-export function approvalLevels(command: string): Array<{ value: string; name: string }> {
+/** The agents whose approval levels are a setting of their sessions (their mode, or Copilot's
+ *  Permissions option): the levels and their names are what the agent's own sessions offer, as
+ *  its chat view shows them. Kiro's and OpenCode's levels are their host's Ask and Allow all. */
+const SESSION_LEVELS = new Set(["claude", "codex", "copilot"]);
+/** Claude's modes that are no level: planning is a way to work (approvals.ts). */
+const NOT_LEVELS: Record<string, Set<string>> = { claude: new Set(["plan"]) };
+
+type OpenedOption = { id?: unknown; name?: unknown; category?: unknown; currentValue?: unknown; options?: Array<{ value?: unknown; name?: unknown; options?: Array<{ value?: unknown; name?: unknown }> }> };
+
+/** The approval levels a session of `agent` opened with (its meta's `opened`), and the one it
+ *  has: its own permissions option, else its mode. Nothing for an agent whose levels are not
+ *  its sessions'. */
+export function sessionApprovals(agent: string, opened: Record<string, unknown> | undefined): { levels: Choice[]; current?: string } | undefined {
+  if (!opened || !SESSION_LEVELS.has(agent)) return undefined;
+  const options = Array.isArray(opened.configOptions) ? opened.configOptions as OpenedOption[] : [];
+  const option = approvalsConfigOption(options) ?? options.find((entry) => entry.category === "mode");
+  let levels: Choice[] | undefined;
+  let current: unknown;
+  if (option) {
+    levels = choicesOfOption(option as ConfigOption);
+    current = option.currentValue;
+  } else {
+    const modes = opened.modes as { currentModeId?: unknown; availableModes?: Array<{ id?: unknown; name?: unknown }> } | undefined;
+    levels = (modes?.availableModes ?? []).filter((mode) => typeof mode.id === "string")
+      .map((mode) => ({ value: mode.id as string, name: typeof mode.name === "string" && mode.name ? mode.name : mode.id as string }));
+    current = modes?.currentModeId;
+  }
+  const kept = (levels ?? []).filter((level) => !NOT_LEVELS[agent]?.has(level.value));
+  if (kept.length === 0) return undefined;
+  return { levels: kept, ...(typeof current === "string" ? { current } : {}) };
+}
+
+/** The level of the static table `value` is, by its value or its name. */
+function tableLevel(agent: string, value: string | undefined, name?: string): Level | undefined {
+  const table = APPROVALS[agent];
+  if (!table || value === undefined) return undefined;
+  return table.levels.find((entry) => entry.value === value)
+    ?? (name ? table.levels.find((entry) => entry.name.toLowerCase() === name.toLowerCase()) : undefined);
+}
+
+/** The approval levels the agent of `command` has, mildest first, as its own sessions offer
+ *  them where one has said (`offered`, sessionApprovals), else as its command takes them; none
+ *  for one that asks nothing. */
+export function approvalLevels(command: string, offered?: Choice[]): Array<{ value: string; name: string }> {
+  if (offered && offered.length > 0 && SESSION_LEVELS.has(agentOf(command))) return offered.map(({ value, name }) => ({ value, name }));
   return (APPROVALS[agentOf(command)]?.levels ?? []).map(({ value, name }) => ({ value, name }));
 }
 
@@ -211,6 +261,8 @@ export function approvalsOf(command: string): string | undefined {
     return undefined;
   };
   if (agent === "claude") return words.includes("--dangerously-skip-permissions") ? "bypassPermissions" : value("--permission-mode") ?? "default";
+  // Copilot's Manual or Assisted is its own setting, not its command's: only Allow All is said here.
+  if (agent === "copilot") return table.owned.bare.some((flag) => words.includes(flag)) ? "on" : undefined;
   if (agent === "codex") {
     if (words.includes("--dangerously-bypass-approvals-and-sandbox") || words.includes("--yolo")) return "agent-full-access";
     const sandbox = value("-s", "--sandbox") ?? config("sandbox_mode") ?? (words.includes("--full-auto") ? "workspace-write" : undefined);
@@ -224,10 +276,11 @@ export function approvalsOf(command: string): string | undefined {
 }
 
 /** The command with the approval level as the agent's own options, in place of any it names. */
-export function commandWithApprovals(command: string, level: string | undefined): string {
+export function commandWithApprovals(command: string, level: string | undefined, offered?: Choice[]): string {
   const agent = agentOf(command);
   const table = APPROVALS[agent];
-  const chosen = table?.levels.find((entry) => entry.value === level);
+  // A level as the agent's sessions name it is the command's by its value or its name.
+  const chosen = tableLevel(agent, level, offered?.find((entry) => entry.value === level)?.name);
   if (!table || !chosen) return command.trim();
   const words = command.trim().split(/\s+/);
   const kept: string[] = [];
@@ -322,7 +375,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     const model = change.model !== undefined ? clean(change.model) : switched ? undefined : base.model;
     const effort = change.effort !== undefined ? clean(change.effort) : switched ? undefined : base.effort;
     const approvals = change.approvals !== undefined ? clean(change.approvals) : switched ? undefined : base.approvals;
-    if (approvals && !approvalLevels(agent).some((level) => level.value === approvals)) throw new Error(`'${approvals}' is not an approval level of ${agentOf(agent) || agent}`);
+    if (approvals && approvals !== base.approvals && !approvalLevels(agent, offeredApprovals(agent)).some((level) => level.value === approvals)) throw new Error(`'${approvals}' is not an approval level of ${agentOf(agent) || agent}`);
     return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
   };
   const write = (file: string, update: (object: Record<string, unknown>) => void) => {
@@ -366,7 +419,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
 }
 
 export interface Choice { value: string; name: string }
-export interface AgentChoices { model?: Choice[]; effort?: Choice[] }
+export interface AgentChoices { model?: Choice[]; effort?: Choice[]; approvals?: Choice[] }
 
 type ConfigOption = { id?: unknown; category?: unknown; type?: unknown; options?: Array<{ value?: unknown; name?: unknown; options?: Array<{ value?: unknown; name?: unknown }> }> };
 
@@ -378,8 +431,14 @@ function choicesOfOption(option: ConfigOption | undefined): Choice[] | undefined
   return flat.length > 0 ? flat : undefined;
 }
 
-/** The models and efforts an agent offered when one of its sessions last opened, as its ACP host
- *  logged them (session-log.ts, `<session>.meta.json`): what the row's menus list. Nothing for an
+/** The approval levels the agent of `command` offered when one of its sessions last opened. */
+function offeredApprovals(command: string): Choice[] | undefined {
+  const agent = agentOf(command);
+  return SESSION_LEVELS.has(agent) ? agentChoices(agent).approvals : undefined;
+}
+
+/** The models, efforts and approval levels an agent offered when one of its sessions last
+ *  opened, as its ACP host logged them (session-log.ts, `<session>.meta.json`): what the row's menus list. Nothing for an
  *  agent no session of which was opened here yet. */
 export function agentChoices(agent: string, root = sessionLogsRoot()): AgentChoices {
   const dir = path.join(root, agent);
@@ -408,7 +467,8 @@ export function agentChoices(agent: string, root = sessionLogsRoot()): AgentChoi
         .map((entry) => ({ value: entry.modelId as string, name: typeof entry.name === "string" && entry.name ? entry.name : entry.modelId as string }));
       model = listed.length > 0 ? listed : undefined;
     }
-    if (model || effort) return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+    const approvals = sessionApprovals(agent, opened)?.levels;
+    if (model || effort || approvals) return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
   }
   return {};
 }

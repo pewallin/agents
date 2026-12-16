@@ -53,6 +53,9 @@ export interface AcpHostMetadata {
   mode: "live" | "handoff";
 }
 
+/** A project record's own choice for its agent (agent-settings.ts), as session settings. */
+export interface RecordSettings { model?: string; effort?: string; approvals?: string }
+
 export interface AcpHostOptions {
   paneId: string;
   /** The agent the host serves: its ACP registry id and the name the view shows. */
@@ -89,6 +92,12 @@ export interface AcpHostOptions {
    *  command can run tools without asking (Kiro's -a, OpenCode's --auto). It starts as
    *  `launchSettings.allowAll` says. */
   offersAllowAll?: boolean;
+  /** The model, effort and approval level the pane's project record has chosen for its agent
+   *  (Project Agent Settings), read as each session opens and as a resting one wakes: they are
+   *  set on the session over the command's and over what it had, the level as the agent's own
+   *  permissions option or its mode (acp-launch-settings settingRequest). Nothing for a pane of
+   *  no record. */
+  recordSettings?: () => RecordSettings | undefined;
   port?: number;
   /** The address and token of a host of this pane that ended without closing (it crashed): a
    *  view still open on it reconnects to this one. */
@@ -1272,7 +1281,8 @@ ${ENVELOPE_CLOSE}`);
           const level = wanted.approvals.trim();
           if (options.offersAllowAll && (level === "ask" || level === "all")) { setAllowAll(level === "all", "the project's settings"); applied = true; }
           else {
-            const outcome = await session.setSetting("mode", level).catch((error: unknown) => error instanceof Error ? error.message : String(error));
+            // The agent's own permissions option (Copilot's), else its mode (Claude's, Codex's).
+            const outcome = await session.setSetting("approvals", level).catch((error: unknown) => error instanceof Error ? error.message : String(error));
             if (outcome === "set" || outcome === "same") applied = true; else said.push(outcome);
             log(`settings: approvals ${level}: ${outcome}`);
           }
@@ -1374,13 +1384,25 @@ ${ENVELOPE_CLOSE}`);
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
+  /** What the pane's project record chose for its agent, as session settings: an agent whose
+   *  approval level is the host's allowing every tool call (Kiro, OpenCode) has it here instead. */
+  const chosenSettings = (): Partial<Record<keyof RecordSettings, string>> => {
+    let chosen: RecordSettings | undefined;
+    try { chosen = options.recordSettings?.(); } catch { chosen = undefined; }
+    return Object.fromEntries(Object.entries(chosen ?? {})
+      .filter(([setting, value]) => typeof value === "string" && value !== "" && !(setting === "approvals" && options.offersAllowAll)));
+  };
   // What the command sets on each session, with allowing every tool call as the views have it now.
   let allowAll = options.launchSettings?.allowAll === true;
-  const launchSettings: AcpLaunchSettings | undefined = options.launchSettings || options.offersAllowAll || options.coordinatorProgram || options.tuiMode
+  const launchSettings: AcpLaunchSettings | undefined = options.launchSettings || options.offersAllowAll || options.coordinatorProgram || options.tuiMode || options.recordSettings
     ? {
         get options() {
           const mode = options.tuiMode?.();
-          return mode ? { ...options.launchSettings?.options, mode } : options.launchSettings?.options;
+          // The mode the TUI showed as it handed its session over is the user's latest choice:
+          // it stands over the record's level (Claude's level is its mode).
+          const { approvals, ...chosen } = chosenSettings();
+          const set = { ...options.launchSettings?.options, ...chosen, ...(mode ? { mode } : approvals ? { approvals } : {}) };
+          return Object.keys(set).length > 0 ? set : undefined;
         },
         get allowAll() { return allowAll; },
         allows: (toolCall) => isOwnRecord(toolCall, options.coordinatorProgram?.(), options.coordinatorReads?.()),
@@ -1532,6 +1554,12 @@ ${ENVELOPE_CLOSE}`);
       lastBusyAt = Date.now();
       log(`the agent is awake for session ${sessionId} (${Date.now() - started} ms)`);
       const session = hosted!;
+      // The session's choices came back as it had them: what its project chose while it
+      // rested is set over them, before its next turn.
+      for (const [setting, value] of Object.entries(chosenSettings())) {
+        const outcome = await session.setSetting(setting as keyof RecordSettings, value).catch((error: unknown) => error instanceof Error ? error.message : String(error));
+        if (outcome !== "same") log(`${setting} ${value} as its project's settings say: ${outcome}`);
+      }
       const connection = hostedView;
       if (connection) {
         connection.live = session.attach(connection.send, undefined, connection.synced === true);

@@ -19,9 +19,9 @@
 // stream's stdin, one JSON line each: {"earlier": {"record", "before": <entry id>, "limit"?}}.
 import fs from "node:fs";
 import path from "node:path";
-import { findSessionLog, parseSessionLog, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
+import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath, sessionLogPath, sessionLogsRoot, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
-import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, restCompaction, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
+import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, restCompaction, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 
 export interface WatchLine {
@@ -30,7 +30,7 @@ export interface WatchLine {
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string }
+interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -44,24 +44,39 @@ export function agentName(command: string): string {
 const choicesRead = new Map<string, { at: number; choices: AgentChoices }>();
 
 function choicesOf(agent: string, now = Date.now()): AgentChoices {
-  const cached = choicesRead.get(agent);
+  const key = `${sessionLogsRoot()}\u0000${agent}`;
+  const cached = choicesRead.get(key);
   if (cached && now - cached.at < 60_000) return cached.choices;
   const choices = agentChoices(agent);
-  choicesRead.set(agent, { at: now, choices });
+  choicesRead.set(key, { at: now, choices });
   return choices;
 }
 
-function described(choice: { agent: string; model?: string; effort?: string; approvals?: string }) {
+/** The approval level a session of the record's has now, as its meta says (the host writes it
+ *  as it changes), and when the meta was written. */
+function sessionLevel(agent: string, sessionId: string | undefined): { current?: string; at: number } | undefined {
+  if (!sessionId) return undefined;
+  const log = sessionLogPath(agent, sessionId);
+  const current = sessionApprovals(agent, readSessionLogMeta(log)?.opened)?.current;
+  return current === undefined ? undefined : { current, at: mtime(sessionLogMetaPath(log)) };
+}
+
+function described(choice: { agent: string; model?: string; effort?: string; approvals?: string }, running?: { current?: string; at: number }, chosenAt = 0) {
   const name = agentName(choice.agent);
   const takes = agentTakes(choice.agent);
   const effortWhy = noEffortReason(choice.agent, choice.model, name);
-  const levels = approvalLevels(choice.agent);
+  // Its levels as its own sessions name them (its chat view's), else as its command takes them.
+  const levels = approvalLevels(choice.agent, choicesOf(agentOf(choice.agent)).approvals);
   const approvalsWhy = noApprovalsReason(choice.agent, name);
+  // The level it runs with, always said: the one its running session has, unless chosen since
+  // (its host sets that on the session from its next turn); else the one chosen, else the one its
+  // command gives, else the one its sessions open with.
+  const value = (running?.current !== undefined && running.at >= chosenAt ? running.current : undefined)
+    ?? choice.approvals ?? approvalsOf(choice.agent) ?? running?.current ?? levels[0]?.value;
   return {
     agent: choice.agent, name, ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}),
     takes: { model: takes.model, effort: takes.effort && !effortWhy }, ...(effortWhy ? { effortWhy } : {}),
-    // The level it runs with, always said: the one chosen, else the one its command gives.
-    ...(levels.length > 0 ? { approvals: { value: choice.approvals ?? approvalsOf(choice.agent), levels } } : { approvalsWhy }),
+    ...(levels.length > 0 ? { approvals: { value, levels } } : { approvalsWhy }),
   };
 }
 
@@ -88,8 +103,10 @@ export function recordSettings(program: string, record: string, dir: string): Re
   // (the one running now, as its session said; else the one it would start).
   const rest = restCompaction(program, task);
   const cannot = run ? noCompactionReason(run.agent, agentName(run.agent), run.compacts) : noCompactionReason(effective.agent, agentName(effective.agent));
+  const level = run && normalizeAgentName(run.agent) === agentOf(effective.agent) ? sessionLevel(agentOf(effective.agent), run.session) : undefined;
+  const chosenAt = Math.max(mtime(path.join(program, "program.json")), task ? mtime(path.join(dir, "task.json")) : 0);
   return {
-    ...described(effective),
+    ...described(effective, level, chosenAt),
     from: effective.from,
     restCompact: { ...rest, ...(cannot ? { why: cannot } : {}) },
     ...(task ? { follows: !threadOwnChoice(program, task) } : {}),
@@ -112,6 +129,16 @@ function records(program: string): Array<{ name: string; dir: string }> {
 
 function size(file: string): number {
   try { return fs.statSync(file).size; } catch { return 0; }
+}
+
+/** The record's running subagent, read again only when its runs change. */
+function readRunsCached(dir: string, watched: Watched): { agent: string; session?: string } | undefined {
+  const runsSize = size(path.join(dir, RUNS_FILE));
+  if (watched.activeRun?.size !== runsSize) {
+    const run = readRuns(dir).find((entry) => !entry.endedAt);
+    watched.activeRun = { size: runsSize, run: run ? { agent: run.agent, ...(run.session ? { session: run.session } : {}) } : undefined };
+  }
+  return watched.activeRun.run;
 }
 
 function mtime(file: string): number {
@@ -269,7 +296,9 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       }
     }
     // Read again only when what they come from changed, or a minute went (an agent's offer).
-    const settingsKey = [mtime(path.join(program, "program.json")), mtime(path.join(dir, "task.json")), size(path.join(dir, RUNS_FILE)), Math.floor(Date.now() / 60_000)].join(":");
+    // And when the running session's level changes (its meta, written as it does).
+    const running = readRunsCached(dir, watched);
+    const settingsKey = [mtime(path.join(program, "program.json")), mtime(path.join(dir, "task.json")), size(path.join(dir, RUNS_FILE)), running?.session ? mtime(sessionLogMetaPath(sessionLogPath(normalizeAgentName(running.agent) ?? running.agent, running.session))) : 0, Math.floor(Date.now() / 60_000)].join(":");
     if (settingsKey !== watched.settingsKey) {
       watched.settingsKey = settingsKey;
       let settings: string | undefined;

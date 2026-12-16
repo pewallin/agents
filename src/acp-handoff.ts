@@ -852,6 +852,8 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
         coordinatorReads: paneCoordinatorReads(paneId),
         onNotify: paneNotify(paneId),
         ownThread: paneThread(paneId),
+        // Loaded here: its app-control modules, imported with this one, would wait on the CLI entry.
+        recordSettings: (await import("./pane-record-settings.js")).paneRecordSettings(paneId, agent.stateAgent),
         // The agent's hooks may say it ended when it rests (Claude's SessionEnd): the pane keeps
         // its agent, state and session as they were.
         rest: agent.rests ? {

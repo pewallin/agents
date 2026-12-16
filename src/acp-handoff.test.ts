@@ -270,9 +270,10 @@ describe("kiroAcpArgs", () => {
 describe("copilotAcpArgs", () => {
   it("starts copilot --acp with the TUI's options that shape a session, and none of its others", async () => {
     const { copilotAcpArgs } = await import("./acp-host-cli.js");
+    // Allowing all is the session's Permissions option (copilotLaunchSettings), not its process's.
     expect(copilotAcpArgs("copilot --model gpt-5.6 --allow-all-tools --resume abc --effort=high --banner"))
-      .toEqual(["--acp", "--model", "gpt-5.6", "--allow-all-tools", "--effort=high"]);
-    expect(copilotAcpArgs("copilot --yolo --no-sandbox --add-dir /code")).toEqual(["--acp", "--yolo", "--no-sandbox", "--add-dir", "/code"]);
+      .toEqual(["--acp", "--model", "gpt-5.6", "--effort=high"]);
+    expect(copilotAcpArgs("copilot --yolo --no-sandbox --add-dir /code")).toEqual(["--acp", "--no-sandbox", "--add-dir", "/code"]);
     expect(copilotAcpArgs("copilot")).toEqual(["--acp"]);
     expect(copilotAcpArgs(undefined)).toEqual(["--acp"]);
   });

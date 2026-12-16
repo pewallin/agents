@@ -8,7 +8,7 @@ import { parseSessionLog, sessionLogPath } from "./session-log.js";
 
 // A stand-in agent that keeps its sessions in a file, so another process of it loads them:
 // a load replays the turns, a prompt answers "Hello", and each start and request is noted.
-const AGENT = (dir: string) => `
+const AGENT = (dir: string, permissions = false) => `
 const fs = require("node:fs");
 const store = ${JSON.stringify(join(dir, "store.json"))};
 const notes = ${JSON.stringify(join(dir, "agent-notes.txt"))};
@@ -16,7 +16,9 @@ fs.appendFileSync(notes, "start\\n");
 const read = () => { try { return JSON.parse(fs.readFileSync(store, "utf8")); } catch { return {}; } };
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 const update = (sessionId, u) => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: u } });
-const options = (mode) => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: mode, options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] }];
+let allowAll = "off";
+const options = (mode) => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: mode, options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] }]
+  .concat(${permissions} ? [{ id: "allow_all", name: "Permissions", type: "select", currentValue: allowAll, options: [{ value: "off", name: "Manual" }, { value: "auto", name: "Assisted" }, { value: "on", name: "Allow All" }] }] : []);
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
   if (m.method) fs.appendFileSync(notes, m.method + (m.params && m.params.value ? " " + m.params.value : "") + "\\n");
@@ -32,7 +34,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
       update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: agent } });
     }
     send({ jsonrpc: "2.0", id: m.id, result: { configOptions: options("default") } });
-  } else if (m.method === "session/set_config_option") send({ jsonrpc: "2.0", id: m.id, result: { configOptions: options(m.params.value) } });
+  } else if (m.method === "session/set_config_option" && m.params.configId === "allow_all") { allowAll = m.params.value; send({ jsonrpc: "2.0", id: m.id, result: { configOptions: options("default") } }); }
+  else if (m.method === "session/set_config_option") send({ jsonrpc: "2.0", id: m.id, result: { configOptions: options(m.params.value) } });
   else if (m.method === "session/prompt") {
     const text = m.params.prompt[0].text;
     if (text === "Die") process.exit(1);
@@ -66,17 +69,23 @@ describe("an ACP host whose agent rests", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const start = (rested: string[] = [], sessionReplaced?: (lost: string, replacement: string) => Promise<string | undefined>) => startAcpHost({
+  const start = (rested: string[] = [], sessionReplaced?: (lost: string, replacement: string) => Promise<string | undefined>, more: { permissions?: boolean; recordSettings?: () => { approvals?: string } | undefined; launchSettings?: { options?: Record<string, string> } } = {}) => startAcpHost({
     paneId: "%9",
     agent: { id: "test-acp", name: "Test" },
     runtimeTempDir: join(dir, "rt"),
     webRoot: join(dir, "web"),
     cwd: dir,
-    agentCommand: { command: process.execPath, args: ["-e", AGENT(dir)], env: process.env },
+    agentCommand: { command: process.execPath, args: ["-e", AGENT(dir, more.permissions)], env: process.env },
     sessionLog: { harness: "test", root: join(dir, "sessions") },
     rest: { idleMs: 1_000, onRest: (id) => () => { rested.push(id); } },
     sessionReplaced,
+    recordSettings: more.recordSettings,
+    launchSettings: more.launchSettings,
   });
+  const settings = async (h: AcpHost, body: Record<string, unknown>) => {
+    const answer = await fetch(`${h.url}/api/settings`, { method: "POST", headers: { Authorization: `Bearer ${h.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { status: answer.status, ...(await answer.json()) as { applied?: boolean; why?: string } };
+  };
   const notes = () => existsSync(join(dir, "agent-notes.txt")) ? readFileSync(join(dir, "agent-notes.txt"), "utf8").trim().split("\n") : [];
   const state = async (h: AcpHost) => (await (await fetch(`${h.url}/api/state`, { headers: { Authorization: `Bearer ${h.token}` } })).json()) as { resting?: boolean; state?: string };
   const view = async (h: AcpHost) => {
@@ -203,5 +212,34 @@ describe("an ACP host whose agent rests", () => {
     const starts = notes().filter((line) => line === "start").length;
     await h.startHostedSession("fake-1");
     expect(notes().filter((line) => line === "start").length).toBe(starts + 1);
+  }, 20_000);
+  it("sets the approval level its project chose: live, on a session it opens, and over what a resting one had as it wakes", async () => {
+    let chosen: { approvals?: string } | undefined;
+    // The command allows all (Copilot's --allow-all-tools): a level chosen for its record stands over it.
+    host = await start([], undefined, { permissions: true, recordSettings: () => chosen, launchSettings: { options: { approvals: "Allow All" } } });
+    const h = host;
+    expect(await h.startHostedSession()).toBe("fake-1");
+    await until(() => notes().includes("session/set_config_option on"));
+    // Chosen while it runs: its own Permissions option, not its mode.
+    chosen = { approvals: "auto" };
+    expect(await settings(h, { approvals: "auto" })).toMatchObject({ status: 200, applied: true });
+    expect(notes().filter((line) => line.startsWith("session/set_config_option")).at(-1)).toBe("session/set_config_option auto");
+    await h.hostedPrompt("First");
+    await until(async () => (await state(h)).resting === true, 6_000);
+    // Chosen while it rests: the host holds no session to set it on; its next turn has it.
+    chosen = { approvals: "off" };
+    expect(await settings(h, { approvals: "off" })).toMatchObject({ status: 409, applied: false });
+    await h.hostedPrompt("Second");
+    const sets = notes().slice(notes().lastIndexOf("session/load")).filter((line) => line.startsWith("session/set_config_option"));
+    expect(sets.at(-1)).toBe("session/set_config_option off");
+    expect(notes().lastIndexOf("session/set_config_option off")).toBeLessThan(notes().lastIndexOf("session/prompt"));
+  }, 20_000);
+
+  it("takes an approval level that is the agent's mode as its mode, over the command's mode", async () => {
+    host = await start([], undefined, { recordSettings: () => ({ approvals: "plan" }), launchSettings: { options: { mode: "default" } } });
+    const h = host;
+    expect(await h.startHostedSession()).toBe("fake-1");
+    await until(() => notes().includes("session/set_config_option plan"));
+    expect(notes()).not.toContain("session/set_config_option default");
   }, 20_000);
 });

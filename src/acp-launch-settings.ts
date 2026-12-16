@@ -54,9 +54,21 @@ export function allowOption(options: unknown): string | undefined {
 
 interface ConfigOption {
   id?: unknown;
+  name?: unknown;
   category?: unknown;
   currentValue?: unknown;
   options?: Array<{ value?: unknown; name?: unknown; options?: Array<{ value?: unknown; name?: unknown }> }>;
+}
+
+/** An agent's own option for what it asks about, apart from its mode: Copilot's Permissions
+ *  (Manual, Assisted, Allow All). An agent without one has its approval levels as its modes
+ *  (Claude, Codex). */
+const APPROVALS_OPTION_IDS = new Set(["allow_all", "permissions", "approvals", "permission_mode", "approval_mode"]);
+const APPROVALS_OPTION_NAMES = /^(permissions|approvals)$/i;
+
+export function approvalsConfigOption<T extends { id?: unknown; name?: unknown; category?: unknown }>(configOptions: T[]): T | undefined {
+  return configOptions.find((option) => option.category !== "mode" && option.category !== "model" && option.category !== "thought_level"
+    && ((typeof option.id === "string" && APPROVALS_OPTION_IDS.has(option.id)) || (typeof option.name === "string" && APPROVALS_OPTION_NAMES.test(option.name))));
 }
 
 /** The category ACP gives each setting's config option. */
@@ -84,6 +96,15 @@ export type SettingRequest =
  *  its mode where the agent has modes alone. Nothing when it is so already. */
 export function settingRequest(setting: LaunchSetting, wanted: string, result: Record<string, unknown> | undefined): SettingRequest | undefined {
   const configOptions = Array.isArray(result?.configOptions) ? result.configOptions as ConfigOption[] : [];
+  // The approval level: the agent's own permissions option, else its mode.
+  if (setting === "approvals") {
+    const own = approvalsConfigOption(configOptions);
+    if (!own) return settingRequest("mode", wanted, result);
+    if (typeof own.id !== "string") return { missing: "the agent offers no approvals setting" };
+    const value = selectValue(own, wanted);
+    if (value === undefined) return { missing: `approvals ${wanted} is not one the agent offers` };
+    return value === own.currentValue ? undefined : { method: "session/set_config_option", configId: own.id, value };
+  }
   const option = configOptions.find((candidate) => candidate.id === setting)
     ?? configOptions.find((candidate) => CATEGORIES[setting] !== undefined && candidate.category === CATEGORIES[setting]);
   if (option && typeof option.id === "string") {
@@ -179,7 +200,13 @@ export class AcpLaunchSettingsApplier {
   /** Sets what the command picks on a session that opened otherwise. The requests reach the
    *  agent before the view has the session, so its first prompt runs with them. */
   private apply(sessionId: string, result: Record<string, unknown> | undefined): void {
-    for (const [setting, wanted] of Object.entries(this.settings.options ?? {})) {
+    const options = { ...this.settings.options };
+    // An approval level that is the agent's mode is set as the mode, in place of the command's.
+    if (options.approvals !== undefined && options.mode !== undefined
+      && !approvalsConfigOption(Array.isArray(result?.configOptions) ? result.configOptions as ConfigOption[] : [])) {
+      delete options.mode;
+    }
+    for (const [setting, wanted] of Object.entries(options)) {
       const request = settingRequest(setting, wanted, result);
       if (!request) continue;
       if ("missing" in request) {
@@ -197,7 +224,7 @@ export class AcpLaunchSettingsApplier {
         this.own.set(id, { sessionId, configId: request.configId });
         this.toAgent(JSON.stringify({ jsonrpc: "2.0", id, method: request.method, params: { sessionId, configId: request.configId, value: request.value } }));
       }
-      this.log(`session ${sessionId}: ${setting} ${wanted}, as the pane's command says`);
+      this.log(`session ${sessionId}: ${setting} ${wanted}, as ${setting === "approvals" ? "its project's settings say" : "the pane's command says"}`);
     }
   }
 
@@ -282,6 +309,14 @@ export function kiroLaunchSettings(tuiCommand: string, setting: (key: string) =>
 export function opencodeLaunchSettings(tuiCommand: string): AcpLaunchSettings | undefined {
   const list = words(tuiCommand);
   return launchSettings({ mode: valueOf(list, "--agent"), model: valueOf(list, "-m", "--model") }, list.includes("--auto"));
+}
+
+/** Copilot: --allow-all-tools, --allow-all and --yolo are its Permissions option's Allow All,
+ *  set on each session (by the value's name: Copilot's ACP values are its own), so that a client
+ *  can take it back; on its process it would stay. */
+export function copilotLaunchSettings(tuiCommand: string): AcpLaunchSettings | undefined {
+  const list = words(tuiCommand);
+  return launchSettings({ approvals: ["--allow-all-tools", "--allow-all", "--yolo"].some((flag) => list.includes(flag)) ? "Allow All" : undefined });
 }
 
 /** Claude Code's status line for each of its permission modes (shift+tab cycles them), as its

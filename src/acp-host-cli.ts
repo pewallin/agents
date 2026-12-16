@@ -24,7 +24,7 @@ import { findWindowsExecutable } from "./windows-spawn.js";
 import { reportState } from "./state.js";
 import { paneSessionUsage, type StateUsage } from "./scanner-state-runtime.js";
 import { kiroContinuedSession, kiroSessionLock, kiroSessionLocks, kiroSessionWritten, kiroSetting } from "./kiro-sessions.js";
-import { claudeLaunchSettings, claudeTuiMode, kiroLaunchSettings, opencodeLaunchSettings, type AcpLaunchSettings } from "./acp-launch-settings.js";
+import { claudeLaunchSettings, copilotLaunchSettings, claudeTuiMode, kiroLaunchSettings, opencodeLaunchSettings, type AcpLaunchSettings } from "./acp-launch-settings.js";
 import { commandWords, shellCommand } from "./command-words.js";
 import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneSessionLog, paneThread } from "./session-log-pane.js";
 
@@ -177,14 +177,18 @@ function sessionOptions(
 /** The TUI's options that shape a session, and whether each takes a value. */
 const COPILOT_SESSION_OPTIONS: Record<string, boolean> = {
   "--model": true, "--effort": true, "--reasoning-effort": true,
-  "--allow-all-tools": false, "--allow-all-paths": false, "--allow-all": false, "--yolo": false,
+  // --allow-all-tools, --allow-all and --yolo are no options of its process: a level they grant
+  // there stays whatever a client chooses, so the host sets Allow All on the session instead
+  // (copilotLaunchSettings), and Manual or Assisted chosen later applies.
+  "--allow-all-paths": false,
   "--allow-tool": true, "--deny-tool": true, "--available-tools": true, "--excluded-tools": true,
   "--add-dir": true, "--sandbox": false, "--no-sandbox": false, "--experimental": false,
 };
 
 /**
  * `copilot --acp` with the options of the pane's TUI that shape its session (model, effort, tool
- * permissions, sandbox), so the session behaves in the view as it does in the terminal.
+ * permissions, sandbox), so the session behaves in the view as it does in the terminal. Allowing
+ * all is set on each session instead (copilotLaunchSettings).
  */
 export function copilotAcpArgs(tuiCommand: string | undefined): string[] {
   const words = commandWords(tuiCommand).slice(1);
@@ -356,6 +360,7 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
     // the view says so. Its changelog has ACP sessions resumed from 1.0.95.
     command: ({ tuiCommand }) => ({ command: executableOf(tuiCommand, "copilot"), args: copilotAcpArgs(tuiCommand), env: { ...process.env } }),
     ...sessionOptions(["--resume"], ["--continue"], (id) => ["--resume", id]),
+    launchSettings: copilotLaunchSettings,
     login: (tuiCommand) => [executableOf(tuiCommand, "copilot"), "login"],
     // Copilot names a session as it opens and writes its events with the first prompt:
     // ~/.copilot/session-state/<session>/events.jsonl. `--resume` of one never written fails.
@@ -504,6 +509,8 @@ export async function runAcpSessionCommand(args: string[], runtimeTempDir: strin
         coordinatorReads: paneCoordinatorReads(paneId),
         onNotify: paneNotify(paneId),
         ownThread: paneThread(paneId),
+        // Loaded here: its app-control modules, imported with this one, would wait on the CLI entry.
+        recordSettings: (await import("./pane-record-settings.js")).paneRecordSettings(paneId, agent.stateAgent),
     sessionUsage: paneUsageReader(agent, paneId),
     paneId,
     agent: { id: agent.id, name: agent.name },

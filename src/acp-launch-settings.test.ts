@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import {
-  AcpLaunchSettingsApplier, allowOption, claudeLaunchSettings, claudeTuiMode, kiroLaunchSettings, opencodeLaunchSettings, settingRequest,
+  AcpLaunchSettingsApplier, allowOption, claudeLaunchSettings, claudeTuiMode, copilotLaunchSettings, kiroLaunchSettings, opencodeLaunchSettings, settingRequest,
   type AcpLaunchSettings,
 } from "./acp-launch-settings.js";
 import { ACP_AGENTS } from "./acp-host-cli.js";
@@ -363,5 +363,25 @@ describe("a host whose pane command sets the session", () => {
     } finally {
       await allowed.stop();
     }
+  });
+});
+
+describe("an approval level as a session setting", () => {
+  const copilot = { configOptions: [
+    { id: "mode", category: "mode", currentValue: "interactive", options: [{ value: "interactive", name: "Interactive" }, { value: "autopilot", name: "Autopilot" }] },
+    { id: "allow_all", name: "Permissions", currentValue: "auto", options: [{ value: "off", name: "Manual" }, { value: "auto", name: "Assisted" }, { value: "on", name: "Allow All" }] },
+  ] };
+  it("is the agent's own permissions option where it has one, by value or name, else its mode", () => {
+    expect(settingRequest("approvals", "off", copilot)).toEqual({ method: "session/set_config_option", configId: "allow_all", value: "off" });
+    expect(settingRequest("approvals", "Allow All", copilot)).toEqual({ method: "session/set_config_option", configId: "allow_all", value: "on" });
+    expect(settingRequest("approvals", "auto", copilot)).toBeUndefined();
+    expect(settingRequest("approvals", "all", copilot)).toEqual({ missing: "approvals all is not one the agent offers" });
+    const claude = { modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Manual" }, { id: "auto", name: "Auto" }] } };
+    expect(settingRequest("approvals", "auto", claude)).toEqual({ method: "session/set_mode", modeId: "auto" });
+  });
+  it("comes from Copilot's allow-all options, which its process no longer takes", () => {
+    expect(copilotLaunchSettings("copilot --allow-all-tools --model x")).toEqual({ options: { approvals: "Allow All" } });
+    expect(copilotLaunchSettings("copilot --yolo")).toEqual({ options: { approvals: "Allow All" } });
+    expect(copilotLaunchSettings("copilot --model x")).toBeUndefined();
   });
 });
