@@ -6,6 +6,7 @@
 // them once and asks the user only about the rest.
 import fs from "node:fs";
 import { dirname, resolve, sep } from "node:path";
+import { agentsTool } from "./permission-ask.js";
 
 export interface PlumbingPlaces {
   /** The agents CLI the subagent was told to run (the shared launcher, ~/.agents/<app>/bin/agents). */
@@ -135,8 +136,9 @@ function plumbingCommand(command: string, places: PlumbingPlaces, names: Map<str
 export function isPlumbingAsk(toolCall: AskedToolCall | undefined, places: PlumbingPlaces): boolean {
   if (!toolCall || !places.cli || !places.program) return false;
   const title = typeof toolCall.title === "string" ? toolCall.title.trim() : "";
-  // The agents MCP tools (Kiro shows "@agents/post", Claude "mcp__agents__post").
-  if (/^(@agents\/|mcp__agents__)[a-z_-]+$/.test(title)) return true;
+  // The agents MCP tools, however the harness titles them (Kiro 2 "@agents/post", Claude
+  // "mcp__agents__post", Codex "mcp.agents.post", a bare "post" whose input is the agents tool's).
+  if (agentsTool(toolCall)) return true;
   const input = (toolCall.rawInput && typeof toolCall.rawInput === "object" ? toolCall.rawInput : {}) as Record<string, unknown>;
   // A file read (or an edit of the project's own records: MEMORY.md, CONTEXT.md, a brief): every
   // file it names is the project's own, or for a read a skill's.

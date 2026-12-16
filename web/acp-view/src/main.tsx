@@ -8,7 +8,9 @@
 // that open on demand, one floating field to write in.
 import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ComposerBox, useComposer } from "./composer";
-import { askPlaces, PointerMoves, type AskPlace } from "./ask-hold";
+import { askPlaces, type AskPlace } from "./ask-hold";
+import { AskCard } from "./ask-card";
+import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
@@ -969,32 +971,6 @@ function CurrentStep({ turn, now, cwd }: { turn: Turn | undefined; now: number; 
   );
 }
 
-function optionLabel(option: PermissionRequest["options"][number], agentName: string, call: PermissionRequest["toolCall"]): ReactNode {
-  const command = commandOf(call);
-  switch (option.kind) {
-    case "allow_once": return "Yes";
-    case "allow_always": return command ? <>Yes, and don't ask again for <code>{command.split(" ").slice(0, 2).join(" ")}</code></> : "Yes, and don't ask again";
-    case "reject_once": return `No, and tell ${agentName} what to do instead`;
-    case "reject_always": return "No, never";
-    default: return option.name;
-  }
-}
-
-function commandOf(call: { rawInput?: unknown }): string | undefined {
-  const input = (call.rawInput ?? {}) as Record<string, unknown>;
-  if (Array.isArray(input.command)) return input.command.join(" ");
-  if (typeof input.command === "string") return input.command;
-  return undefined;
-}
-
-/** The pointer's real moves in this page (ask-hold.ts), noted before any card hears of them. */
-const POINTER = new PointerMoves();
-if (typeof window !== "undefined") {
-  for (const type of ["pointermove", "pointerdown"] as const) {
-    window.addEventListener(type, (event) => { POINTER.note({ x: event.clientX, y: event.clientY }); }, true);
-  }
-}
-
 /** The open permission cards. One answered with the pointer over them leaves its space, so the next
  *  stays where it is; the space goes when the pointer leaves them, or the turn is over. */
 function Asks({ requests, agentName, session, cwd, working, scroller, holding }: {
@@ -1039,100 +1015,10 @@ function Asks({ requests, agentName, session, cwd, working, scroller, holding }:
         if (!request) return <div key={place.id} className="ask-space" style={{ height: place.held }} aria-hidden="true" />;
         return (
           <div key={place.id} data-ask={place.id} style={place.room === undefined ? undefined : { minHeight: place.room }}>
-            <Ask request={request} agentName={agentName} session={session} focused={request === requests[0]} cwd={cwd} onClicked={() => { resting.current = request.id; }} />
+            <AskCard request={request} agentName={agentName} answer={(optionId) => answerAsk(session, request.id, optionId)} gitSummary={gitSummary} focused={request === requests[0]} cwd={cwd} onClicked={() => { resting.current = request.id; }} />
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function Ask({ request, agentName, session, focused, cwd, onClicked }: { request: PermissionRequest; agentName: string; session: Pick<AcpSession, "answerPermission">; focused: boolean; cwd: string; onClicked?: () => void }) {
-  const [selected, setSelected] = useState(0);
-  // What the keyboard chose: the pointer's choice goes back to it as it leaves.
-  const keyboardChoice = useRef(0);
-  const card = useRef<HTMLDivElement>(null);
-  const placed = useRef({ top: NaN, moves: POINTER.count });
-  useLayoutEffect(() => {
-    const top = Math.round(card.current?.getBoundingClientRect().top ?? 0);
-    if (top !== placed.current.top) placed.current = { top, moves: POINTER.count };
-  });
-  // A choice answers to the pointer only once it moved since the card took this place.
-  const pointerChose = () => POINTER.count > placed.current.moves;
-  const isPlan = request.toolCall.kind === "switch_mode";
-  const command = commandOf(request.toolCall);
-  const files = (request.toolCall.locations ?? []).map((location) => shortPath(location.path, cwd));
-  const question = request.app ? request.app.line : isPlan
-    ? `Should ${agentName} carry out the plan?`
-    : request.toolCall.kind === "edit" && files.length > 0
-      ? `May ${agentName} edit ${files.join(", ")}?`
-      : command ? `May ${agentName} run this?` : `May ${agentName} go on?`;
-  const detail = request.app ? request.app.detail : command ?? (isPlan ? undefined : request.toolCall.title ?? undefined);
-  const reject = request.options.find((option) => option.kind === "reject_once") ?? request.options.find((option) => option.kind.startsWith("reject"));
-  const always = request.options.find((option) => option.kind === "allow_always");
-  // For a git command, what it does in plain words, read from git (the view runs nothing).
-  const [gitLine, setGitLine] = useState<string | null>(null);
-  useEffect(() => {
-    if (!command || !/^\s*git\s/.test(command)) return;
-    let live = true;
-    hostJson<{ summary: string | null }>(`/api/git/summary?command=${encodeURIComponent(command)}`).then((value) => { if (live) setGitLine(value.summary); }, () => {});
-    return () => { live = false; };
-  }, [command]);
-
-  useEffect(() => {
-    if (!focused) return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const typing = target?.tagName === "TEXTAREA" && (target as HTMLTextAreaElement).value.length > 0;
-      // The platform's command key with ⏎ chooses Always; any other with a modifier is not for here.
-      const command = commandKey(event);
-      const other = isMac ? event.ctrlKey : event.metaKey;
-      if (typing || (command && event.key !== "Enter") || other || event.altKey) return;
-      const digit = Number(event.key);
-      if (Number.isInteger(digit) && digit >= 1 && digit <= request.options.length) {
-        event.preventDefault();
-        answerAsk(session, request.id, request.options[digit - 1].optionId);
-      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        keyboardChoice.current = (selected + (event.key === "ArrowDown" ? 1 : request.options.length - 1)) % request.options.length;
-        setSelected(keyboardChoice.current);
-      } else if (event.key === "Enter" && command && always) {
-        event.preventDefault();
-        answerAsk(session, request.id, always.optionId);
-      } else if (event.key === "Enter" && !event.shiftKey) {
-        // ⏎ answers with the selected option, also from the field while it is empty.
-        event.preventDefault();
-        answerAsk(session, request.id, request.options[selected].optionId);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        answerAsk(session, request.id, reject?.optionId ?? null);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [focused, request, selected, session, reject, always]);
-
-  return (
-    <div className={`ask${isPlan ? " plan" : ""}`} role="alertdialog" aria-label={question} ref={card}>
-      <span className="q">{question}</span>
-      {detail && <span className="cmd">{detail}</span>}
-      {command && request.toolCall.title && request.toolCall.title !== command && <span className="sub">{request.toolCall.title}</span>}
-      {gitLine && <span className="why">{gitLine}</span>}
-      <div className="choices" onPointerLeave={() => { if (pointerChose()) setSelected(keyboardChoice.current); }}>
-        {request.options.map((option, index) => (
-          <button key={option.optionId} type="button" className={`choice${focused && index === selected ? " sel" : ""}`}
-            onPointerMove={() => { if (pointerChose()) setSelected(index); }}
-            onClick={(event) => {
-              if (event.detail > 0 && !pointerChose()) return;
-              onClicked?.();
-              answerAsk(session, request.id, option.optionId);
-            }}>
-            <span className="k2">{index + 1}</span><span className="lbl">{request.app ? option.name : optionLabel(option, agentName, request.toolCall)}</span>
-            {/* Only the first card answers the keys, so only it shows them. */}
-            <kbd>{!focused ? "" : index === selected ? "⏎" : option === always ? keyNames.commandEnter : option === reject ? "esc" : ""}</kbd>
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
@@ -1144,6 +1030,11 @@ class HostAnswer extends Error {
   constructor(readonly status: number, readonly hostMessage?: string) {
     super(`host answered ${status}`);
   }
+}
+
+/** What a git command does, in plain words, read from git by the host (a permission card's line). */
+function gitSummary(command: string): Promise<string | null> {
+  return hostJson<{ summary: string | null }>(`/api/git/summary?command=${encodeURIComponent(command)}`).then((value) => value.summary);
 }
 
 async function hostJson<T>(path: string, body?: unknown): Promise<T> {
@@ -3443,7 +3334,7 @@ function SpecimenFrame({ frame }: { frame: string }) {
   ];
   return (
     <SpecimenConversation turns={turns} working>
-      <Ask request={permission} agentName="Claude" session={SPECIMEN_SESSION} focused cwd={SPECIMEN_CWD} />
+      <AskCard request={permission} agentName="Claude" answer={(optionId) => answerAsk(SPECIMEN_SESSION, permission.id, optionId)} focused cwd={SPECIMEN_CWD} />
     </SpecimenConversation>
   );
 }

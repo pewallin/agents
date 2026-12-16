@@ -332,6 +332,14 @@ describe("a thread page at rest", () => {
 });
 
 describe("an answered permission", () => {
+  it("keeps the tool call it asked about, and says the answer by what it would do", () => {
+    const tool = { title: "post", kind: "other", rawInput: { text: "PR 12 is open." } };
+    const card = e("card", { card: "p1", ask: "permission", run: "r1", text: "May Kiro post this to you?", options: ["Allow once", "Always allow", "Deny"], kinds: ["allow_once", "allow_always", "reject_once"], tool });
+    const runs = [{ id: "r1", agent: "kiro-cli", startedAt: "2026-12-16T10:00:00.000Z" }];
+    expect(pageItems([card], runs).find((item) => item.kind === "card")).toMatchObject({ tool, kinds: ["allow_once", "allow_always", "reject_once"], agent: "kiro-cli" });
+    expect(pageItems([card, e("answer", { card: "p1", choice: "Deny" })], runs)).toEqual([expect.objectContaining({ kind: "event", text: "Refused post" })]);
+  });
+
   it("stays as one quiet line saying what the user chose", () => {
     const items = pageItems([e("card", { card: "p1", ask: "permission", text: "May it: Read File?", options: ["Allow"] }), e("answer", { card: "p1", choice: "Always allow" })]);
     expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Allowed Read File for the session" })]);

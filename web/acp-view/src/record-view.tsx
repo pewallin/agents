@@ -13,6 +13,9 @@ import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { WorkerChip } from "./coordination-view";
 import { Usage } from "./usage-ring";
+import { AskCard } from "./ask-card";
+import type { PermissionRequest } from "./session-state";
+import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
 import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
 
@@ -439,6 +442,16 @@ function RevealedPost({ text }: { text: string }) {
   return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={writing ? words.slice(0, shown).join("") : text} streaming={writing} fade={writing} /></Suspense>;
 }
 
+/** A record's permission card as the chat view's card asks it: its tool call, and its options by
+ *  name (what the page sends back). A card from before the record kept the tool call asks in its
+ *  own words. */
+function permissionRequest(item: Extract<PageItem, { kind: "card" }>): PermissionRequest {
+  const options = (item.options ?? []).map((name, index) => ({ optionId: name, name, kind: (item.kinds?.[index] ?? "") as PermissionOption["kind"] }));
+  return item.tool
+    ? { id: item.card, toolCall: { toolCallId: item.card, ...item.tool } as PermissionRequest["toolCall"], options }
+    : { id: item.card, toolCall: { toolCallId: item.card }, options, app: { line: item.text, offer: false } };
+}
+
 function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean; worked?: Worked }) {
   switch (item.kind) {
     case "you":
@@ -500,6 +513,18 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       // 2026-12-05: in the flow, the whole question in sight; 2026-12-06: part of the text, not a
       // card): a line on the text's edge with an orange dot in the margin, its whole text and
       // its options; the field's orange ring says where to answer.
+      // A permission is the chat view's card (ask-card.tsx), drawn in the flow: what the agent
+      // would do in plain words, and its options on one column (Peter, 2026-12-16: "May it:
+      // post?" with buttons out of line).
+      if (!item.terminal && item.ask === "permission" && item.options && item.options.length > 0) {
+        return (
+          <div className="record-question" role="group" aria-label="Waits for your answer">
+            <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
+            <AskCard inline focused request={permissionRequest(item)} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
+              answer={(optionId) => { if (optionId !== null) act({ action: "send", task: data.task, text: optionId, card: item.card }); }} />
+          </div>
+        );
+      }
       if (!item.terminal) {
         return (
           <div className="record-question say" role="group" aria-label="Waits for your answer">

@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
 import type { SentAttachment } from "./session-state";
+import { askWords, type AskedToolCall } from "../../../src/permission-ask";
 
 export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice" | "deleted" | "restored" | "purged";
 
@@ -22,6 +23,9 @@ export interface RecordEntry {
   card?: string;
   ask?: "question" | "permission" | "resolve";
   options?: string[];
+  /** A permission card's tool call and its options' kinds (src/acp-host.ts permissionCard). */
+  tool?: AskedToolCall;
+  kinds?: string[];
   choice?: string;
   phase?: "start" | "end";
   outcome?: "ok" | "quiet" | "stopped" | "interrupted" | "failed" | "compacted" | "compact-failed";
@@ -349,7 +353,9 @@ export type PageItem =
   | { kind: "event"; id: string; at: string; text: string; task?: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
-  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean }
+  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean;
+      /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
+      tool?: AskedToolCall; kinds?: string[]; agent?: string }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
   | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string }
   /** What Delete From Here cut, as one quiet line in its place; Undo while nothing happened since. */
@@ -466,9 +472,10 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     if (entry.kind === "answer" && entry.card) answered.set(entry.card, entry);
   }
   const cardText = new Map(entries.filter((entry) => entry.kind === "card" && entry.card).map((entry) => [entry.card!, entry.text ?? ""]));
-  // What each permission card asked, as a trace says it ("Read File" of "May it: Read File?").
+  // What each permission card asked, as a trace says it ("post", "git add …"); a card from before
+  // the record kept its tool call says it in its text ("Read File" of "May it: Read File?").
   const permissionOf = new Map(entries.filter((entry) => entry.kind === "card" && entry.ask === "permission" && entry.card)
-    .map((entry) => [entry.card!, shortAsk((entry.text ?? "").replace(/^May it: /, "").replace(/\?$/, ""))]));
+    .map((entry) => [entry.card!, shortAsk(entry.tool ? askWords(entry.tool, "it").short : (entry.text ?? "").replace(/^May it: /, "").replace(/\?$/, ""))]));
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
 
   type Work = Extract<PageItem, { kind: "work" }>;
@@ -609,7 +616,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         // A question the user answered stays where it was asked, as what the agent asked (it is
         // the conversation; it used to vanish, and what was under it jumped up, 2026-12-05 walk).
         if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text: entry.text ?? "", answered: true });
-        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}) });
+        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}),
+          ...(entry.tool ? { tool: entry.tool } : {}), ...(entry.kinds ? { kinds: entry.kinds } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}) });
         break;
       case "deleted": {
         // Lines taken out of the queue: a row where the turn goes on, no group of its own.

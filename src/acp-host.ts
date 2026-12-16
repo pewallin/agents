@@ -33,6 +33,7 @@ import { answeredInWords, appendEntry, appendRun, COMPACTING_FILE, readRecord, r
 import { appendThreadMessage, appendThreadTurn, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
+import { askWords } from "./permission-ask.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
@@ -393,6 +394,26 @@ export function isLoopbackOrigin(origin: string | undefined): boolean {
 }
 
 /** The last lines of a log file, or why there are none. */
+/** A permission's tool call as its record card keeps it: title, kind, locations, and its input
+ *  with long text cut (a file write's content), so the page can say what it would do. */
+export function recordedToolCall(value: unknown): { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> } {
+  const call = value && typeof value === "object" ? value as { title?: unknown; kind?: unknown; rawInput?: unknown; locations?: unknown } : {};
+  const cut = (input: unknown, depth = 0): unknown => {
+    if (typeof input === "string") return input.length > 2000 ? `${input.slice(0, 2000)}…` : input;
+    if (Array.isArray(input)) return depth > 3 ? "…" : input.slice(0, 50).map((item) => cut(item, depth + 1));
+    if (input && typeof input === "object") return depth > 3 ? "…" : Object.fromEntries(Object.entries(input).slice(0, 50).map(([key, item]) => [key, cut(item, depth + 1)]));
+    return input;
+  };
+  const locations = Array.isArray(call.locations)
+    ? call.locations.flatMap((location: { path?: unknown }) => typeof location?.path === "string" ? [{ path: location.path }] : []).slice(0, 20) : [];
+  return {
+    ...(typeof call.title === "string" && call.title.trim() ? { title: call.title.trim().slice(0, 2000) } : {}),
+    ...(typeof call.kind === "string" ? { kind: call.kind } : {}),
+    ...(call.rawInput !== undefined && call.rawInput !== null ? { rawInput: cut(call.rawInput) } : {}),
+    ...(locations.length > 0 ? { locations } : {}),
+  };
+}
+
 export function tailOf(file: string, lines: number): string[] {
   try {
     const size = statSync(file).size;
@@ -867,6 +888,7 @@ ${ENVELOPE_CLOSE}`);
     const cli = getSharedCLIPath();
     return { cli, program, readable: skillFolders(cli, appControlSkillDirectory()) };
   };
+  const agentName = options.agent.name;
   const permissionCard = (askId: string, params: Record<string, unknown>) => {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
     runOf(sessionId);
@@ -886,9 +908,13 @@ ${ENVELOPE_CLOSE}`);
       });
       return;
     }
-    const title = (params.toolCall as { title?: unknown } | undefined)?.title;
     const card = `perm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    appendEntry(dir, { kind: "card", card, ask: "permission", run: runOf(sessionId), text: typeof title === "string" && title.trim() ? `May it: ${title.trim().slice(0, 300)}?` : "It asks for permission.", options: options.map((option) => option.name) });
+    // The question in plain words (what the app and a coordinator read), and the tool call and
+    // option kinds the page draws the chat view's card from.
+    const tool = recordedToolCall(params.toolCall);
+    const kinds = (Array.isArray(params.options) ? params.options : []).flatMap((option: { optionId?: unknown; name?: unknown; kind?: unknown }) =>
+      typeof option?.optionId === "string" && typeof option?.name === "string" ? [typeof option.kind === "string" ? option.kind : ""] : []);
+    appendEntry(dir, { kind: "card", card, ask: "permission", run: runOf(sessionId), text: askWords(tool, agentName).question, options: options.map((option) => option.name), tool, ...(kinds.some(Boolean) ? { kinds } : {}) });
     permissionCards.set(card, { dir, askId, sessionId, options });
     // Its work line says it waits on the user, not the step it asks to take.
     writeNow(sessionId, workSteps.waiting());

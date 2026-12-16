@@ -23,6 +23,9 @@ describe("a project's own plumbing", () => {
     // Kiro: the command only in the title.
     expect(isPlumbingAsk({ title: `${places.cli} agent post "Klart"`, kind: "other" }, places)).toBe(true);
     expect(isPlumbingAsk({ title: "@agents/post" }, places)).toBe(true);
+    // Titled by its bare name (Peter's card, 2026-12-16: "May it: post?"), with the agents tool's input.
+    expect(isPlumbingAsk({ title: "post", kind: "other", rawInput: { text: "Klart" } }, places)).toBe(true);
+    expect(isPlumbingAsk({ title: "mcp.agents.post", kind: "execute", rawInput: { server: "agents", tool: "post", arguments: { text: "Klart" } } }, places)).toBe(true);
     expect(isPlumbingAsk(shell(`cd ${places.program}; cat WORKER.md; echo ----; cat tasks/fix/brief.md`), places)).toBe(true);
     expect(isPlumbingAsk({ title: "Edit MEMORY.md", kind: "edit", locations: [{ path: `${places.program}/MEMORY.md` }] }, places)).toBe(true);
     expect(isPlumbingAsk({ title: "mcp__agents__report" }, places)).toBe(true);

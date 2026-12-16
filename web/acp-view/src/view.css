@@ -231,7 +231,9 @@ code { font-family: var(--mono); font-size: var(--code-inline); }
 .say, .you-body { font-family: var(--reading); line-height: var(--lh-reading); }
 .say p, .say ul, .say ol, .say h1, .say h2, .say h3, .say h4, .say blockquote, .say table { margin: 0; }
 .say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: var(--measure-px); }
-.say > div:not(.strip) > * + * { margin-top: 10px; }
+/* Rendered text keeps its paragraphs apart; a row of options is not text (Peter, 2026-12-16:
+   only the first option sat on the line). */
+.say > div:not(.strip, .record-card-options) > * + * { margin-top: 10px; }
 .say ul, .say ol { padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
 .say li::marker { color: var(--faint); }
 .say h1, .say h2, .say h3 { font-size: var(--prose-subheading); font-weight: 600; }
@@ -758,6 +760,10 @@ th, td { overflow-wrap: break-word; }
 .choice { align-items: center; }
 .choice .lbl { flex: 1; }
 .choice kbd { font: var(--prose-caption) var(--mono); color: var(--faint); }
+/* What an agent would say (a post, a report): its words as the user would read them, set off. */
+.ask .said { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg2); border-left: 2px solid var(--hair); padding-left: 10px; max-height: 12lh; overflow: auto; }
+/* The same card in a page's flow: part of the text, under its orange dot, without the box. */
+.ask.inline { padding: 0; background: none; box-shadow: none; border-radius: 0; }
 
 /* a command's output, beside the pane */
 .output-page .col { max-width: none; }
