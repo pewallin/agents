@@ -66,7 +66,7 @@ export function DeliveryRow({ summary, file, at, line = false }: { summary: stri
   const title = at ? new Date(at).toLocaleString() : undefined;
   if (!file) {
     return (
-      <div className={`event delivery${line ? " line" : ""}`} title={title}>
+      <div className={`event delivery system-line${line ? " line" : ""}`} title={title}>
         <Spark />
         <span className="what"><SummaryWithWorkers summary={summary} /></span>
       </div>
@@ -78,7 +78,7 @@ export function DeliveryRow({ summary, file, at, line = false }: { summary: stri
   };
   return (
     <div className={`brief${open ? " open" : ""}`}>
-      <div className="event can-open" title={title} role="button" tabIndex={0} aria-expanded={open}
+      <div className="event can-open system-line" title={title} role="button" tabIndex={0} aria-expanded={open}
         onClick={toggle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(event); } }}>
         <Spark />
         <span className="what"><SummaryWithWorkers summary={summary} /></span>
@@ -107,7 +107,7 @@ export function StartRow({ file, at }: { file?: string; at?: number }) {
   const canOpen = Boolean(recordBrief || file);
   return (
     <div className={`brief${open ? " open" : ""}`}>
-      <div className={`event${canOpen ? " can-open" : ""}`} title={title} role={canOpen ? "button" : undefined} tabIndex={canOpen ? 0 : undefined} aria-expanded={canOpen ? open : undefined}
+      <div className={`event system-line${canOpen ? " can-open" : ""}`} title={title} role={canOpen ? "button" : undefined} tabIndex={canOpen ? 0 : undefined} aria-expanded={canOpen ? open : undefined}
         onClick={() => canOpen && setOpen(!open)} onKeyDown={(event) => { if (canOpen && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setOpen(!open); } }}>
         <Spark />
         <span className="what">Started on its brief</span>

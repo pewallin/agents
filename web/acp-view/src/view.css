@@ -212,7 +212,6 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
 .notice { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
 
 /* what you wrote */
-.stopped { color: var(--dim); font-size: calc(var(--fs) - 0.5px); }
 .you.external { background: none; color: var(--dim); font-size: var(--prose-small); padding: 2px 4px; }
 .you { align-self: flex-end; max-width: 84%; background: var(--you); border-radius: var(--radius-lg); padding: 8px 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .you.pending { opacity: .75; }
@@ -777,6 +776,13 @@ th, td { overflow-wrap: break-word; }
 .event.delivery.line { padding: 0; background: none; }
 .trail .event.agent-event { font-size: var(--prose-small); }
 .event.failed .what { color: var(--red); }
+/* A line the app writes about the conversation, not the agent's words ("Compacted the
+   conversation", "Stopped", "Resolved", a wake-up): dim and italic, so it shows but is never
+   read as agent text (Peter, 2026-12-16). The one style for every such line, in the chat view
+   and on project and thread pages. Chips and buttons in it stay upright. */
+.system-line { color: var(--dim); font-size: calc(var(--fs) - .5px); font-style: italic; }
+.system-line .what { color: var(--dim); }
+.system-line :is(.chip, button, kbd, code) { font-style: normal; }
 /* A brief: one row like a delivery, that opens to the brief on a click. */
 .brief { display: flex; flex-direction: column; gap: 8px; padding: 6px 10px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--hue) 7%, transparent); }
 .brief.open { padding-bottom: 10px; }

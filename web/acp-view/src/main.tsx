@@ -662,7 +662,7 @@ function Activity({ turn, working, stopped, cwd }: { turn: Turn; working: boolea
   const [open, setOpen] = useState(false);
   const timed = turn.startedAt !== undefined && turn.endedAt !== undefined && turn.endedAt - turn.startedAt >= 1000;
   if (turn.steps.length === 0) {
-    return stopped && !working ? <div className="stopped">Stopped{timed ? ` after ${duration(turn.endedAt! - turn.startedAt!)}` : ""}</div> : null;
+    return stopped && !working ? <div className="system-line">Stopped{timed ? ` after ${duration(turn.endedAt! - turn.startedAt!)}` : ""}</div> : null;
   }
   // While the agent works the steps stay as they are, whatever it says between them: what it
   // writes after a step shows below them and joins them when the next step starts, so nothing

@@ -470,8 +470,8 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return <WorkLine item={item} now={now} />;
     case "event":
       // A thread the coordinator started names it by its chip, as a post that names it does.
-      if (item.task) return <div className="event started"><span className="what">Started <WorkerChip task={item.task} /></span></div>;
-      return <div className="event"><span className="what">{item.text}</span></div>;
+      if (item.task) return <div className="event started system-line"><span className="what">Started <WorkerChip task={item.task} /></span></div>;
+      return <div className="event system-line"><span className="what">{item.text}</span></div>;
     case "relay":
       return <Relay item={item} />;
     case "deleted":
@@ -479,7 +479,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       // happened since (Peter, 2026-12-11: no dialog; the line says what went). Purge takes it out
       // of the record for good, and the line with it (Peter, 2026-12-11).
       return (
-        <div className="event deleted" title={item.why}>
+        <div className="event deleted system-line" title={item.why}>
           <span className="what">{item.text}
             {item.undo && <> · <button type="button" className="link-button" onClick={(event) => foldAway(event.currentTarget, () => act({ action: "undelete", task: data.task, deleted: item.id }))}>Undo</button></>}
             {" · "}<button type="button" className="link-button" title="Remove what was deleted from the record for good, and this line" onClick={(event) => foldAway(event.currentTarget, () => act({ action: "purge", task: data.task, deleted: item.id }))}>Purge</button>
