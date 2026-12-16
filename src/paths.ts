@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync } from "fs";
 import { homedir } from "os";
-import { dirname, join } from "path";
+import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
 
 /** Set by scripts/build-binary.ts when the CLI is compiled to a single executable. */
@@ -133,8 +133,13 @@ export function getAppRuntimeDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.AGENTS_APP_RUNTIME_DIR || join(getProductHome(env), "app", "runtime");
 }
 
-/** The launcher every agent of the app instance runs the CLI by (ensureSharedCLI writes it). */
+/** The launcher every agent of the app instance runs the CLI by (ensureSharedCLI writes it). A
+ *  CLI with its own AGENTS_HOME but no instance of its own (a test rig that forgot
+ *  AGENTS_PRODUCT_DIRNAME) keeps it in that home: it wrote the user's app's launcher, pointed at
+ *  the test home, so the user's agents ran the test's CLI (2026-12-16). */
 export function getSharedCLIPath(env: NodeJS.ProcessEnv = process.env): string {
+  const own = env.AGENTS_HOME?.trim();
+  if (own && !env.AGENTS_PRODUCT_DIRNAME?.trim() && resolve(own) !== resolve(getProductHome(env))) return join(own, "bin", "agents");
   return join(getProductHome(env), "bin", "agents");
 }
 

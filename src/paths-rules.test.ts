@@ -29,6 +29,14 @@ describe("folders shared with Agents Next", () => {
     // AGENTS_HOME moves the CLI's state, not the app's own folder.
     expect(getAppRuntimeDir({ ...base, AGENTS_HOME: "/h" })).toBe("/Users/me/.agents/agents-next/app/runtime");
   });
+
+  it("never writes the user's launcher from a CLI with a home of its own", () => {
+    expect(getSharedCLIPath({ ...base, AGENTS_PRODUCT_DIRNAME: "agents-test-1" })).toBe("/Users/me/.agents/agents-test-1/bin/agents");
+    // A test rig that set AGENTS_HOME but forgot its instance's name keeps it in that home.
+    expect(getSharedCLIPath({ ...base, AGENTS_HOME: "/h" })).toBe("/h/bin/agents");
+    // The app's own folder named as AGENTS_HOME is the ordinary launcher.
+    expect(getSharedCLIPath({ ...base, AGENTS_HOME: "/Users/me/.agents/agents-next" })).toBe("/Users/me/.agents/agents-next/bin/agents");
+  });
 });
 
 // The hook scripts run without this CLI, so each has the app's folder name as its own fallback.
