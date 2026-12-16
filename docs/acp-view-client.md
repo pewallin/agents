@@ -268,6 +268,19 @@ Codex's answer; the same review after a shell question kept the terminal until b
 answered. The host read Claude 2.1.319's folder trust in a pane whose TUI ran. A Claude pane that
 starts in its view runs no TUI, so its folder trust never shows there.
 
+## A Codex thread before its first turn (2026-12-16)
+
+A new Codex pane's TUI has a thread that Codex writes to disk only with its first turn. The view
+opens it like any other: codex-acp's `session/load` falls back to `thread/read` for a thread with
+no rollout yet, so the field has its mode, model and effort from the start. The first prompt goes
+over ACP with what the user chose, and the turn runs on the thread (the TUI shows it), but the
+view's connection hears nothing of that turn: only the TUI's connection is subscribed to a thread
+Codex has not written, and the app-server has no method to subscribe another. So the view waits on
+the host's `/api/session` until the thread is written and idle, ends that connection, and opens
+the thread anew, which shows the turn; codex-acp keeps settings per connection, so the new
+connection is given the choices made before the first prompt. Messages written meanwhile are
+queued, not steered (web/acp-view/src/acp-connection.ts `firstTurn`).
+
 ## The history while the agent opens its session (2026-11-18)
 
 A session opened in the view (a pane restored in its view, a switch from the terminal, `/resume`)

@@ -16,7 +16,7 @@ import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, R
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
-import { CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll } from "./acp-connection";
+import { applyChoices, CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll, type FirstTurnChoices } from "./acp-connection";
 import { choicesOf, currentName, modesLabel, settingLabel, settingTitle, splitOptions, withModels } from "./session-options";
 import { errorDetail } from "./errors";
 import { appAnswer, appAskRequests, readAppAsks } from "./app-asks";
@@ -2373,6 +2373,8 @@ function openChip(target: ChipTarget, options: { alternate: boolean; command?: b
  *  reported it yet. */
 function SessionGate({ info }: { info: HostInfo }) {
   const [gate, setGate] = useState<GatePhase>(() => initialGate(sessionId));
+  // What the view chose before its first prompt: set again on the thread it opens after it.
+  const firstTurnChoices = useRef<FirstTurnChoices | undefined>(undefined);
   useEffect(() => {
     if (gate.kind !== "finding") return;
     let stopped = false;
@@ -2419,6 +2421,25 @@ function SessionGate({ info }: { info: HostInfo }) {
     void untilIdle(waiting, () => stopped).then(() => { if (!stopped) setGate({ kind: "open", sessionId: waiting }); });
     return () => { stopped = true; };
   }, [gate]);
+  // A turn started in the TUI before the view's first prompt (the brief a worker is started
+  // with, a prompt typed in the terminal) moves the view on as the host then has the session.
+  useEffect(() => {
+    if (gate.kind !== "first-prompt") return;
+    let stopped = false;
+    const waiting = gate.sessionId;
+    void (async () => {
+      while (!stopped) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        // The view's own first turn: it opens the thread when that turn is done.
+        if (useSession.getState().prompting) continue;
+        const current = await hostJson<HostSession>("/api/session").catch(() => null);
+        if (stopped || !current || useSession.getState().prompting) continue;
+        const next = gateFromHost(current);
+        if (next.kind !== "first-prompt" || next.sessionId !== waiting) { setGate(next); return; }
+      }
+    })();
+    return () => { stopped = true; };
+  }, [gate]);
   switch (gate.kind) {
     case "finding": return <><Opening text={openingText(info.agent.name)} /><TerminalWatch agentName={info.agent.name} showsTail /></>;
     case "starts-new": return <SessionView info={info} sessionId={null} />;
@@ -2429,8 +2450,10 @@ function SessionGate({ info }: { info: HostInfo }) {
         agentName={info.agent.name} showsTerminal onRetry={() => setGate({ kind: "finding" })} />;
     // The TUI holds the turn meanwhile: a question it asks (an approval) is answered there.
     case "waiting-for-idle": return <><Opening text={`${info.agent.name} is working; the session shows when it is done`} /><TerminalWatch agentName={info.agent.name} /></>;
-    case "first-prompt": return <><FirstPrompt info={info} sessionId={gate.sessionId} onStarted={() => setGate({ kind: "open", sessionId: gate.sessionId })} onMoved={setGate} /><TerminalWatch agentName={info.agent.name} /></>;
-    case "open": return <SessionView info={info} sessionId={gate.sessionId} />;
+    // The whole field, with the thread's model, effort and mode, before Codex has written it.
+    case "first-prompt": return <SessionView key={`first:${gate.sessionId}`} info={info} sessionId={gate.sessionId}
+      onFirstTurnDone={(chosen) => { firstTurnChoices.current = chosen; setGate({ kind: "open", sessionId: gate.sessionId }); }} />;
+    case "open": return <SessionView key={`open:${gate.sessionId}`} info={info} sessionId={gate.sessionId} chosen={firstTurnChoices.current} />;
   }
 }
 
@@ -2529,74 +2552,15 @@ async function untilIdle(sessionId: string, stopped: () => boolean): Promise<voi
   }
 }
 
-/** A session with nothing in it yet (Codex writes a thread with its first turn): the first prompt
- *  starts the turn through the host, and then the view loads the session and follows it live. A
- *  turn started in the TUI meanwhile (the brief a worker is started with, a prompt typed in the
- *  terminal) moves the view on as the host then has the session (`onMoved`). */
-function FirstPrompt({ info, sessionId, onStarted, onMoved }: { info: HostInfo; sessionId: string; onStarted: () => void; onMoved: (gate: GatePhase) => void }) {
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    if (sending) return;
-    let stopped = false;
-    void (async () => {
-      while (!stopped) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        const current = await hostJson<HostSession>("/api/session").catch(() => null);
-        if (stopped || !current) continue;
-        const next = gateFromHost(current);
-        if (next.kind !== "first-prompt" || next.sessionId !== sessionId) { onMoved(next); return; }
-      }
-    })();
-    return () => { stopped = true; };
-  }, [sending, sessionId]);
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || sending) return;
-    setSending(true);
-    setProblem(null);
-    try {
-      const response = await fetch("/api/session/first-turn", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, text }),
-      });
-      if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { message?: string }).message ?? `the host answered ${response.status}`);
-      // The view follows turns that start once it has the session: it loads it when this one is done.
-      await untilIdle(sessionId, () => false);
-      onStarted();
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-      setSending(false);
-    }
-  };
-  return (
-    <div className="view" data-acp-ready="true" data-attention={sending ? "working" : "idle"}>
-      <div className="main">
-        <div className="scroll-wrap"><div className="scroll"><div className="col">
-          {sending && !problem && <div className="you">{draft}</div>}
-          <div className="empty">{problem ? `The first prompt did not start: ${problem}` : sending ? `${info.agent.name} is working on it; the session shows when it is done.` : `Nothing in the session yet. Write to ${info.agent.name} below.`}</div>
-        </div></div></div>
-        <div className="dock"><div className="inner">
-          <form className="box" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-            <textarea className="input" value={draft} rows={1} autoFocus disabled={sending}
-              placeholder={`Ask ${info.agent.name}`}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
-              }} />
-            <div className="row">
-              <span className="sp" />
-              <button className={`go${draft.trim() && !sending ? "" : " off"}`} type="submit" aria-label="Send" disabled={!draft.trim() || sending}>
-                <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              </button>
-            </div>
-          </form>
-        </div></div>
-      </div>
-    </div>
-  );
+/** Waits until the first turn of a thread Codex had not written is over (or the pane has another
+ *  session by then): written, and no turn running. */
+async function untilFirstTurnDone(sessionId: string): Promise<void> {
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const current = await hostJson<HostSession>("/api/session").catch(() => null);
+    if (!current) continue;
+    if (current.sessionId !== sessionId || (current.persisted !== false && !current.busy)) return;
+  }
 }
 
 /**
@@ -2827,7 +2791,14 @@ async function hostAnswers(): Promise<boolean> {
 }
 
 /** The session, loaded and followed live; with no session given, one the view starts. */
-function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | null }) {
+function SessionView({ info, sessionId, onFirstTurnDone, chosen }: {
+  info: HostInfo; sessionId: string | null;
+  /** The session is a Codex thread not written yet (acp-connection firstTurn): its first turn is
+   *  over, and the view opens it anew. */
+  onFirstTurnDone?: (chosen: FirstTurnChoices) => void;
+  /** Settings chosen in the view of the session's first turn, set again once it is open. */
+  chosen?: FirstTurnChoices;
+}) {
   const dispatch = useSession((s) => s.dispatch);
   const [phase, send] = useReducer(nextViewPhase, { kind: "connecting" } as ViewPhase);
   const phaseNow = useRef(phase);
@@ -2841,11 +2812,20 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
   // An open session whose connection closed (a remote pane's tunnel dropped, a laptop slept):
   // the view connects again by itself once its host answers, as Reconnect does.
   const [lost, setLost] = useState(0);
+  // The first turn's connection ends once the turn is over: no failure to show.
+  const firstTurnOver = useRef(false);
+  const firstTurnDone = useRef(onFirstTurnDone);
+  firstTurnDone.current = onFirstTurnDone;
+  const firstTurn = Boolean(onFirstTurnDone);
   const session = useMemo(() => !token ? null : connectSession({
       url: `ws://${location.host}/acp?token=${encodeURIComponent(token)}`,
       sessionId, cwd: info.cwd, agentId: info.agent.id, dispatch, takeOver: takeOvers > 0,
       onTakenOver: () => send({ type: "taken-over" }),
-    }), [info.cwd, info.agent.id, dispatch, takeOvers, reconnects]);
+      firstTurn: firstTurn ? {
+        done: untilFirstTurnDone,
+        onDone: (choices) => { firstTurnOver.current = true; firstTurnDone.current?.(choices); },
+      } : undefined,
+    }), [info.cwd, info.agent.id, dispatch, takeOvers, reconnects, firstTurn]);
 
   useEffect(() => {
     if (!session) return;
@@ -2863,6 +2843,7 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
         mark("loaded");
         loaded = true;
         send({ type: "loaded" });
+        if (chosen?.size) void applyChoices(session, chosen).catch(() => {});
       })
       .catch((reason: unknown) => {
         if (cancelled) return;
@@ -2872,7 +2853,7 @@ function SessionView({ info, sessionId }: { info: HostInfo; sessionId: string | 
       });
     session.closed.then(
       () => {
-        if (cancelled) return;
+        if (cancelled || firstTurnOver.current) return;
         send({ type: "failed", failure: { title: `The connection to ${info.agent.name} closed`, detail: { message: loaded
           ? `The view lost its connection, or ${info.agent.name} exited. It reconnects by itself when its host answers again.`
           : `The view lost its connection, or ${info.agent.name} exited.` } } });

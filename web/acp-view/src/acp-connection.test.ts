@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
-import { CannotLoadSession, OpenElsewhere, connectSession } from "./acp-connection";
+import { CannotLoadSession, OpenElsewhere, connectSession, type FirstTurnChoices } from "./acp-connection";
 
 describe("connectSession", () => {
   let server: WebSocketServer | undefined;
@@ -66,6 +66,57 @@ describe("connectSession", () => {
     expect(updates).toEqual([]);
     expect(await session.steer([{ type: "text", text: "and this" }])).toBe("steered");
     expect(updates).toHaveLength(1);
+  });
+
+  it("opens a thread Codex has not written with its settings, sends the first prompt with those chosen, and ends once that turn is over", async () => {
+    const asked: { method: string; params?: unknown }[] = [];
+    let closed = false;
+    server = new WebSocketServer({ port: 0 });
+    server.on("connection", (ws) => {
+      ws.on("close", () => { closed = true; });
+      ws.on("message", (raw) => {
+        const message = JSON.parse(String(raw));
+        asked.push({ method: message.method, params: message.params });
+        if (message.method === "initialize") {
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } }));
+        } else if (message.method === "session/load") {
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {
+            configOptions: [{ id: "mode", name: "Mode", type: "select", currentValue: "agent", options: [{ value: "agent", name: "Agent" }, { value: "read-only", name: "Read only" }] }],
+          } }));
+        } else if (message.method === "session/set_config_option") {
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { configOptions: [] } }));
+        }
+        // session/prompt: the turn runs, but codex-acp is not told when it ends (no answer).
+      });
+    });
+    await new Promise((resolve) => server!.once("listening", resolve));
+    const url = `ws://127.0.0.1:${(server.address() as { port: number }).port}/acp?token=t`;
+    const actions: { type: string; configOptions?: unknown[] }[] = [];
+    let turnOver: () => void = () => {};
+    const done = new Promise<void>((resolve) => { turnOver = resolve; });
+    let reopened = 0;
+    let choices: FirstTurnChoices | undefined;
+    const session = connectSession({
+      url, sessionId: "t1", cwd: "/", agentId: "codex-acp", dispatch: (action) => actions.push(action as never),
+      firstTurn: { done: async (sessionId) => { expect(sessionId).toBe("t1"); await done; }, onDone: (chosen) => { reopened++; choices = chosen; } },
+    });
+    await session.load();
+    expect(actions.find((action) => action.type === "loaded")?.configOptions).toHaveLength(1);
+    // Written while the first turn runs: queued by the field, never steered into it.
+    expect(await session.steering()).toBe(false);
+    await session.setConfigOption("mode", "read-only");
+    const prompted = session.prompt([{ type: "text", text: "hello" }]);
+    await expect.poll(() => asked.some((message) => message.method === "session/prompt")).toBe(true);
+    expect(asked.map((message) => message.method)).toEqual(["initialize", "session/load", "session/set_config_option", "session/prompt"]);
+    expect(actions.map((action) => action.type)).toContain("promptSent");
+    expect(reopened).toBe(0);
+    turnOver();
+    await prompted;
+    expect(reopened).toBe(1);
+    // codex-acp keeps the mode per connection: the view that opens the thread next sets it again.
+    expect([...choices!]).toEqual([["mode", "read-only"]]);
+    expect(actions.at(-1)?.type).toBe("promptEnded");
+    await expect.poll(() => closed).toBe(true);
   });
 
   it("tells the view when the host gave its session to another view", async () => {

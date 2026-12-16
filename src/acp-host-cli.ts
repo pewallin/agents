@@ -498,9 +498,6 @@ export async function runAcpSessionCommand(args: string[], runtimeTempDir: strin
     currentSession: agent.id === "codex-acp" && appServerUrl
       ? async () => (await import("./codex-current-thread.js")).codexCurrentThread(appServerUrl)
       : undefined,
-    startFirstTurn: agent.id === "codex-acp" && appServerUrl
-      ? async (sessionId, text) => (await import("./codex-current-thread.js")).codexStartFirstTurn(appServerUrl, sessionId, text)
-      : undefined,
     agentLogFiles: agent.logFiles?.(),
     agentStateFile: join(getStateDir(), `${agent.stateAgent}-${paneId}.json`),
     historyAgent: agent.stateAgent,

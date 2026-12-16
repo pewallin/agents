@@ -113,9 +113,6 @@ export interface AcpHostOptions {
   /** The session the pane's agent has open now, for the view's /thread/current: Codex's thread,
    *  or a hand-off agent's. A null id is none yet: the view starts one. */
   currentSession?: () => Promise<{ id: string | null; persisted: boolean; busy?: boolean } | undefined>;
-  /** Starts the first turn of a session that is not on disk yet (Codex: on the app-server), and
-   *  resolves once a view can load it. */
-  startFirstTurn?: (sessionId: string, text: string) => Promise<void>;
   /** For an agent that reports no usage over ACP: a session's context and spend as the pane's
    *  header shows them, given to the views as the agent's usage_update (acp-usage-fill.ts). */
   sessionUsage?: (sessionId: string) => StateUsage;
@@ -1348,7 +1345,6 @@ ${ENVELOPE_CLOSE}`);
       events,
       appControl: options.appControl ?? appControlTarget(),
       cwd: options.cwd,
-      startFirstTurn: options.startFirstTurn,
       queue,
       agentName: options.agent.name,
       history: historySource && (async (limit) => withCurrentSession(
@@ -2183,7 +2179,6 @@ function handleBridge(
     appControl: AppControlTarget;
     /** The pane's directory: chips and peeks read only inside it. */
     cwd: string;
-    startFirstTurn?: (sessionId: string, text: string) => Promise<void>;
     queue: MessageQueue;
     agentName: string;
     history?: (limit: number) => Promise<PaneHistory>;
@@ -2205,7 +2200,7 @@ function handleBridge(
   const path = url.pathname;
   const ours = path === "/api/events" || path === "/api/panes" || path.startsWith("/api/panes/")
     || path === "/api/review" || path.startsWith("/api/review/") || path === "/api/open-review"
-    || path === "/api/session/first-turn" || path === "/api/steer" || path === "/api/queue" || path.startsWith("/api/queue/")
+    || path === "/api/steer" || path === "/api/queue" || path.startsWith("/api/queue/")
     || path === "/api/history" || path === "/api/terminal-question" || path === "/api/thread" || path === "/api/edits" || path === "/api/threads" || path === "/api/turn-times"
     || PEEK_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
   if (!ours) return false;
@@ -2216,20 +2211,6 @@ function handleBridge(
   const fail = (status: number) => (error: unknown) =>
     sendJson(response, status, { message: error instanceof Error ? error.message : String(error) });
 
-  if (path === "/api/session/first-turn" && request.method === "POST") {
-    if (!context.startFirstTurn) { sendJson(response, 404, { message: "This agent's sessions start in the view." }); return true; }
-    readJson(request).then(async (body) => {
-      const { sessionId, text } = (body ?? {}) as { sessionId?: unknown; text?: unknown };
-      if (typeof sessionId !== "string" || typeof text !== "string" || !text.trim()) {
-        sendJson(response, 400, { message: "A session and a prompt are needed." });
-        return;
-      }
-      context.log(`first turn of ${sessionId} from a view`);
-      await context.startFirstTurn!(sessionId, text);
-      sendJson(response, 200, { sessionId });
-    }).catch(fail(502));
-    return true;
-  }
   // Steering through the pane's steer inbox, for an agent that takes it there (Pi); 409 when it
   // cannot be steered, and the view queues the message instead.
   if (path === "/api/steer" && request.method === "GET") {

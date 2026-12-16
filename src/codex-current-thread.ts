@@ -89,19 +89,6 @@ export async function codexCurrentThread(appServerUrl: string): Promise<{ id: st
   });
 }
 
-/** Starts a turn with `text` on the thread, and waits until Codex has written the thread to disk. */
-export async function codexStartFirstTurn(appServerUrl: string, threadId: string, text: string, timeoutMs = 15_000): Promise<void> {
-  await withAppServer(appServerUrl, async (server) => {
-    await server.request("turn/start", { threadId, input: [{ type: "text", text, text_elements: [] }] });
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (onDisk(await readThread(server, threadId))) return;
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-    throw new Error("Codex did not write the thread to disk");
-  }, timeoutMs + 5_000);
-}
-
 /** Resumes a thread on the pane's app-server with permissions (`agents codex-thread-settings`):
  *  a TUI that resumes it over --remote then finds them on it (Codex refuses them from such a TUI). */
 export async function codexResumeWithPermissions(

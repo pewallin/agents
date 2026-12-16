@@ -83,7 +83,9 @@ export function createCodexSessionLaunchPlan(input: CodexSessionLaunchInput): Co
   // are not supported when resuming a remote task", codex 0.166): the pane's app-server takes them
   // as its config, so the session runs as the command asked, in the TUI and in the ACP view.
   const permissions = codexPermissionOptions(args);
-  const planTool = codexPlanToolConfig(args, input.codexConfig ?? readCodexConfig());
+  const codexConfig = input.codexConfig ?? readCodexConfig();
+  const planTool = codexPlanToolConfig(args, codexConfig);
+  const updateCheck = codexUpdateCheckConfig(args, codexConfig);
 
   return {
     endpointMetadataPath,
@@ -92,8 +94,8 @@ export function createCodexSessionLaunchPlan(input: CodexSessionLaunchInput): Co
       executable,
       args: ["app-server", ...permissions.serverConfig, ...planTool, "--listen", "ws://127.0.0.1:0"],
     },
-    tui: { executable, args: isCodexResume(args) ? permissions.rest : args },
-    plainTui: { executable, args: [...(supportsNoDaemon ? ["--no-daemon"] : []), ...planTool, ...args] },
+    tui: { executable, args: [...updateCheck, ...(isCodexResume(args) ? permissions.rest : args)] },
+    plainTui: { executable, args: [...(supportsNoDaemon ? ["--no-daemon"] : []), ...planTool, ...updateCheck, ...args] },
     viewMode: codexAcpMode(permissions.approvalPolicy, permissions.sandboxMode),
     resumePermissions: permissions.serverConfig.length > 0 && resumedThreadId(args)
       ? { threadId: resumedThreadId(args)!, approvalPolicy: permissions.approvalPolicy, sandbox: permissions.sandboxMode }
@@ -114,6 +116,22 @@ export function codexPlanToolConfig(args: string[], config: string): string[] {
     || /^--config=\s*tools\.update_plan\b/.test(arg));
   const inConfig = config.split("\n").some((line) => !/^\s*#/.test(line) && /\bupdate_plan\b/.test(line));
   return inCommand || inConfig ? [] : ["-c", "tools.update_plan.enabled=true"];
+}
+
+/**
+ * Codex's notice of a newer version at start is a menu in its TUI, and a question in the terminal
+ * behind a pane's Chat view takes the pane to its terminal: every Codex the app started or resumed
+ * opened in its terminal while an update was out (2026-12-16). The pane's Codex starts without
+ * that check. A setting of the user's own, in the command or in config.toml, stands.
+ */
+export function codexUpdateCheckConfig(args: string[], config: string): string[] {
+  const end = args.indexOf("--");
+  const head = end < 0 ? args : args.slice(0, end);
+  const inCommand = head.some((arg, index) =>
+    ((arg === "-c" || arg === "--config") && /^\s*check_for_update_on_startup\b/.test(head[index + 1] ?? ""))
+    || /^--config=\s*check_for_update_on_startup\b/.test(arg));
+  const inConfig = config.split("\n").some((line) => !/^\s*#/.test(line) && /^\s*check_for_update_on_startup\b/.test(line));
+  return inCommand || inConfig ? [] : ["-c", "check_for_update_on_startup=false"];
 }
 
 function readCodexConfig(): string {

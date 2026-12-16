@@ -57,6 +57,20 @@ function allowAllOf(value: unknown): AllowAll {
   return { offered: state?.offered === true, on: state?.allowAll === true };
 }
 
+/** The settings chosen in a first turn's view (connectSession firstTurn), by config id ("mode"
+ *  for session/set_mode): codex-acp keeps them per connection, so the view that opens the thread
+ *  after that turn sets them again. */
+export type FirstTurnChoices = Map<string, string | boolean>;
+export const FIRST_TURN_MODE = "mode:";
+
+/** Sets choices a first turn's view made on a session opened after it. */
+export async function applyChoices(session: AcpSession, chosen: FirstTurnChoices): Promise<void> {
+  for (const [id, value] of chosen) {
+    if (id === FIRST_TURN_MODE) await session.setMode(String(value));
+    else await session.setConfigOption(id, value);
+  }
+}
+
 /** The session is open in another view; this one may take it over (`takeOver`). */
 export class OpenElsewhere extends Error {
   constructor() {
@@ -105,6 +119,13 @@ export function connectSession(options: {
   takeOver?: boolean;
   /** Another view took the session over: the host ends this one. */
   onTakenOver?: () => void;
+  /** A Codex thread its TUI started and has not written yet (opening.ts first-prompt): the agent
+   *  opens it with its settings, and the first prompt goes to it with those the view chose, but
+   *  that turn sends this connection nothing back (only the TUI's connection follows a thread
+   *  Codex has not written). `done` waits until the turn is over; then this connection ends and
+   *  `onDone` opens the thread anew, which then shows the turn. What is written meanwhile is
+   *  queued, not steered. */
+  firstTurn?: { done: (sessionId: string) => Promise<void>; onDone: (chosen: FirstTurnChoices) => void };
 }): AcpSession {
   const { cwd, dispatch } = options;
   let sessionId = options.sessionId ?? "";
@@ -113,6 +134,7 @@ export function connectSession(options: {
   let allowAllListener: ((state: AllowAll) => void) | undefined;
   let lastWake = 0;
   let lastFocus: boolean | undefined;
+  const chosen: FirstTurnChoices = new Map();
 
   const app = client({})
     .onNotification("session/update", ({ params }) => {
@@ -176,10 +198,19 @@ export function connectSession(options: {
     },
     async prompt(blocks) {
       dispatch({ type: "promptSent", blocks, at: Date.now() });
+      const { firstTurn } = options;
+      let firstTurnOver = false;
       try {
-        await whenOpen(() => agent.request("session/prompt", { sessionId, prompt: blocks }));
+        const sent = whenOpen(() => agent.request("session/prompt", { sessionId, prompt: blocks }));
+        if (!firstTurn) { await sent; return; }
+        await Promise.race([sent, firstTurn.done(sessionId)]);
+        firstTurnOver = true;
       } finally {
         dispatch({ type: "promptEnded" });
+        if (firstTurnOver) {
+          firstTurn!.onDone(chosen);
+          connection.close();
+        }
       }
     },
     async steer(blocks) {
@@ -213,6 +244,7 @@ export function connectSession(options: {
       return { image: capabilities?.image === true, embeddedContext: capabilities?.embeddedContext === true };
     },
     async steering() {
+      if (options.firstTurn) return false;
       const initialized = await ready.catch(() => undefined);
       const meta = (initialized as { _meta?: { steering?: { supported?: unknown } } } | undefined)?._meta;
       return meta?.steering?.supported === true || options.agentId === "codex-acp";
@@ -240,6 +272,7 @@ export function connectSession(options: {
       resolve?.({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
     },
     async setConfigOption(configId, value) {
+      if (options.firstTurn) chosen.set(configId, value);
       // The picker made from the session's `models` field (session-options withModels).
       if (configId === MODEL_STATE_OPTION) {
         await whenOpen(() => agent.request("session/set_model", { sessionId, modelId: String(value) } as never));
@@ -253,6 +286,7 @@ export function connectSession(options: {
       }
     },
     async setMode(modeId) {
+      if (options.firstTurn) chosen.set(FIRST_TURN_MODE, modeId);
       await whenOpen(() => agent.request("session/set_mode", { sessionId, modeId }));
       dispatch({ type: "update", update: { sessionUpdate: "current_mode_update", currentModeId: modeId } });
     },
