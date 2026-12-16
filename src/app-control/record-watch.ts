@@ -4,7 +4,8 @@
 //   {type: "entry", record, entry}                             a new entry of a record
 //   {type: "steps", record, steps?}                            a record's live step list, whole
 //   {type: "runs", record, runs}                               its subagents, newest first, whole
-//   {type: "meta", record, title?, brief?, createdAt?}         a thread's title, brief and start, at start
+//   {type: "meta", record, title?, brief?, createdAt?}         a thread's title, brief and start, at start;
+//                                                              its title again when it is renamed (agents title)
 //   {type: "report", record, report: {state, line, at}}         what its worker last reported, when it changes
 //   {type: "settings", record, settings}                       the agent, model and effort it runs,
 //                                                              whole, whenever they change
@@ -29,7 +30,7 @@ export interface WatchLine {
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number }
+interface Watched { dir: string; size: number; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -190,6 +191,20 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       const title = titleOf(dir);
       const createdAt = createdOf(dir);
       out.push({ type: "meta", record: name, ...(title ? { title } : {}), ...(brief ? { brief } : {}), ...(createdAt ? { createdAt } : {}) });
+      watched.title = title;
+      watched.taskAt = mtime(path.join(dir, "task.json"));
+    } else if (name !== "coordinator") {
+      // Renamed (`agents title`): its new title, so the Threads page and every page that names it
+      // change with it, not only a page opened since.
+      const taskAt = mtime(path.join(dir, "task.json"));
+      if (taskAt !== watched.taskAt) {
+        watched.taskAt = taskAt;
+        const title = titleOf(dir);
+        if (title && title !== watched.title) {
+          out.push({ type: "meta", record: name, title });
+          watched.title = title;
+        }
+      }
     }
     const now = size(path.join(dir, CONVERSATION_FILE));
     if (now !== watched.size) {

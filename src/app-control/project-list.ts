@@ -7,8 +7,11 @@
 // "working" while one of them works, else "idle". `needsYou` counts those that wait.
 // With --watch it prints {type: "projects", projects} at the start and again whenever that list
 // changes, and ends when its stdin does (the app holds it open), like `agents project watch`.
+// `titles` (a project with threads) changes when one of its threads is renamed (agents title),
+// so the app reads its threads again and names them anew where it lists them.
 // `agents project icon --program <dir> [--color <c>] [--letter <l> | --nerd <name>]` gives a
 // project the symbol the user chose from another computer: a field not given is the default.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getProgramsDir } from "../paths.js";
@@ -25,6 +28,7 @@ export interface ListedProject {
   icon?: { letter?: string; nerd?: string };
   state: "needs-you" | "working" | "idle";
   needsYou: number;
+  titles?: string;
 }
 
 function stamp(file: string): string {
@@ -50,21 +54,28 @@ function signature(program: string): string {
   return parts.join("|");
 }
 
+type ProjectState = { state: ListedProject["state"]; needsYou: number; titles?: string };
+
 /** Where the project stands from its records: the coordinator's and every thread's. */
-export function projectState(program: string): { state: ListedProject["state"]; needsYou: number } {
+export function projectState(program: string): ProjectState {
   let needsYou = 0;
   let working = false;
   const coordinator = recordState(liveEntries(readRecord(recordDir(program))));
   if (coordinator === "needs-you" || coordinator === "failed") needsYou++;
   if (coordinator === "working") working = true;
-  for (const thread of recordThreads(program)) {
+  const threads = recordThreads(program);
+  for (const thread of threads) {
     if (thread.state === "needs-you" || thread.state === "failed" || thread.state === "blocked") needsYou++;
     if (thread.state === "working") working = true;
   }
-  return { state: needsYou > 0 ? "needs-you" : working ? "working" : "idle", needsYou };
+  // Short, and the same while no thread is renamed: what changes is all the app needs to know.
+  const titles = threads.length > 0
+    ? crypto.createHash("sha1").update(threads.map((thread) => `${thread.task}\t${thread.title ?? ""}`).join("\n")).digest("hex").slice(0, 12)
+    : undefined;
+  return { state: needsYou > 0 ? "needs-you" : working ? "working" : "idle", needsYou, ...(titles ? { titles } : {}) };
 }
 
-const read = new Map<string, { signature: string; state: { state: ListedProject["state"]; needsYou: number } }>();
+const read = new Map<string, { signature: string; state: ProjectState }>();
 
 /** Every project of this computer, in the order made. One without a folder is no project (a
  *  coordinator from before projects), as the app reads them. */
@@ -82,7 +93,7 @@ export function listProjects(dir = getProgramsDir()): ListedProject[] {
     const sig = signature(program);
     let known = read.get(program);
     if (!known || known.signature !== sig) {
-      let state: { state: ListedProject["state"]; needsYou: number } = { state: "idle", needsYou: 0 };
+      let state: ProjectState = { state: "idle", needsYou: 0 };
       try { state = projectState(program); } catch { /* a record that could not be read: idle */ }
       known = { signature: sig, state };
       read.set(program, known);

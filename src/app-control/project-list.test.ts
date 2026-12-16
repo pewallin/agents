@@ -47,6 +47,21 @@ describe("agents project list", () => {
     expect(listProjects(dir)[0]).toMatchObject({ state: "needs-you", needsYou: 1 });
   });
 
+  it("says when a thread is renamed, so the app names it anew", () => {
+    const program = project("docs-site", { name: "Docs site", folder: "/w/docs" });
+    expect(listProjects(dir)[0].titles).toBeUndefined();
+    const at = thread(program, "a");
+    const first = listProjects(dir)[0].titles;
+    expect(first).toMatch(/^[0-9a-f]{12}$/);
+    expect(listProjects(dir)[0].titles).toBe(first);
+    fs.writeFileSync(path.join(at, "task.json"), JSON.stringify({ title: "Fix Safari export button" }));
+    fs.utimesSync(path.join(at, "task.json"), new Date(), new Date(Date.now() + 5000));
+    const renamed = listProjects(dir)[0];
+    expect(renamed.titles).toMatch(/^[0-9a-f]{12}$/);
+    expect(renamed.titles).not.toBe(first);
+    expect(renamed).toMatchObject({ state: "idle", needsYou: 0 });
+  });
+
   it("names a project without a name by its directory", () => {
     project("plain", { folder: "/w/plain" });
     expect(listProjects(dir)[0]).toMatchObject({ name: "plain" });

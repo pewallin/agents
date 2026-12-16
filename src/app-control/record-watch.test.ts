@@ -35,6 +35,26 @@ describe("agents watch", () => {
     ]);
   });
 
+  it("streams a thread's new title when it is renamed, and nothing while it is not", () => {
+    fs.mkdirSync(recordDir(program, "a"), { recursive: true });
+    const task = path.join(recordDir(program, "a"), "task.json");
+    fs.writeFileSync(task, JSON.stringify({ title: "Bygg parsern", createdAt: "2026-12-13T10:00:00.000Z" }));
+    appendEntry(recordDir(program, "a"), { kind: "post", text: "Jag börjar." });
+    const seen = new Map();
+    const metas = (step: ReturnType<typeof watchStep>) => step.filter((line) => line.type === "meta");
+    expect(metas(watchStep(program, seen))).toEqual([{ type: "meta", record: "a", title: "Bygg parsern", createdAt: "2026-12-13T10:00:00.000Z" }]);
+    expect(watchStep(program, seen).filter((line) => line.type !== "settings")).toEqual([]);
+    // agents title writes task.json and nothing else: no entry, no new state.
+    fs.writeFileSync(task, JSON.stringify({ title: "Bygg parsern för CSV", createdAt: "2026-12-13T10:00:00.000Z" }));
+    fs.utimesSync(task, new Date(), new Date(Date.now() + 5000));
+    expect(watchStep(program, seen).filter((line) => line.type !== "settings")).toEqual([{ type: "meta", record: "a", title: "Bygg parsern för CSV" }]);
+    expect(watchStep(program, seen).filter((line) => line.type !== "settings")).toEqual([]);
+    // Written again with the same title (resolved, say): no meta.
+    fs.writeFileSync(task, JSON.stringify({ title: "Bygg parsern för CSV", resolved: "2026-12-13T11:00:00.000Z" }));
+    fs.utimesSync(task, new Date(), new Date(Date.now() + 10000));
+    expect(metas(watchStep(program, seen))).toEqual([]);
+  });
+
   it("says each record's agent, model and effort, and again when the user changes them", () => {
     fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Butik", folder: "/w", agent: "kiro-cli chat", model: "claude-opus-4.5" }));
     fs.mkdirSync(recordDir(program, "a"), { recursive: true });
