@@ -9,19 +9,40 @@ import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
 import { useAppDictation, withDictation, type DictationState } from "./dictation";
 
+/** The page is an agent's view on another computer than the app's (the app says `remote=1`): a
+ *  file of the app's computer is no path for its agent, so a pasted file goes by its bytes, which
+ *  the pane's host saves where the agent reads it. */
+export const REMOTE_VIEW = typeof location !== "undefined" && new URLSearchParams(location.search).get("remote") === "1";
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
+
 /** What the app reads of the pasteboard for a paste that came empty: its text, and its files or
- *  images as attachments. Nothing when the app does not answer. */
+ *  images as attachments. Nothing when the app does not answer. A remote view gets the files'
+ *  bytes (`attached`), not their paths. */
 export async function pasteFromApp(): Promise<{ text?: string; attachments: Attachment[] }> {
   const app = appHandler(APP_HANDLERS.pasteboard);
   if (!app) return { attachments: [] };
   try {
-    const reply = (await app.postMessage({})) as { text?: string; files?: Array<{ name: string; path: string }>; images?: Array<{ name: string; mimeType: string; data: string }> } | undefined;
+    const reply = (await app.postMessage({})) as {
+      text?: string;
+      files?: Array<{ name: string; path: string }>;
+      attached?: Array<{ name: string; mimeType: string; data: string }>;
+      images?: Array<{ name: string; mimeType: string; data: string }>;
+    } | undefined;
     const files: Attachment[] = (reply?.files ?? []).flatMap((file) => attachmentsFromURIs(fileURI(file.path)));
+    const attached: Attachment[] = (reply?.attached ?? []).map((file, index) => {
+      const image = file.mimeType.startsWith("image/") || IMAGE_FILE.test(file.name);
+      return {
+        id: `att-file-${Date.now()}-${index}`, name: file.name, kind: image ? "image" : "file", mimeType: file.mimeType, data: file.data,
+        preview: image ? `data:${file.mimeType};base64,${file.data}` : undefined,
+      } satisfies Attachment;
+    });
     const images: Attachment[] = (reply?.images ?? []).map((image, index) => ({
       id: `att-paste-${Date.now()}-${index}`, name: image.name, kind: "image", mimeType: image.mimeType, data: image.data,
       preview: `data:${image.mimeType};base64,${image.data}`,
     }));
-    return { ...(reply?.text && !files.length && !images.length ? { text: reply.text } : {}), attachments: [...files, ...images] };
+    const all = [...files, ...attached, ...images];
+    return { ...(reply?.text && !all.length ? { text: reply.text } : {}), attachments: all };
   } catch {
     return { attachments: [] };
   }
@@ -31,10 +52,11 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
  *  names by path (a file copied in Finder whose bytes the page was not handed), `app` asks the
  *  app for the pasteboard (the page got no text and no files: its process could not reach the
  *  pasteboard, which macOS refuses now and then, or WebKit kept a picture's bytes to itself), and
- *  `text` leaves it to the field. */
-export function pasteWay(paste: { files: number; types: string[]; uris: string }): "files" | "uris" | "app" | "text" {
+ *  `text` leaves it to the field. A `remote` view asks the app for files named by path, which
+ *  hands it their bytes. */
+export function pasteWay(paste: { files: number; types: string[]; uris: string }, remote = false): "files" | "uris" | "app" | "text" {
   if (paste.files > 0) return "files";
-  if (attachmentsFromURIs(paste.uris).length > 0) return "uris";
+  if (attachmentsFromURIs(paste.uris).length > 0) return remote ? "app" : "uris";
   if (!paste.types.some((type) => type.startsWith("text/"))) return "app";
   return "text";
 }
@@ -231,7 +253,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
     const data = event.clipboardData;
     const files = [...data.files];
     const uris = data.getData("text/uri-list");
-    const way = pasteWay({ files: files.length, types: [...data.types], uris });
+    const way = pasteWay({ files: files.length, types: [...data.types], uris }, REMOTE_VIEW);
     if (way === "text") return;
     event.preventDefault();
     if (way === "files" || way === "uris") { attach(files, uris); return; }
