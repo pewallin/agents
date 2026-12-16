@@ -9,13 +9,19 @@
 // changes, and ends when its stdin does (the app holds it open), like `agents project watch`.
 // `titles` (a project with threads) changes when one of its threads is renamed (agents title),
 // so the app reads its threads again and names them anew where it lists them.
+// `agents` are the project's subagents, newest first, at most AGENTS_LISTED: the real agent
+// sessions behind its coordinator and its threads, which run in its hidden agents' home, so the
+// app's Conversations lists them under "Started by agents" (Peter, 2026-12-16). Each is
+//   {run, task?, title?, agent, session?, ordinal, startedAt, endedAt?}
+// with no task for the coordinator's, the thread's title, and `ordinal` its place among its
+// record's subagents (1 for the first); one without `endedAt` still runs.
 // `agents project icon --program <dir> [--color <c>] [--letter <l> | --nerd <name>]` gives a
 // project the symbol the user chose from another computer: a field not given is the default.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getProgramsDir } from "../paths.js";
-import { CONVERSATION_FILE, isThreadDir, liveEntries, readRecord, recordDir, recordState, wellFormedJSON } from "./record.js";
+import { CONVERSATION_FILE, isThreadDir, liveEntries, readRecord, readRuns, recordDir, recordState, RUNS_FILE, wellFormedJSON } from "./record.js";
 import { recordThreads } from "./record-watch.js";
 
 export interface ListedProject {
@@ -29,7 +35,23 @@ export interface ListedProject {
   state: "needs-you" | "working" | "idle";
   needsYou: number;
   titles?: string;
+  agents?: ListedAgent[];
 }
+
+/** One of a project's subagents: an agent session its coordinator or one of its threads ran. */
+export interface ListedAgent {
+  run: string;
+  task?: string;
+  title?: string;
+  agent: string;
+  session?: string;
+  ordinal: number;
+  startedAt: string;
+  endedAt?: string;
+}
+
+/** How many of a project's subagents the list carries: the newest. */
+export const AGENTS_LISTED = 20;
 
 function stamp(file: string): string {
   try {
@@ -43,18 +65,18 @@ function stamp(file: string): string {
 /** What a project's state is read from: its record files' sizes and times. Read again only when
  *  this changes, so a watch that looks every second reads no record that did not change. */
 function signature(program: string): string {
-  const parts = [stamp(path.join(program, "program.json")), stamp(path.join(recordDir(program), CONVERSATION_FILE))];
+  const parts = [stamp(path.join(program, "program.json")), stamp(path.join(recordDir(program), CONVERSATION_FILE)), stamp(path.join(recordDir(program), RUNS_FILE))];
   let tasks: string[] = [];
   try { tasks = fs.readdirSync(path.join(program, "tasks")).sort(); } catch { /* no threads yet */ }
   for (const task of tasks) {
     const dir = recordDir(program, task);
     if (!isThreadDir(dir)) continue;
-    parts.push(task, stamp(path.join(dir, CONVERSATION_FILE)), stamp(path.join(dir, "report.json")), stamp(path.join(dir, "task.json")));
+    parts.push(task, stamp(path.join(dir, CONVERSATION_FILE)), stamp(path.join(dir, "report.json")), stamp(path.join(dir, "task.json")), stamp(path.join(dir, RUNS_FILE)));
   }
   return parts.join("|");
 }
 
-type ProjectState = { state: ListedProject["state"]; needsYou: number; titles?: string };
+type ProjectState = { state: ListedProject["state"]; needsYou: number; titles?: string; agents?: ListedAgent[] };
 
 /** Where the project stands from its records: the coordinator's and every thread's. */
 export function projectState(program: string): ProjectState {
@@ -72,7 +94,34 @@ export function projectState(program: string): ProjectState {
   const titles = threads.length > 0
     ? crypto.createHash("sha1").update(threads.map((thread) => `${thread.task}\t${thread.title ?? ""}`).join("\n")).digest("hex").slice(0, 12)
     : undefined;
-  return { state: needsYou > 0 ? "needs-you" : working ? "working" : "idle", needsYou, ...(titles ? { titles } : {}) };
+  const agents = projectAgents(program, threads);
+  return { state: needsYou > 0 ? "needs-you" : working ? "working" : "idle", needsYou, ...(titles ? { titles } : {}), ...(agents.length > 0 ? { agents } : {}) };
+}
+
+/** The project's subagents from its records' runs, newest first, at most AGENTS_LISTED. */
+export function projectAgents(program: string, threads: Array<{ task: string; title?: string }> = recordThreads(program)): ListedAgent[] {
+  const all: ListedAgent[] = [];
+  const add = (dir: string, task?: string, title?: string) => {
+    let runs;
+    try { runs = readRuns(dir); } catch { return; }
+    // readRuns is newest first: the first is the last to start.
+    runs.forEach((run, index) => {
+      if (!run.startedAt || !run.agent) return;
+      all.push({
+        run: run.id,
+        ...(task ? { task } : {}),
+        ...(title ? { title } : {}),
+        agent: run.agent,
+        ...(run.session ? { session: run.session } : {}),
+        ordinal: runs.length - index,
+        startedAt: run.startedAt,
+        ...(run.endedAt ? { endedAt: run.endedAt } : {}),
+      });
+    });
+  };
+  add(recordDir(program));
+  for (const thread of threads) add(recordDir(program, thread.task), thread.task, thread.title);
+  return all.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, AGENTS_LISTED);
 }
 
 const read = new Map<string, { signature: string; state: ProjectState }>();

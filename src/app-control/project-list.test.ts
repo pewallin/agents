@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendEntry, recordDir } from "./record.js";
+import { appendEntry, appendRun, recordDir } from "./record.js";
 import { listProjects, runProjectList, setProjectIcon } from "./project-list.js";
 
 let dir: string;
@@ -60,6 +60,25 @@ describe("agents project list", () => {
     expect(renamed.titles).toMatch(/^[0-9a-f]{12}$/);
     expect(renamed.titles).not.toBe(first);
     expect(renamed).toMatchObject({ state: "idle", needsYou: 0 });
+  });
+
+  it("lists the project's subagents, newest first, with their thread, so Conversations can show them", () => {
+    const program = project("docs-site", { name: "Docs site", folder: "/w/docs" });
+    expect(listProjects(dir)[0].agents).toBeUndefined();
+    appendRun(recordDir(program), { id: "c1", agent: "claude", session: "s-c1", start: "fresh", startedAt: "2026-12-16T10:00:00.000Z" });
+    const at = thread(program, "safari");
+    fs.writeFileSync(path.join(at, "task.json"), JSON.stringify({ title: "Fix Safari export button" }));
+    appendRun(at, { id: "t1", agent: "kiro", session: "s-t1", start: "fresh", startedAt: "2026-12-16T11:00:00.000Z", endedAt: "2026-12-16T11:30:00.000Z" });
+    appendRun(at, { id: "t2", agent: "kiro", start: "continued", startedAt: "2026-12-16T12:00:00.000Z" });
+    expect(listProjects(dir)[0].agents).toEqual([
+      { run: "t2", task: "safari", title: "Fix Safari export button", agent: "kiro", ordinal: 2, startedAt: "2026-12-16T12:00:00.000Z" },
+      { run: "t1", task: "safari", title: "Fix Safari export button", agent: "kiro", session: "s-t1", ordinal: 1, startedAt: "2026-12-16T11:00:00.000Z", endedAt: "2026-12-16T11:30:00.000Z" },
+      { run: "c1", agent: "claude", session: "s-c1", ordinal: 1, startedAt: "2026-12-16T10:00:00.000Z" },
+    ]);
+    // A run that ends is told again: its runs file is part of what the list watches.
+    appendRun(at, { id: "t2", agent: "kiro", start: "continued", startedAt: "2026-12-16T12:00:00.000Z", endedAt: "2026-12-16T12:10:00.000Z" });
+    fs.utimesSync(path.join(at, "runs.jsonl"), new Date(), new Date(Date.now() + 5000));
+    expect(listProjects(dir)[0].agents?.[0]).toMatchObject({ run: "t2", endedAt: "2026-12-16T12:10:00.000Z" });
   });
 
   it("names a project without a name by its directory", () => {
