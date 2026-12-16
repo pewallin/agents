@@ -11,7 +11,7 @@ import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
   appendSessionLine, derivedTitle, folderPrograms, programDeleteRefusal, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
-  doneAt, isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState,
+  doneAt, isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState, coordinatorEntry,
 } from "./threads.js";
 import { appendEntry, recordDir, writeSteps } from "./record.js";
 
@@ -546,4 +546,27 @@ test("a thread with a record is listed as its record says: state, row line, open
   assert.equal(listed.state, "failed");
   assert.equal(listed.failure.why, "Copilot is not signed in");
   assert.equal(listed.waitingOn, undefined);
+});
+
+test("a coordinator with a record is listed as its record says: its open card, its state, also with no pane", () => {
+  const program = newProgram();
+  const dir = recordDir(program);
+  const none = () => undefined;
+  assert.equal(coordinatorEntry(program, [], new Map(), none, 0), undefined);
+  fs.writeFileSync(path.join(dir, "runs.jsonl"), "");
+  appendEntry(dir, { kind: "message", from: "user", text: "Räkna summan." });
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+  let entry = coordinatorEntry(program, [], new Map(), none, 0);
+  assert.equal(entry.state, "working");
+  assert.equal(entry.pane, null);
+  appendEntry(dir, { kind: "card", card: "p1", ask: "permission", run: "r1", text: "May it: ls?", options: ["Yes", "No"] });
+  entry = coordinatorEntry(program, [], new Map(), none, 0);
+  assert.equal(entry.state, "needs-you");
+  assert.deepEqual({ kind: entry.waitingOn.kind, text: entry.waitingOn.text, id: entry.waitingOn.id }, { kind: "permission", text: "May it: ls?", id: "p1" });
+  appendEntry(dir, { kind: "answer", card: "p1", choice: "Yes" });
+  entry = coordinatorEntry(program, [], new Map(), none, 0);
+  assert.equal(entry.state, "working");
+  assert.equal(entry.waitingOn, undefined);
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok" });
+  assert.equal(coordinatorEntry(program, [], new Map(), none, 0).state, "stopped");
 });

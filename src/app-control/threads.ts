@@ -624,7 +624,8 @@ export function coordinatorEntry(program, records, statuses, transcriptOf, openT
   const live = records.find(record => record.program === program && coordinatorLeads(record));
   const sessions = readSessionLines(coordinatorsFile(program)).reverse()
     .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }));
-  if (!live && sessions.length === 0) return undefined;
+  const recorded = coordinatorRecordState(program);
+  if (!live && sessions.length === 0 && !recorded) return undefined;
   const status = live ? statuses.get(live.paneID) : undefined;
   return {
     pane: live ? live.paneID : null,
@@ -633,6 +634,26 @@ export function coordinatorEntry(program, records, statuses, transcriptOf, openT
     harness: sessions[0]?.agent,
     sessions,
     openThreads,
+    ...recorded,
+  };
+}
+
+/** Where a project's coordinator stands as its record says (threads rework): needs-you while a
+ *  card of its waits on the user, working, failed, stopped. Its subagents run in the agents' home,
+ *  which the app never mirrors, so this is how its question reaches Needs you and the project's
+ *  mark. Undefined for a coordinator without a record. */
+export function coordinatorRecordState(program) {
+  const dir = recordDir(program);
+  if (!fs.existsSync(path.join(dir, "runs.jsonl"))) return undefined;
+  const entries = liveEntries(readRecord(dir));
+  if (entries.length === 0) return undefined;
+  const state = recordState(entries);
+  const card = openCard(entries);
+  const failed = state === "failed" ? recordFailure(entries) : undefined;
+  return {
+    state: state === "idle" ? "stopped" : state,
+    waitingOn: card ? { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card } : undefined,
+    failure: failed ? { outcome: failed.outcome, why: failed.why, at: failed.at } : undefined,
   };
 }
 

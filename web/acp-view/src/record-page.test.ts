@@ -82,6 +82,21 @@ describe("a page from the record", () => {
     expect(items[3]).toMatchObject({ card: "q2" });
   });
 
+  it("says a turn held up by an open card waits on the user, from the card on, and works again once answered", () => {
+    const card = e("card", { card: "p1", ask: "permission", run: "r1", text: "May it: ls?", options: ["Yes", "No"] }, "2026-12-02T10:00:05.000Z");
+    const entries = [
+      e("message", { text: "Räkna summan." }, "2026-12-02T10:00:00.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:00:01.000Z"),
+      card,
+    ];
+    const runs = [{ id: "r1", agent: "claude", startedAt: "2026-12-02T10:00:01.000Z" }];
+    const work = (items: PageItem[]) => items.find((item) => item.kind === "work") as Extract<PageItem, { kind: "work" }>;
+    expect(work(pageItems(entries, runs))).toMatchObject({ working: true, waiting: card.at });
+    const answered = [...entries, e("answer", { card: "p1", choice: "Yes" }, "2026-12-02T10:01:00.000Z")];
+    expect(work(pageItems(answered, runs)).waiting).toBeUndefined();
+    expect(work(pageItems(answered, runs)).working).toBe(true);
+  });
+
   it("says where an agent failed and why, and keeps it in place", () => {
     const entries = [
       e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:00:00.000Z"),

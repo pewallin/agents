@@ -268,8 +268,8 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   // Working becoming Worked (or back) fades its words over (120 ms), never a snap; a row drawn as
   // it is when the page opens does not fade. Only a row whose state changed since it was drawn
   // fades: the class stays off every other row, whose shimmer it would replace.
-  const drawnWorking = useRef(item.working);
-  const flip = item.working !== drawnWorking.current ? " flip" : "";
+  const drawn = useRef(item.working ? (item.waiting ? "waiting" : "working") : "worked");
+  const flip = (item.working ? (item.waiting ? "waiting" : "working") : "worked") !== drawn.current ? " flip" : "";
   // A block that began at a post counts from it (record-page: a post ends its Working block).
   const started = Date.parse(item.from ?? item.startedAt);
   // The step its host last said, of this turn only: one said before the turn began is the last
@@ -278,12 +278,17 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   // A row whose turn has not started (its message waits) has no step; one that has, only steps
   // said since its turn began (its row may count from earlier, from when its message was taken up).
   const turnAt = item.from ? Date.parse(item.from) : item.turnAt ? Date.parse(item.turnAt) : undefined;
-  const step = item.working && item.run && turnAt !== undefined && said && (!said.at || Date.parse(said.at) >= turnAt - (item.from ? 0 : 2000)) && (!said.run || said.run === item.run) ? said.step : undefined;
-  const text = item.working
+  const step = item.working && !item.waiting && item.run && turnAt !== undefined && said && (!said.at || Date.parse(said.at) >= turnAt - (item.from ? 0 : 2000)) && (!said.run || said.run === item.run) ? said.step : undefined;
+  const text = item.waiting
+    ? `Waiting for you ${minutes(now - Date.parse(item.waiting))}`
+    : item.working
     ? `Working ${minutes(now - started)}`
     : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
+  // While it waits on the user it does not shimmer: nothing works.
+  const shimmers = item.working && !item.waiting;
+  const words = shimmers ? <ShimmerText key="w" text={text} className={flip.trim()} /> : <span key="d" className={`txt${flip}`}>{text}</span>;
   if (!item.working || !live) {
-    return <div className={`work-line${item.working ? " shim live" : ""}`}>{item.working ? <ShimmerText key="w" text={text} className={flip.trim()} /> : <span key="d" className={`txt${flip}`}>{text}</span>}{step && <span className="work-step"> · {step}</span>}</div>;
+    return <div className={`work-line${shimmers ? " shim live" : ""}`}>{words}{step && <span className="work-step"> · {step}</span>}</div>;
   }
   // The line itself folds the steps out, as the ACP view's Working does (Peter, 2026-12-04). It
   // opens downwards: the page starts at the top, so what is above it stays where it is.
@@ -294,7 +299,7 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
         const opened = (event.target as HTMLDetailsElement).open;
         if (opened !== open) setOpen(opened);
       }}>
-        <summary><span className="shim">{item.working ? <ShimmerText key="w" text={text} className={flip.trim()} /> : <span key="d" className={`txt${flip}`}>{text}</span>}</span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
+        <summary><span className="shim">{words}</span>{step && <span className="work-step"> · {step}</span>} <Chev /></summary>
         {open && <live.Panel from={item.from} />}
       </details>
       {live.Said && <live.Said since={item.turnAt ?? item.startedAt} from={item.from} />}

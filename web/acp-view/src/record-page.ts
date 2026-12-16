@@ -344,7 +344,8 @@ export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
   | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[]; entry?: string }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
-  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean }
+  /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
+  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string }
   | { kind: "event"; id: string; at: string; text: string; task?: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
@@ -673,6 +674,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         : `No agent was started for your message at ${clockOf(pending!.openers[0]!.at)}; writing again starts one`;
       notice = { kind: "notice", id: `${pending!.id}-no-agent`, at: waitingWork.startedAt, reason: "unbegun", text, ...(startedFor ? { agent: startedFor.agent, run: startedFor.id } : {}) };
     }
+  }
+  // A turn held up by a card the user has not answered waits on them, not works: its row says so
+  // and counts from the card (Codex review, 2026-12-16: Working went on counting while it waited).
+  for (const group of groups) {
+    const open = group.cards.findLast((card) => card.kind === "card" && !card.answered);
+    if (group.work?.working && open) group.work.waiting = open.at;
   }
   const items: PageItem[] = [];
   for (const group of groups) {
