@@ -175,7 +175,11 @@ export async function requestAppControl(currentSocketPath, token, method, params
       fail(
         2,
         "socketUnavailable",
-        `Could not connect to Agents app control socket at ${currentSocketPath}: ${error.message}`
+        `Could not connect to Agents app control socket at ${currentSocketPath}: ${error.message}` +
+          // A sandbox (Codex's) denies the socket: the agents MCP server's tools reach the app.
+          (error?.code === "EPERM" || error?.code === "EACCES"
+            ? ". Your sandbox does not let this shell reach the app: use the agents MCP server's app_ls, app_help and app_run tools, which run the same commands."
+            : "")
       );
     }
   }
