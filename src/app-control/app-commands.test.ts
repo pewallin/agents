@@ -113,6 +113,8 @@ describe("agents app commands", () => {
     // The app's own commands say `app` twice: `agents app app welcome` runs app.welcome.
     expect(movedAppCommand(["app", "welcome"])).toBeUndefined();
     expect(parseCommand(["app", "welcome"])).toEqual({ kind: "invoke", controlID: "app.welcome", params: {} });
+    // ... and without the noun, as agents first try it (eval 2026-12-16).
+    expect(parseCommand(["toggle-right-panel", "--shown", "false"])).toEqual({ kind: "invoke", controlID: "app.toggle-right-panel", params: { shown: "false" } });
     // An app noun that is also a verb stays the app's.
     expect(movedAppCommand(["pane", "split"])).toBeUndefined();
     const refusal = (argv) => {

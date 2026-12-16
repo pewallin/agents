@@ -562,6 +562,12 @@ export function parseCommand(argv) {
 
   if (command === "agent") fail(64, "usage", unknownCommand(["agents", subcommand ?? ""], nearestVerb(subcommand), "`agents app help agent` lists every verb."));
 
+  // The app's own commands without their noun: `agents app toggle-right-panel` is app.toggle-right-panel
+  // (its full form says `app` twice, `agents app app toggle-right-panel`).
+  if (/^[a-z][a-z-]*$/.test(command) && !appNouns().has(command) && appCommandIDs().has(`app.${command}`)) {
+    return parseCommand(["app", ...argv]);
+  }
+
   // Every other command of the app: `<noun> <verb>` runs the app's command `<noun>.<verb>`
   // (`agents app pane close --pane %5`); `agents app help commands` lists them.
   if (/^[a-z][a-z-]*$/.test(command) && /^[a-z][a-z-]*$/.test(subcommand ?? "")) {
