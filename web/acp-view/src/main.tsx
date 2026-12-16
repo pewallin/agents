@@ -2140,6 +2140,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
       const { review: id, text } = JSON.parse((event as MessageEvent<string>).data) as { review: string; text: string };
       if (!myReviews.current.has(id)) return;
       const busy = attention(sessionState()) === "working";
+      // Sent from a review beside the view: at the conversation's end, as a message from the field.
+      toEnd();
       void (busy ? session.steer : session.prompt)([{ type: "text", text }]);
     });
     return () => events.close();

@@ -8,6 +8,7 @@ import { foldAway } from "./fold-away";
 import { chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
 import type { Attachment } from "./attachments";
 import { ComposerBox, useComposer } from "./composer";
+import { followSent, followsAfterScroll, keepAtEnd, type PageFollow } from "./page-follow";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { WorkerChip } from "./coordination-view";
@@ -409,18 +410,14 @@ function ContextUsage({ usage, large, acting, act: run, rest, thread, setRest }:
   );
 }
 
-/** Whether the page follows its end as things arrive: on until the user scrolls up by any amount
- *  (a wheel, a key, a drag), on again once they are back at the very end. One flag for every part
- *  that grows the page (rows, a post coming in, the agent's text under Working), so nothing pulls
- *  the page back down while the user scrolls away from the bottom (Peter, 2026-12-04: it
- *  stuttered when he scrolled up from the end while an agent wrote). */
-export const pageFollow = { atEnd: true };
+/** Whether the page follows its end as things arrive (page-follow.ts). */
+export const pageFollow: PageFollow = { atEnd: true };
+
+const pageScroll = () => document.querySelector<HTMLElement>(".record-page .scroll");
 
 /** Keeps the page at its end after this render when it follows it. */
 export function followEnd(): void {
-  if (!pageFollow.atEnd) return;
-  const scroll = document.querySelector<HTMLElement>(".record-page .scroll");
-  if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  keepAtEnd(pageFollow, pageScroll());
 }
 
 /** A post that arrives while the page is open comes in word by word with the ACP view's fade, in
@@ -899,6 +896,8 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     const value = text.trim();
     if (!value && attachments.length === 0) return;
     useRecordNotice.setState({ text: null });
+    // At the page's end, however far up it was read, where the message shows.
+    followSent(pageFollow, pageScroll());
     // Shown at once as the user's bubble, working; the record's own message takes its place.
     const cid = sendID();
     const sent = attachments.map((attachment) => ({ kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, ...(attachment.path ? { path: attachment.path } : { data: attachment.data }) }));
@@ -1074,9 +1073,8 @@ export function RecordApp({ threads }: { threads?: number }) {
   }, [firstID]);
   useEffect(() => () => clearTimeout(restTimer.current), []);
   const anchor = useRef<{ id: string; top: number; scrollTop: number } | null>(null);
-  // Following stops the moment the user moves up (not after some distance, which let growth pull
-  // the page back while they scrolled), and starts again at the very end. A move that comes with
-  // the page changing size is the page's, not the user's: it keeps following.
+  // Following stops the moment the user moves up and starts again at the very end
+  // (followsAfterScroll).
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
   const onScroll = () => {
@@ -1090,9 +1088,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     const resized = scroll.scrollHeight !== lastHeight.current;
     lastHeight.current = scroll.scrollHeight;
     if (resized && atEnd.atEnd) followEnd();
-    const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
-    if (scroll.scrollTop < lastTop.current - 1 && distance > 2 && !resized) atEnd.atEnd = false;
-    else if (distance <= 2) atEnd.atEnd = true;
+    atEnd.atEnd = followsAfterScroll(atEnd.atEnd, scroll, lastTop.current, resized);
     lastTop.current = scroll.scrollTop;
   };
   const onUserScroll = (event: React.WheelEvent | React.KeyboardEvent | React.TouchEvent) => {
