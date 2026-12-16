@@ -36,6 +36,34 @@ describe("page follow", () => {
     expect(box.scrollTop).toBe(3400);
   });
 
+  it("holds a long post at its first line instead of sweeping to its end", () => {
+    // At the end of a page 3000 high; a post 2000 high arrives at 2900 (the page is now 4900).
+    const follow: PageFollow = { atEnd: true };
+    const box = page(2500, 4900);
+    keepAtEnd(follow, box, 2900);
+    expect(box.scrollTop).toBe(2900 - 16);
+    expect(follow.atEnd).toBe(false);
+    // What comes after it leaves the page where the reader is.
+    box.scrollHeight = 5200;
+    keepAtEnd(follow, box, 2900);
+    expect(box.scrollTop).toBe(2884);
+    // Read down to the very end: following again, and the post above no longer holds it.
+    box.scrollTop = 4700;
+    follow.atEnd = followsAfterScroll(follow.atEnd, box, 4600, false);
+    expect(follow.atEnd).toBe(true);
+    box.scrollHeight = 5400;
+    keepAtEnd(follow, box, 2900);
+    expect(box.scrollTop).toBe(5400);
+  });
+
+  it("follows a post that fits the page to the end", () => {
+    const follow: PageFollow = { atEnd: true };
+    const box = page(2500, 3300);
+    keepAtEnd(follow, box, 2900);
+    expect(box.scrollTop).toBe(3300);
+    expect(follow.atEnd).toBe(true);
+  });
+
   it("sends with no page drawn yet without failing, and follows once one is", () => {
     const follow: PageFollow = { atEnd: false };
     followSent(follow, null);

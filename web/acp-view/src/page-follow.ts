@@ -20,9 +20,24 @@ export function followsAfterScroll(atEnd: boolean, scroll: ScrollBox, lastTop: n
   return atEnd;
 }
 
-/** Brings the scroll to its end while the page follows it. */
-export function keepAtEnd(follow: PageFollow, scroll: ScrollBox | null): void {
-  if (follow.atEnd && scroll) scroll.scrollTop = scroll.scrollHeight;
+/** How far above a post's first line the page holds when the post is longer than the page. */
+export const POST_HOLD_MARGIN = 16;
+
+/** Brings the scroll to its end while the page follows it. A post that arrives longer than the
+ *  page is read from its start: the page follows only until the post's first line is near its top,
+ *  stays there and stops following, as a reader at the end starts reading it (Peter, 2026-12-16:
+ *  a long post swept past in under a second and left him at its end). `postTop` is where that
+ *  post begins in the scroll, only while it is still below where the page shows; following comes
+ *  back once the user is at the very end again. */
+export function keepAtEnd(follow: PageFollow, scroll: ScrollBox | null, postTop: number | null = null): void {
+  if (!follow.atEnd || !scroll) return;
+  const hold = postTop === null ? null : Math.max(0, postTop - POST_HOLD_MARGIN);
+  if (hold !== null && hold >= scroll.scrollTop && scroll.scrollHeight - scroll.clientHeight > hold) {
+    scroll.scrollTop = hold;
+    follow.atEnd = false;
+    return;
+  }
+  scroll.scrollTop = scroll.scrollHeight;
 }
 
 /** Sending brings the page to its end, where the message shows, however far up it was read, and

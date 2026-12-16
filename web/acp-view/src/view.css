@@ -390,6 +390,8 @@ th, td { overflow-wrap: break-word; }
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 0 8px; font-size: calc(var(--fs) - 1.5px); color: var(--dim); }
 .status > span:not(.sp) { white-space: nowrap; }
 .status .sp { flex: 1; }
+/* Between turns the keys line keeps its room, unseen: the dock keeps its height. */
+.status.at-rest { visibility: hidden; }
 .status kbd { font: calc(var(--fs-mono) - 1px) var(--mono); color: var(--faint); }
 .qd { align-self: flex-end; max-width: max(80%, min(100%, 22em)); font-size: var(--prose-small); color: var(--dim); border: 1px dashed var(--faint); border-radius: var(--radius-lg); padding: 5px 12px; }
 /* The text keeps a readable width: in a narrow view "sent when the turn is done" goes under it. */

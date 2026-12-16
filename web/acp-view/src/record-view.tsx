@@ -418,9 +418,23 @@ export const pageFollow: PageFollow = { atEnd: true };
 
 const pageScroll = () => document.querySelector<HTMLElement>(".record-page .scroll");
 
-/** Keeps the page at its end after this render when it follows it. */
+/** Keeps the page at its end after this render when it follows it, holding a long post that
+ *  arrives at its first line (keepAtEnd). */
 export function followEnd(): void {
-  keepAtEnd(pageFollow, pageScroll());
+  const scroll = pageScroll();
+  keepAtEnd(pageFollow, scroll, scroll ? arrivingPostTop(scroll) : null);
+}
+
+/** Where the last post that arrived while the page was open begins in the scroll, while nothing
+ *  the user sent comes after it (a send brings the page to its end). */
+function arrivingPostTop(scroll: HTMLElement): number | null {
+  const posts = scroll.querySelectorAll<HTMLElement>(".record-post.arriving");
+  const post = posts[posts.length - 1];
+  if (!post) return null;
+  for (let row = post.closest(".record-item")?.nextElementSibling; row; row = row.nextElementSibling) {
+    if (row.querySelector(".you")) return null;
+  }
+  return post.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
 }
 
 /** A post that arrives while the page is open comes in word by word with the ACP view's fade, in
@@ -470,7 +484,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       );
     case "post":
       return (
-        <div className="say record-post">
+        <div className={fresh ? "say record-post arriving" : "say record-post"}>
           {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
           {item.files?.length ? <FileStrip paths={item.files} /> : null}
           <PostFoot item={item} data={data} worked={worked} />
@@ -955,9 +969,10 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           </div>
         )}
       {/* What the keys do while the agent works, above the box as in the ACP view: in the field's
-          row it stood on the chips (Peter, 2026-12-16). */}
-      {busy && !asked && (
-        <div className="status keys-line">
+          row it stood on the chips (Peter, 2026-12-16). Its room stays when the turn ends, so the
+          conversation does not drop by a line under the reader as the reply lands. */}
+      {!asked && (
+        <div className={busy ? "status keys-line" : "status keys-line at-rest"} aria-hidden={!busy}>
           <span className="sp" />
           <span><kbd>↵</kbd> queue · <kbd>⌥↵</kbd> steer · <kbd>esc</kbd> stop</span>
         </div>

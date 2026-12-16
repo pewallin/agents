@@ -1629,8 +1629,10 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
               </button>
             </div>
           ))}
-        {busy && !asking && (
-          <div className="status">
+        {/* Its room stays when the turn ends, so the conversation does not drop by a line under
+            the reader as the reply lands (2026-12-16 user test). */}
+        {!asking && (
+          <div className={busy ? "status" : "status at-rest"} aria-hidden={!busy}>
             {/* A thread page says it in its turn's work line (WorkLine). */}
             {!PAGE_OPTIONS.threadPresentation && <span>{turnStart !== undefined ? `Working ${duration(now - turnStart)}` : "Working"}</span>}
             <span className="sp" />
