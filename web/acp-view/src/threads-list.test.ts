@@ -19,6 +19,13 @@ describe("the Threads tab's rows", () => {
     // A resolved thread has no tab to go to.
     expect(list.threads[2].pane).toBeUndefined();
     expect(splitRows(list.threads).resolved.map((row) => row.task)).toEqual(["c"]);
+    // The agent of its latest turn, and the run that opens it.
+    const agents = rowsFromListing({ name: "Shop", threads: [
+      { task: "f", title: "F", state: "working", turnAgent: "codex", turnRun: "run-1" },
+      { task: "g", title: "G", state: "stopped", turnAgent: "claude" },
+      { task: "h", title: "H", state: "stopped" },
+    ] }, "/p").threads;
+    expect(agents.map((row) => [row.agent, row.run])).toEqual([["codex", "run-1"], ["claude", undefined], [undefined, undefined]]);
   });
 
   it("says a row's age as the app's rows do", () => {

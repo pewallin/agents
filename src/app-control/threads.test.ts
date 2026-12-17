@@ -13,7 +13,7 @@ import {
   resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
   doneAt, isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState, coordinatorEntry,
 } from "./threads.js";
-import { appendEntry, recordDir, writeSteps } from "./record.js";
+import { appendEntry, appendRun, recordDir, writeSteps } from "./record.js";
 
 function newProgram() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "threads-test-"));
@@ -546,6 +546,32 @@ test("a thread with a record is listed as its record says: state, row line, open
   assert.equal(listed.state, "failed");
   assert.equal(listed.failure.why, "Copilot is not signed in");
   assert.equal(listed.waitingOn, undefined);
+});
+
+test("a thread is listed with the agent that ran its latest turn, and that turn's run", () => {
+  const program = newProgram();
+  newTask(program, "parser");
+  const base = { task: "parser", state: "stopped", turnAgent: "copilot" };
+  const dir = recordDir(program, "parser");
+  fs.writeFileSync(path.join(dir, "runs.jsonl"), "");
+  appendEntry(dir, { kind: "message", from: "user", text: "Bygg." });
+  // No run yet: its pane model's agent stays.
+  assert.equal(withRecordState(base, program, "parser").turnAgent, "copilot");
+  appendRun(dir, { id: "r1", agent: "claude", start: "fresh", startedAt: "2026-12-17T10:00:00.000Z" });
+  let listed = withRecordState(base, program, "parser");
+  assert.deepEqual([listed.turnAgent, listed.turnRun], ["claude", "r1"]);
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "done" });
+  // A later run takes the next turn.
+  appendRun(dir, { id: "r2", agent: "codex", start: "replaced", startedAt: "2026-12-17T11:00:00.000Z" });
+  appendEntry(dir, { kind: "turn", run: "r2", phase: "start" });
+  listed = withRecordState(base, program, "parser");
+  assert.deepEqual([listed.turnAgent, listed.turnRun], ["codex", "r2"]);
+  // An older run takes a turn again: it is the latest.
+  appendEntry(dir, { kind: "turn", run: "r2", phase: "end", outcome: "done" });
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+  listed = withRecordState(base, program, "parser");
+  assert.deepEqual([listed.turnAgent, listed.turnRun], ["claude", "r1"]);
 });
 
 test("a coordinator with a record is listed as its record says: its open card, its state, also with no pane", () => {

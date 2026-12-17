@@ -946,6 +946,13 @@ button:disabled, select:disabled { cursor: default; }
 .thread-fold svg { width: 10px; height: 10px; transition: transform .12s ease-out; }
 .thread-fold svg.open { transform: rotate(90deg); }
 .thread-age { flex: none; font-size: var(--prose-caption); color: var(--dim); font-variant-numeric: tabular-nums; }
+/* The latest turn's agent: a fixed room at the row's end, so the age never moves as it comes. */
+.thread-agent { flex: none; align-self: center; display: inline-grid; place-items: center; width: 19px; height: 19px; margin: -2px -3px -2px -4px; border-radius: 4px; color: var(--fg2); }
+.thread-agent.opens { cursor: pointer; }
+.thread-agent.opens:hover { background: var(--tint); color: var(--fg); }
+.agent-mark { flex: none; display: block; }
+.subagent-agent { display: inline-flex; align-items: center; gap: 5px; align-self: center; }
+.show-agent { display: inline-flex; align-items: center; gap: 4px; }
 .thread-mark { flex: none; display: inline-flex; width: 10px; height: 10px; margin-top: 5px; color: var(--dim); }
 .thread-mark .wk-mark { width: 10px; height: 10px; }
 .thread-mark.needs-you { color: var(--orange); }

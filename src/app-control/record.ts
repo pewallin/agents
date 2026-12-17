@@ -464,6 +464,20 @@ export function readRuns(dir: string): RunLine[] {
   return [...byID.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 }
 
+/** The agent that ran the record's latest turn, and its run: the run of the last turn begun, else
+ *  the newest run (one that started and has not begun a turn yet). Threads and a thread's page show
+ *  its mark, and a click on it opens that agent. */
+export function latestTurnAgent(entries: RecordEntry[], runs: RunLine[]): { agent: string; run: string } | undefined {
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (entry.kind !== "turn") continue;
+    const run = runs.find((line) => line.id === entry.run);
+    if (run?.agent) return { agent: run.agent, run: run.id };
+  }
+  const newest = runs.find((line) => line.agent);
+  return newest ? { agent: newest.agent, run: newest.id } : undefined;
+}
+
 /** Records a change to a run (it ended, it has its session now). */
 export function updateRun(dir: string, id: string, change: Partial<RunLine>): RunLine | undefined {
   const current = readRuns(dir).find((run) => run.id === id);

@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { appendEntry, failure as recordFailure, liveEntries, openCard, readRecord, plainLine, readRuns, readSteps, recordDir, recordState, rowLine } from "./record.js";
+import { appendEntry, failure as recordFailure, latestTurnAgent, liveEntries, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine } from "./record.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -524,6 +524,9 @@ export function threadEntry(program, row, record, status, transcriptOf, question
     // the coordinator's pane now.
     parent: meta.parentUUID || undefined,
     harness: harnessOf(meta, sessions),
+    // The agent that ran its latest turn (its row's mark): its pane's session's, for a thread of
+    // the pane model; a record's thread says its own below, with the run that opens it.
+    turnAgent: harnessOf(meta, sessions),
     pane: record ? record.paneID : null,
     paneUUID: record?.uuid || undefined,
     agent: record ? (status?.status || "unknown") : undefined,
@@ -552,6 +555,7 @@ export function withRecordState(entry, program, task, files = taskPaths(program,
   const runs = readRuns(recordDir(program, task));
   const state = recordState(entries, runs);
   const card = openCard(entries);
+  const turn = latestTurnAgent(entries, runs);
   const failed = recordFailure(entries, runs);
   // Its live step list is the record's (steps.json): the listing's plan shape, each step a text and
   // a status, the one under way current.
@@ -572,6 +576,8 @@ export function withRecordState(entry, program, task, files = taskPaths(program,
     plan,
     resolvedAt: state === "resolved" ? ([...entries].reverse().find((item) => item.kind === "resolved")?.at ?? entry.resolvedAt) : undefined,
     updatedAt: entries.at(-1)?.at ?? entry.updatedAt,
+    turnAgent: turn?.agent ?? entry.turnAgent,
+    turnRun: turn?.run,
     // Nothing of a pane: its subagents are the record's, out of sight.
     dead: undefined,
     waits: undefined,

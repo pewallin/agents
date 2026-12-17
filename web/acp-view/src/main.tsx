@@ -14,6 +14,7 @@ import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
+import { AgentMark, agentMarkName } from "./agent-marks";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { applyChoices, CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll, type FirstTurnChoices } from "./acp-connection";
@@ -3021,6 +3022,29 @@ function PaneGlyph() {
   );
 }
 
+/** The mark of the agent that ran a thread's latest turn, at its row's end (Peter, 2026-12-17); a
+ *  click opens that agent beside the list, ⌥-click or the middle button as a tab, as its page's
+ *  agent icon and a row in Agents do. Its room is kept while there is none: nothing moves. */
+function ThreadAgent({ thread }: { thread: ThreadRow }) {
+  const { agent, run } = thread;
+  if (!agent) return <span className="thread-agent" aria-hidden="true" />;
+  const name = agentMarkName(agent);
+  const open = (event: { altKey: boolean; button: number; preventDefault(): void; stopPropagation(): void }) => {
+    // The row is a link to the thread: the mark opens the agent instead.
+    event.preventDefault();
+    event.stopPropagation();
+    recordAct({ action: "open-agent", task: thread.task, run, gesture: event.button === 1 ? "tab" : agentGesture(event) });
+  };
+  if (!run) return <span className="thread-agent" title={`${name} ran its latest turn`}><AgentMark agent={agent} size={13} /></span>;
+  return (
+    <span className="thread-agent opens" role="button" aria-label={`Show ${name}`}
+      title={`${name} ran its latest turn · Click: show the agent · ⌥-click: as a tab`}
+      onMouseDown={(event) => event.stopPropagation()} onClick={open} onAuxClick={(event) => { if (event.button === 1) open(event); }}>
+      <AgentMark agent={agent} size={13} />
+    </span>
+  );
+}
+
 /** The project's Threads list (P3, C3): its threads in sections, a row each with its mark, title,
  *  one line, age and where its own tab is; resolved ones folded at the foot. A row is a link to its
  *  thread like any other: the app's one link rule takes its clicks and their modifiers, and Return
@@ -3084,6 +3108,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
         <span className="thread-line1">
           <span className="thread-title">{thread.title}</span>
           <span className="thread-age">{shortAge(thread.at)}</span>
+          <ThreadAgent thread={thread} />
         </span>
         {(thread.line || thread.place) && (
           <span className="thread-line2">
@@ -3266,10 +3291,10 @@ function SpecimenFrame({ frame }: { frame: string }) {
       });
     } else if (frame === "threads") {
       useThreadsList.setState({ fromApp: true, list: { program: "/p/product", name: "Product hub", threads: [
-        { task: "ph-03", title: "Build PH-03 service skeleton", mark: "waits", line: "Merge order-service #3 and approve the PROD job.", at: specimenAgo(25), pane: "%6", place: "here" },
-        { task: "ph-04", title: "Wire the PROD deploy job", mark: "working", line: "Editing deploy.yml.", at: specimenAgo(3), pane: "%7", place: "Review" },
+        { task: "ph-03", title: "Build PH-03 service skeleton", mark: "waits", line: "Merge order-service #3 and approve the PROD job.", at: specimenAgo(25), pane: "%6", place: "here", agent: "claude", run: "run-3" },
+        { task: "ph-04", title: "Wire the PROD deploy job", mark: "working", line: "Editing deploy.yml.", at: specimenAgo(3), pane: "%7", place: "Review", agent: "codex", run: "run-4" },
         { task: "ph-05", title: "Write the runbook", mark: "idle", line: "Write the runbook for the scheduler's on-call.", at: specimenAgo(90) },
-        { task: "ph-01", title: "Build PH-01 job scheduler", mark: "resolved", line: "The scheduler runs with two queues.", at: specimenAgo(8) },
+        { task: "ph-01", title: "Build PH-01 job scheduler", mark: "resolved", line: "The scheduler runs with two queues.", at: specimenAgo(8), agent: "kiro", run: "run-1" },
       ] } });
     } else {
       useCoordination.setState({ role: "coordinator", programName: "Product hub", workers: SPECIMEN_THREADS, threads }, true);

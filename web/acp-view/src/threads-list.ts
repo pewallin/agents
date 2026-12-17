@@ -22,6 +22,9 @@ export interface ThreadRow {
   pane?: string;
   /** Where its tab is: "here" in this workspace, else that workspace's name. */
   place?: string;
+  /** The agent that ran its latest turn ("claude", "codex"), and that turn's run, which opens it. */
+  agent?: string;
+  run?: string;
 }
 
 export interface ThreadsList {
@@ -39,7 +42,7 @@ if (typeof window !== "undefined") {
 }
 
 /** The host's listing (GET /api/threads) in the rows' words, for a page the app does not feed. */
-export function rowsFromListing(listing: { name: string; program?: string; threads: Array<{ task: string; title: string; state: string; dead?: { text: string }; waits?: { text?: string; until?: string }; updatedAt?: string | null; resolvedAt?: string | null; createdAt?: string | null; line?: string | null; pane?: string | null }> }, program: string): ThreadsList {
+export function rowsFromListing(listing: { name: string; program?: string; threads: Array<{ task: string; title: string; state: string; dead?: { text: string }; waits?: { text?: string; until?: string }; updatedAt?: string | null; resolvedAt?: string | null; createdAt?: string | null; line?: string | null; pane?: string | null; turnAgent?: string | null; turnRun?: string | null }> }, program: string): ThreadsList {
   const mark = ({ state, dead, waits }: { state: string; dead?: unknown; waits?: unknown }): RowMark => dead ? "dead" : waits ? "watches" : state === "working" ? "working" : state === "needs-you" ? "waits" : state === "resolved" ? "resolved" : "idle";
   return {
     program,
@@ -52,6 +55,8 @@ export function rowsFromListing(listing: { name: string; program?: string; threa
       ...((thread.state === "resolved" ? thread.resolvedAt : thread.updatedAt) ? { at: (thread.state === "resolved" ? thread.resolvedAt : thread.updatedAt) as string } : {}),
       ...(thread.createdAt ? { startedAt: thread.createdAt } : {}),
       ...(thread.pane && thread.state !== "resolved" ? { pane: thread.pane } : {}),
+      ...(thread.turnAgent ? { agent: thread.turnAgent } : {}),
+      ...(thread.turnRun ? { run: thread.turnRun } : {}),
     })),
   };
 }

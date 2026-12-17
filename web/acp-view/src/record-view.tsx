@@ -5,6 +5,7 @@
 import { Component, createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { foldAway } from "./fold-away";
+import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
 import type { Attachment } from "./attachments";
 import { ComposerBox, useComposer } from "./composer";
@@ -76,18 +77,23 @@ function clock(at: string): string {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-/** Two overlapping rounded squares, then the count: the record's subagents (D7). */
+/** The mark of the agent that ran the latest turn (Peter, 2026-12-17), else two overlapping
+ *  rounded squares, then the count: the record's subagents (D7). */
 function SubagentsIcon({ data }: { data: RecordPageData }) {
   const { count, title, opens } = subagentsLabel(data.runs);
+  const latest = latestTurnAgent(data.entries, data.runs);
+  const named = latest ? `${agentMarkName(latest.agent)} ran the latest turn · ${title}` : title;
   return (
-    <button type="button" className="page-icon subagents" title={title} aria-label={title}
+    <button type="button" className="page-icon subagents" title={named} aria-label={named}
       // The one running, or the only one there was, opens at once: the list has nothing to choose
       // (Peter, 2026-12-03); the agent itself, beside the page (2026-12-05), as a row in Agents does.
       onClick={(event) => act(opens ? { action: "open-agent", task: data.task, run: opens, gesture: agentGesture(event) } : { action: "subagents", task: data.task })}>
-      <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-        <rect x="1.5" y="3.5" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
-        <rect x="5" y="1" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
-      </svg>
+      {latest && agentMarkID(latest.agent) ? <AgentMark agent={latest.agent} size={14} /> : (
+        <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+          <rect x="1.5" y="3.5" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <rect x="5" y="1" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+      )}
       {/* The count's room is fixed: the icons never move. */}
       <span className="page-icon-count">{count || ""}</span>
     </button>
@@ -315,6 +321,14 @@ function Chev() {
   return <svg className="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;
 }
 
+/** "Show Agent"; where more than one kind of agent worked on the record, the mark and name of the
+ *  one it opens, "Show Codex" (Peter, 2026-12-17: say which agent it was). */
+function ShowAgentLabel({ data, run }: { data: RecordPageData; run?: string }) {
+  const agent = run ? data.runs.find((line) => line.id === run)?.agent : undefined;
+  if (!agent || !severalAgents(data.runs)) return <>Show Agent</>;
+  return <span className="show-agent"><AgentMark agent={agent} size={12} />Show {agentMarkName(agent)}</span>;
+}
+
 /** A post's footer: its time, "edited"; right-click › Show Agent opens the transcript there. */
 /** A post's date and time in full, and how long its turn worked, for its time's tooltip (Peter,
  *  2026-12-05: "Worked" as a row of its own was detail; it belongs under the quiet time). */
@@ -347,7 +361,7 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
         {folds && <>{" · "}<button type="button" className="worked-fold" aria-expanded={live?.Ended ? open : undefined} onClick={() => (live?.Ended ? setOpen((value) => !value) : showAgent())}>{worked.text}<Chev /></button></>}
         {menu && run && (
           <div className="post-menu" role="menu">
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); showAgent(); }}>Show Agent</button>
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); showAgent(); }}><ShowAgentLabel data={data} run={run} /></button>
           </div>
         )}
       </div>
@@ -576,7 +590,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         <div className="record-notice" role="status">
           <span className="record-notice-text">{noticeText(item, now)}</span>
           {/* Only an agent the record has (its run): a notice about none offers nothing to show. */}
-          {item.run && item.agent && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}>Show Agent</button>}
+          {item.run && item.agent && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}><ShowAgentLabel data={data} run={item.run} /></button>}
         </div>
       );
     case "failure":
@@ -592,7 +606,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
                 terminal logs it in (its pane offers the login), and the refused turn goes again. */}
             {item.login && !item.past && item.run
               ? <button type="button" className="crumb-link" {...agentClicks({ action: "open-agent", task: data.task, run: item.run })}>Log In</button>
-              : <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}>Show Agent</button>}
+              : <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}><ShowAgentLabel data={data} run={item.run} /></button>}
           </div>
         </div>
       );
@@ -1261,7 +1275,7 @@ export function SubagentsApp() {
       title="The agent itself, as a tab beside you; closing the tab leaves it working."
       {...agentClicks({ action: "open-agent", task: data.task, run: run.id })}
       onKeyDown={(event) => { if (event.key === "Enter") act({ action: "open-agent", task: data.task, run: run.id, gesture: event.altKey ? "tab" : "open" }); }}>
-      <span className="subagent-agent">{agentLabel(run.agent)}</span>
+      <span className="subagent-agent"><AgentMark agent={run.agent} size={13} />{agentLabel(run.agent)}</span>
       {!run.endedAt && <span className="subagent-running">running</span>}
       <span className="subagent-why">{why({ run, ...session })}</span>
       <span className="subagent-when">{since(run.startedAt, run.endedAt)}</span>
