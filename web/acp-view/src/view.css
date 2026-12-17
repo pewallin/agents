@@ -47,7 +47,7 @@
   --acc: var(--app-accent, #0a6cff);
   --ink-on: #ffffff;
   --codebg: rgba(0, 0, 0, .035);
-  --field: rgba(255, 255, 255, .86);
+  --field: rgba(255, 255, 255, .6);
   --pop: rgba(244, 244, 246, .92);
   --badge: #f7f7f7;
   --badge-ring: #ffffff;
@@ -1152,6 +1152,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
    model and effort the record runs, the workers' card on the coordinator's page, voice and
    Send or Stop. */
 .record-page .box { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 38%, var(--edge)), var(--shadow); }
+/* In light the page's colour is pale, so a strong hue edge drew the field as a dark outline
+   (twice the step from the ground that the dark edge has, Peter 2026-12-17): a softer one. */
+:root:not([data-theme="dark"]) .record-page .box:not(.answering) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 18%, var(--edge)), var(--shadow); }
 .record-page .switch-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
 .link-button { all: unset; cursor: pointer; color: var(--link, var(--fg2)); border-bottom: 1px solid var(--hair); }
 .link-button:hover { color: var(--fg); }
