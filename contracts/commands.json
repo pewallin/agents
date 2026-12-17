@@ -2207,6 +2207,66 @@
       "handler": "app"
     },
     {
+      "id": "app.bigger-text",
+      "title": "Bigger Text",
+      "shortcuts": {
+        "default": "cmd+="
+      },
+      "summary": "Makes the text of every terminal a point bigger (Settings › Fonts, Terminal size).",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/View"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.smaller-text",
+      "title": "Smaller Text",
+      "shortcuts": {
+        "default": "cmd+-"
+      },
+      "summary": "Makes the text of every terminal a point smaller (Settings › Fonts, Terminal size).",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/View"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "app.default-text-size",
+      "title": "Default Text Size",
+      "summary": "Gives every terminal's text the standard size again (Settings › Fonts, Terminal size).",
+      "subject": "app",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/View"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
       "id": "app.agent-monitor",
       "title": "Agent Monitor",
       "shortcuts": {

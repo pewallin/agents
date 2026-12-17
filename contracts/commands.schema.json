@@ -24,7 +24,7 @@
           },
           "shortcuts": {
             "type": "object",
-            "additionalProperties": { "type": "string", "pattern": "^((cmd|shift|opt|ctrl)\\+)+([a-z0-9]|[\\[\\]=,]|left|right|up|down)$" },
+            "additionalProperties": { "type": "string", "pattern": "^((cmd|shift|opt|ctrl)\\+)+([a-z0-9]|[\\[\\]=,-]|left|right|up|down)$" },
             "description": "Its keyboard shortcut, by variant (default: the title's), as cmd+shift+d."
           },
           "summary": { "type": "string", "description": "What it does, in one line `agents app help` shows." },
