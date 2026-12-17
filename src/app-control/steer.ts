@@ -295,6 +295,12 @@ export function followOffers(program, records) {
     const settledFor = Date.now() - (Date.parse(record.updatedAt) || 0) > 4000;
     const atPrompt = !target || (AT_PROMPT_STATES.has(status) && settledFor);
     const { record: updated, done, tell } = settleOffer(program, record, atPrompt);
+    // The user's words from a page (⌥⏎) that the agent never took: its next line, as Enter would
+    // have queued them.
+    if (tell && updated.requeue) {
+      enqueueMessage(program, updated.target, updated.requeue.text, updated.requeue.summary, undefined, { lines: true, event: updated.requeue.event });
+      supervisorLog(`message ${updated.id} was not steered (${updated.reason}); queued for the agent's next prompt`);
+    }
     if (tell && updated.from && targets.has(updated.from)) {
       const fallback = `${appControlCommandText()} send --to ${shellQuote(updated.task || updated.target)} --id ${updated.id} --mode queue --json`;
       enqueueMessage(program, updated.from, `Message ${updated.id} to ${updated.task || updated.pane} was not steered and reached nobody: ${updated.reason}. To deliver it at the agent's prompt instead, run: ${fallback}`, `Message ${updated.id} was not steered`, undefined, { event: { kind: "note" } });

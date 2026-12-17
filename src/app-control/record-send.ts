@@ -12,7 +12,7 @@ import path from "node:path";
 import { requestID } from "./app-socket.js";
 import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow } from "./messages.js";
 import { fail } from "./output.js";
-import { programLanguage, readJSON } from "./program.js";
+import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
@@ -25,6 +25,8 @@ import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
 import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted } from "./spawn-support.js";
+import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
+import { newMessageID, writeMessageRecord } from "./delivery.js";
 import { resumeLaunch } from "./record-resume.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
 import { spawnSync } from "node:child_process";
@@ -107,7 +109,7 @@ function startedBefore(file, at) {
  * else. A card no longer open (answered elsewhere, or its question went with its turn) takes no
  * answer, and the pick never becomes a message: "Yes" on a permission is no word to the agent.
  */
-export function answerCard(program, task, card, choice) {
+export async function answerCard(program, task, card, choice) {
   const dir = recordDir(program, task || undefined);
   const open = openCard(liveEntries(readRecord(dir)));
   if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
@@ -140,16 +142,37 @@ export function coordinatorFor(program, { start = false, starter = startSubagent
   }
 }
 
-/** Steers the user's words into the turn of a subagent whose ACP host holds its session: the
- *  host's state ("steered", "offered", "queued", "prompted"), or undefined when it took nothing. */
-export function steerIntoTurn(program, pane, text, summary, task) {
-  if (!hostsSession(pane)) return undefined;
+/** Steers the user's words into the turn of a running subagent: through its ACP host when that
+ *  holds its session; else, for an agent that runs in its terminal (Codex under codex-session, a
+ *  thread switched to its TUI), as `agents send --mode steer` does: Codex through its app-server,
+ *  Claude Code and Pi through the pane's steer inbox (steer.ts). Before, ⌥⏎ to such an agent only
+ *  queued the words for its turn's end (Peter, 2026-12-17: steering did not seem to work). The
+ *  state ("steered", "acknowledged", "offered", "queued", "prompted"), or undefined when nothing
+ *  took it. `requeue`: what goes into the agent's queue if an offer is withdrawn (its turn ended
+ *  before it took it), so the words are never lost. */
+export async function steerIntoTurn(program, pane, text, summary, task, requeue = undefined) {
   const line = deliveryLine(program, [{ summary, text, event: { kind: "message", from: "user", thread: task || undefined } }]);
   const file = /· read (\S+\.md)<\/agents-event>/.exec(line)?.[1];
   let body = "";
   try { body = file ? fs.readFileSync(file, "utf8").trim() : ""; } catch { /* the line alone */ }
-  const result = promptHosted(pane, body ? `${line}\n\nThe file's text, so you need not open it:\n\n${body}` : line, true);
-  return result ? result.state : undefined;
+  const said = body ? `${line}\n\nThe file's text, so you need not open it:\n\n${body}` : line;
+  if (hostsSession(pane)) {
+    const result = promptHosted(pane, said, true);
+    return result ? result.state : undefined;
+  }
+  const target = coordinationPaneRecords().find((record) => record.paneID === pane);
+  if (!target) return undefined;
+  const id = newMessageID();
+  let outcome = await steerCodex(target, id, said);
+  if (!outcome.ok && outcome.missing) outcome = await steerThroughInbox(program, target, id, said);
+  if (!outcome.ok) return undefined;
+  // The supervisor follows an offer the agent has not taken yet, and queues it if its turn ends first.
+  if (outcome.inbox) {
+    writeMessageRecord(program, { id, program, target: target.uuid, task: task || undefined, pane: target.paneID, createdAt: new Date().toISOString(), mode: "steer", line: said, ...(requeue ? { requeue } : {}) },
+      outcome.state, outcome.detail, { harness: outcome.harness, inbox: outcome.inbox });
+    if (outcome.state === "offered" || (outcome.state === "steered" && outcome.harness !== "claude")) followOffer(program, id);
+  }
+  return outcome.state;
 }
 
 /** A message of the user's as its line names it: their own words (a view of the subagent draws
@@ -166,7 +189,7 @@ export function withAttached(text, files) {
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerHosted = steerIntoTurn, resume = resumeLaunch } = {}) {
+export async function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch } = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -199,8 +222,10 @@ export function deliverToRecord(program, task, text, { via = "app", from = "user
   const attached = attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
   const kept = attached.length ? { files: attached } : {};
   const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
-  const steered = from === "user" && steer && running ? steerHosted(program, running.pane, said, userSummary(text), task) : undefined;
-  const mark = { ...(cid ? { cid } : {}), ...(steered === "steered" ? { steer: true } : {}) };
+  const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined } };
+  const steered = from === "user" && steer && running ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
+  // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
+  const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered) ? { steer: true } : {}) };
   const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept });
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
@@ -331,8 +356,8 @@ export async function runRecordSend(args) {
   const text = rest.join(" ").trim();
   if (!text && !files.length) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
   const result = card
-    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
-    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) });
+    ? await answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
+    : await deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) });
   void json;
   return { id: requestID("cli"), ok: true, result };
 }
@@ -423,7 +448,7 @@ export async function runProjectNew(args) {
   fs.mkdirSync(made.program, { recursive: true });
   writeFileAtomic(path.join(made.program, "program.json"), `${JSON.stringify({ ...made.meta, agent }, null, 2)}\n`);
   const who = agent.split(/\s+/)[0];
-  const started = goal ? deliverToRecord(made.program, undefined, goal, { via: "cli", from: "agent", who }) : undefined;
+  const started = goal ? await deliverToRecord(made.program, undefined, goal, { via: "cli", from: "agent", who }) : undefined;
   return { id: requestID("cli"), ok: true, result: { program: made.program, name: name.trim(), folder, agent, started: Boolean(started?.delivered) } };
 }
 

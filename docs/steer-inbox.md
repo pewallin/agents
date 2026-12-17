@@ -6,6 +6,12 @@ have no API that another process can call, so they take it through a steer inbox
 hook (Claude Code) and extension (Pi) read at a safe point of the turn. Nothing is typed into the
 terminal, and nothing is interrupted.
 
+The user's ⌥⏎ on a project's or a thread's page (`agents project send --steer`) takes the same
+ways when the subagent's ACP host does not hold its session: Codex under `agents codex-session`,
+or a thread switched to its terminal. Its message record carries `requeue`: if the turn ends
+before the agent takes the offer, the supervisor queues the user's words for the agent's next
+prompt instead of reporting the failure to a sender.
+
 ## Where
 
 One directory per tmux pane, on one tmux server:

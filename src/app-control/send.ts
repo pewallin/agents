@@ -159,7 +159,7 @@ export async function runAgentSend(command) {
     if (!fromUser && program && !live && !params["dry-run"] && fs.existsSync(path.join(program, "tasks", String(params.to), "task.json"))) {
       const { deliverToRecord } = await import("./record-send.js");
       markUnresolved(program, String(params.to));
-      const delivered = deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own), ...(forwarded.length ? { forwarded } : {}) });
+      const delivered = await deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own), ...(forwarded.length ? { forwarded } : {}) });
       return { id: requestID("cli"), ok: true, result: { to: params.to, ...delivered, next: delivered.started ? `${params.to} starts on your message; it answers when its turn ends.` : undefined } };
     }
     ({ target, resolvedTo } = taskTarget(records, own.program, params.to));

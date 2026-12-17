@@ -149,30 +149,38 @@ describe("the agents' home", () => {
     expect(woken).toEqual([[COORDINATOR_ADDRESS, expect.stringContaining("stopped unexpectedly in its turn: Kiro exited")]]);
   });
 
-  it("steers the user's ⌥⏎ into a running subagent's turn through its host, and queues it when the host takes nothing", () => {
+  it("steers the user's ⌥⏎ into a running subagent's turn through its host, and queues it when the host takes nothing", async () => {
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
-    deliverToRecord(program, "ph-03", "Bygg det", { supervise: () => {} });
+    await deliverToRecord(program, "ph-03", "Bygg det", { supervise: () => {} });
     const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "ph-03")!.pane, "@agents_uuid");
     const queued = () => fs.readdirSync(path.join(program, ".queue", uuid)).filter((name) => name.endsWith(".txt")).length;
     const before = queued();
     const steered: string[] = [];
     const into = (_program: string, _pane: string, text: string) => { steered.push(text); return "steered"; };
-    expect(deliverToRecord(program, "ph-03", "Inga nya beroenden", { supervise: () => {}, steer: true, steerHosted: into })).toMatchObject({ delivered: true, steered: "steered" });
+    expect(await deliverToRecord(program, "ph-03", "Inga nya beroenden", { supervise: () => {}, steer: true, steerTurn: into })).toMatchObject({ delivered: true, steered: "steered" });
     expect(steered).toEqual([expect.stringContaining("Inga nya beroenden")]);
     expect(queued()).toBe(before);
     expect(readRecord(recordDir(program, "ph-03")).at(-1)).toMatchObject({ kind: "message", from: "user", text: "Inga nya beroenden" });
-    expect(deliverToRecord(program, "ph-03", "Och testerna", { supervise: () => {}, steer: true, steerHosted: () => undefined })).not.toHaveProperty("steered");
+    expect(await deliverToRecord(program, "ph-03", "Och testerna", { supervise: () => {}, steer: true, steerTurn: () => undefined })).not.toHaveProperty("steered");
     expect(queued()).toBe(before + 1);
+    // An agent in its terminal (Codex, a thread switched to its TUI) is offered it through its
+    // steer inbox: in the turn under way, with what to queue if that turn ends first.
+    let requeue: unknown;
+    const offer = async (_program: string, _pane: string, _text: string, _summary: string, _task: string, words: unknown) => { requeue = words; return "offered"; };
+    expect(await deliverToRecord(program, "ph-03", "Kör linten också", { supervise: () => {}, steer: true, steerTurn: offer })).toMatchObject({ delivered: true, steered: "offered" });
+    expect(queued()).toBe(before + 1);
+    expect(readRecord(recordDir(program, "ph-03")).at(-1)).toMatchObject({ kind: "message", text: "Kör linten också", steer: true });
+    expect(requeue).toMatchObject({ text: expect.stringContaining("Kör linten också"), event: { kind: "message", from: "user", thread: "ph-03" } });
   });
 
-  it("copies a screenshot the user sent into the record and hands the agent its path", () => {
+  it("copies a screenshot the user sent into the record and hands the agent its path", async () => {
     // Peter, 2026-12-05: pasting a screenshot on a project's page did nothing.
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
     const shot = path.join(program, "Pasted-image.png");
     fs.writeFileSync(shot, "png");
-    deliverToRecord(program, "ph-03", "", { supervise: () => {}, files: [shot] });
+    await deliverToRecord(program, "ph-03", "", { supervise: () => {}, files: [shot] });
     const message = readRecord(recordDir(program, "ph-03")).at(-1) as { kind: string; text: string; files: string[] };
     expect(message).toMatchObject({ kind: "message", from: "user", text: "" });
     expect(message.files).toHaveLength(1);
@@ -183,26 +191,26 @@ describe("the agents' home", () => {
     expect(queued).toContain(`@${message.files[0]}`);
   });
 
-  it("tells the coordinator what the user writes in a thread", () => {
+  it("tells the coordinator what the user writes in a thread", async () => {
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
-    deliverToRecord(program, "ph-03", "Inga nya beroenden", { supervise: () => {} });
+    await deliverToRecord(program, "ph-03", "Inga nya beroenden", { supervise: () => {} });
     const queued = fs.readdirSync(path.join(program, ".queue", COORDINATOR_ADDRESS)).map((name) => fs.readFileSync(path.join(program, ".queue", COORDINATOR_ADDRESS, name), "utf8")).join("\n");
     expect(queued).toMatch(/Worker ph-03 got a message from the user: \\"Inga nya beroenden/);
   });
 
-  it("delivers the user's message to a thread: starts its subagent in the home, then queues to it", () => {
+  it("delivers the user's message to a thread: starts its subagent in the home, then queues to it", async () => {
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "brief.md"), "# Task\n\n## Brief\n\nBuild it.\n");
     const supervised: string[] = [];
-    const first = deliverToRecord(program, "ph-03", "Bygg det", { supervise: (dir: string) => supervised.push(dir) });
+    const first = await deliverToRecord(program, "ph-03", "Bygg det", { supervise: (dir: string) => supervised.push(dir) });
     expect(first).toMatchObject({ delivered: true, started: true });
     expect(readRecord(recordDir(program, "ph-03"))[0]).toMatchObject({ kind: "message", from: "user", text: "Bygg det" });
     const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "ph-03")!.pane, "@agents_uuid");
     const queued = fs.readdirSync(path.join(program, ".queue", uuid)).filter((name) => name.endsWith(".txt"));
     expect(queued).toHaveLength(2);
-    const second = deliverToRecord(program, "ph-03", "Och testerna", { supervise: (dir: string) => supervised.push(dir) });
+    const second = await deliverToRecord(program, "ph-03", "Och testerna", { supervise: (dir: string) => supervised.push(dir) });
     expect(second).toMatchObject({ delivered: true, started: false, run: first.run });
     expect(supervised).toEqual([program, program]);
     expect(freshPrompt(program, "ph-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
@@ -261,7 +269,7 @@ describe("the agents' home", () => {
     expect(recordAgent(program, undefined)).toBe("claude --model opus");
   });
 
-  it("forwards the user's own messages from the project chat word for word, and records them apart from what the agent got", () => {
+  it("forwards the user's own messages from the project chat word for word, and records them apart from what the agent got", async () => {
     appendEntry(recordDir(program), { kind: "message", from: "user", text: "Stoppknappen är för liten" });
     appendEntry(recordDir(program), { kind: "message", from: "user", text: "och All done ser amatörmässigt ut" });
     const last = forwardedMessage(program, "last", "Peter");
@@ -273,7 +281,7 @@ describe("the agents' home", () => {
     const dir = recordDir(program, "ct");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
-    deliverToRecord(program, "ct", whole, { from: "coordinator", who: "coordinator", forwarded: [first, last], supervise: () => {} });
+    await deliverToRecord(program, "ct", whole, { from: "coordinator", who: "coordinator", forwarded: [first, last], supervise: () => {} });
     expect(readRecord(dir).find((entry) => entry.kind === "message")).toMatchObject({ from: "coordinator", text: whole, forwarded: [first, last] });
   });
 
@@ -400,33 +408,33 @@ describe("the agents' home", () => {
     expect(openAgent(program, "oa", first.run)).toMatchObject({ run: opened.run, instead: true });
   });
 
-  it("answers a permission card with the option the user picks; words into the turn refuse it, words for later leave it open", () => {
+  it("answers a permission card with the option the user picks; words into the turn refuse it, words for later leave it open", async () => {
     const dir = recordDir(program, "p");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
     const started = startSubagent(program, "p", { command: "cat", agent: "test" });
     appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", run: started.run, text: "May it: ls?", options: ["Yes", "No"] });
-    const picked = deliverToRecord(program, "p", "Yes", { supervise: () => {} });
+    const picked = await deliverToRecord(program, "p", "Yes", { supervise: () => {} });
     expect(picked).toMatchObject({ permission: true });
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "perm-1", choice: "Yes" });
     appendEntry(dir, { kind: "card", card: "perm-2", ask: "permission", run: started.run, text: "May it: rm?", options: ["Yes", "No"] });
-    deliverToRecord(program, "p", "Gör det inte, visa mig först", { supervise: () => {}, steer: true, steerHosted: () => "steered" });
+    await deliverToRecord(program, "p", "Gör det inte, visa mig först", { supervise: () => {}, steer: true, steerTurn: () => "steered" });
     const tail = readRecord(dir).slice(-2);
     expect(tail[0]).toMatchObject({ kind: "answer", card: "perm-2" });
     expect(tail[0].choice).toBeUndefined();
     expect(tail[1]).toMatchObject({ kind: "message", from: "user", text: "Gör det inte, visa mig först" });
     // Written on to wait for the turn's end: the card stays open, the message waits.
     appendEntry(dir, { kind: "card", card: "perm-3", ask: "permission", run: started.run, text: "May it: cat?", options: ["Yes", "No"] });
-    deliverToRecord(program, "p", "En sak till sedan", { supervise: () => {} });
+    await deliverToRecord(program, "p", "En sak till sedan", { supervise: () => {} });
     expect(readRecord(dir).some((entry) => entry.kind === "answer" && entry.card === "perm-3")).toBe(false);
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "message", text: "En sak till sedan" });
   });
 
-  it("starts a thread with no subagent on its coordinator's message, marked as the coordinator's", () => {
+  it("starts a thread with no subagent on its coordinator's message, marked as the coordinator's", async () => {
     const dir = recordDir(program, "r1");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat", resolved: "2026-12-01T00:00:00Z" }));
-    const result = deliverToRecord(program, "r1", "Byt versionen och pusha", { from: "coordinator", who: "coordinator", supervise: () => {} });
+    const result = await deliverToRecord(program, "r1", "Byt versionen och pusha", { from: "coordinator", who: "coordinator", supervise: () => {} });
     expect(result).toMatchObject({ delivered: true, started: true });
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "message", from: "coordinator", text: "Byt versionen och pusha" });
     expect(readRuns(dir)[0]).toMatchObject({ why: "its coordinator wrote" });
@@ -443,10 +451,10 @@ describe("the agents' home", () => {
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
     appendEntry(dir, { kind: "card", card: "perm-7", ask: "permission", text: "May it: ls?", options: ["Yes", "No"] });
     appendEntry(dir, { kind: "answer", card: "perm-7" });
-    expect(() => answerCard(program, "q", "perm-7", "Yes")).toThrow();
+    await expect(answerCard(program, "q", "perm-7", "Yes")).rejects.toThrow();
     expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
     appendEntry(dir, { kind: "card", card: "perm-8", ask: "permission", text: "May it: rm?", options: ["Yes", "No"] });
-    expect(answerCard(program, "q", "perm-8", "Yes")).toMatchObject({ permission: true });
+    expect(await answerCard(program, "q", "perm-8", "Yes")).toMatchObject({ permission: true });
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "perm-8", choice: "Yes" });
     expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
   });
@@ -471,7 +479,7 @@ describe("the agents' home", () => {
     fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "cat" }));
     markResolved(program, "c", undefined, { kind: "done", who: "coordinator" });
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "resolved", who: "coordinator" });
-    deliverToRecord(program, "c", "En sak till", { supervise: () => {}, start: () => { throw new Error("no agent here"); } });
+    await deliverToRecord(program, "c", "En sak till", { supervise: () => {}, start: () => { throw new Error("no agent here"); } });
     expect(JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")).resolved).toBeUndefined();
     expect(readRecord(dir).map((entry) => entry.kind)).toEqual(["resolved", "reopened", "message", "turn"]);
   });
@@ -681,9 +689,9 @@ describe("the agents' home", () => {
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: "r1", outcome: "failed", why: "its window closed before it began" });
   });
 
-  it("says a start that failed in the record", () => {
+  it("says a start that failed in the record", async () => {
     fs.mkdirSync(recordDir(program, "x"), { recursive: true });
-    const result = deliverToRecord(program, "x", "Hej", { start: () => { throw new Error("Copilot is not signed in"); }, supervise: () => undefined });
+    const result = await deliverToRecord(program, "x", "Hej", { start: () => { throw new Error("Copilot is not signed in"); }, supervise: () => undefined });
     expect(result).toMatchObject({ delivered: false, failed: true });
     expect(readRecord(recordDir(program, "x")).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "failed", why: "Copilot is not signed in" });
   });
