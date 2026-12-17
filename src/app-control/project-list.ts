@@ -22,7 +22,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { getProgramsDir } from "../paths.js";
 import { CONVERSATION_FILE, isThreadDir, liveEntries, readRecord, readRuns, recordDir, recordState, RUNS_FILE, wellFormedJSON } from "./record.js";
-import { recordThreads } from "./record-watch.js";
+import { recordThreads, recordThreadStates } from "./record-watch.js";
+import { workUnderWay } from "../record-work.js";
 
 export interface ListedProject {
   program: string;
@@ -79,13 +80,22 @@ function signature(program: string): string {
 type ProjectState = { state: ListedProject["state"]; needsYou: number; titles?: string; agents?: ListedAgent[] };
 
 /** Where the project stands from its records: the coordinator's and every thread's. */
-export function projectState(program: string): ProjectState {
+export function projectState(program: string, now = Date.now()): ProjectState {
+  return projectStateUntil(program, now).state;
+}
+
+/** projectState, and when it changes with time alone (recordWork's until), if it does. */
+function projectStateUntil(program: string, now = Date.now()): { state: ProjectState; until?: number } {
   let needsYou = 0;
   let working = false;
-  const coordinator = recordState(liveEntries(readRecord(recordDir(program))));
+  const entries = liveEntries(readRecord(recordDir(program)));
+  const runs = readRuns(recordDir(program));
+  const coordinator = recordState(entries, runs, now);
   if (coordinator === "needs-you" || coordinator === "failed") needsYou++;
   if (coordinator === "working") working = true;
-  const threads = recordThreads(program);
+  const threadStates = recordThreadStates(program, now);
+  const untils = [workUnderWay(entries, runs, now).until, ...threadStates.map((thread) => thread.until)].filter((at): at is number => at !== undefined);
+  const threads = threadStates.map(({ until: _until, ...thread }) => thread);
   for (const thread of threads) {
     if (thread.state === "needs-you" || thread.state === "failed" || thread.state === "blocked") needsYou++;
     if (thread.state === "working") working = true;
@@ -95,7 +105,10 @@ export function projectState(program: string): ProjectState {
     ? crypto.createHash("sha1").update(threads.map((thread) => `${thread.task}\t${thread.title ?? ""}`).join("\n")).digest("hex").slice(0, 12)
     : undefined;
   const agents = projectAgents(program, threads);
-  return { state: needsYou > 0 ? "needs-you" : working ? "working" : "idle", needsYou, ...(titles ? { titles } : {}), ...(agents.length > 0 ? { agents } : {}) };
+  return {
+    state: { state: needsYou > 0 ? "needs-you" : working ? "working" : "idle", needsYou, ...(titles ? { titles } : {}), ...(agents.length > 0 ? { agents } : {}) },
+    ...(untils.length ? { until: Math.min(...untils) } : {}),
+  };
 }
 
 /** The project's subagents from its records' runs, newest first, at most AGENTS_LISTED. */
@@ -124,7 +137,7 @@ export function projectAgents(program: string, threads: Array<{ task: string; ti
   return all.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, AGENTS_LISTED);
 }
 
-const read = new Map<string, { signature: string; state: ProjectState }>();
+const read = new Map<string, { signature: string; state: ProjectState; until?: number }>();
 
 /** Every project of this computer, in the order made. One without a folder is no project (a
  *  coordinator from before projects), as the app reads them. */
@@ -141,10 +154,12 @@ export function listProjects(dir = getProgramsDir()): ListedProject[] {
     const given = typeof record.name === "string" ? record.name.trim() : "";
     const sig = signature(program);
     let known = read.get(program);
-    if (!known || known.signature !== sig) {
+    const now = Date.now();
+    if (!known || known.signature !== sig || (known.until !== undefined && now >= known.until)) {
       let state: ProjectState = { state: "idle", needsYou: 0 };
-      try { state = projectState(program); } catch { /* a record that could not be read: idle */ }
-      known = { signature: sig, state };
+      let until: number | undefined;
+      try { ({ state, until } = projectStateUntil(program, now)); } catch { /* a record that could not be read: idle */ }
+      known = { signature: sig, state, ...(until !== undefined ? { until } : {}) };
       read.set(program, known);
     }
     const icon = record.icon && typeof record.icon === "object" ? record.icon as Record<string, unknown> : undefined;

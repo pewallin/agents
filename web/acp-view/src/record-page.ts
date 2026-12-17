@@ -9,6 +9,7 @@ import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
 import type { SentAttachment } from "./session-state";
 import { askWords, type AskedToolCall } from "../../../src/permission-ask";
+import { NO_AGENT_MS, workUnderWay } from "../../../src/record-work";
 
 export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice" | "deleted" | "restored" | "purged";
 
@@ -335,8 +336,8 @@ export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "unsent";
 
 /** How long a message may wait with no agent running for it before the page says so, and how
  *  long the page's own send may go unrecorded (Peter, 2026-12-07: "Working" is only the page's hope;
- *  after some seconds it must warn). */
-export const NO_AGENT_MS = 20_000;
+ *  after some seconds it must warn). NO_AGENT_MS is record-work.ts's, which the listing reads by too. */
+export { NO_AGENT_MS };
 export const UNRECORDED_MS = 15_000;
 
 function clockOf(at: string | number): string {
@@ -637,18 +638,18 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         break;
     }
   }
-  // A message no turn has started on yet shows its group's row at once, working from when it was
-  // sent, unless another turn runs (it waits its turn) or its start failed.
-  // A turn a note or wake began does not make it wait: its row would go and come back.
-  // One a turn took shows its row only while the next turn may still be the one for it.
-  const lastStartAt = entries.findLast((entry) => entry.kind === "turn" && entry.phase === "start")?.at;
-  const takenLongAgo = pending?.taken !== undefined && [now, lastStartAt && Date.parse(lastStartAt)].some((at) => typeof at === "number" && at - Date.parse(pending!.taken!) >= NO_AGENT_MS);
-  if (pending && !(running && !running.work?.woken) && !pending.failed && !pending.work && !takenLongAgo) {
-    pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: waitedFrom(pending) ?? new Date().toISOString(), working: true };
-  }
-  // A turn whose subagent has ended is not under way, whether or not its end was written.
+  // What is under way is what the record says (record-work.ts), the same answer the title's mark
+  // and the Threads list give: a turn whose subagent has ended is not, whether or not its end was
+  // written; a message no turn has started on yet shows its group's row at once, working from
+  // when it was sent (or the turn before ended), unless another turn runs (it waits its turn), its
+  // start failed, or the turn it was written in took it a while ago. Without `now` nothing goes
+  // stale for time alone.
+  const work = workUnderWay(entries, runs, now ?? Number.NEGATIVE_INFINITY);
   for (const group of groups) {
-    if (group.work?.working && group.work.run && runs.find((run) => run.id === group.work!.run)?.endedAt) group.work.working = false;
+    if (group.work?.working && (group !== running || work.turn !== (group.run ?? ""))) group.work.working = false;
+  }
+  if (pending && !pending.work && (work.waitsSince !== undefined || work.stale === "unbegun" || work.stale === "no-agent")) {
+    pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: work.waitsSince ?? waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
   // The notice that stands about a subagent: what keeps the work from going on.
   const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
@@ -724,8 +725,7 @@ export function runAt(runs: RecordRun[], at: string): string | undefined {
 
 /** Whether a turn is under way: the field queues (⏎) while one is. */
 export function working(entries: RecordEntry[], runs: RecordRun[] = []): boolean {
-  const last = [...entries].reverse().find((entry) => entry.kind === "turn");
-  return last?.phase === "start" && !runs.find((run) => run.id === last.run)?.endedAt;
+  return workUnderWay(entries, runs).turn !== undefined;
 }
 
 /** An agent's name as people say it: "kiro-cli" is Kiro, "claude" Claude. */

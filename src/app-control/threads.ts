@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { appendEntry, failure as recordFailure, liveEntries, openCard, readRecord, plainLine, readSteps, recordDir, recordState, rowLine } from "./record.js";
+import { appendEntry, failure as recordFailure, liveEntries, openCard, readRecord, plainLine, readRuns, readSteps, recordDir, recordState, rowLine } from "./record.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -549,9 +549,10 @@ export function withRecordState(entry, program, task, files = taskPaths(program,
   if (!fs.existsSync(path.join(recordDir(program, task), "runs.jsonl"))) return entry;
   const entries = liveEntries(readRecord(recordDir(program, task)));
   if (entries.length === 0) return entry;
-  const state = recordState(entries);
+  const runs = readRuns(recordDir(program, task));
+  const state = recordState(entries, runs);
   const card = openCard(entries);
-  const failed = recordFailure(entries);
+  const failed = recordFailure(entries, runs);
   // Its live step list is the record's (steps.json): the listing's plan shape, each step a text and
   // a status, the one under way current.
   const stepList = readSteps(recordDir(program, task));
@@ -647,9 +648,10 @@ export function coordinatorRecordState(program) {
   if (!fs.existsSync(path.join(dir, "runs.jsonl"))) return undefined;
   const entries = liveEntries(readRecord(dir));
   if (entries.length === 0) return undefined;
-  const state = recordState(entries);
+  const runs = readRuns(dir);
+  const state = recordState(entries, runs);
   const card = openCard(entries);
-  const failed = state === "failed" ? recordFailure(entries) : undefined;
+  const failed = state === "failed" ? recordFailure(entries, runs) : undefined;
   return {
     state: state === "idle" ? "stopped" : state,
     waitingOn: card ? { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card } : undefined,
@@ -961,7 +963,7 @@ export function threadsDigest(program) {
     const dir = recordDir(program, row.task);
     const entries = liveEntries(readRecord(dir));
     const record = fs.existsSync(path.join(dir, "runs.jsonl")) && entries.length > 0;
-    const state = record ? recordState(entries) : row.meta.resolved ? "resolved" : (row.report?.state || "started");
+    const state = record ? recordState(entries, readRuns(dir)) : row.meta.resolved ? "resolved" : (row.report?.state || "started");
     if (state === "resolved" || row.meta.resolved) continue;
     const card = record ? openCard(entries) : undefined;
     const post = record ? [...entries].reverse().find((entry) => entry.kind === "post") : undefined;

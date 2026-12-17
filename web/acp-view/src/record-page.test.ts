@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
+import { workUnderWay } from "../../../src/record-work";
 import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
@@ -815,4 +816,32 @@ describe("Purge on the page", () => {
     const read = pageItems([...before.slice(0, 2), cut, purged], []);
     expect(kinds(read)).toEqual(["you", "post"]);
   });
+});
+
+describe("the page and the listing read work under way alike", () => {
+  // Peter, 2026-12-17: rows in Threads and the page's title spun while the page showed nothing
+  // working and the agent was done. Both now read record-work.ts; these are the cases that parted.
+  const t = (seconds: number) => new Date(Date.parse("2026-12-17T10:00:00.000Z") + seconds * 1000).toISOString();
+  const now = Date.parse(t(600));
+  const cases: Array<{ name: string; entries: RecordEntry[]; runs: Array<{ id: string; agent: string; start: "fresh"; startedAt: string; endedAt?: string }>; working: boolean }> = [
+    { name: "steered into its turn", working: false, runs: [{ id: "r1", agent: "claude", start: "fresh", startedAt: t(0) }],
+      entries: [e("message", { text: "Bygg" }, t(0)), e("turn", { run: "r1", phase: "start" }, t(1)), e("message", { text: "och testa", steer: true } as Partial<RecordEntry>, t(5)), e("turn", { run: "r1", phase: "end", outcome: "ok" }, t(30))] },
+    { name: "taken into the turn it was written in", working: false, runs: [{ id: "r1", agent: "claude", start: "fresh", startedAt: t(0) }],
+      entries: [e("message", { text: "Bygg" }, t(0)), e("turn", { run: "r1", phase: "start" }, t(1)), e("message", { text: "och testa" }, t(5)), e("turn", { run: "r1", phase: "end", outcome: "ok" }, t(30))] },
+    { name: "its subagent ended in its turn", working: false, runs: [{ id: "r1", agent: "claude", start: "fresh", startedAt: t(0), endedAt: t(40) }],
+      entries: [e("message", { text: "Bygg" }, t(0)), e("turn", { run: "r1", phase: "start" }, t(1))] },
+    { name: "a turn under way", working: true, runs: [{ id: "r1", agent: "claude", start: "fresh", startedAt: t(0) }],
+      entries: [e("message", { text: "Bygg" }, t(0)), e("turn", { run: "r1", phase: "start" }, t(1))] },
+    { name: "a message waiting for its subagent", working: true, runs: [{ id: "r1", agent: "claude", start: "fresh", startedAt: t(0) }],
+      entries: [e("message", { text: "Bygg" }, t(0)), e("turn", { run: "r1", phase: "start" }, t(1)), e("turn", { run: "r1", phase: "end", outcome: "ok" }, t(30)), e("message", { text: "Mer" }, t(590))] },
+    { name: "a message no subagent runs for", working: false, runs: [{ id: "r1", agent: "claude", start: "fresh", startedAt: t(0), endedAt: t(31) }],
+      entries: [e("message", { text: "Bygg" }, t(0)), e("turn", { run: "r1", phase: "start" }, t(1)), e("turn", { run: "r1", phase: "end", outcome: "ok" }, t(30)), e("message", { text: "Mer" }, t(60))] },
+  ];
+  for (const { name, entries, runs, working: expected } of cases) {
+    it(`${name}: ${expected ? "working" : "not working"} on both`, () => {
+      const page = pageItems(entries, runs, now).some((item) => item.kind === "work" && item.working);
+      expect(page).toBe(expected);
+      expect(workUnderWay(entries, runs, now).working).toBe(expected);
+    });
+  }
 });

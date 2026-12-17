@@ -554,6 +554,19 @@ describe("the agents' home", () => {
     expect(readRecord(other).map((entry) => `${entry.kind}:${entry.phase}`)).toEqual(["turn:start", "turn:end"]);
   });
 
+  it("records a Codex TUI's turns from its hooks beside its live host, and leaves the host's own turns to it", () => {
+    // 2026-12-17: a Codex thread's lines are typed into its TUI, which its live host never sees;
+    // its page and row said Working from the first message until it rested.
+    const dir = recordDir(program, "cx");
+    fs.mkdirSync(dir, { recursive: true });
+    expect(noteTerminalTurns(dir, "r1", "working", { ownOnly: true })).toBe("started");
+    expect(noteTerminalTurns(dir, "r1", "idle", { stateAt: Date.now(), ownOnly: true })).toBe("ended");
+    // A turn its host began (a client of its view prompted) is the host's to end.
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+    expect(noteTerminalTurns(dir, "r1", "idle", { stateAt: Date.now() + 1_000, ownOnly: true })).toBeUndefined();
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").map((entry) => entry.phase)).toEqual(["start", "end", "start"]);
+  });
+
   it("says a rate limit on the page with when it tries again, instead of no output, and takes it back when the wait is over", () => {
     const dir = recordDir(program, "n");
     fs.mkdirSync(dir, { recursive: true });

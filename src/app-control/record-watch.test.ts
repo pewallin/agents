@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { appendEntry, recordDir, writeSteps } from "./record.js";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { appendEntry, appendRun, recordDir, updateRun, writeSteps } from "./record.js";
+import { NO_AGENT_MS } from "../record-work.js";
 import { recordThreads, runWatch, watchSessionStep, watchStep } from "./record-watch.js";
 
 let program: string;
@@ -33,6 +34,30 @@ describe("agents watch", () => {
       { type: "state", record: "a", state: "needs-you", line: "Postgres eller SQLite?", title: "Bygg parsern" },
       { type: "steps", record: "a", steps: expect.objectContaining({ steps: ["Läs", "Bygg"], done: 1 }) },
     ]);
+  });
+
+  it("says a thread stopped working when its subagent ended, and when a message taken mid-turn waited long enough", () => {
+    const dir = recordDir(program, "a");
+    fs.mkdirSync(dir, { recursive: true });
+    appendRun(dir, { id: "r1", agent: "claude", start: "fresh", startedAt: new Date().toISOString() });
+    appendEntry(dir, { kind: "message", from: "user", text: "Bygg" });
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+    const seen = new Map();
+    const states = () => watchStep(program, seen).filter((line) => line.type === "state" && line.record === "a").map((line) => (line as { state: string }).state);
+    expect(states()).toEqual(["working"]);
+    // Its subagent went without its turn's end: only runs.jsonl changes.
+    updateRun(dir, "r1", { endedAt: new Date().toISOString() });
+    expect(states()).toEqual(["idle"]);
+    // A message written in a turn, which that turn took: working only for a while after it ended.
+    appendRun(dir, { id: "r2", agent: "claude", start: "continued", startedAt: new Date().toISOString() });
+    appendEntry(dir, { kind: "turn", run: "r2", phase: "start" });
+    appendEntry(dir, { kind: "message", from: "user", text: "och testa" });
+    appendEntry(dir, { kind: "turn", run: "r2", phase: "end", outcome: "ok" });
+    expect(states()).toEqual(["working"]);
+    expect(states()).toEqual([]);
+    vi.useFakeTimers({ now: Date.now() + NO_AGENT_MS + 1_000, toFake: ["Date"] });
+    onTestFinished(() => vi.useRealTimers());
+    expect(states()).toEqual(["idle"]);
   });
 
   it("streams a thread's new title when it is renamed, and nothing while it is not", () => {

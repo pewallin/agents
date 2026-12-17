@@ -54,6 +54,23 @@ describe("a thread's record", () => {
     expect(answeredInWords(readRecord(other))).toBeUndefined();
   });
 
+  it("is not working once its turn took what was steered in, or its subagent ended mid-turn", () => {
+    // Peter, 2026-12-17: rows and page titles spun after the agent was done.
+    const dir = recordDir(program, "s");
+    appendRun(dir, { id: "r1", agent: "claude", start: "fresh", startedAt: new Date().toISOString() });
+    appendEntry(dir, { kind: "message", from: "user", text: "Gör det" });
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+    appendEntry(dir, { kind: "message", from: "user", text: "och testerna", steer: true });
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok" });
+    expect(recordState(readRecord(dir), readRuns(dir))).toBe("idle");
+    appendEntry(dir, { kind: "message", from: "user", text: "En sak till" });
+    expect(recordState(readRecord(dir), readRuns(dir))).toBe("working");
+    appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+    expect(recordState(readRecord(dir), readRuns(dir))).toBe("working");
+    updateRun(dir, "r1", { endedAt: new Date().toISOString(), why: "its window is gone" });
+    expect(recordState(readRecord(dir), readRuns(dir))).toBe("idle");
+  });
+
   it("knows its state from the record alone", () => {
     const dir = recordDir(program, "a");
     const state = () => recordState(readRecord(dir));

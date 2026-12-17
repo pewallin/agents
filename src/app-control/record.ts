@@ -28,6 +28,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { workUnderWay, type WorkRun } from "../record-work.js";
 
 export const CONVERSATION_FILE = "conversation.jsonl";
 export const RUNS_FILE = "runs.jsonl";
@@ -351,33 +352,22 @@ export function openNotice(entries: RecordEntry[]): Extract<RecordEntry, { kind:
 }
 
 /**
- * Where a thread stands, from its record alone; whether a subagent runs is never an input.
- * Resolved: the last of resolved/reopened is resolved. Needs you: an open card. Working: a turn
- * started and not ended, or a message of the user's no turn has started on since. Failed: the last
- * turn ended failed or interrupted and nothing came after. Idle: anything else.
+ * Where a thread stands, from its record and its runs; whether a subagent's agent works is never
+ * an input. Resolved: the last of resolved/reopened is resolved. Needs you: an open card. Working:
+ * work is under way as record-work.ts says, which its page's Working row says too (a turn whose
+ * subagent ended is over; a message steered into a turn, or taken into the one it was written in,
+ * waits for none). Failed: the last turn ended failed or interrupted and nothing came after.
+ * Idle: anything else. `runs` undefined: not known, so no turn is over for want of its subagent.
  */
-export function recordState(entries: RecordEntry[]): RecordState {
+export function recordState(entries: RecordEntry[], runs: readonly WorkRun[] | undefined, now = Date.now()): RecordState {
   const lastResolve = [...entries].reverse().find((entry) => entry.kind === "resolved" || entry.kind === "reopened");
   if (lastResolve?.kind === "resolved") return "resolved";
   if (openCard(entries)) return "needs-you";
-  let lastTurn: Extract<RecordEntry, { kind: "turn" }> | undefined;
+  if (workUnderWay(entries, runs, now).working) return "working";
   let lastTurnIndex = -1;
-  let lastMessageIndex = -1;
-  let lastStartIndex = -1;
-  entries.forEach((entry, index) => {
-    if (entry.kind === "turn") {
-      if (entry.phase === "start") lastStartIndex = index;
-      lastTurn = entry;
-      lastTurnIndex = index;
-    } else if (entry.kind === "message") {
-      lastMessageIndex = index;
-    }
-  });
-  // The latest turn decides: a start no end followed is under way (an earlier run's start that
-  // never ended belongs to a subagent that is gone).
-  if (lastTurn?.phase === "start") return "working";
-  if (lastMessageIndex > lastStartIndex) return "working";
-  if (lastTurn?.phase === "end" && (lastTurn.outcome === "failed" || lastTurn.outcome === "interrupted")) {
+  entries.forEach((entry, index) => { if (entry.kind === "turn") lastTurnIndex = index; });
+  const lastTurn = entries[lastTurnIndex];
+  if (lastTurn?.kind === "turn" && lastTurn.phase === "end" && (lastTurn.outcome === "failed" || lastTurn.outcome === "interrupted")) {
     const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit" && entry.kind !== "notice");
     if (!after) return "failed";
   }
@@ -436,8 +426,8 @@ export function rowLine(entries: RecordEntry[]): string | undefined {
 }
 
 /** Why the last turn failed, for the failure box and the row: the end's `why`. */
-export function failure(entries: RecordEntry[]): { outcome: TurnOutcome; why?: string; at: string } | undefined {
-  if (recordState(entries) !== "failed") return undefined;
+export function failure(entries: RecordEntry[], runs: readonly WorkRun[] | undefined): { outcome: TurnOutcome; why?: string; at: string } | undefined {
+  if (recordState(entries, runs) !== "failed") return undefined;
   const end = [...entries].reverse().find((entry): entry is Extract<RecordEntry, { kind: "turn" }> => entry.kind === "turn" && entry.phase === "end");
   return end ? { outcome: end.outcome ?? "failed", ...(end.why ? { why: end.why } : {}), at: end.at } : undefined;
 }

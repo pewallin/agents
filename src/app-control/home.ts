@@ -317,8 +317,10 @@ function waitsFile(program) {
   return path.join(program, ".run", "home-waits.json");
 }
 
-/** Whether the pane's ACP host shares its agent's session with the TUI (a Codex's live mode): it
- *  sees the TUI's turns and records them itself. */
+/** Whether the pane's ACP host shares its agent's session with the TUI (a Codex's live mode). It
+ *  records only the turns its own clients prompt; the lines the CLI types into the TUI, and what
+ *  the user writes there, it never sees (a Codex thread's page and row said Working from its first
+ *  message until it rested, 2026-12-17). */
 function liveHost(pane) {
   try {
     const meta = JSON.parse(fs.readFileSync(acpHostMetadataPath(acpHostRuntimeTempDir(), pane), "utf8"));
@@ -349,10 +351,13 @@ const TURN_STATES = new Set(["working", "compacting", "attention", "approval"]);
  * `stateAt` is when the agent last reported (ms), `deliveredAt` when a line was last typed into
  * its pane: a turn shorter than a supervisor tick still counts once the agent reported back at its
  * prompt after a line went in. Answers what it wrote: "started", "ended", "both" or undefined.
+ * `ownOnly`: its pane's host records the turns its clients prompt (live mode), so only a turn begun
+ * here is ended here; one the host began, the host ends.
  */
-export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt } = {}) {
+export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt, ownOnly = false } = {}) {
   const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
   const open = last?.phase === "start";
+  if (open && ownOnly && !last.terminal) return undefined;
   const lastAt = Date.parse(last?.at ?? "") || 0;
   const typedAt = Date.parse(deliveredAt ?? "") || 0;
   if (!open && TURN_STATES.has(status)) {
@@ -659,11 +664,11 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     // card on the page itself: the agent's state then says nothing about its terminal.
     const asked = question ? { status: "attention", detail: question.kind === "menu" ? menuAsks(question.text) : question.text.join(" ") } : hosted === "1" ? undefined : statuses?.get(pane);
     noteTerminalWaits(program, dir, run, asked, now);
-    if (hosted !== "1" && !liveHost(pane)) {
+    if (hosted !== "1") {
       // Its state and when it was said, read now from the same report: the tick's statuses were
       // read before it typed a line in, and took that line's turn for one already over.
       const state = readAgentStateForPane(pane);
-      const changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt: state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined, deliveredAt: deliveryNote(program, uuid)?.deliveredAt });
+      const changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt: state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined, deliveredAt: deliveryNote(program, uuid)?.deliveredAt, ownOnly: liveHost(pane) });
       if (changed) {
         entries = readRecord(dir);
         turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
@@ -681,7 +686,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       running -= 1;
       continue;
     }
-    const resolved = recordState(entries) === "resolved";
+    const resolved = recordState(entries, readRuns(dir), now) === "resolved";
     // Idle counts from its last entry or its start, whichever is later: a subagent started for
     // something that writes no entry (a thread's failure told to the coordinator) is not idle for
     // as long as its record has been quiet. That rested each new coordinator two seconds after its

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { NO_AGENT_MS } from "../record-work.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
 import { listProjects, runProjectList, setProjectIcon } from "./project-list.js";
 
@@ -45,6 +46,19 @@ describe("agents project list", () => {
     expect(listProjects(dir)[0]).toMatchObject({ state: "needs-you", needsYou: 2 });
     appendEntry(recordDir(program, "a"), { kind: "resolved", who: "user" });
     expect(listProjects(dir)[0]).toMatchObject({ state: "needs-you", needsYou: 1 });
+  });
+
+  it("stops saying working when time alone ends the work: a message the turn it was written in took", () => {
+    const program = project("shop", { name: "Shop", folder: "/w/shop" });
+    const at = thread(program, "fix");
+    appendRun(at, { id: "r1", agent: "claude", start: "fresh", startedAt: new Date().toISOString() });
+    appendEntry(at, { kind: "turn", run: "r1", phase: "start" });
+    appendEntry(at, { kind: "message", from: "user", text: "och testa" });
+    appendEntry(at, { kind: "turn", run: "r1", phase: "end", outcome: "ok" });
+    expect(listProjects(dir)[0].state).toBe("working");
+    vi.useFakeTimers({ now: Date.now() + NO_AGENT_MS + 1_000, toFake: ["Date"] });
+    onTestFinished(() => vi.useRealTimers());
+    expect(listProjects(dir)[0].state).toBe("idle");
   });
 
   it("says when a thread is renamed, so the app names it anew", () => {

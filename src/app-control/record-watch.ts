@@ -22,7 +22,8 @@ import path from "node:path";
 import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath, sessionLogPath, sessionLogsRoot, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, restCompaction, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry, type RunLine } from "./record.js";
+import { workUnderWay } from "../record-work.js";
 
 export interface WatchLine {
   type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed" | "window" | "earlier";
@@ -30,7 +31,7 @@ export interface WatchLine {
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string }
+interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string; stateSize?: number; stateRuns?: number; stateUntil?: number }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -169,13 +170,13 @@ function lineOf(dir: string, entries: RecordEntry[]): string | undefined {
   }
 }
 
-function stateOf(dir: string, entries: RecordEntry[], name: string): string {
+function stateOf(dir: string, entries: RecordEntry[], name: string, runs: RunLine[] = readRuns(dir), now = Date.now()): string {
   if (name !== "coordinator") {
     try {
       if ((JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { resolved?: unknown }).resolved) return "resolved";
     } catch { /* no task.json */ }
   }
-  const state = recordState(entries);
+  const state = recordState(entries, runs, now);
   // A thread whose worker reported it done and that nothing has woken since is done: its chip in a
   // post and its row then say so, before the user resolves it.
   if (state === "idle" && name !== "coordinator") {
@@ -234,8 +235,10 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       }
     }
     const now = size(path.join(dir, CONVERSATION_FILE));
+    let read: RecordEntry[] | undefined;
     if (now !== watched.size) {
       const entries = readRecord(dir);
+      read = entries;
       let fresh: RecordEntry[] = first
         ? (options.entries ? entries : [])
         : watched.lastID ? readRecord(dir, { after: watched.lastID }) : entries;
@@ -248,10 +251,20 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       for (const entry of fresh) out.push({ type: "entry", record: name, entry });
       watched.lastID = entries.at(-1)?.id ?? watched.lastID;
       watched.size = now;
+    }
+    // Its state, read again when its record or its runs changed (a subagent that ended ends its
+    // turn), or when time alone changes it (a message nothing began on stops counting as work).
+    const stateRuns = size(path.join(dir, RUNS_FILE));
+    const clock = Date.now();
+    if (first || watched.state === undefined || now !== watched.stateSize || stateRuns !== watched.stateRuns || (watched.stateUntil !== undefined && clock >= watched.stateUntil)) {
+      watched.stateSize = now;
+      watched.stateRuns = stateRuns;
       // What Delete From Here cut no longer counts for its state or row line (the page gets every
       // entry and leaves the cut out itself, so an Undo brings it back in place).
-      const live = liveEntries(entries);
-      const state = stateOf(dir, live, name);
+      const live = liveEntries(read ?? readRecord(dir));
+      const runs = readRuns(dir);
+      watched.stateUntil = workUnderWay(live, runs, clock).until;
+      const state = stateOf(dir, live, name, runs, clock);
       const line = name === "coordinator" ? undefined : lineOf(dir, live);
       if (first || state !== watched.state || line !== watched.line) {
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
@@ -398,14 +411,21 @@ export async function runWatch(program: string, options: { entries?: boolean; ta
 
 /** A project's threads from their records alone (`agents threads --program`): state, row line,
  *  title, when it last changed and when it started, by task. No pane fields. */
-export function recordThreads(program: string): Array<{ task: string; title?: string; state: string; line?: string; at?: string; createdAt?: string }> {
+export function recordThreads(program: string, now = Date.now()): Array<{ task: string; title?: string; state: string; line?: string; at?: string; createdAt?: string }> {
+  return recordThreadStates(program, now).map(({ until: _until, ...thread }) => thread);
+}
+
+/** recordThreads, each with `until`: when its state changes with time alone (recordWork). */
+export function recordThreadStates(program: string, now = Date.now()): Array<{ task: string; title?: string; state: string; line?: string; at?: string; createdAt?: string; until?: number }> {
   return records(program).filter((record) => record.name !== "coordinator").map(({ name, dir }) => {
     const entries = liveEntries(readRecord(dir));
+    const runs = readRuns(dir);
     const line = lineOf(dir, entries);
     const title = titleOf(dir);
     const at = entries.at(-1)?.at;
     const createdAt = createdOf(dir);
-    return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name), ...(line ? { line } : {}), ...(at ? { at } : {}), ...(createdAt ? { createdAt } : {}) };
+    const until = workUnderWay(entries, runs, now).until;
+    return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name, runs, now), ...(line ? { line } : {}), ...(at ? { at } : {}), ...(createdAt ? { createdAt } : {}), ...(until !== undefined ? { until } : {}) };
   });
 }
 
