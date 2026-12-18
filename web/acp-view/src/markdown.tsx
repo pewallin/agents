@@ -138,12 +138,27 @@ let programTasks: readonly string[] = [];
 /** The program's task names as one string, worked out once for each coordination the app gives
  *  (every message's Markdown asks). */
 let lastTasks: { state: Coordination; key: string } | undefined;
+/** The program's threads as one string, a line each, `task<TAB>title` (the title once it has
+ *  one): the plugins are made again only when a thread comes or goes or is renamed. */
 function taskKeyOf(state: Coordination): string {
   if (lastTasks?.state !== state) {
-    const tasks = [...state.workers.map((worker) => worker.task), ...(state.threads ?? []).map((thread) => thread.task)];
-    lastTasks = { state, key: [...new Set(tasks.filter((task): task is string => Boolean(task)))].sort().join("\n") };
+    const titles = new Map<string, string>();
+    for (const worker of state.workers) if (worker.task) titles.set(worker.task, worker.threadTitle ?? titles.get(worker.task) ?? "");
+    for (const thread of state.threads ?? []) if (thread.task) titles.set(thread.task, titles.get(thread.task) || thread.title || "");
+    lastTasks = { state, key: [...titles].map(([task, title]) => `${task}\t${title}`).sort().join("\n") };
   }
   return lastTasks.key;
+}
+
+/** The plugin that finds the program's threads in the prose, made again only when they change. */
+let taskRefs: { key: string; plugin: ReturnType<ReturnType<typeof rehypeTaskRefs>> } = { key: "", plugin: rehypeTaskRefs([])() };
+function taskRefsFor(key: string) {
+  if (taskRefs.key !== key) {
+    const threads = key ? key.split("\n").map((line) => line.split("\t") as [string, string]) : [];
+    programTasks = threads.map(([task]) => task);
+    taskRefs = { key, plugin: rehypeTaskRefs(programTasks, threads.map(([task, title]) => [title, task] as const))() };
+  }
+  return taskRefs.plugin;
 }
 
 const rehypePlugins = (tickets: readonly TicketRule[]) => [
@@ -152,9 +167,10 @@ const rehypePlugins = (tickets: readonly TicketRule[]) => [
   rehypeFileLinks,
   defaultRehypePlugins.harden,
   rehypeTicketLinks(tickets),
-  // A task name of the program is its thread (Thread links, L6), before paths take its words.
-  // Read when the text is drawn: Streamdown keeps the first processor its plugins made.
-  () => (tree: Parameters<ReturnType<ReturnType<typeof rehypeTaskRefs>>>[0]) => rehypeTaskRefs(programTasks)()(tree),
+  // A task name of the program, or a thread's title written out, is its thread (Thread links, L6),
+  // before paths take its words. Read when the text is drawn: Streamdown keeps the first processor
+  // its plugins made.
+  () => (tree: Parameters<ReturnType<ReturnType<typeof rehypeTaskRefs>>>[0]) => taskRefs.plugin(tree),
   rehypePathRefs,
 ] as Parameters<typeof Streamdown>[0]["rehypePlugins"];
 
@@ -166,7 +182,7 @@ export default function Markdown({ text, streaming, fade = streaming }: { text: 
   // The program's task names, in the coordinator's view and its workers' (one string, so the
   // plugins are made again only when a task comes or goes).
   const taskKey = useCoordination(taskKeyOf);
-  programTasks = taskKey ? taskKey.split("\n") : [];
+  taskRefsFor(taskKey);
   const rehype = useMemo(() => rehypePlugins(tickets), [tickets]);
   useEffect(() => {
     if (plugins) return;

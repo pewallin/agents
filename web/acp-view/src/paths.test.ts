@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linksAsWord, pathTokens, rehypePathRefs, rehypeTaskRefs, taskTokens, workFolders } from "./paths";
+import { linksAsWord, pathTokens, rehypePathRefs, rehypeTaskRefs, taskTokens, titleMatcher, titleTokens, workFolders } from "./paths";
 import type { ToolCall } from "./session-state";
 
 const tokens = (text: string) => pathTokens(text).map((token) => token.token);
@@ -81,5 +81,39 @@ describe("task names in prose", () => {
     rehypeTaskRefs([...tasks])()(tree as never);
     const p = tree.children[0] as { children: Array<{ value?: string; properties?: Record<string, unknown> }> };
     expect(p.children.map((child) => child.value ?? child.properties?.dataPathRef)).toEqual(["docs and ", "ph01-jobs"]);
+  });
+});
+
+describe("thread titles in prose", () => {
+  const titles = [
+    ["Rätta buggar på projektsidan", "ratta-buggar-pa-projektsidan"],
+    ["Fix Safari export button", "safari-export"],
+    ["Fix Safari export button styling", "safari-styling"],
+    ["Docs", "docs"],
+  ] as const;
+  const matcher = titleMatcher(titles);
+  const found = (text: string) => titleTokens(text, matcher).map((token) => [text.slice(token.start, token.end), token.token]);
+
+  it("finds a whole title in any case, and gives its task", () => {
+    expect(found("Rätta buggar på projektsidan är klar, och fix safari export button väntar på dig."))
+      .toEqual([["Rätta buggar på projektsidan", "ratta-buggar-pa-projektsidan"], ["fix safari export button", "safari-export"]]);
+  });
+
+  it("takes the longer of two titles that share their words, and a title broken over a line", () => {
+    expect(found("Fix Safari export button styling is done")).toEqual([["Fix Safari export button styling", "safari-styling"]]);
+    expect(found("see Fix Safari\nexport button.")).toEqual([["Fix Safari\nexport button", "safari-export"]]);
+  });
+
+  it("leaves a title inside a longer word, and one-word titles alone", () => {
+    expect(found("xFix Safari export buttons")).toEqual([]);
+    expect(found("the Docs are fine")).toEqual([]);
+  });
+
+  it("marks a title in the prose as its thread, with the words as written", () => {
+    const tree = { type: "root", children: [{ type: "element", tagName: "p", children: [{ type: "text", value: "Klart: rätta buggar på projektsidan och ph01-jobs." }] }] };
+    rehypeTaskRefs(["ratta-buggar-pa-projektsidan", "ph01-jobs"], titles)()(tree as never);
+    const p = tree.children[0] as { children: Array<{ value?: string; properties?: Record<string, unknown>; children?: Array<{ value?: string }> }> };
+    expect(p.children.map((child) => child.value ?? `${child.properties?.dataPathRef}=${child.children?.[0]?.value}`))
+      .toEqual(["Klart: ", "ratta-buggar-pa-projektsidan=rätta buggar på projektsidan", " och ", "ph01-jobs=ph01-jobs", "."]);
   });
 });

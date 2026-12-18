@@ -171,10 +171,55 @@ export function taskTokens(text: string, tasks: ReadonlySet<string>): TextToken[
   return found;
 }
 
+/** Whether a thread's title links where the prose writes it out: one of more than one word, so a
+ *  title is never taken for an ordinary word. */
+export function linksAsTitle(title: string): boolean {
+  return /\S\s+\S/.test(title.trim()) && title.trim().length >= 8;
+}
+
+/** The threads' titles as one pattern, made once for a set of threads: [title, task] each. */
+export interface TitleMatcher { pattern: RegExp; tasks: Map<string, string> }
+
+const titleKey = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+export function titleMatcher(titles: ReadonlyArray<readonly [string, string]>): TitleMatcher | undefined {
+  const tasks = new Map<string, string>();
+  for (const [title, task] of titles) {
+    const key = titleKey(title);
+    if (key && task && linksAsTitle(title) && !tasks.has(key)) tasks.set(key, task);
+  }
+  if (tasks.size === 0) return undefined;
+  // The longest first, so one title that holds another takes its own words. The prose may break a
+  // title over a line or double a space: any run of spaces matches one.
+  const parts = [...tasks.keys()].sort((a, b) => b.length - a.length)
+    .map((key) => key.split(" ").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"));
+  return { pattern: new RegExp(parts.join("|"), "giu"), tasks };
+}
+
+/** The threads a run of prose names by their titles, as Threads shows them (Peter, 2026-12-18: the
+ *  coordinator wrote a thread's name and it was no link): a whole title, in any case, between word
+ *  boundaries. Each token is the thread's task. */
+export function titleTokens(text: string, matcher: TitleMatcher | undefined): TextToken[] {
+  if (!matcher) return [];
+  const found: TextToken[] = [];
+  const word = /[\p{L}\p{N}_]/u;
+  for (const match of text.matchAll(matcher.pattern)) {
+    const at = match.index ?? 0;
+    const end = at + match[0].length;
+    if (at > 0 && (word.test(text[at - 1]) || /[/~%.-]/.test(text[at - 1]))) continue;
+    if (end < text.length && (word.test(text[end]) || text[end] === "/")) continue;
+    const task = matcher.tasks.get(titleKey(match[0]));
+    if (task) found.push({ start: at, end, token: task });
+  }
+  return found;
+}
+
 /** A rehype plugin, run before the one that finds paths: each task name of the program in the
- *  prose becomes a `span[data-path-ref]`, which the view shows as that thread's chip. */
-export function rehypeTaskRefs(tasks: readonly string[]) {
+ *  prose, and each thread's title written out, becomes a `span[data-path-ref]` naming its task,
+ *  which the view shows as that thread's chip. `titles`: [title, task] of each thread. */
+export function rehypeTaskRefs(tasks: readonly string[], titles: ReadonlyArray<readonly [string, string]> = []) {
   const names = new Set(tasks.filter(linksAsWord));
+  const titled = titleMatcher(titles);
   const visit = (node: HastNode) => {
     if (!node.children) return;
     const children: HastNode[] = [];
@@ -185,12 +230,14 @@ export function rehypeTaskRefs(tasks: readonly string[]) {
         continue;
       }
       if (child.type !== "text" || !child.value) { children.push(child); continue; }
-      const tokens = taskTokens(child.value, names);
+      const byTitle = titleTokens(child.value, titled);
+      const tokens = [...byTitle, ...taskTokens(child.value, names).filter((token) => !byTitle.some((title) => token.start < title.end && token.end > title.start))]
+        .sort((a, b) => a.start - b.start);
       if (tokens.length === 0) { children.push(child); continue; }
       let at = 0;
       for (const token of tokens) {
         if (token.start > at) children.push({ type: "text", value: child.value.slice(at, token.start) });
-        children.push({ type: "element", tagName: "span", properties: { dataPathRef: token.token }, children: [{ type: "text", value: token.token }] });
+        children.push({ type: "element", tagName: "span", properties: { dataPathRef: token.token }, children: [{ type: "text", value: child.value.slice(token.start, token.end) }] });
         at = token.end;
       }
       if (at < child.value.length) children.push({ type: "text", value: child.value.slice(at) });
