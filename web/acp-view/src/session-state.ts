@@ -366,7 +366,7 @@ export function applyUpdate(state: SessionState, update: SessionUpdate, eventAt?
   state = startsTurn(state, update, at);
   switch (update.sessionUpdate) {
     case "user_message_chunk": {
-      // Steered into the turn under way by the pane's host (a thread page's ⌥⏎): a message of its
+      // Steered into the turn under way by the pane's host (a thread page's steer): a message of its
       // own, never added to the turn's prompt, and its bubble says so.
       if ((update as { _meta?: { agentsSteered?: unknown } | null })._meta?.agentsSteered === true && update.content.type === "text") {
         // The host sends each steer as one text block.

@@ -975,7 +975,14 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const composer = useComposer({ draft: text, setDraft: setText, onNotice: (notice) => useRecordNotice.setState({ text: notice }) });
   const { attachments, setAttachments } = composer;
   // A question waits on the user: what is written answers it.
+  // A permission its agent waits on: ↵ queues, so writing on never answers it (a steer goes past it
+  // to the agent, record-send.ts); ⌥↵ steers.
+  const turnAt = data.entries.findLastIndex((entry) => entry.kind === "turn" && entry.phase === "start");
+  const permitting = data.entries.some((entry, index) => index > turnAt && entry.kind === "card" && entry.ask === "permission" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
   const asked = data.state === "needs-you" && data.entries.some((entry) => entry.kind === "card" && entry.ask === "question" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
+  // Steering is ↵ and queueing ⌥↵, as in the agent view (Peter, 2026-12-18), except while a card
+  // waits on the user: then ↵ answers or queues as before.
+  const queueFirst = permitting || asked;
   const usage = pageUsage(data);
   const notice = useRecordNotice((state) => state.text);
   // A notice goes once the user does something else here, or after a while.
@@ -1028,13 +1035,13 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
       {!asked && (
         <div className={busy ? "status keys-line" : "status keys-line at-rest"} aria-hidden={!busy}>
           <span className="sp" />
-          <span><kbd>↵</kbd> queue · <kbd>⌥↵</kbd> steer · <kbd>esc</kbd> stop</span>
+          <span>{queueFirst ? <><kbd>↵</kbd> queue · <kbd>⌥↵</kbd> steer · <kbd>esc</kbd> stop</> : <><kbd>↵</kbd> steer · <kbd>⌥↵</kbd> queue · <kbd>esc</kbd> stop</>}</span>
         </div>
       )}
       <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}
-        sendLabel={busy ? "Queue" : "Send"}
-        placeholder={asked ? "Answer the question" : busy ? "Queue a message for when the turn ends" : data.task ? "Write to the thread" : "Write to the coordinator"}
-        onSubmit={(steer) => send(steer)}
+        sendLabel={busy ? (queueFirst ? "Queue" : "Steer") : "Send"}
+        placeholder={asked ? "Answer the question" : busy ? (queueFirst ? "Queue a message for when the turn ends" : `Steer the ${data.task ? "thread" : "coordinator"} while it works`) : data.task ? "Write to the thread" : "Write to the coordinator"}
+        onSubmit={(alt) => send(busy && (queueFirst ? alt : !alt))}
         onStop={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}
         chips={settings && <SettingsRow data={data} settings={settings} />}
         figures={

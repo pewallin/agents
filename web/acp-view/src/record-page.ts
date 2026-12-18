@@ -36,7 +36,7 @@ export interface RecordEntry {
   /** A card for what a subagent asks in its terminal: Open Terminal answers it there. */
   terminal?: boolean;
   /** The page's own id for a message or answer it sent (its optimistic bubble's), and whether it
-   *  was sent into the turn under way (⌥⏎). */
+   *  was sent into the turn under way (steered). */
   cid?: string;
   steer?: boolean;
   /** The user's own messages from the project chat that a coordinator's message passes on (agent
@@ -490,7 +490,7 @@ export function workedForPosts(items: PageItem[]): Map<string, Worked> {
  * (Peter, 2026-12-04: the Working row jumped above and below his message as its state changed).
  * A group is [what opened it] [what happened in it] [its one work row]; an open card waits under
  * its work row. A message of the user's (an answer, a coordinator's message) written while a turn
- * runs joins that turn only when it was steered into it (⌥⏎); otherwise it opens the next group,
+ * runs joins that turn only when it was steered into it; otherwise it opens the next group,
  * after the running one, whose work row shows from then on and the turn that takes it up keeps.
  * Live state changes a row (working, its text), never where it is. Every row's id stays the same
  * for its life: a group's work row is `<group>-work`, a bubble the page sent keeps its `cid`.
