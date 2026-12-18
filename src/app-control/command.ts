@@ -273,7 +273,7 @@ export function parseCommand(argv) {
   // What an agent sees of a web pane's page (WebPageControls in the app).
   if (command === "web" && ["read", "snapshot", "console", "eval"].includes(subcommand)) {
     const { positional, params } = parseOptions(rest, new Set(["html"]));
-    const allowed = { read: ["pane", "html", "max"], snapshot: ["pane", "path"], console: ["pane", "limit"], eval: ["pane", "file", "script"] }[subcommand];
+    const allowed = { read: ["pane", "html", "max"], snapshot: ["pane", "path"], console: ["pane", "limit"], eval: ["pane", "file", "script", "wait"] }[subcommand];
     const extra = Object.keys(params).filter(name => !allowed.includes(name));
     if (extra.length > 0) fail(64, "usage", `web ${subcommand} takes ${allowed.map(name => `--${name}`).join(", ")}, not --${extra[0]}.`);
     if (subcommand === "eval") {

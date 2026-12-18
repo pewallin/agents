@@ -37,6 +37,8 @@ describe("agents app web", () => {
     const file = path.join(dir, "count.js");
     fs.writeFileSync(file, "return document.links.length;\n");
     expect(parseCommand(["web", "eval", "--file", file, "--pane", "%4"]).params).toEqual({ pane: "%4", script: "return document.links.length;\n" });
+    // It may ask the user first, so it takes how long to wait for their answer.
+    expect(parseCommand(["web", "eval", "return 1", "--pane", "%4", "--wait", "0"]).params).toEqual({ pane: "%4", wait: "0", script: "return 1" });
   });
 
   it("refuses what it does not take", () => {
