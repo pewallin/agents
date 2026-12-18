@@ -567,7 +567,9 @@ function ChangePeek({ change }: { change: FileChange }) {
 
 function ImagePeek({ path }: { path: string }) {
   const host = useContext(ChipHostContext);
-  return <img className="peek-image" alt="" src={host ? thumbnailURL(host, path, 640) : undefined} />;
+  const [whole, setWhole] = useState(false);
+  const src = host ? (whole ? rawImageURL(host, path) : thumbnailURL(host, path, 640)) : undefined;
+  return <img className="peek-image" alt="" src={src} onError={() => setWhole(true)} />;
 }
 
 
@@ -726,12 +728,15 @@ function CommitPeek({ sha }: { sha: string }) {
   );
 }
 
-function Thumbnail({ src }: { src?: string }) {
-  const [failed, setFailed] = useState(false);
-  // Another picture (the theme changed) may load where this one did not.
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return <Icon kind="file" />;
-  return <img alt="" src={src} loading="lazy" onError={() => setFailed(true)} />;
+/** A picture of a file: the app's thumbnail, else the image itself from the page's host
+ *  (`fallback`), else the file's icon. An app that makes no thumbnails (Windows) or will not make
+ *  this one leaves the picture to the host. */
+function Thumbnail({ src, fallback }: { src?: string; fallback?: string }) {
+  // By address: another picture (the theme changed) may load where this one did not.
+  const [failed, setFailed] = useState<string[]>([]);
+  const shown = [src, fallback].find((value): value is string => Boolean(value) && !failed.includes(value!));
+  if (!shown) return <Icon kind="file" />;
+  return <img key={shown} alt="" src={shown} loading="lazy" onError={() => setFailed((list) => [...list, shown])} />;
 }
 
 // --- thumbnails ------------------------------------------------------------------------------
@@ -761,6 +766,12 @@ export function thumbnailURL(host: ChipHost, path: string, size = 256, version =
     const scheme = theme && PAGE_EXTENSIONS.test(path) ? `&theme=${theme}` : "";
     return `${THUMBNAIL_SCHEME}://thumbnail?path=${encodeURIComponent(path)}&size=${size}${version ? `&v=${encodeURIComponent(version)}` : ""}${scheme}`;
   }
+  return rawImageURL(host, path);
+}
+
+/** An image as the page's host serves it, whole: what a browser shows, and what the app shows
+ *  where it makes no thumbnail of it. */
+export function rawImageURL(host: ChipHost, path: string): string | undefined {
   return IMAGE_EXTENSIONS.test(path) ? host.rawURL(`/api/raw?path=${encodeURIComponent(path)}`) : undefined;
 }
 
@@ -863,7 +874,7 @@ export function FileStrip({ paths, version = "" }: { paths: string[]; version?: 
         const src = thumbnailURL(host, path, 256, version, theme);
         return (
           <figure key={path} className="snap result" data-path={path} onClick={(event) => open(path, rel, event)} title={rel}>
-            <div className="mini"><Thumbnail src={src} /></div>
+            <div className="mini"><Thumbnail src={src} fallback={rawImageURL(host, path)} /></div>
             <figcaption>{rel.split("/").pop()}</figcaption>
           </figure>
         );
@@ -905,11 +916,12 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
         const src = attachment.data
           ? `data:${attachment.mimeType || "image/png"};base64,${attachment.data}`
           : host && attachment.path ? thumbnailURL(host, attachment.path, 256, "", theme) : undefined;
+        const fallback = !attachment.data && host && attachment.path ? rawImageURL(host, attachment.path) : undefined;
         const openable = Boolean(host && (attachment.path || attachment.data));
         return (
           <figure key={index} className={`snap${openable ? "" : " still"}`} title={attachment.path ?? attachment.name}
             onClick={openable ? () => open(attachment) : undefined}>
-            <div className="mini">{attachment.kind === "image" || src ? <Thumbnail src={src} /> : <Icon kind="file" />}</div>
+            <div className="mini">{attachment.kind === "image" || src ? <Thumbnail src={src} fallback={fallback} /> : <Icon kind="file" />}</div>
             {/* A picture needs no name under it (its tooltip has it); another file does. */}
             {attachment.name && attachment.kind !== "image" && <figcaption>{attachment.name}</figcaption>}
           </figure>

@@ -37,7 +37,7 @@ import { askWords } from "./permission-ask.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
-import { changesSince, commitChanges, commitInfo, gitCommandSummary, IMAGE_EXTENSIONS, insideAllowed, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
+import { changesSince, commitChanges, commitInfo, gitCommandSummary, IMAGE_EXTENSIONS, insideAllowed, insideAttachments, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
 
 export interface AcpHostMetadata {
   url: string;
@@ -2466,7 +2466,8 @@ export function handlePeek(
     return true;
   }
   if (path === "/api/raw" && request.method === "GET") {
-    const file = insideAllowed(cwd, param("path"));
+    // A picture the user pasted into a view is theirs to see again (the app's thumbnails allow it).
+    const file = insideAllowed(cwd, param("path")) ?? insideAttachments(param("path"));
     const type = file ? RAW_TYPES[extname(file).toLowerCase()] : undefined;
     const stat = file ? statSync(file, { throwIfNoEntry: false }) : undefined;
     if (!file || !type || !IMAGE_EXTENSIONS.has(extname(file).toLowerCase()) || !stat?.isFile() || stat.size > 32 * 1024 * 1024) {

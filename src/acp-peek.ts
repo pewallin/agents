@@ -41,6 +41,15 @@ export function insideAllowed(cwd: string, path: string): string | null {
   return inside(cwd, path) ?? (isAbsolute(path) && existsSync(programsRoot()) ? inside(programsRoot(), path) : null);
 }
 
+/** The real path of an absolute path among the files pasted into views (saveAttachment), else null. */
+export function insideAttachments(path: string): string | null {
+  return isAbsolute(path) ? inside(attachmentsRoot(), path) : null;
+}
+
+function attachmentsRoot(): string {
+  return join(getAgentsHome(), "attachments");
+}
+
 /** The real path of `path` when it is inside `root` (the pane's directory), else null. */
 export function inside(root: string, path: string): string | null {
   try {
@@ -557,7 +566,7 @@ function decodeEntities(text: string): string {
 export function saveAttachment(name: string, data: Buffer): string {
   // No spaces: the path goes into a message as `@<path>`, which ends at the first space.
   const safe = basename(name).replace(/[^\w.\-]+/g, "_").replace(/^\.+/, "").slice(0, 120) || "pasted";
-  const root = join(getAgentsHome(), "attachments");
+  const root = attachmentsRoot();
   mkdirSync(root, { recursive: true });
   const folder = mkdtempSync(join(root, "a-"));
   const path = join(folder, safe);

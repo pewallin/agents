@@ -267,6 +267,11 @@ describe("attachments", () => {
       expect(path.startsWith(`${realpathSync(process.env.AGENTS_HOME!)}/attachments/`)).toBe(true);
       expect(path.endsWith("/screen_shot_.png")).toBe(true);
       expect(readFileSync(path, "utf8")).toBe("png");
+      // The host shows it again (its picture under the sent message); nothing beside the folder.
+      const { insideAttachments } = await import("./acp-peek.js");
+      expect(insideAttachments(path)).toBe(realpathSync(path));
+      expect(insideAttachments(join(root, "shot.png"))).toBeNull();
+      expect(insideAttachments("screen_shot_.png")).toBeNull();
     } finally {
       rmSync(join(path, ".."), { recursive: true, force: true });
     }
