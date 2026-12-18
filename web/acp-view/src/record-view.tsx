@@ -16,6 +16,7 @@ import { threadMark, useCoordination } from "./coordination";
 import { WorkerChip } from "./coordination-view";
 import { Usage } from "./usage-ring";
 import { AskCard } from "./ask-card";
+import { answerAppAsk, useAppAsks } from "./app-asks";
 import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
@@ -482,6 +483,26 @@ function permissionRequest(item: Extract<PageItem, { kind: "card" }>): Permissio
   return item.tool
     ? { id: item.card, toolCall: { toolCallId: item.card, ...item.tool } as PermissionRequest["toolCall"], options }
     : { id: item.card, toolCall: { toolCallId: item.card }, options, app: { line: item.text, offer: false } };
+}
+
+/** The app commands the page's subagent waits for the user's yes on (app-asks.ts), at the end of
+ *  its flow: the chat view's card, as the record's own permissions are drawn (an agent in the
+ *  project's own session has no pane of its own to show them on). */
+function AppAsks({ data }: { data: RecordPageData }) {
+  const requests = useAppAsks((state) => state.requests);
+  return <AppAskCards requests={requests} data={data} />;
+}
+
+export function AppAskCards({ requests, data }: { requests: PermissionRequest[]; data: RecordPageData }) {
+  return <>{requests.map((request, index) => (
+    <div key={request.id} data-id={request.id} className="record-item kind-card">
+      <div className="record-question" role="group" aria-label="Waits for your answer">
+        <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
+        <AskCard inline focused={index === 0} request={request} agentName="it" cwd={data.host?.cwd ?? ""}
+          answer={(optionId) => { answerAppAsk(request.id, optionId); }} />
+      </div>
+    </div>
+  ))}</>;
 }
 
 /** How a message of the user's went, in its time's place under the bubble (Peter, 2026-12-18): a
@@ -980,7 +1001,9 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const asked = data.state === "needs-you" && data.entries.some((entry) => entry.kind === "card" && entry.ask === "question" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
   // Steering is ↵ and queueing ⌥↵, as in the agent view (Peter, 2026-12-18), except while a card
   // waits on the user: then ↵ answers or queues as before.
-  const queueFirst = permitting || asked;
+  // An app command its subagent waits on (app-asks.ts) holds ↵ as its own permission does.
+  const appAsking = useAppAsks((state) => state.requests.length > 0);
+  const queueFirst = permitting || asked || appAsking;
   const usage = pageUsage(data);
   const notice = useRecordNotice((state) => state.text);
   // A notice goes once the user does something else here, or after a while.
@@ -1286,6 +1309,7 @@ export function RecordApp({ threads }: { threads?: number }) {
           {drawn.map((item) => (<Fragment key={item.id}>
             <div data-id={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
           </Fragment>))}
+          <AppAsks data={data} />
         </div></div></div>
         <Field data={data} busy={busy} />
       </div>

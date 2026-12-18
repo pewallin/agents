@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { appAnswer, appAskRequests, isAppAsk, readAppAsks } from "./app-asks";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { answerAppAsk, appAnswer, appAskRequests, applyAppAsks, isAppAsk, readAppAsks, useAppAsks } from "./app-asks";
 
 const handed = {
   asks: [
@@ -37,4 +37,22 @@ describe("app asks", () => {
     expect(appAnswer(close.id, null)).toEqual({ id: "ask-1a2b3c4d", answer: "deny" });
     expect(appAnswer("17", "allow_once")).toBeNull();
   });
+
+  // One store for every page that shows them: the ACP view's cards, and a thread's or
+  // coordinator's page, whose subagent runs where the app shows no pane.
+  it("are kept as the app hands them, and a press goes to the app and leaves at once", () => {
+    const posted: unknown[] = [];
+    vi.stubGlobal("window", { webkit: { messageHandlers: { agentsNextAppConsent: { postMessage: (body: unknown) => posted.push(body) } } } });
+    applyAppAsks(handed);
+    const [close, show] = useAppAsks.getState().requests;
+    expect(answerAppAsk(close.id, "allow")).toBe(true);
+    expect(posted).toEqual([{ id: "ask-1a2b3c4d", answer: "allow" }]);
+    expect(useAppAsks.getState().requests.map((request) => request.id)).toEqual([show.id]);
+    // A card that is not the app's is not answered here.
+    expect(answerAppAsk("17", "allow_once")).toBe(false);
+    applyAppAsks({ asks: [] });
+    expect(useAppAsks.getState().requests).toEqual([]);
+  });
 });
+
+afterEach(() => { vi.unstubAllGlobals(); });

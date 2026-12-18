@@ -21,7 +21,7 @@ import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk
 import { applyChoices, CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll, type FirstTurnChoices } from "./acp-connection";
 import { choicesOf, currentName, modesLabel, settingLabel, settingTitle, splitOptions, withModels } from "./session-options";
 import { errorDetail } from "./errors";
-import { appAnswer, appAskRequests, readAppAsks } from "./app-asks";
+import { answerAppAsk, applyAppAsks, useAppAsks } from "./app-asks";
 import { activityTime, readActivity, useActivity } from "./activity";
 import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
@@ -1125,21 +1125,14 @@ definePageEntry(PAGE_ENTRIES.conversationFailed, (message: string | null) => {
   useOpeningConversation.setState({ text: null, failure: message || null });
 });
 
-/** The app commands the pane's agent waits for the user's yes on (app-asks.ts), as the app hands
- *  them; they show among the view's permission cards. */
-const useAppAsks = create<{ requests: PermissionRequest[] }>(() => ({ requests: [] }));
-definePageEntry(PAGE_ENTRIES.applyAppConsent, (value: unknown) => {
-  useAppAsks.setState({ requests: appAskRequests(readAppAsks(value)) });
-});
+/** The app commands the page's agent waits for the user's yes on (app-asks.ts), as the app hands
+ *  them; they show among the view's permission cards, and on a record page in its flow. */
+definePageEntry(PAGE_ENTRIES.applyAppConsent, applyAppAsks);
 
 /** Answers a card: an app ask's goes to the app (which runs the command or tells the agent no),
- *  the agent's own to its session. A pressed app card goes at once; the app's next hand-over
- *  agrees. */
+ *  the agent's own to its session. */
 function answerAsk(session: Pick<AcpSession, "answerPermission">, requestId: string, optionId: string | null): void {
-  const app = appAnswer(requestId, optionId);
-  if (!app) { session.answerPermission(requestId, optionId); return; }
-  postToApp(APP_HANDLERS.appConsent, app);
-  useAppAsks.setState((state) => ({ requests: state.requests.filter((request) => request.id !== requestId) }));
+  if (!answerAppAsk(requestId, optionId)) session.answerPermission(requestId, optionId);
 }
 
 type SlashItem =

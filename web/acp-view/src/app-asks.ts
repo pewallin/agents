@@ -2,7 +2,11 @@
 // asks its pane's agent waits on (PAGE_ENTRIES.applyAppConsent), and they show as the view's own
 // permission cards, with the app's words: "Codex wants to close vim · app", and Allow / Always
 // Allow / Deny, or Show / Not Now for an offer to show the user something (rule A1). A press goes
-// back to the app (APP_HANDLERS.appConsent), which runs the command or tells the agent no.
+// back to the app (APP_HANDLERS.appConsent), which runs the command or tells the agent no. A
+// thread's or coordinator's page shows its subagent's asks the same way (record-view.tsx): the
+// app shows no pane of an agent in its project's own session.
+import { create } from "zustand";
+import { APP_HANDLERS, appHandler } from "./bridge";
 import type { PermissionRequest } from "./session-state";
 
 /** One ask as the app hands it. */
@@ -63,4 +67,22 @@ export function appAnswer(requestId: string, optionId: string | null): { id: str
   if (!isAppAsk(requestId)) return null;
   const answer: AppAnswer = optionId === "allow" || optionId === "always" ? optionId : "deny";
   return { id: requestId.slice(PREFIX.length), answer };
+}
+
+/** The app commands the page's agent waits for the user's yes on, as the app hands them
+ *  (PAGE_ENTRIES.applyAppConsent): an ACP view's pane's agent, or a record page's subagent. */
+export const useAppAsks = create<{ requests: PermissionRequest[] }>(() => ({ requests: [] }));
+
+export function applyAppAsks(value: unknown): void {
+  useAppAsks.setState({ requests: appAskRequests(readAppAsks(value)) });
+}
+
+/** Answers an app ask's card: the app runs the command or tells the agent no. A pressed card goes
+ *  at once; the app's next hand-over agrees. False for any other card. */
+export function answerAppAsk(requestId: string, optionId: string | null): boolean {
+  const app = appAnswer(requestId, optionId);
+  if (!app) return false;
+  appHandler(APP_HANDLERS.appConsent)?.postMessage(app);
+  useAppAsks.setState((state) => ({ requests: state.requests.filter((request) => request.id !== requestId) }));
+  return true;
 }
