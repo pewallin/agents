@@ -84,7 +84,7 @@ function SubagentsIcon({ data }: { data: RecordPageData }) {
   const { count, title, opens } = subagentsLabel(data.runs);
   const latest = latestTurnAgent(data.entries, data.runs);
   const named = latest ? `${agentMarkName(latest.agent)} ran the latest turn · ${title}` : title;
-  return (
+  return (<>
     <button type="button" className="page-icon subagents" title={named} aria-label={named}
       // The one running, or the only one there was, opens at once: the list has nothing to choose
       // (Peter, 2026-12-03); the agent itself, beside the page (2026-12-05), as a row in Agents does.
@@ -95,10 +95,12 @@ function SubagentsIcon({ data }: { data: RecordPageData }) {
           <rect x="5" y="1" width="7.5" height="7.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
         </svg>
       )}
-      {/* The count's room is fixed: the icons never move. */}
-      <span className="page-icon-count">{count || ""}</span>
+      {count ? <span className="page-icon-count">{count}</span> : null}
     </button>
-  );
+    {/* The count's room is fixed, so the icons never move; with no count it stays outside the
+        button, so the hover is round the mark alone (Peter, 2026-12-18). */}
+    {count ? null : <span className="page-icon-room" aria-hidden="true" />}
+  </>);
 }
 
 /** A circle with a check: resolves the thread, or reopens a resolved one. */

@@ -1041,6 +1041,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .page-icon { all: unset; display: inline-flex; align-items: center; gap: 3px; color: var(--dim); padding: 2px 4px; border-radius: 4px; cursor: pointer; font-size: var(--prose-caption); line-height: 14px; }
 .page-icon:hover { color: var(--fg); background: var(--tint); }
 .page-icon-count { display: inline-block; min-width: 2ch; text-align: left; font-variant-numeric: tabular-nums; }
+/* The empty count's room beside the button: the button's gap (3px) and the count (2ch), less the
+   row's own gap (2px), so the icons stand where they do with a count. */
+.page-icon-room { flex: none; width: calc(2ch + 1px); font-size: var(--prose-caption); }
 .page-icon.resolve.on { color: var(--fg2); }
 .post-foot { color: var(--faint); font-size: calc(var(--fs) - 1.5px); }
 .work-line { color: var(--dim); font-size: calc(var(--fs) - .5px); }
