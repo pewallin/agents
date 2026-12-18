@@ -34,7 +34,11 @@ const CREATES_PANE = new Set([
 
 // Controls whose `pane` is what they act on: they take the caller's own pane when it is left out.
 // Typing into a pane and reading one always name it (`surface ...`).
-const NEEDS_NAMED_PANE = new Set(["surface.send-text", "surface.send-key", "surface.read"]);
+const NEEDS_NAMED_PANE = new Set(["surface.send-text", "surface.send-key", "surface.read", "web.read", "web.snapshot", "web.console", "web.eval"]);
+
+// Commands that answer their result as JSON in result.output (WebPageControls in the app): the
+// result is that JSON.
+const ANSWERS_JSON = new Set(["web.read", "web.snapshot", "web.console", "web.eval"]);
 
 // "right" and "down" as the app says them: a split's axis.
 const DIRECTIONS = { right: "horizontal", down: "vertical" };
@@ -107,7 +111,8 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   const params = normalizeControlParams(controlID, rawParams);
   const waitSeconds = takeWaitSeconds(params);
   if (NEEDS_NAMED_PANE.has(controlID) && !params.pane) {
-    fail(64, "usage", `${controlID} needs --pane: the pane to ${controlID === "surface.read" ? "read" : "type into"} (\`agents app ls\` lists them).`);
+    const what = controlID.startsWith("web.") ? "the web pane to look at" : `the pane to ${controlID === "surface.read" ? "read" : "type into"}`;
+    fail(64, "usage", `${controlID} needs --pane: ${what} (\`agents app ls\` lists them).`);
   }
   const self = ownPane();
   if (!params.pane && self && !NEEDS_NAMED_PANE.has(controlID)) {
@@ -130,7 +135,8 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
     return { ...response, error: { ...response.error, message: unknownCommand(["agents", "app", words], nearest, "`agents app help commands` lists the app's commands."), ...(nearest ? { try: nearest } : {}) } };
   }
   if (response.ok === false || pendingAsk(sent) && !response.asked) return response;
-  const result = { ...response.result };
+  let result = { ...response.result };
+  if (ANSWERS_JSON.has(controlID) && typeof result.output === "string") result = answeredJSON(result);
   if (params.pane) result.pane = params.pane;
   if (before) {
     const created = await waitForNewPane(before);
@@ -152,6 +158,17 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
     if (atPrompt !== undefined) result.atPrompt = atPrompt;
   }
   return { ...response, ...whatHappened(controlID, params, result), result };
+}
+
+// The JSON a web page command answered in output, as its result.
+export function answeredJSON(result) {
+  try {
+    const answer = JSON.parse(result.output);
+    if (answer && typeof answer === "object" && !Array.isArray(answer)) return answer;
+  } catch {
+    // Not JSON: left as it came.
+  }
+  return result;
 }
 
 // What a command did, as the agent-control spec's results say it (M4): the command, the panes it
@@ -327,6 +344,17 @@ const HELP = {
     "agents app host test --host <name> --json           does this Mac's ssh reach it without a password, with tmux",
     "agents app host remove|install-cli|set-up-access --host <name> --json   (ask the user)",
     "Add, change or remove a host only when the user asked for it.",
+  ],
+  web: [
+    "agents app web read --pane <ref> [--html] [--max 100000] --json   a web pane's page as it shows now: url, title, visible text (html with --html)",
+    "agents app web snapshot --pane <ref> [--path page.png] --json      a PNG of the page alone (the whole window: agents app snapshot)",
+    "agents app web console --pane <ref> [--limit 100] --json          its recent console messages, uncaught errors, unhandled rejections, failed loads",
+    "                                                                 and failed requests; console messages are caught from the first time you ask",
+    "agents app web eval <script> --pane <ref> --json                  runs JavaScript in the page, apart from its own scripts: the body of an async",
+    "                                                                 function, `return` what you want back (only when the user turned it on in Settings › Web)",
+    "agents app web back|forward|reload --pane <ref> --json",
+    "Any web pane: a site, a dev server on localhost, a Markdown preview, an agent's Chat view. `agents app ls` lists them (kind web).",
+    "It is the page in the app, as the user sees it (logged in, after their clicks): use it when they ask what a pane shows.",
   ],
   window: [
     "agents app snapshot [--path window.png] [--window panel|settings] --json   a picture of the app window (also window snapshot)",

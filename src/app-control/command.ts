@@ -270,6 +270,27 @@ export function parseCommand(argv) {
     return { kind: "surface-run", params: { ...params, text: positional[0] } };
   }
 
+  // What an agent sees of a web pane's page (WebPageControls in the app).
+  if (command === "web" && ["read", "snapshot", "console", "eval"].includes(subcommand)) {
+    const { positional, params } = parseOptions(rest, new Set(["html"]));
+    const allowed = { read: ["pane", "html", "max"], snapshot: ["pane", "path"], console: ["pane", "limit"], eval: ["pane", "file", "script"] }[subcommand];
+    const extra = Object.keys(params).filter(name => !allowed.includes(name));
+    if (extra.length > 0) fail(64, "usage", `web ${subcommand} takes ${allowed.map(name => `--${name}`).join(", ")}, not --${extra[0]}.`);
+    if (subcommand === "eval") {
+      const script = params.file !== undefined ? fs.readFileSync(params.file, "utf8") : params.script ?? positional.join(" ");
+      delete params.file;
+      if (!String(script || "").trim()) fail(64, "usage", "web eval needs the script: agents app web eval \"return document.title\" --pane %12, or --file <file.js>.");
+      return { kind: "invoke", controlID: "web.eval", params: { ...params, script } };
+    }
+    if (positional.length > 0) fail(64, "usage", `web ${subcommand} takes options only: agents app help web.`);
+    if (params.html === true) params.html = "true";
+    if (subcommand === "snapshot") {
+      // The app writes the file, so it needs a path that does not depend on this process's cwd.
+      params.path = params.path ? path.resolve(params.path) : path.join(os.tmpdir(), `agents-next-page-${Date.now()}.png`);
+    }
+    return { kind: "invoke", controlID: `web.${subcommand}`, params };
+  }
+
   if (command === "surface" && subcommand === "read") {
     const { positional, params } = parseOptions(rest);
     if (positional.length > 0) {

@@ -2474,6 +2474,123 @@
       "handler": "menu"
     },
     {
+      "id": "web.read",
+      "title": "Read Page",
+      "summary": "Reads the web pane's page as it shows now: its address, title and visible text, and its HTML when asked.",
+      "subject": "web",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The web pane, as `agents app ls` lists it (local:%12, or %12)."
+        },
+        {
+          "name": "html",
+          "kind": "bool",
+          "summary": "Also the page's HTML (default false)."
+        },
+        {
+          "name": "max",
+          "kind": "number",
+          "summary": "At most this many characters of text, and of HTML (default 100000)."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "web.snapshot",
+      "title": "Picture of Page",
+      "summary": "Writes a PNG of the web pane's page as it shows now.",
+      "subject": "web",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The web pane, as `agents app ls` lists it (local:%12, or %12)."
+        },
+        {
+          "name": "path",
+          "kind": "path",
+          "summary": "The absolute path of the PNG to write."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "web.console",
+      "title": "Page Console",
+      "summary": "The web pane's recent console messages, uncaught errors, unhandled rejections, failed loads and failed requests.",
+      "subject": "web",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The web pane, as `agents app ls` lists it (local:%12, or %12)."
+        },
+        {
+          "name": "limit",
+          "kind": "number",
+          "summary": "At most this many of the newest entries (default 100)."
+        }
+      ],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "web.eval",
+      "title": "Run Script in Page",
+      "summary": "Runs JavaScript in the web pane's page, apart from the page's own scripts, and answers what it returns. Off unless the user turns it on in Settings › Web.",
+      "subject": "web",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The web pane, as `agents app ls` lists it (local:%12, or %12)."
+        },
+        {
+          "name": "script",
+          "kind": "text",
+          "summary": "The body of an async function: `return` what you want back, as JSON."
+        }
+      ],
+      "consent": {
+        "agent": "own"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
       "id": "agent.composer",
       "title": "Prompt Composer",
       "titles": {
@@ -3244,6 +3361,33 @@
       ],
       "consent": {
         "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.web.agentScripts",
+      "title": "Let agents run scripts in web pages",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "off",
+            "pages",
+            "all"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "you"
       },
       "places": {
         "palette": true

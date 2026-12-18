@@ -239,7 +239,7 @@ export const MCP_APP_TOOLS = [
   },
   {
     name: "app_run",
-    description: "Run one of the app's commands (app_help lists them), as `agents app <noun> <verb>` does: it acts on your own pane unless subject names another, a command that opens a pane answers with its ref in result.newPane (and made), and one that asks the user first waits for the answer, then answers result.pending with an id if none came (read it later with command pending, args {id}). Also: open {target: file or URL}, review {cwd, base, commit}, window.snapshot, setting.<key> {value}, pending {id}, activity {limit}, surface.run {text} (types a command into a terminal pane, waits for its prompt and answers its new output).",
+    description: "Run one of the app's commands (app_help lists them), as `agents app <noun> <verb>` does: it acts on your own pane unless subject names another, a command that opens a pane answers with its ref in result.newPane (and made), and one that asks the user first waits for the answer, then answers result.pending with an id if none came (read it later with command pending, args {id}). Also: open {target: file or URL}, review {cwd, base, commit}, window.snapshot, setting.<key> {value}, pending {id}, activity {limit}, surface.run {text} (types a command into a terminal pane, waits for its prompt and answers its new output), web.read {html} / web.snapshot {path} / web.console / web.eval {script} (a web pane's page as it shows now: its text, a picture, its console; subject names the web pane).",
     inputSchema: {
       type: "object",
       properties: {
@@ -353,12 +353,13 @@ const APP_POSITIONAL = {
   "surface.send-text": "text",
   "surface.send-key": "key",
   "surface.run": "text",
+  "web.eval": "script",
   "workspace.rename": "name",
   "open": "target",
   "pending": "id",
 };
 // Flags that stand alone on those command lines (no value).
-const APP_FLAGS = { "surface.send-text": ["submit"], "pane.new-tab": ["dry-run"], "pane.split": ["dry-run"] };
+const APP_FLAGS = { "surface.send-text": ["submit"], "web.read": ["html"], "pane.new-tab": ["dry-run"], "pane.split": ["dry-run"] };
 
 // `agents app ...` for an app_run call: {command, args, subject, wait_seconds}.
 export function appRunArguments(input) {
