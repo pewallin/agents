@@ -264,12 +264,13 @@ export function fileTarget(path: string, rel: string): ChipTarget {
 
 /** Where a worker stands, as a mark: a check when done, a spinner while working, a dot otherwise
  *  (orange when it waits for you, red when blocked). */
-const STATE_WORDS: Record<WorkerState | "resolved", string> = { "needs-you": "Needs you", blocked: "Needs you", done: "Ready for review", working: "Working", idle: "Stopped", dead: "Not responding", watches: "Waits on its own check", resolved: "Resolved" };
+const STATE_WORDS: Record<WorkerState | "resolved", string> = { "needs-you": "Needs you", blocked: "Needs you", done: "Ready for review", working: "Working", idle: "Idle", dead: "Not responding", watches: "Waits on its own check", resolved: "Resolved" };
 
 /** A thread's mark, a shape for each state so it reads without its colour, as the app draws it:
  *  a half-filled orange circle when it needs you (a blocker too), a green circle with a check
  *  when it is ready for review, the spinner while working, a dashed grey circle when
- *  stopped, a red cross in a circle when its session is dead, a grey clock when it waits on a watch
+ *  idle (the Threads page's Idle rows too, Peter 2026-12-18), a red cross in a circle when
+ *  its session is dead, a grey clock when it waits on a watch
  *  or reminder of its own. */
 export function StateMark({ state }: { state: WorkerState | "resolved" }) {
   const word = STATE_WORDS[state];

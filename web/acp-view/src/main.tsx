@@ -3055,9 +3055,9 @@ const threadsOf = location.pathname === "/threads"
     })()
   : null;
 
-/** A row's mark: Working spins, Waits for you is orange, Idle shows nothing (States and marks). */
+/** A row's mark: Working spins, Waits for you is orange, Idle is the dashed grey circle every
+ *  other view gives an idle thread (Peter, 2026-12-18; it showed nothing before). */
 function RowMarkView({ mark }: { mark: RowMark }) {
-  if (mark === "idle") return <span className="thread-mark idle" aria-label="Idle" />;
   // Failed (threads rework, D8): the last turn failed or stopped unexpectedly, in red.
   if (mark === "failed") return <span className="thread-mark failed" aria-label="Failed"><svg className="wk-mark failed" viewBox="0 0 10 10" role="img" aria-label="Failed"><circle cx="5" cy="5" r="4.2" fill="currentColor" /></svg></span>;
   const state = mark === "waits" ? "needs-you" : mark;
