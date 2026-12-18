@@ -10,7 +10,6 @@ import { ApprovalsIcon, chipNames, ChipHostContext, FileStrip, PlanMark, prefetc
 import type { Attachment } from "./attachments";
 import { ComposerBox, useComposer } from "./composer";
 import { followSent, followsAfterScroll, keepAtEnd, type PageFollow } from "./page-follow";
-import { blocksBeforePosts } from "./live-said";
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
@@ -271,8 +270,6 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
 export interface LiveParts {
   Panel: ComponentType<{ from?: string }>;
   Said?: ComponentType<{ since?: string; from?: string }>;
-  /** What the turn under way said before a post, above it until the turn ends (live-said.ts). */
-  Before?: ComponentType<{ since: string; block: string }>;
   /** An ended turn's steps, from the session the page has; `onAgent` opens its transcript when
    *  the page has not got that turn. */
   Ended?: ComponentType<{ since: string; until: string; onAgent: () => void }>;
@@ -1131,14 +1128,6 @@ export function RecordApp({ threads }: { threads?: number }) {
   // A turn's row shows only while it works; once it has ended, how long it worked is under its
   // posts, with their time (Peter, 2026-12-05; on hover, folding its steps out, 2026-12-08).
   const { shownItems, workedFor } = useMemo(() => ({ shownItems: items.filter((item) => item.kind !== "work" || item.working), workedFor: workedForPosts(items) }), [items]);
-  // What the turn under way said before each of its posts goes above that post (live-said.ts).
-  const live = useContext(LiveContext);
-  const before = useMemo(() => {
-    const work = shownItems.find((item): item is Extract<PageItem, { kind: "work" }> => item.kind === "work" && item.working);
-    if (!work || !live?.Before) return null;
-    const turn = work.turnAt ?? work.startedAt;
-    return { turn, blocks: blocksBeforePosts(shownItems, work, turn) };
-  }, [shownItems, live]);
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -1295,7 +1284,6 @@ export function RecordApp({ threads }: { threads?: number }) {
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col" ref={colRef}>
           {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {drawn.map((item) => (<Fragment key={item.id}>
-            {before?.blocks.has(item.id) && live?.Before && <div className="record-item kind-said" data-id={`said-${item.id}`}><live.Before since={before.turn} block={before.blocks.get(item.id)!} /></div>}
             <div data-id={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
           </Fragment>))}
         </div></div></div>

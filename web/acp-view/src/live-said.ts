@@ -2,9 +2,10 @@
 // text under Working, outside its fold). Each text stays where it came in: a new one is added
 // under the ones before it, never in their place, so the page only grows as the agent writes
 // (Peter, 2026-12-18: thread pages jumped back and forth while an agent wrote a lot, as each
-// long text took the place of the one before, hundreds of pixels shorter or longer). What came
-// before a post stays above that post until the turn ends; the Working block under the post
-// shows only what comes after it.
+// long text took the place of the one before, hundreds of pixels shorter or longer). A post ends
+// what came before it: those texts fade away as it comes in (said-leaving.ts), and the Working
+// block under the post shows only what comes after it (Peter, 2026-12-18: kept above the post
+// until the turn ended, the agent's own text showed before nearly every answer).
 
 import { create } from "zustand";
 
@@ -47,18 +48,4 @@ export function placeSaid(have: LiveSaid, turn: string, said: Array<{ id: string
 export function saidIn(state: LiveSaid, turn: string, block: string): SaidText[] {
   if (state.turn !== turn || state.ended) return [];
   return state.texts.filter((text) => text.shown && text.block === block);
-}
-
-/** For each post of the turn under way, the block that ended at it (whose texts go above it):
- *  the post before it in the turn, or the turn's start. */
-export function blocksBeforePosts(items: Array<{ kind: string; id: string; at?: string }>, work: { id: string }, turn: string): Map<string, string> {
-  const blocks = new Map<string, string>();
-  let block = "";
-  for (const item of items) {
-    if (item.id === work.id) break;
-    if (item.kind !== "post" || !item.at || item.at < turn) continue;
-    blocks.set(item.id, block);
-    block = item.at;
-  }
-  return blocks;
 }

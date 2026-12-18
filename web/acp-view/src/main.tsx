@@ -3580,12 +3580,6 @@ function LiveSaid({ since, from }: { since?: string; from?: string }) {
   return <SaidTexts texts={saidIn(state, key, block)} writing={writing} />;
 }
 
-/** The texts the turn under way said before a post, above it (live-said.ts). */
-function LiveBefore({ since, block }: { since: string; block: string }) {
-  const state = useLiveSaid();
-  return <SaidTexts texts={saidIn(state, since, block)} />;
-}
-
 function SaidTexts({ texts, writing }: { texts: SaidText[]; writing?: string }) {
   return (
     <>
@@ -3602,7 +3596,7 @@ function SaidTexts({ texts, writing }: { texts: SaidText[]; writing?: string }) 
  *  the ACP view's chips: file and ticket links with their peeks and titles, through the page host
  *  the app's record stream starts for the project's folder (page-host.ts). */
 function RecordWithLive() {
-  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid, Before: LiveBefore, Ended: EndedPanel }), []);
+  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid, Ended: EndedPanel }), []);
   const host = useRecordPage((state) => state.data?.host);
   const chipHost = useMemo<ChipHost | null>(() => {
     if (!host) return null;

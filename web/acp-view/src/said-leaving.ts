@@ -4,8 +4,9 @@
 // 2026-12-18: the text popped out when the post took its place, "väldigt ryckigt").
 //
 // The page draws from its record and its session, and either can drop the texts first, so this
-// watches the page itself: a text the page takes out, and does not draw again elsewhere (a text
-// moves above a post as the post comes in), is put back where it was as a copy that fades out.
+// watches the page itself: a text the page takes out, and does not draw again elsewhere (a row
+// that is drawn anew keeps its texts), is put back where it was as a copy that fades out. A post
+// ends the texts before it too (live-said.ts): they fade as it comes in.
 
 /** The attribute a said text carries: its id in the session, the same wherever the page draws it. */
 export const SAID_ID = "data-said-id";

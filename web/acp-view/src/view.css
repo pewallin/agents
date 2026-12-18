@@ -1306,4 +1306,3 @@ samp,
 .activity-row.waits .activity-mark { color: var(--orange); }
 .activity-row.failed .activity-mark { color: var(--red); }
 /* What the turn under way said before a post, above it: as it stood under Working. */
-.record-item.kind-said > .live-said:first-child { margin-top: 0; }

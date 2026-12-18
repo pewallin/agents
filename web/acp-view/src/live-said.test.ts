@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksBeforePosts, placeSaid, saidIn, type LiveSaid } from "./live-said";
+import { placeSaid, saidIn, type LiveSaid } from "./live-said";
 
 const empty: LiveSaid = { texts: [], ended: false };
 const turn = "2026-12-18T09:00:00.000Z";
@@ -29,15 +29,5 @@ describe("what a worker writes while its turn runs", () => {
     expect(placeSaid(state, turn, [{ id: "a", text: "Text." }], "", false, false)).toBe(state);
     expect(saidIn(placeSaid(state, "2026-12-18T10:00:00.000Z", [], "", false, false), "2026-12-18T10:00:00.000Z", "")).toEqual([]);
     expect(saidIn(placeSaid(state, turn, [{ id: "a", text: "Text." }], "", false, true), turn, "")).toEqual([]);
-  });
-
-  it("puts a post's earlier texts above it: the block since the post before it in the turn", () => {
-    const items = [
-      { kind: "post", id: "old", at: "2026-12-18T08:00:00.000Z" },
-      { kind: "post", id: "p1", at: post },
-      { kind: "post", id: "p2", at: "2026-12-18T09:02:00.000Z" },
-      { kind: "work", id: "w" },
-    ];
-    expect([...blocksBeforePosts(items, { id: "w" }, turn)]).toEqual([["p1", ""], ["p2", post]]);
   });
 });
