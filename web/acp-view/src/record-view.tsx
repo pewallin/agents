@@ -19,6 +19,7 @@ import { AskCard } from "./ask-card";
 import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
+import { MarkIcon } from "./you-mark";
 import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
@@ -485,15 +486,11 @@ function permissionRequest(item: Extract<PageItem, { kind: "card" }>): Permissio
     : { id: item.card, toolCall: { toolCallId: item.card }, options, app: { line: item.text, offer: false } };
 }
 
-/** How a message of the user's went, in its time's place under the bubble, said at all times (Peter,
- *  2026-12-18: whether it was steered, queued or never sent must show); its time still shows on
- *  hover. The room is the time's, so nothing moves as the mark comes or goes. One not sent keeps
- *  its words with Send Again, which asks the app again under a new id, and Remove. */
+/** How a message of the user's went, in its time's place under the bubble (Peter, 2026-12-18): a
+ *  sign for steered or queued with its word on hover, beside the time on hover; "Not sent" in words,
+ *  with why when the app said, Retry (asks the app again under a new id) and Remove. The room is
+ *  the time's, so nothing moves as the mark comes or goes. */
 function YouFoot({ item, mark }: { item: Extract<PageItem, { kind: "you" }>; mark: YouMark }) {
-  const words = mark.kind === "steered" ? "Steered into the turn"
-    : mark.kind === "steering" ? "Steering into the turn…"
-    : mark.kind === "queued" ? "Queued for when the turn ends"
-    : `Not sent: ${(mark.kind === "unsent" && mark.why) || "the app did not hand it on"}`;
   const resend = () => {
     const send = usePendingSends.getState().sends.find((entry) => entry.id === item.id);
     if (!send?.body) return;
@@ -502,12 +499,20 @@ function YouFoot({ item, mark }: { item: Extract<PageItem, { kind: "you" }>; mar
     act({ ...send.body, cid });
   };
   const remove = () => usePendingSends.setState((state) => ({ sends: state.sends.filter((entry) => entry.id !== item.id) }));
+  if (mark.kind === "unsent") {
+    return (
+      <div className="post-foot you-time you-mark unsent" role="alert">
+        <span className="you-mark-text" title={mark.why ? undefined : "The app has not handed it on"}>{mark.why ? `Not sent: ${mark.why}` : "Not sent"}</span>
+        {" · "}<button type="button" className="link-button" onClick={resend}>Retry</button>
+        {" · "}<button type="button" className="link-button" onClick={remove}>Remove</button>
+      </div>
+    );
+  }
   return (
-    // The time goes first, so the mark ends at the bubble's edge while the time is hidden.
-    <div className={`post-foot you-time you-mark${mark.kind === "unsent" ? " unsent" : ""}`} title={footTitle(item.at)} role={mark.kind === "unsent" ? "alert" : undefined}>
-      {mark.kind !== "unsent" && <span className="you-mark-time">{clock(item.at)} · </span>}
-      <span className="you-mark-text">{words}</span>
-      {mark.kind === "unsent" && <> · <button type="button" className="link-button" onClick={resend}>Send Again</button> · <button type="button" className="link-button" onClick={remove}>Remove</button></>}
+    // The time goes first, so the sign ends at the bubble's edge while the time is hidden.
+    <div className="post-foot you-time you-mark" title={footTitle(item.at)}>
+      <span className="you-mark-time">{clock(item.at)} </span>
+      <MarkIcon sign={mark.kind} />
     </div>
   );
 }

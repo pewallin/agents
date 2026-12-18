@@ -33,6 +33,7 @@ import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
 import { attachedPaths, attachmentBlocks, type Attachment } from "./attachments";
+import { MarkIcon } from "./you-mark";
 import { AgentEventLine, BriefRow, DeliveryRow, StartRow, threadHref, useUserWords } from "./coordination-view";
 import { besideContext, isTurnLine, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
 import { makePageSize } from "./fold";
@@ -798,16 +799,17 @@ function TicketText({ text }: { text: string }) {
   return <>{parts}</>;
 }
 
-/** How a message of ours went, under its bubble: steered into the turn under way, or not sent,
- *  with Send Again and Remove (Peter, 2026-12-18). Queued ones wait above the field (the dock). */
-type YouMarkOf = { kind: "steered" } | { kind: "unsent"; why: string; onResend: () => void; onRemove: () => void };
+/** How a message of ours went, under its bubble (Peter, 2026-12-18): a sign for one steered into
+ *  the turn under way, its word on hover; "Not sent" in words, with the agent's why when it gave
+ *  one, Retry and Remove. Queued ones wait above the field (the dock), with the queue's sign. */
+type YouMarkOf = { kind: "steered" } | { kind: "unsent"; why?: string; detail?: string; onResend: () => void; onRemove: () => void };
 
 function YouMark({ mark }: { mark: YouMarkOf }) {
-  if (mark.kind === "steered") return <div className="you-mark"><span className="you-mark-text">Steered into the turn</span></div>;
+  if (mark.kind === "steered") return <div className="you-mark"><MarkIcon sign="steered" /></div>;
   return (
     <div className="you-mark unsent" role="alert">
-      <span className="you-mark-text">Not sent: {mark.why}</span>
-      {" · "}<button type="button" className="link-button" onClick={mark.onResend}>Send Again</button>
+      <span className="you-mark-text" title={mark.detail}>{mark.why ? `Not sent: ${mark.why}` : "Not sent"}</span>
+      {" · "}<button type="button" className="link-button" onClick={mark.onResend}>Retry</button>
       {" · "}<button type="button" className="link-button" onClick={mark.onRemove}>Remove</button>
     </div>
   );
@@ -898,7 +900,8 @@ function SentMessage({ user }: { user: NonNullable<Turn["user"]> }) {
   const { unsent } = user;
   const mark: YouMarkOf | undefined = unsent
     ? {
-      kind: "unsent", why: unsent.why,
+      // A broken connection is said on hover; the agent's own words, where it refused it, in the line.
+      kind: "unsent", ...(unsent.closed ? { detail: "The connection broke before it went" } : { why: unsent.why }),
       onRemove: () => dispatch({ type: "dropUnsent", id: user.id }),
       // Sent anew from the field's own way (a prompt, a steer or the queue, as the agent is now),
       // with its words and files, leaving what is written in the field as it is.
@@ -1673,7 +1676,9 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
             <div className={`qd ${item.state}`} key={item.id}>
               <span className="qt" title={item.state === "queued" ? "Edit" : undefined}
                 onClick={() => { if (item.state === "queued") setEditing({ id: item.id, text: item.text }); }}>{item.text}</span>
-              <small>{item.state === "offered" ? `Steering · waits for ${agentName}'s next step` : "Queued · sent when the turn is done"}</small>
+              {item.state === "offered"
+                ? <MarkIcon sign="steering" title={`Steering: waits for ${agentName}'s next step`} />
+                : <MarkIcon sign="queued" title="Queued: sent when the turn is done" />}
               <button type="button" className="qx" aria-label="Remove"
                 onClick={() => void fetch(`/api/queue/${item.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).then((response) => {
                   if (response.status === 409) setNotice(`${agentName} has that message already.`);

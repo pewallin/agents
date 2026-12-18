@@ -1144,6 +1144,12 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
    or not sent (in red, with Send Again), said under its bubble at all times; a page's time beside
    it still shows on hover. In a page it takes the time's room, so nothing moves as it changes. */
 .you-mark { align-self: flex-end; max-width: 84%; margin-top: 4px; text-align: right; color: var(--faint); font-size: calc(var(--fs) - 1.5px); -webkit-user-select: none; user-select: none; }
+.mark-icon { display: inline-flex; align-items: center; justify-content: center; width: 1.15em; height: 1.15em; vertical-align: -0.2em; color: var(--faint); cursor: default; }
+.mark-icon svg { width: 0.95em; height: 0.95em; }
+.mark-icon.steering { animation: mark-wait 1.6s ease-in-out infinite; }
+@keyframes mark-wait { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .mark-icon.steering { animation: none; } }
+.qd .mark-icon { align-self: center; }
 .you-mark.unsent .you-mark-text { color: var(--red); }
 .you-mark .you-mark-time { opacity: 0; transition: opacity var(--duration-fast) ease-out; }
 .record-item:hover .you-mark .you-mark-time { opacity: 1; }
