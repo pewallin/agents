@@ -20,7 +20,7 @@ import { answerAppAsk, useAppAsks } from "./app-asks";
 import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
-import { MarkIcon } from "./you-mark";
+import { KeysHint, MarkIcon } from "./you-mark";
 import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
@@ -1056,7 +1056,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
       {!asked && (
         <div className={busy ? "status keys-line" : "status keys-line at-rest"} aria-hidden={!busy}>
           <span className="sp" />
-          <span>{queueFirst ? <><kbd>↵</kbd> queue · <kbd>⌥↵</kbd> steer · <kbd>esc</kbd> stop</> : <><kbd>↵</kbd> steer · <kbd>⌥↵</kbd> queue · <kbd>esc</kbd> stop</>}</span>
+          {queueFirst ? <KeysHint enter="queue" altEnter="steer" /> : <KeysHint enter="steer" altEnter="queue" />}
         </div>
       )}
       <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}

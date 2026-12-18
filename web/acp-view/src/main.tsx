@@ -33,7 +33,7 @@ import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
 import { attachedPaths, attachmentBlocks, type Attachment } from "./attachments";
-import { MarkIcon } from "./you-mark";
+import { KeysHint, MarkIcon } from "./you-mark";
 import { AgentEventLine, BriefRow, DeliveryRow, StartRow, threadHref, useUserWords } from "./coordination-view";
 import { besideContext, isTurnLine, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
 import { makePageSize } from "./fold";
@@ -1687,9 +1687,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
             {/* A thread page says it in its turn's work line (WorkLine). */}
             {!PAGE_OPTIONS.threadPresentation && <span>{turnStart !== undefined ? `Working ${duration(now - turnStart)}` : "Working"}</span>}
             <span className="sp" />
-            <span>{steerWay === "none"
-              ? <><kbd>↵</kbd> queue · <kbd>esc</kbd> stop</>
-              : <><kbd>↵</kbd> steer · <kbd>⌥↵</kbd> queue · <kbd>esc</kbd> stop</>}</span>
+            {steerWay === "none" ? <KeysHint enter="queue" /> : <KeysHint enter="steer" altEnter="queue" />}
           </div>
         )}
         <ComposerBox composer={composer} busy={busy} canStop={!asking}
