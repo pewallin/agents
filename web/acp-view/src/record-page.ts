@@ -243,8 +243,10 @@ export interface TranscriptPush {
   cwd?: string;
 }
 
-export const useTranscript = create<{ updates: unknown[]; times: TranscriptPush["times"]; ended: boolean; missing: boolean; arrived: boolean; cwd?: string }>(
-  () => ({ updates: [], times: [], ended: false, missing: false, arrived: false }),
+/** `pushes`: how many pushes the page has had; with one it has only the session as it was when
+ *  the page opened. */
+export const useTranscript = create<{ updates: unknown[]; times: TranscriptPush["times"]; ended: boolean; missing: boolean; arrived: boolean; pushes: number; cwd?: string }>(
+  () => ({ updates: [], times: [], ended: false, missing: false, arrived: false, pushes: 0 }),
 );
 
 /** What a push does to the transcript the page has: from 0 it starts again; from its end it adds;
@@ -325,7 +327,7 @@ if (typeof window !== "undefined") {
     const have = useTranscript.getState();
     useTranscript.setState({
       updates: takeTranscript(have.updates, value), times: value.times ?? [], ended: Boolean(value.ended),
-      missing: Boolean(value.missing), arrived: true, ...(value.cwd ? { cwd: value.cwd } : {}),
+      missing: Boolean(value.missing), arrived: true, pushes: have.pushes + 1, ...(value.cwd ? { cwd: value.cwd } : {}),
     });
   });
 }

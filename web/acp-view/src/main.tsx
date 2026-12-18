@@ -14,6 +14,7 @@ import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
+import { placeSaid, saidIn, useLiveSaid, type SaidText } from "./live-said";
 import { AgentMark, agentMarkName } from "./agent-marks";
 import { create } from "zustand";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
@@ -3497,22 +3498,47 @@ function LivePanel({ from }: { from?: string }) {
   );
 }
 
-/** What the agent wrote to the user in the turn under way, outside the Working fold (turnSaid). */
+/** What the agent wrote to the user in the turn under way, outside the Working fold (turnSaid):
+ *  under the Working block it came in, each text under the one before (live-said.ts). */
 function LiveSaid({ since, from }: { since?: string; from?: string }) {
   const { turn } = useLiveTurn();
+  const pushes = useTranscript((state) => state.pushes);
   // Only the turn this row stands for: until the session has it, its newest turn is the one before,
   // whose answer is on the page already (Peter, 2026-12-04: the last answer streamed in again as he
   // wrote).
-  const said = turn && turn.endedAt === undefined && liveTurnIsSince(turn, since) ? turnSaid({ steps: stepsSince(turn.steps, from), answer: turn.answer }) : undefined;
+  const live = turn && liveTurnIsSince(turn, since) ? turn : undefined;
+  const said = useMemo(() => (live && live.endedAt === undefined ? turnSaid(live) : []), [live]);
+  const key = since ?? "";
+  const block = from ?? "";
+  useLayoutEffect(() => {
+    if (!live) return;
+    const have = useLiveSaid.getState();
+    const next = placeSaid(have, key, said, block, pushes <= 1, live.endedAt !== undefined);
+    if (next !== have) useLiveSaid.setState(next, true);
+  });
+  const state = useLiveSaid();
   // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
   // they scroll away from it).
-  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(followEnd);
-  if (!said) return null;
+  const writing = said.at(-1)?.writing ? said.at(-1)!.id : undefined;
+  return <SaidTexts texts={saidIn(state, key, block)} writing={writing} />;
+}
+
+/** The texts the turn under way said before a post, above it (live-said.ts). */
+function LiveBefore({ since, block }: { since: string; block: string }) {
+  const state = useLiveSaid();
+  return <SaidTexts texts={saidIn(state, since, block)} />;
+}
+
+function SaidTexts({ texts, writing }: { texts: SaidText[]; writing?: string }) {
   return (
-    <div className="say record-post live-said" ref={ref}>
-      <Suspense fallback={<p className="plain">{said.text}</p>}><Markdown text={said.text} streaming={said.writing} fade={said.writing} /></Suspense>
-    </div>
+    <>
+      {texts.map((said) => (
+        <div key={said.id} className="say record-post live-said">
+          <Suspense fallback={<p className="plain">{said.text}</p>}><Markdown text={said.text} streaming={said.id === writing} fade={said.id === writing} /></Suspense>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -3520,7 +3546,7 @@ function LiveSaid({ since, from }: { since?: string; from?: string }) {
  *  the ACP view's chips: file and ticket links with their peeks and titles, through the page host
  *  the app's record stream starts for the project's folder (page-host.ts). */
 function RecordWithLive() {
-  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid, Ended: EndedPanel }), []);
+  const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid, Before: LiveBefore, Ended: EndedPanel }), []);
   const host = useRecordPage((state) => state.data?.host);
   const chipHost = useMemo<ChipHost | null>(() => {
     if (!host) return null;

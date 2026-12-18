@@ -400,12 +400,12 @@ describe("a coordinator's quiet turn", () => {
 describe("what an agent says to the user mid-turn", () => {
   const agent = (id: string, text: string) => ({ type: "agent" as const, id, text });
   const long = "Containern finns nu i TEST och inget annat ändrades. Nu kan du:\n\n1. Avbryta den gamla körningen.\n2. Starta den nya på main.";
-  it("is its answer while it writes one, else the last paragraph it wrote before more work", () => {
-    expect(turnSaid({ steps: [], answer: [agent("a1", "Let me check.")] })).toBeUndefined();
-    expect(turnSaid({ steps: [], answer: [agent("a1", long)] })).toEqual({ id: "a1", text: long, writing: true });
-    const later = { steps: [{ type: "remark" as const, id: "r1", text: long }, { type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] };
-    expect(turnSaid(later)).toEqual({ id: "r1", text: long, writing: false });
-    expect(turnSaid({ steps: [{ type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] })).toBeUndefined();
+  it("is every paragraph it wrote along the way, in order, and the answer it writes last", () => {
+    expect(turnSaid({ steps: [], answer: [agent("a1", "Let me check.")] })).toEqual([]);
+    expect(turnSaid({ steps: [], answer: [agent("a1", long)] })).toEqual([{ id: "a1", text: long, writing: true }]);
+    const later = { steps: [{ type: "remark" as const, id: "r1", text: long }, { type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [agent("a2", `${long} Again.`)] };
+    expect(turnSaid(later)).toEqual([{ id: "r1", text: long, writing: false }, { id: "a2", text: `${long} Again.`, writing: true }]);
+    expect(turnSaid({ steps: [{ type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] })).toEqual([]);
   });
 });
 

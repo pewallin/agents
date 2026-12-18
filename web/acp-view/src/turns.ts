@@ -543,11 +543,6 @@ export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "ch
   });
 }
 
-/** What an agent wrote to the user in the turn under way, for a project page to show outside its
- *  Working fold (Peter, 2026-12-04: a worker's result and what he must do next sat hidden in the
- *  fold while it kept watching a deploy): the text it is writing, or the last it wrote before
- *  more work, when it is more than a remark along the way (a paragraph, a list, or some length).
- *  `writing` while it is still the turn's last text. */
 /** Whether `turn` is the one a work row that started at `since` stands for: it began then or after
  *  (a little before, for clocks apart). A turn with no time of its start is never taken for it. */
 export function liveTurnIsSince(turn: Pick<Turn, "startedAt">, since: string | undefined): boolean {
@@ -568,13 +563,15 @@ export function stepsSince(steps: Step[], from: string | undefined): Step[] {
   return steps.slice(before + 1);
 }
 
-export function turnSaid(turn: Pick<Turn, "steps" | "answer">): { id: string; text: string; writing: boolean } | undefined {
+/** What an agent wrote to the user in the turn under way, for a project page to show outside its
+ *  Working fold (Peter, 2026-12-04: a worker's result and what he must do next sat hidden in the
+ *  fold while it kept watching a deploy): every text it wrote that is more than a remark along
+ *  the way (a paragraph, a list, or some length), in order; `writing` on the text it is writing,
+ *  the turn's last. */
+export function turnSaid(turn: Pick<Turn, "steps" | "answer">): Array<{ id: string; text: string; writing: boolean }> {
   const said = (text: string) => text.length >= 160 || /\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s/.test(text);
+  const texts = turn.steps.flatMap((step) => step.type === "remark" && said(step.text) ? [{ id: step.id, text: step.text, writing: false }] : []);
   const answer = turn.answer.map((item) => item.text).join("").trim();
-  if (answer && said(answer)) return { id: turn.answer[0].id, text: answer, writing: true };
-  for (let index = turn.steps.length - 1; index >= 0; index--) {
-    const step = turn.steps[index];
-    if (step.type === "remark" && said(step.text)) return { id: step.id, text: step.text, writing: false };
-  }
-  return undefined;
+  if (answer && said(answer)) texts.push({ id: turn.answer[0].id, text: answer, writing: true });
+  return texts;
 }
