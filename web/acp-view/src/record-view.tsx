@@ -11,6 +11,7 @@ import type { Attachment } from "./attachments";
 import { ComposerBox, useComposer } from "./composer";
 import { followSent, followsAfterScroll, keepAtEnd, type PageFollow } from "./page-follow";
 import { blocksBeforePosts } from "./live-said";
+import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
 import { WorkerChip } from "./coordination-view";
@@ -1214,7 +1215,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!scroll || !col || atEnd.atEnd) { anchor.current = null; return; }
     // On every scroll, so a halving search: the rows are in order down the page.
     const top = scroll.getBoundingClientRect().top;
-    const rows = col.querySelectorAll<HTMLElement>(":scope > .record-item");
+    const rows = col.querySelectorAll<HTMLElement>(":scope > .record-item:not(.leaving)");
     let low = 0;
     let high = rows.length - 1;
     while (low < high) {
@@ -1229,7 +1230,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     const col = colRef.current;
     const held = anchor.current;
     if (!scroll || !col || !held || atEnd.atEnd) return;
-    const row = col.querySelector<HTMLElement>(`:scope > .record-item[data-id="${CSS.escape(held.id)}"]`);
+    const row = col.querySelector<HTMLElement>(`:scope > .record-item:not(.leaving)[data-id="${CSS.escape(held.id)}"]`);
     if (!row) return;
     // Where the row would be had only the scroll moved since (a scroll not yet heard counts too).
     const expected = held.top + held.scrollTop - scroll.scrollTop;
@@ -1261,6 +1262,12 @@ export function RecordApp({ threads }: { threads?: number }) {
     observer.observe(col);
     observer.observe(scroll);
     return () => observer.disconnect();
+  }, [hasData]);
+  // What the agent wrote while its turn ran fades and folds away as its post takes its place,
+  // never popping out (said-leaving.ts).
+  useLayoutEffect(() => {
+    const col = colRef.current;
+    return col ? watchSaidLeaving(col) : undefined;
   }, [hasData]);
   // The field and the steps above it take the room they need at the bottom: the conversation
   // ends above them, never under them (Peter, 2026-12-03), as the ACP view measures its dock.

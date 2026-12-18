@@ -3590,7 +3590,7 @@ function SaidTexts({ texts, writing }: { texts: SaidText[]; writing?: string }) 
   return (
     <>
       {texts.map((said) => (
-        <div key={said.id} className="say record-post live-said">
+        <div key={said.id} className="say record-post live-said" data-said-id={said.id}>
           <Suspense fallback={<p className="plain">{said.text}</p>}><Markdown text={said.text} streaming={said.id === writing} fade={said.id === writing} /></Suspense>
         </div>
       ))}
