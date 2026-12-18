@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caretAfterPlacing, followEdit, placeSpoken, spotAt } from "./dictation";
+import { caretAfterPlacing, endingText, fieldHeight, followEdit, placeSpoken, spotAt } from "./dictation";
 
 describe("dictation into the field", () => {
   it("goes in at the caret, a space joining it to the text around", () => {
@@ -56,5 +56,42 @@ describe("dictation into the field", () => {
   it("puts the typed text first when typed at the caret before any word came", () => {
     const spot = followEdit("", "Hi", spotAt("", 0), "");
     expect(placeSpoken("Hi", spot, "there").draft).toBe("Hi there");
+  });
+});
+
+describe("the end of a dictation", () => {
+  it("replaces the live words with the final text of the whole recording", () => {
+    let spot = spotAt("Look at", null);
+    let draft = "Look at";
+    for (const said of ["the", "the test pussar"]) {
+      const placed = placeSpoken(draft, spot, said);
+      draft = placed.draft;
+      spot = placed.spot;
+    }
+    const ended = placeSpoken(draft, spot, endingText("the tests pass.", "the test pussar", spot));
+    expect(ended.draft).toBe("Look at the tests pass.");
+    expect(ended.caret).toBe(ended.draft.length);
+  });
+
+  it("keeps the live words once an edit of the user's settled some of them", () => {
+    let spot = spotAt("", null);
+    let draft = placeSpoken("", spot, "fix the bild").draft;
+    spot = placeSpoken("", spot, "fix the bild").spot;
+    const edited = "fix the build";
+    spot = followEdit(draft, edited, spot, "fix the bild");
+    draft = edited;
+    const placed = placeSpoken(draft, spot, "fix the bild and run");
+    draft = placed.draft;
+    spot = placed.spot;
+    const ended = placeSpoken(draft, spot, endingText("Fix the build, then run.", "fix the bild and run", spot));
+    expect(ended.draft).toBe("fix the build and run");
+  });
+
+  it("holds the field's height when the final text is shorter, up to the limit", () => {
+    expect(fieldHeight(40, 300, 60)).toBe(60);
+    expect(fieldHeight(80, 300, 60)).toBe(80);
+    expect(fieldHeight(500, 300, 0)).toBe(300);
+    expect(fieldHeight(40, 300, 400)).toBe(300);
+    expect(fieldHeight(40, 300, 0)).toBe(40);
   });
 });

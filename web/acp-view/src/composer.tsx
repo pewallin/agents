@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Cl
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
 import { flushSync } from "react-dom";
-import { caretAfterPlacing, followEdit, placeSpoken, spotAt, useAppDictation, type DictationState, type SpokenSpot } from "./dictation";
+import { caretAfterPlacing, endingText, fieldHeight, followEdit, placeSpoken, spotAt, useAppDictation, type DictationState, type SpokenSpot } from "./dictation";
 
 /** The page is an agent's view on another computer than the app's (the app says `remote=1`): a
  *  file of the app's computer is no path for its agent, so a pasted file goes by its bytes, which
@@ -136,8 +136,9 @@ export function useComposer({ draft, setDraft, onNotice }: {
   }, []);
 
   // Voice: the words go in where the caret is, the text around them kept. With a provider that
-  // streams they show while they are spoken and the final text replaces them; otherwise the whole
-  // text comes when it stops. The caret moves with the words when it was at them.
+  // streams they show while they are spoken and the final text (a pass over the whole recording)
+  // replaces them in one go, the field holding its height; otherwise the whole text comes when it
+  // stops. The caret moves with the words when it was at them.
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const caret = useRef<number | null>(null);
@@ -151,6 +152,7 @@ export function useComposer({ draft, setDraft, onNotice }: {
   }, []);
   const spot = useRef<SpokenSpot | null>(null);
   const spoken = useRef("");
+  const heldHeight = useRef(0);
   const place = (text: string, settle: boolean) => {
     const current = spot.current;
     if (!current) return;
@@ -161,6 +163,7 @@ export function useComposer({ draft, setDraft, onNotice }: {
     spot.current = settle ? null : placed.spot;
     const at = caretAfterPlacing(focused ? element.selectionEnd : caret.current ?? draftRef.current.length, current, placed.caret, placed.spot);
     draftRef.current = placed.draft;
+    if (settle && element && current.placed) heldHeight.current = parseFloat(element.style.height) || 0;
     // The field takes the text and the caret in one go, so the caret never flashes at the end.
     flushSync(() => setDraft(placed.draft));
     caret.current = at;
@@ -177,11 +180,12 @@ export function useComposer({ draft, setDraft, onNotice }: {
     },
     onLive: (text) => place(text, false),
     onEnd: (text) => {
-      if (text !== undefined) place(text, true);
+      if (text !== undefined && spot.current) place(endingText(text, spoken.current, spot.current), true);
       spot.current = null;
     },
   });
   const typed = (previous: string, next: string) => {
+    heldHeight.current = 0;
     if (spot.current) spot.current = followEdit(previous, next, spot.current, spoken.current);
   };
 
@@ -190,9 +194,10 @@ export function useComposer({ draft, setDraft, onNotice }: {
   useLayoutEffect(() => {
     const element = input.current;
     if (!element) return;
+    if (!draft) heldHeight.current = 0;
     element.style.height = "auto";
     const limit = Math.max(80, Math.round(window.innerHeight * 0.4));
-    element.style.height = `${Math.min(element.scrollHeight, limit)}px`;
+    element.style.height = `${fieldHeight(element.scrollHeight, limit, heldHeight.current)}px`;
     element.style.overflowY = element.scrollHeight > limit ? "auto" : "hidden";
   }, [draft]);
 

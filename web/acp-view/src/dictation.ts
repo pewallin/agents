@@ -60,6 +60,21 @@ export function followEdit(previous: string, next: string, spot: SpokenSpot, spo
   return { start: Math.max(next.length - suffix, end + next.length - previous.length), placed: "", consumed: words(spoken).length };
 }
 
+/** The text a dictation ends with. The app's final text comes from a model that heard the whole
+ *  recording, so it is worded differently from the live words: it replaces them. But once the
+ *  user's edit has settled some of the live words, the final text cannot be lined up with what is
+ *  left, so the live words stand as they are. */
+export function endingText(final: string, spoken: string, spot: SpokenSpot): string {
+  return spot.consumed > 0 ? spoken : final;
+}
+
+/** The field's height for its text, up to `limit`. Right after a dictation's final text replaced
+ *  the live words it does not shrink below `held` (its height before), so the field holds still
+ *  when the final text is a line shorter; the next edit lets it fit again. */
+export function fieldHeight(scrollHeight: number, limit: number, held: number): number {
+  return Math.max(Math.min(scrollHeight, limit), Math.min(held, limit));
+}
+
 export type DictationState = "idle" | "recording" | "transcribing";
 
 export interface DictationHandlers {
