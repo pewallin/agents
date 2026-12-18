@@ -284,3 +284,43 @@ describe("the session's models field", () => {
     expect(state.models).toEqual({ currentModelId: "claude-haiku-4.5", availableModels: [{ modelId: "auto" }, { modelId: "claude-haiku-4.5" }] });
   });
 });
+
+describe("how a message of ours went", () => {
+  const chunk = (value: string, meta?: Record<string, unknown>): SessionAction => ({ type: "update", update: { sessionUpdate: "user_message_chunk", content: text(value), messageId: value, ...(meta ? { _meta: meta } : {}) } as never });
+  const users = (state: SessionState) => state.items.flatMap((item) => (item.type === "user" ? [item] : []));
+
+  it("marks what was steered into the turn, by the view or by the pane's host", () => {
+    const state = run([
+      { type: "promptSent", blocks: [text("Bygg det")], at: 1 },
+      { type: "steered", blocks: [text("och testerna")], at: 2 },
+      chunk("hoppa över iOS", { agentsSteered: true }),
+    ]);
+    expect(users(state).map((item) => [item.text, Boolean(item.steered)])).toEqual([["Bygg det", false], ["och testerna", true], ["hoppa över iOS", true]]);
+  });
+
+  it("marks a prompt the agent never began on as not sent, but not one it answered or the view stopped", () => {
+    let state = run([{ type: "promptSent", blocks: [text("Hej")] }, { type: "promptFailed", why: "Not logged in" }, { type: "promptEnded" }]);
+    expect(users(state)[0]).toMatchObject({ unsent: { why: "Not logged in" } });
+    expect(users(state)[0].answered).toBeFalsy();
+    state = reduce(state, { type: "dropUnsent", id: users(state)[0].id });
+    expect(users(state)).toEqual([]);
+    const answered = run([{ type: "promptSent", blocks: [text("Hej")] }, { type: "update", update: { sessionUpdate: "agent_message_chunk", content: text("Hå") } }, { type: "promptFailed", why: "overloaded" }]);
+    expect(users(answered)[0].unsent).toBeUndefined();
+    const stopped = run([{ type: "promptSent", blocks: [text("Hej")] }, { type: "stopped" }, { type: "promptFailed", why: "cancelled" }]);
+    expect(users(stopped)[0].unsent).toBeUndefined();
+  });
+
+  it("keeps what the agent had not taken when the view loads the same session again, as not sent unless its history has it", () => {
+    const state = run([
+      { type: "loading", sessionId: "s1" }, chunk("Förr"), { type: "loaded" },
+      { type: "promptSent", blocks: [text("Tog den")] },
+      { type: "promptSent", blocks: [text("Kom aldrig fram")] },
+      // The connection broke: the view loads the session again, whose history has the first.
+      { type: "loading", sessionId: "s1" }, chunk("Förr"), chunk("Tog den"), { type: "loaded" },
+    ]);
+    expect(users(state).map((item) => [item.text, item.unsent?.closed ?? false])).toEqual([["Förr", false], ["Tog den", false], ["Kom aldrig fram", true]]);
+    // Another session keeps nothing of it.
+    const other = run([{ type: "loading", sessionId: "s1" }, { type: "loaded" }, { type: "promptSent", blocks: [text("Hej")] }, { type: "loading", sessionId: "s2" }, { type: "loaded" }]);
+    expect(users(other)).toEqual([]);
+  });
+});

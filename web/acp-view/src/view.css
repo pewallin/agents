@@ -1137,6 +1137,14 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-page .worked-steps { margin-top: 6px; animation: fade-in var(--duration-fast) ease-out both; }
 @media (hover: none) { .post-foot.post-time { opacity: 1; } }
 .post-foot.you-time { align-self: flex-end; margin-top: 4px; }
+/* How a message of the user's went (Peter, 2026-12-18): steered into the turn, queued for its end,
+   or not sent (in red, with Send Again), said under its bubble at all times; a page's time beside
+   it still shows on hover. In a page it takes the time's room, so nothing moves as it changes. */
+.you-mark { align-self: flex-end; max-width: 84%; margin-top: 4px; text-align: right; color: var(--faint); font-size: calc(var(--fs) - 1.5px); -webkit-user-select: none; user-select: none; }
+.you-mark.unsent .you-mark-text { color: var(--red); }
+.you-mark .you-mark-time { opacity: 0; transition: opacity var(--duration-fast) ease-out; }
+.record-item:hover .you-mark .you-mark-time { opacity: 1; }
+@media (hover: none) { .you-mark .you-mark-time { opacity: 1; } }
 .post-menu { position: absolute; left: 0; top: 100%; z-index: 5; padding: 4px; border-radius: 8px; background: var(--bg); border: 1px solid var(--hair); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
 .post-menu button { display: block; padding: 4px 10px; border: 0; border-radius: 5px; background: none; color: var(--fg); font: inherit; text-align: left; white-space: nowrap; }
 .post-menu button:hover { background: var(--tint); }

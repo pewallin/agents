@@ -19,7 +19,7 @@ import { AskCard } from "./ask-card";
 import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
-import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -483,6 +483,33 @@ function permissionRequest(item: Extract<PageItem, { kind: "card" }>): Permissio
     : { id: item.card, toolCall: { toolCallId: item.card }, options, app: { line: item.text, offer: false } };
 }
 
+/** How a message of the user's went, in its time's place under the bubble, said at all times (Peter,
+ *  2026-12-18: whether it was steered, queued or never sent must show); its time still shows on
+ *  hover. The room is the time's, so nothing moves as the mark comes or goes. One not sent keeps
+ *  its words with Send Again, which asks the app again under a new id, and Remove. */
+function YouFoot({ item, mark }: { item: Extract<PageItem, { kind: "you" }>; mark: YouMark }) {
+  const words = mark.kind === "steered" ? "Steered into the turn"
+    : mark.kind === "steering" ? "Steering into the turn…"
+    : mark.kind === "queued" ? "Queued for when the turn ends"
+    : `Not sent: ${(mark.kind === "unsent" && mark.why) || "the app did not hand it on"}`;
+  const resend = () => {
+    const send = usePendingSends.getState().sends.find((entry) => entry.id === item.id);
+    if (!send?.body) return;
+    const cid = sendID();
+    usePendingSends.setState((state) => ({ sends: [...state.sends.filter((entry) => entry.id !== send.id), { ...send, id: cid, at: new Date().toISOString(), failed: undefined }] }));
+    act({ ...send.body, cid });
+  };
+  const remove = () => usePendingSends.setState((state) => ({ sends: state.sends.filter((entry) => entry.id !== item.id) }));
+  return (
+    // The time goes first, so the mark ends at the bubble's edge while the time is hidden.
+    <div className={`post-foot you-time you-mark${mark.kind === "unsent" ? " unsent" : ""}`} title={footTitle(item.at)} role={mark.kind === "unsent" ? "alert" : undefined}>
+      {mark.kind !== "unsent" && <span className="you-mark-time">{clock(item.at)} · </span>}
+      <span className="you-mark-text">{words}</span>
+      {mark.kind === "unsent" && <> · <button type="button" className="link-button" onClick={resend}>Send Again</button> · <button type="button" className="link-button" onClick={remove}>Remove</button></>}
+    </div>
+  );
+}
+
 function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data: RecordPageData; now: number; fresh?: boolean; worked?: Worked }) {
   switch (item.kind) {
     case "you":
@@ -496,7 +523,9 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
           </div>
           {/* When you sent it, as an agent's post shows its time (Peter, 2026-12-08): under the
               bubble, shown on hover with its room kept, so nothing moves under the pointer. */}
-          <div className="post-foot post-time you-time" title={footTitle(item.at)}>{clock(item.at)}</div>
+          {item.mark
+            ? <YouFoot item={item} mark={item.mark} />
+            : <div className="post-foot post-time you-time" title={footTitle(item.at)}>{clock(item.at)}</div>}
         </>
       );
     case "post":
@@ -957,8 +986,9 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     // Shown at once as the user's bubble, working; the record's own message takes its place.
     const cid = sendID();
     const sent = attachments.map((attachment) => ({ kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, ...(attachment.path ? { path: attachment.path } : { data: attachment.data }) }));
-    usePendingSends.setState((state) => ({ sends: [...state.sends, { id: cid, text: value, at: new Date().toISOString(), task: data.task, ...(steer ? { steer: true } : {}), ...(sent.length ? { attachments: sent } : {}) }] }));
-    act({ action: "send", task: data.task, text: value, cid, ...(steer ? { steer: true } : {}), ...(attachments.length ? { files: attachments.map(sentFile) } : {}) });
+    const body = { action: "send", task: data.task, text: value, ...(steer ? { steer: true } : {}), ...(attachments.length ? { files: attachments.map(sentFile) } : {}) };
+    usePendingSends.setState((state) => ({ sends: [...state.sends, { id: cid, text: value, at: new Date().toISOString(), task: data.task, ...(steer ? { steer: true } : {}), ...(sent.length ? { attachments: sent } : {}), body }] }));
+    act({ ...body, cid });
     setText("");
     setAttachments([]);
     composer.fly();
@@ -1068,11 +1098,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   const data = useRecordPage((state) => state.data);
   const [now, setNow] = useState(() => Date.now());
   const sends = usePendingSends((state) => state.sends);
-  const notice = useRecordNotice((state) => state.text);
-  // A send the app could not make leaves with its notice; one the record has leaves for its own.
-  useEffect(() => {
-    if (notice?.startsWith("Not sent") && sends.length) usePendingSends.setState({ sends: [] });
-  }, [notice, sends.length]);
+  // A send the record has leaves for its own (one the app could not make stays, marked: failedSends).
   useEffect(() => {
     if (!data || !sends.length) return;
     const left = settledSends(sends, data.entries);

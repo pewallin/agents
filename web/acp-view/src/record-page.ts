@@ -261,7 +261,11 @@ export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[]
 /** What the user just sent from this page and the record does not have yet: shown at once as
  *  their bubble with a working line under it, so nothing waits on the app (Peter, 2026-12-03:
  *  silent for seconds before "Working"). The record's own message takes its place. */
-export interface PendingSend { id: string; text: string; at: string; task?: string; steer?: boolean; attachments?: SentAttachment[] }
+export interface PendingSend { id: string; text: string; at: string; task?: string; steer?: boolean; attachments?: SentAttachment[];
+  /** Why the app could not send it (its "Not sent" notice): the bubble says so, with Send Again. */
+  failed?: string;
+  /** What the page asked the app for, without its id: Send Again asks for it again under a new one. */
+  body?: Record<string, unknown> }
 
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp|svg)$/i;
 
@@ -289,36 +293,58 @@ export function settledSends(sends: PendingSend[], entries: RecordEntry[]): Pend
 
 /** The page with what it sent and the record does not have yet: a steered one in the turn under
  *  way, above its work row, as is an answer to its open question; any other at the end, as the group it opens, with that group's row
- *  (the ids its recorded entry will have, so nothing is drawn again when it lands). With `now`, a
- *  send the record has not had for UNRECORDED_MS says so in its row's place. */
+ *  (the ids its recorded entry will have, so nothing is drawn again when it lands). Its bubble says
+ *  how it goes (Peter, 2026-12-18): into the turn (steering), queued for the turn's end, or not
+ *  sent: the app said it could not, or, with `now`, the record has not had it for UNRECORDED_MS
+ *  (STEER_UNRECORDED_MS for a steer, which waits on the agent), said instead of a Working row
+ *  that only hoped. */
 export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: number): PageItem[] {
   if (!sends.length) return items;
   const shown = [...items];
   const runningWork = () => shown.findLastIndex((item) => item.kind === "work" && item.working);
   for (const send of sends) {
-    const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text, ...(send.attachments?.length ? { attachments: send.attachments } : {}) };
     const at = runningWork();
     // Steered, or the answer to the question that waits (the open card): in the turn under way.
     // So is any message while no turn has started on the last one yet (its row waits): both go to
     // the turn that takes them up.
     const waiting = at >= 0 && !(shown[at] as Extract<PageItem, { kind: "work" }>).run;
     const joins = waiting || send.steer || shown.some((item) => item.kind === "card" && item.ask === "question");
+    // What is written while its open question waits answers it: no queue.
+    const answering = shown.some((item) => item.kind === "card" && item.ask === "question" && !item.answered);
+    const unrecorded = now !== undefined && now - Date.parse(send.at) >= (send.steer ? STEER_UNRECORDED_MS : UNRECORDED_MS);
+    const mark: YouMark | undefined = send.failed || unrecorded ? { kind: "unsent", ...(send.failed ? { why: send.failed } : {}) }
+      : at >= 0 && !waiting && !answering ? { kind: send.steer ? "steering" : "queued" }
+      : undefined;
+    const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text, ...(send.attachments?.length ? { attachments: send.attachments } : {}), ...(mark ? { mark } : {}) };
     if (joins && at >= 0) { shown.splice(at, 0, bubble); continue; }
     shown.push(bubble);
-    // Not in the record after a while: the app has not handed it on (its CLI hangs, or failed
-    // without a word), which is said instead of a Working row that only hoped.
-    if (at < 0 && now !== undefined && now - Date.parse(send.at) >= UNRECORDED_MS) shown.push({ kind: "notice", id: `g-${send.id}-unsent`, at: send.at, reason: "unsent", text: `The message has not reached its thread since ${clockOf(send.at)}: the app has not handed it on` });
-    else if (at < 0) shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
+    if (at < 0 && mark?.kind !== "unsent") shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
   }
   return shown;
+}
+
+/** Sends the app said it could not make (its "Not sent" notice): marked so, with its words, and
+ *  kept on the page with Send Again, never dropped with what was written (Peter, 2026-12-18). One
+ *  named by its id (`cid`) is the one; without, every send not yet recorded is. */
+export function failedSends(sends: PendingSend[], why: string, cid?: string): PendingSend[] {
+  return sends.map((send) => (cid ? send.id === cid : !send.failed) ? { ...send, failed: why } : send);
 }
 
 /** What the app could not do for the page, said above its field until something else is. */
 export const useRecordNotice = create<{ text: string | null }>(() => ({ text: null }));
 
 if (typeof window !== "undefined") {
-  definePageEntry(PAGE_ENTRIES.recordNotice, (text: string | null) => {
-    useRecordNotice.setState({ text: typeof text === "string" && text.trim() ? text.trim().slice(0, 300) : null });
+  // `cid`: the send it is about, when the app names it. A send the app could not make is said under
+  // its bubble, which stays with Send Again (failedSends), not above the field.
+  definePageEntry(PAGE_ENTRIES.recordNotice, (text: string | null, cid?: unknown) => {
+    const said = typeof text === "string" && text.trim() ? text.trim().slice(0, 300) : null;
+    const { sends } = usePendingSends.getState();
+    const named = typeof cid === "string" && sends.some((send) => send.id === cid) ? cid : undefined;
+    if (said && (named || (said.startsWith("Not sent") && sends.some((send) => !send.failed)))) {
+      usePendingSends.setState({ sends: failedSends(sends, said.replace(/^Not sent:?\s*/, ""), named) });
+      return;
+    }
+    useRecordNotice.setState({ text: said });
   });
   definePageEntry(PAGE_ENTRIES.applyRecord, (value: RecordPageData) => {
     useRecordPage.setState({ data: value }, true);
@@ -333,23 +359,31 @@ if (typeof window !== "undefined") {
 }
 
 /** Why a notice stands: no output for long (silent), a message held (held), a rate limit
- *  (limited), a message not begun on (unbegun), or one the app has not handed on (unsent). */
-export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "unsent";
+ *  (limited), or a message not begun on (unbegun). One the app has not handed on says so under
+ *  its own bubble (YouMark). */
+export type NoticeReason = "silent" | "held" | "limited" | "unbegun";
 
 /** How long a message may wait with no agent running for it before the page says so, and how
  *  long the page's own send may go unrecorded (Peter, 2026-12-07: "Working" is only the page's hope;
  *  after some seconds it must warn). NO_AGENT_MS is record-work.ts's, which the listing reads by too. */
 export { NO_AGENT_MS };
 export const UNRECORDED_MS = 15_000;
+/** A steer waits on the agent before the record has it (its host gives it 45 s, spawn-support.ts). */
+export const STEER_UNRECORDED_MS = 60_000;
 
 function clockOf(at: string | number): string {
   const date = new Date(at);
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+/** How a message of the user's went, said under its bubble (Peter, 2026-12-18): sent into the turn
+ *  under way (steered, or steering while the app hands it on), queued for the turn's end, or not
+ *  sent (with why, when the app said). Nothing is said of a message that simply went. */
+export type YouMark = { kind: "steered" | "steering" | "queued" } | { kind: "unsent"; why?: string };
+
 export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
-  | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[]; entry?: string }
+  | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string }
@@ -506,7 +540,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   for (const entry of entries) {
     const said = (item: PageItem) => {
       // Into the turn under way only when steered there; else it opens (or joins) the next group.
-      if (running && entry.steer) running.content.push(item);
+      if (running && entry.steer) running.content.push(item.kind === "you" ? { ...item, mark: { kind: "steered" } } : item);
       else {
         // A group a turn took while it ran is over: what is written after it opens its own, at the
         // end (Peter, 2026-12-08: his message went into a group from an hour before, above a post).
@@ -649,6 +683,10 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const work = workUnderWay(entries, runs, now ?? Number.NEGATIVE_INFINITY);
   for (const group of groups) {
     if (group.work?.working && (group !== running || work.turn !== (group.run ?? ""))) group.work.working = false;
+  }
+  // What the user wrote while a turn runs, and no turn has taken up yet, waits for that turn's end.
+  if (pending && running && running !== pending && running.work?.working && !pending.taken && !pending.work) {
+    pending.openers = pending.openers.map((item) => (item.kind === "you" ? { ...item, mark: { kind: "queued" } } : item));
   }
   if (pending && !pending.work && (work.waitsSince !== undefined || work.stale === "unbegun" || work.stale === "no-agent")) {
     pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: work.waitsSince ?? waitedFrom(pending) ?? new Date().toISOString(), working: true };

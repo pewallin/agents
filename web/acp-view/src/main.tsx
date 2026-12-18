@@ -798,7 +798,22 @@ function TicketText({ text }: { text: string }) {
   return <>{parts}</>;
 }
 
-function YouMessage({ text: written, pending, at, attachments: sent = [] }: { text: string; pending?: boolean; at?: number; attachments?: SentAttachment[] }) {
+/** How a message of ours went, under its bubble: steered into the turn under way, or not sent,
+ *  with Send Again and Remove (Peter, 2026-12-18). Queued ones wait above the field (the dock). */
+type YouMarkOf = { kind: "steered" } | { kind: "unsent"; why: string; onResend: () => void; onRemove: () => void };
+
+function YouMark({ mark }: { mark: YouMarkOf }) {
+  if (mark.kind === "steered") return <div className="you-mark"><span className="you-mark-text">Steered into the turn</span></div>;
+  return (
+    <div className="you-mark unsent" role="alert">
+      <span className="you-mark-text">Not sent: {mark.why}</span>
+      {" · "}<button type="button" className="link-button" onClick={mark.onResend}>Send Again</button>
+      {" · "}<button type="button" className="link-button" onClick={mark.onRemove}>Remove</button>
+    </div>
+  );
+}
+
+function YouMessage({ text: written, pending, at, attachments: sent = [], mark }: { text: string; pending?: boolean; at?: number; attachments?: SentAttachment[]; mark?: YouMarkOf }) {
   // Files a message carries as @paths (queued, or sent into a thread) show as its attachments.
   const { text, attachments } = useMemo(() => {
     const found = attachedPaths(withoutContext(written));
@@ -825,8 +840,9 @@ function YouMessage({ text: written, pending, at, attachments: sent = [] }: { te
   }, [text]);
   const folded = folds && !open;
   return (
-    // The time shows on hover, as in Claude; a message replayed from the session's history has
-    // none (the agent does not say when it was sent), so it shows none rather than a wrong one.
+    <>
+    {/* The time shows on hover, as in Claude; a message replayed from the session's history has
+        none (the agent does not say when it was sent), so it shows none rather than a wrong one. */}
     <div className={`you${pending ? " pending" : ""}${folds ? " folds" : ""}${folded ? " folded" : ""}`}>
       {at !== undefined && <span className="when you-when">{clockTime(at)}</span>}
       {text && <div ref={body} className="you-body" style={folded ? { maxHeight: limit } : undefined}><TicketText text={text} /></div>}
@@ -837,6 +853,8 @@ function YouMessage({ text: written, pending, at, attachments: sent = [] }: { te
         </button>
       )}
     </div>
+    {mark && <YouMark mark={mark} />}
+    </>
   );
 }
 
@@ -848,7 +866,7 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   const delivery = parseDelivery(user.text);
   const coordinator = useCoordination((state) => state.role === "coordinator");
   // Your own words the app sent for you (from a thread beside you): your message, as typed here.
-  if (delivery?.from === "user" && delivery.words === "verbatim") return <UserWords file={delivery.file} summary={delivery.summary} at={user.at} />;
+  if (delivery?.from === "user" && delivery.words === "verbatim") return <UserWords file={delivery.file} summary={delivery.summary} at={user.at} steered={user.steered} />;
   if (delivery && coordinator && isTurnLine(delivery.summary)) return null;
   if (delivery && PAGE_OPTIONS.threadPresentation) {
     // A project's page (C1, C4): what started the turn is one event line, a chip and a plain verb,
@@ -869,14 +887,28 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   return <SentMessage user={user} />;
 }
 
-function UserWords({ file, summary, at }: { file?: string; summary: string; at?: number }) {
-  return <YouMessage text={useUserWords(file, summary)} at={at} />;
+function UserWords({ file, summary, at, steered }: { file?: string; summary: string; at?: number; steered?: boolean }) {
+  return <YouMessage text={useUserWords(file, summary)} at={at} mark={steered ? { kind: "steered" } : undefined} />;
 }
 
 /** A message of ours, with what it attaches under it. */
 function SentMessage({ user }: { user: NonNullable<Turn["user"]> }) {
   const shown = useMemo(() => shownMessage(user.text, user.attachments), [user.text, user.attachments]);
-  return <YouMessage text={shown.text} pending={user.local && !user.answered} at={user.at} attachments={shown.attachments} />;
+  const dispatch = useSession((s) => s.dispatch);
+  const { unsent } = user;
+  const mark: YouMarkOf | undefined = unsent
+    ? {
+      kind: "unsent", why: unsent.why,
+      onRemove: () => dispatch({ type: "dropUnsent", id: user.id }),
+      // Sent anew from the field's own way (a prompt, a steer or the queue, as the agent is now),
+      // with its words and files, leaving what is written in the field as it is.
+      onResend: () => {
+        dispatch({ type: "dropUnsent", id: user.id });
+        window.dispatchEvent(new CustomEvent(PAGE_EVENTS.resend, { detail: { text: withoutContext(user.text), attachments: user.attachments } }));
+      },
+    }
+    : user.steered ? { kind: "steered" } : undefined;
+  return <YouMessage text={shown.text} pending={user.local && !user.answered && !unsent} at={user.at} attachments={shown.attachments} mark={mark} />;
 }
 
 /** One turn; drawn again only when its props change (a streamed chunk changes the last turn). */
@@ -1179,7 +1211,7 @@ function useHostQueue(): QueuedMessage[] {
     events.addEventListener("queue", (event) => setItems((JSON.parse((event as MessageEvent<string>).data) as { items: QueuedMessage[] }).items));
     events.addEventListener("steered", (event) => {
       const { text } = JSON.parse((event as MessageEvent<string>).data) as { text: string };
-      dispatch({ type: "update", update: { sessionUpdate: "user_message_chunk", content: { type: "text", text } }, at: Date.now() });
+      dispatch({ type: "steered", blocks: [{ type: "text", text }], at: Date.now() });
     });
     return () => { live = false; events.close(); };
   }, [dispatch]);
@@ -1465,16 +1497,20 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
     sendText(text, command ? "queue" : how);
   };
 
-  const sendText = (typed: string, how: "send" | "queue") => {
+  /** `again`: the files of a message not sent that goes again (Send Again under it); what is in the
+   *  field stays there. */
+  const sendText = (typed: string, how: "send" | "queue", again?: Attachment[]) => {
     onSend();
     // To a coordinator: the thread you have open beside it goes before your words.
     const context = useCoordination.getState().role === "coordinator" ? threadBeside() : Promise.resolve("");
-    const attached = attachments;
-    setAttachments([]);
-    setField("");
-    setNotice(null);
-    setMention(null);
-    composer.fly();
+    const attached = again ?? attachments;
+    if (!again) {
+      setAttachments([]);
+      setField("");
+      setNotice(null);
+      setMention(null);
+      composer.fly();
+    }
     const save = (attachment: Attachment) => hostJson<{ path: string }>("/api/attachment", { name: attachment.name, data: attachment.data ?? "" }).then((value) => value.path);
     // The message with its attachments: images as images when the agent takes them, the rest as links.
     const withAttachments = async (text: string) => {
@@ -1514,6 +1550,21 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
     }, () => setNotice("The message could not be sent."));
   };
 
+
+  // Send Again under a message not sent: it goes the way the field sends now.
+  const sendAgain = useRef(sendText);
+  sendAgain.current = sendText;
+  useEffect(() => {
+    const again = (event: Event) => {
+      const { text, attachments: sent } = (event as CustomEvent<{ text: string; attachments: SentAttachment[] }>).detail;
+      sendAgain.current(text, "send", sent.map((attachment, index): Attachment => ({
+        id: `again-${Date.now()}-${index}`, name: attachment.name || "image", kind: attachment.kind, mimeType: attachment.mimeType ?? "",
+        ...(attachment.data ? { data: attachment.data } : {}), ...(attachment.path ? { path: attachment.path } : {}),
+      })));
+    };
+    window.addEventListener(PAGE_EVENTS.resend, again);
+    return () => window.removeEventListener(PAGE_EVENTS.resend, again);
+  }, []);
 
   const pick = (path: string) => {
     if (!mention) return;
@@ -1622,7 +1673,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
             <div className={`qd ${item.state}`} key={item.id}>
               <span className="qt" title={item.state === "queued" ? "Edit" : undefined}
                 onClick={() => { if (item.state === "queued") setEditing({ id: item.id, text: item.text }); }}>{item.text}</span>
-              <small>{item.state === "offered" ? `waiting for ${agentName}'s next step` : "sent when the turn is done"}</small>
+              <small>{item.state === "offered" ? `Steering · waits for ${agentName}'s next step` : "Queued · sent when the turn is done"}</small>
               <button type="button" className="qx" aria-label="Remove"
                 onClick={() => void fetch(`/api/queue/${item.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).then((response) => {
                   if (response.status === 409) setNotice(`${agentName} has that message already.`);

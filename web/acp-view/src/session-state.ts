@@ -43,7 +43,12 @@ export type Item =
       /** A prompt of ours the agent has answered, whether or not it echoed it. */
       answered?: boolean;
       /** A turn another client started (the pane's TUI): Codex does not pass its prompt on. */
-      external?: boolean }
+      external?: boolean;
+      /** Sent into the turn under way (steered), not as a prompt of its own: its bubble says so. */
+      steered?: boolean;
+      /** A prompt of ours the agent never began on: the connection broke first (`closed`), or the
+       *  agent refused it (its words). Its bubble says so, with Send Again (Peter, 2026-12-18). */
+      unsent?: { why: string; closed?: boolean } }
   | { type: "agent"; id: string; text: string; at?: number;
       /** Pictures the agent sent (ACP image blocks), shown under its text. */
       images?: Array<{ mimeType: string; data: string }> }
@@ -109,6 +114,11 @@ export interface SessionState {
   stoppedTurns?: string[];
   /** The last line the agents CLI typed into the pane's terminal, for the turn it starts. */
   typedInTerminal?: { text: string; at: number };
+  /** The session the view loads (`loading`), and the prompts of ours the agent had not shown it had
+   *  when the view loaded it again (a connection that broke): those its history does not have come
+   *  back once it is loaded, as not sent, so nothing written is lost (carriedOver). */
+  sessionFor?: string;
+  carried?: UserMessage[];
 }
 
 export const emptySession = (): SessionState => ({
@@ -126,13 +136,20 @@ export const emptySession = (): SessionState => ({
 
 export type SessionAction =
   | { type: "update"; update: SessionUpdate; at?: number }
-  | { type: "loading" }
+  /** `sessionId`: the session it loads again, whose prompts not yet taken are kept (carriedOver). */
+  | { type: "loading"; sessionId?: string }
   | { type: "loaded"; modes?: SessionModeState | null; configOptions?: SessionConfigOption[] | null; models?: unknown }
   /** session/set_model went through (the view's, or the pane's host's `_agents/current_model`):
    *  an agent with a `models` field does not report it. */
   | { type: "modelSet"; modelId: string }
   | { type: "promptSent"; blocks: ContentBlock[]; at?: number }
   | { type: "promptEnded" }
+  /** Our prompt failed before the agent began on it: the connection broke, or the agent refused it. */
+  | { type: "promptFailed"; why: string; closed?: boolean }
+  /** What we steered into the turn under way: the agent does not show it as a message of its own. */
+  | { type: "steered"; blocks: ContentBlock[]; at?: number }
+  /** A message not sent leaves (Remove, or Send Again, which sends it anew). */
+  | { type: "dropUnsent"; id: string }
   | { type: "permissionRequested"; request: PermissionRequest }
   | { type: "permissionAnswered"; id: string }
   | { type: "agentState"; state: string | null }
@@ -250,7 +267,7 @@ function appendUserChunk(state: SessionState, block: ContentBlock, messageId: st
   if (block.type === "text" || (block.type === "resource_link" && !block.uri.startsWith("file://"))) {
     const text = textOf(block);
     if (!text) return state;
-    if (pending && pending.text.startsWith(text)) return confirm(pending, { local: false, id: messageId ?? pending.id });
+    if (pending && pending.text.startsWith(text)) return confirm(pending, { local: false, id: messageId ?? pending.id, unsent: undefined });
     if (open) return { ...state, items: [...items.slice(0, -1), { ...open, text: open.text + text }] };
     const id = messageId ?? `user-${state.nextLocalId}`;
     return { ...state, items: [...items, { type: "user", id, text, attachments: [], at }], nextLocalId: state.nextLocalId + 1 };
@@ -348,8 +365,15 @@ export function applyUpdate(state: SessionState, update: SessionUpdate, eventAt?
   if (at !== undefined) state = { ...state, lastEventAt: at };
   state = startsTurn(state, update, at);
   switch (update.sessionUpdate) {
-    case "user_message_chunk":
+    case "user_message_chunk": {
+      // Steered into the turn under way by the pane's host (a thread page's ⌥⏎): a message of its
+      // own, never added to the turn's prompt, and its bubble says so.
+      if ((update as { _meta?: { agentsSteered?: unknown } | null })._meta?.agentsSteered === true && update.content.type === "text") {
+        // The host sends each steer as one text block.
+        return { ...state, items: [...state.items, { type: "user", id: update.messageId ?? `user-${state.nextLocalId}`, text: update.content.text, attachments: [], at, steered: true }], nextLocalId: state.nextLocalId + 1 };
+      }
       return appendChunk(state, "user", update.content, update.messageId, at);
+    }
     case "agent_message_chunk":
       return appendChunk(delivered(state), "agent", update.content, update.messageId, at);
     case "agent_thought_chunk":
@@ -397,8 +421,27 @@ export function applyUpdate(state: SessionState, update: SessionUpdate, eventAt?
 /** Our prompt has reached the agent once it answers: Kiro never echoes it back, so without this
  *  it stayed dimmed as unsent. It stays local, so an echo that comes later still confirms it. */
 function delivered(state: SessionState): SessionState {
-  if (!state.items.some((item) => item.type === "user" && item.local && !item.answered)) return state;
-  return { ...state, items: state.items.map((item) => (item.type === "user" && item.local && !item.answered ? { ...item, answered: true } : item)) };
+  const waiting = (item: Item) => item.type === "user" && item.local && !item.answered && !item.unsent;
+  if (!state.items.some(waiting)) return state;
+  return { ...state, items: state.items.map((item) => (waiting(item) ? { ...item, answered: true } as Item : item)) };
+}
+
+/** Prompts of ours the agent has not shown it had: they wait while the view loads the session again. */
+function notTaken(state: SessionState): UserMessage[] {
+  return [...(state.carried ?? []), ...state.items.filter((item): item is UserMessage => item.type === "user" && item.local === true && !item.answered)];
+}
+
+/** Once the session is loaded again, what it was sent and does not have comes back at its end, as
+ *  not sent (the connection broke before it went); what its history has is shown from there. */
+function carriedOver(state: SessionState): SessionState {
+  if (!state.carried?.length) return state;
+  // An agent keeps a message as it took it (attachments as links after the words): its start is
+  // what tells them apart.
+  const start = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 60);
+  const had = state.items.flatMap((item) => (item.type === "user" && start(item.text) ? [start(item.text)] : []));
+  const back = state.carried.filter((item) => !had.some((text) => text.startsWith(start(item.text)) || start(item.text).startsWith(text)))
+    .map((item): UserMessage => ({ ...item, unsent: item.unsent ?? { why: "the connection broke before it went", closed: true } }));
+  return { ...state, items: [...state.items, ...back], carried: undefined };
 }
 
 /** The load starts from an empty session, so a model already here was set while it loaded (the
@@ -412,11 +455,14 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
   switch (action.type) {
     case "update":
       return applyUpdate(state, action.update, action.at);
-    case "loading":
-      return { ...emptySession(), replaying: true };
+    case "loading": {
+      // The same session again (its connection broke): what it had not taken yet is kept.
+      const carried = action.sessionId && action.sessionId === state.sessionFor ? notTaken(state) : [];
+      return { ...emptySession(), replaying: true, sessionFor: action.sessionId, ...(carried.length ? { carried } : {}) };
+    }
     case "loaded":
       return {
-        ...state,
+        ...carriedOver(state),
         replaying: false,
         modes: action.modes ?? state.modes,
         configOptions: action.configOptions ?? state.configOptions,
@@ -439,6 +485,20 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
     }
     case "promptEnded":
       return { ...delivered(state), prompting: false, activity: "idle", permissions: [], liveSinceIdle: false };
+    case "promptFailed": {
+      // Only a prompt the agent never began on: one it answered failed in its turn, which says so.
+      const failed = [...state.items].reverse().find((item): item is UserMessage => item.type === "user" && item.local === true && !item.answered && !item.unsent);
+      // One the view stopped was stopped, not refused.
+      if (!failed || state.stoppedTurns?.includes(failed.id)) return state;
+      return { ...state, items: state.items.map((item) => (item === failed ? { ...failed, unsent: { why: action.why, ...(action.closed ? { closed: true } : {}) } } : item)) };
+    }
+    case "steered": {
+      const { text, attachments } = sentMessage(action.blocks);
+      const id = `local-${state.nextLocalId}`;
+      return { ...state, items: [...state.items, { type: "user", id, text, attachments, at: action.at, steered: true }], nextLocalId: state.nextLocalId + 1 };
+    }
+    case "dropUnsent":
+      return { ...state, items: state.items.filter((item) => !(item.type === "user" && item.id === action.id && item.unsent)) };
     case "permissionRequested":
       return { ...state, permissions: [...state.permissions, action.request] };
     case "permissionAnswered":

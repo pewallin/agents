@@ -338,7 +338,7 @@ export class HostedSession {
       // An agent that runs takes it at once; who steers (a coordinator in its turn) waits for a hung one.
     }, 10_000);
     if (result.outcome === "promptRequired") return "idle";
-    this.userMessage(prompt, true);
+    this.userMessage(prompt, true, true);
     return "steered";
   }
 
@@ -400,13 +400,14 @@ export class HostedSession {
 
   /** A message of the user's, block by block as it was sent: a view that loads the session later
    *  shows its images and files as well as its text. */
-  private userMessage(prompt: unknown[], live: boolean): void {
+  /** `steered`: it went into the turn under way, which its views say under it (`_meta.agentsSteered`). */
+  private userMessage(prompt: unknown[], live: boolean, steered = false): void {
     if (!this.sessionId) return;
     for (const content of prompt) {
       const line = JSON.stringify({
         jsonrpc: "2.0",
         method: "session/update",
-        params: { sessionId: this.sessionId, update: { sessionUpdate: "user_message_chunk", content } },
+        params: { sessionId: this.sessionId, update: { sessionUpdate: "user_message_chunk", content, ...(steered ? { _meta: { agentsSteered: true } } : {}) } },
       });
       this.history.push(line);
       if (live && this.view?.synced) this.view.send(line);

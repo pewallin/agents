@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -527,6 +527,27 @@ describe("the order of a page as things arrive in any order", () => {
     expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "c4", "g-c1-work"]);
   });
 
+  it("says under a message whether it was steered into the turn or waits queued for its end", () => {
+    const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
+    const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
+    const marks = (items: PageItem[]) => items.flatMap((item) => (item.kind === "you" ? [`${item.id}:${item.mark?.kind ?? "-"}`] : []));
+    const steer = { id: "c2", text: "Hoppa över iOS", at: at(2), steer: true };
+    const queue = { id: "c3", text: "Sen testerna", at: at(3) };
+    const m2 = id(e("message", { from: "user", text: "Hoppa över iOS", cid: "c2", steer: true }, at(4)), "m2");
+    const m3 = id(e("message", { from: "user", text: "Sen testerna", cid: "c3" }, at(5)), "m3");
+    // What the page sent: steering, and queued, until the record has them.
+    expect(marks(draw([m1, t1], [steer, queue]))).toEqual(["c1:-", "c2:steering", "c3:queued"]);
+    expect(marks(draw([m1, t1, m2, m3]))).toEqual(["c1:-", "c2:steered", "c3:queued"]);
+    // The turn ends and the next takes the queued one up: it is no longer queued; steered stays said.
+    const end1 = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(6)), "e1");
+    const t2 = id(e("turn", { run: "r1", phase: "start" }, at(7)), "t2");
+    expect(marks(draw([m1, t1, m2, m3, end1, t2]))).toEqual(["c1:-", "c2:steered", "c3:-"]);
+    // A steer the agent could not take went as its next message: queued, not steered.
+    expect(marks(draw([m1, t1, id(e("message", { from: "user", text: "Hoppa över iOS", cid: "c2" }, at(4)), "m2")]))).toEqual(["c1:-", "c2:queued"]);
+    // Nothing runs: a message simply goes.
+    expect(marks(draw([m1, t1, end1], [queue]))).toEqual(["c1:-", "c3:-"]);
+  });
+
   it("gives an ended turn's posts how long it worked, and its last post the fold of its steps", () => {
     const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
     const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
@@ -676,12 +697,22 @@ describe("a message nothing has begun on", () => {
     expect(kinds.slice(kinds.indexOf("relay"))).toEqual(["relay", "post", "work:done", "you:den är mergad", "work:15:08"]);
   });
 
-  it("says a send the record has not had for a while has not reached its thread", () => {
+  it("says under its bubble that a send the record has not had for a while was not sent, with no Working row", () => {
     const sends = [{ id: "c-1", text: "Hej", at: sent }];
     expect(withPendingSends([], sends, later(5_000)).map((item) => item.kind)).toEqual(["you", "work"]);
     const items = withPendingSends([], sends, later(16_000));
-    expect(items.map((item) => item.kind)).toEqual(["you", "notice"]);
-    expect(items[1]).toMatchObject({ reason: "unsent" });
+    expect(items.map((item) => item.kind)).toEqual(["you"]);
+    expect(items[0]).toMatchObject({ mark: { kind: "unsent" } });
+  });
+
+  it("keeps a send the app could not make, with its words, marked not sent", () => {
+    const sends = [{ id: "c-1", text: "Hej", at: sent }, { id: "c-2", text: "Och du", at: sent }];
+    const named = failedSends(sends, "the agents CLI is missing", "c-2");
+    expect(named.map((send) => send.failed)).toEqual([undefined, "the agents CLI is missing"]);
+    expect(failedSends(sends, "no CLI").every((send) => send.failed === "no CLI")).toBe(true);
+    const items = withPendingSends([], named, later(1_000));
+    expect(items.map((item) => (item.kind === "you" ? item.mark?.kind ?? "none" : item.kind))).toEqual(["none", "unsent", "work"]);
+    expect(items[1]).toMatchObject({ mark: { kind: "unsent", why: "the agents CLI is missing" } });
   });
 });
 

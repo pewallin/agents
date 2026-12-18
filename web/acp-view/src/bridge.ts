@@ -68,6 +68,8 @@ export const PAGE_EVENTS = {
   /** The app is about to take a picture of the window (app control's window.snapshot): a page it
    *  does not show draws what it holds back (visibility.ts), so the picture is current. */
   snapshot: "agents-next-snapshot",
+  /** Send Again under a message of ours that was not sent (the page's own): its words and files. */
+  resend: "agents-next-resend",
 } as const;
 
 /** Actions the page asks of the app by navigating to agents-next-action://<action>. */

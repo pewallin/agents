@@ -60,12 +60,41 @@ describe("connectSession", () => {
     await new Promise((resolve) => server!.once("listening", resolve));
     const url = `ws://127.0.0.1:${(server.address() as { port: number }).port}/acp?token=t`;
     const updates: unknown[] = [];
-    const session = connectSession({ url, sessionId: "s", cwd: "/", agentId: "kiro", dispatch: (action) => { if (action.type === "update") updates.push(action.update); } });
+    const session = connectSession({ url, sessionId: "s", cwd: "/", agentId: "kiro", dispatch: (action) => { if (action.type === "update" || action.type === "steered") updates.push(action); } });
     await session.load();
     expect(await session.steer([{ type: "text", text: "and this" }, { type: "image", mimeType: "image/png", data: "AQID" }])).toBe("refused");
     expect(updates).toEqual([]);
     expect(await session.steer([{ type: "text", text: "and this" }])).toBe("steered");
-    expect(updates).toHaveLength(1);
+    // Shown as what it was steered with, marked so (Peter, 2026-12-18).
+    expect(updates).toEqual([expect.objectContaining({ type: "steered", blocks: [{ type: "text", text: "and this" }] })]);
+  });
+
+  it("says a prompt the agent refused, or one the connection lost, was not sent", async () => {
+    server = new WebSocketServer({ port: 0 });
+    let socket: import("ws").WebSocket | undefined;
+    server.on("connection", (ws) => { socket = ws; ws.on("message", (raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.method === "initialize") {
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } }));
+      } else if (message.method === "session/load") {
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {} }));
+      } else if (message.method === "session/prompt" && message.params.prompt[0].text === "refused") {
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32603, message: "Not logged in" } }));
+      }
+      // Any other prompt waits: the test closes the connection under it.
+    }); });
+    await new Promise((resolve) => server!.once("listening", resolve));
+    const url = `ws://127.0.0.1:${(server.address() as { port: number }).port}/acp?token=t`;
+    const failures: unknown[] = [];
+    const session = connectSession({ url, sessionId: "s", cwd: "/", agentId: "claude", dispatch: (action) => { if (action.type === "promptFailed") failures.push(action); } });
+    await session.load();
+    await session.prompt([{ type: "text", text: "refused" }]);
+    expect(failures).toEqual([{ type: "promptFailed", why: "Not logged in" }]);
+    const lost = session.prompt([{ type: "text", text: "lost" }]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    socket!.close();
+    await lost;
+    expect(failures.at(-1)).toEqual({ type: "promptFailed", why: "the connection broke before it went", closed: true });
   });
 
   it("opens a thread Codex has not written with its settings, sends the first prompt with those chosen, and ends once that turn is over", async () => {

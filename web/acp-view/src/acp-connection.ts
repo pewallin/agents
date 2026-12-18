@@ -164,8 +164,11 @@ export function connectSession(options: {
   // its history shows and the agent still starts goes when it can take it.
   let markOpen: () => void = () => {};
   const open = new Promise<void>((resolve) => { markOpen = resolve; });
+  // A connection that closes first leaves nothing waiting: what was to go was not sent.
+  const closedFirst = connection.closed.then(() => { throw new Error("ACP connection closed"); });
+  closedFirst.catch(() => {});
   const whenOpen = async <T>(send: () => Promise<T>): Promise<T> => {
-    await open;
+    await Promise.race([open, closedFirst]);
     return send();
   };
   const ready = agent.request("initialize", {
@@ -187,7 +190,7 @@ export function connectSession(options: {
         return { ...started, sessionId };
       }
       if (!initialized.agentCapabilities?.loadSession) throw new CannotLoadSession(initialized.agentInfo ?? undefined);
-      dispatch({ type: "loading" });
+      dispatch({ type: "loading", sessionId });
       const response = await agent.request("session/load", { sessionId, cwd, mcpServers: [] }).catch((error: unknown) => {
         if ((error as { code?: unknown } | null)?.code === OPEN_ELSEWHERE_CODE) throw new OpenElsewhere();
         throw error;
@@ -205,6 +208,14 @@ export function connectSession(options: {
         if (!firstTurn) { await sent; return; }
         await Promise.race([sent, firstTurn.done(sessionId)]);
         firstTurnOver = true;
+      } catch (error) {
+        // Its bubble says it was not sent, with Send Again, when the agent never began on it: an
+        // error the agent answered with is its words; anything else is the connection breaking.
+        const code = (error as { code?: unknown } | null)?.code;
+        const message = (error as { message?: unknown } | null)?.message;
+        dispatch(typeof code === "number"
+          ? { type: "promptFailed", why: typeof message === "string" && message ? message : `error ${code}` }
+          : { type: "promptFailed", why: "the connection broke before it went", closed: true });
       } finally {
         dispatch({ type: "promptEnded" });
         if (firstTurnOver) {
@@ -233,9 +244,9 @@ export function connectSession(options: {
         await this.prompt(blocks);
         return "prompted";
       }
-      // The agent does not show what it was steered with as a message of its own.
-      const at = Date.now();
-      for (const content of blocks) dispatch({ type: "update", update: { sessionUpdate: "user_message_chunk", content }, at });
+      // The agent does not show what it was steered with as a message of its own: the view shows
+      // it, marked as steered into the turn.
+      dispatch({ type: "steered", blocks, at: Date.now() });
       return "steered";
     },
     async promptCapabilities() {
