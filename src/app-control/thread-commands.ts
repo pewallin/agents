@@ -70,6 +70,7 @@ export async function runAgentResolve(command) {
   const outcomes = new Map(command.tasks.map(task => [task, resolveOutcome(program, task, params, who)]));
   const records = coordinationPaneRecords().filter(record => record.program === program && isWorkerRecord(record));
   const closed = [];
+  const { isHomeSubagentPane } = await import("./home.js");
   for (const task of command.tasks) {
     const record = records.find(candidate => candidate.task === task);
     const panes = record
@@ -86,7 +87,9 @@ export async function runAgentResolve(command) {
       }
       closeOpenQuestions(program, pane.uuid, "its thread was resolved");
       closeUserQuestions(program, pane.task, "its thread was resolved");
-      runTMuxRequired(["kill-pane", "-t", pane.paneID], "tmux kill-pane");
+      // A subagent in the agents' home finishes the turn it is in (its last post, the end of its
+      // turn), then rests: its supervisor rests a resolved thread's agent (home.ts homeTick).
+      if (!isHomeSubagentPane(pane.paneID)) runTMuxRequired(["kill-pane", "-t", pane.paneID], "tmux kill-pane");
       closed.push(pane.task);
       markResolved(program, pane.task, undefined, pane.task === task ? outcomes.get(task) : subWorkerOutcome(outcomes.get(task), task));
       notifyApp(pane.sessionName);

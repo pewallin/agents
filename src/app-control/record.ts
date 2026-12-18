@@ -116,6 +116,9 @@ export interface RunLine {
   host?: string;
   /** Switch Now while it was in a turn: it ends once the turn does (Project Agent Settings). */
   switchAfterTurn?: boolean;
+  /** Closed by its coordinator while it was in a turn (`agents close`): it rests once the turn ends,
+   *  with this why, so the turn's last words reach its page. */
+  restAfterTurn?: string;
   /** Delete From Here could not cut its session: its next start is a fresh session, told the
    *  record without what was deleted (an agent that cannot fork, such as Copilot). */
   freshNext?: boolean;

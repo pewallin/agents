@@ -395,7 +395,11 @@ export async function runAgentClose(command) {
     }
     // A question for the user stays: the thread still waits on it.
     closeOpenQuestions(program, record.uuid, "its pane was closed", { keepUser: true });
-    runTMuxRequired(["kill-pane", "-t", record.paneID], "tmux kill-pane");
+    // A subagent in the agents' home rests once the turn it is in ends, so its last words reach
+    // its page and its record says it ended (a kill-pane left it "failed: window closed").
+    const { isHomeSubagentPane, restAfterTurn } = await import("./home.js");
+    if (isHomeSubagentPane(record.paneID)) restAfterTurn(program, record.task, "its coordinator closed it");
+    else runTMuxRequired(["kill-pane", "-t", record.paneID], "tmux kill-pane");
     if (resolved.includes(record.task)) markResolved(program, record.task, undefined, { kind: "done", who: closer });
   }
   if (targets.length > 0) {

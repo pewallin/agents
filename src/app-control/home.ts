@@ -206,6 +206,29 @@ export function restSubagent(program, task, why = "rested") {
   return true;
 }
 
+/**
+ * Rests a subagent once its turn ends, at once when it is in none: what its coordinator closes or
+ * resolves (`agents close`, `agents resolve`) finishes the turn it is in first. Killing it there cut
+ * off its last words and its page said "Kiro failed: Kiro's window closed" on a thread that was done
+ * (Peter's real use, 2026-12-18: every Kiro thread its coordinator resolved). Answers whether a
+ * subagent of the record runs.
+ */
+export function restAfterTurn(program, task, why) {
+  const running = runningSubagent(program, task);
+  if (!running) return false;
+  const dir = recordDir(program, task || undefined);
+  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
+  if (last?.phase === "start") updateRun(dir, running.run, { restAfterTurn: why });
+  else restSubagent(program, task, why);
+  return true;
+}
+
+/** Whether a pane is a subagent in the agents' home (it carries its run): what the CLI must not
+ *  kill-pane, since its record would not know it ended (restAfterTurn rests it). */
+export function isHomeSubagentPane(pane) {
+  return Boolean(pane && runTMux(["show-options", "-p", "-q", "-v", "-t", pane, RUN_OPTION]));
+}
+
 /** A start that failed: said in the record, where the page shows it in place (M3). */
 export function recordStartFailure(program, task, run, why) {
   appendEntry(recordDir(program, task || undefined), { kind: "turn", run: run || "none", phase: "end", outcome: "failed", why: String(why).slice(0, 300) });
@@ -254,7 +277,10 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
       if (run.endedAt || live.has(run.id)) continue;
       // A turn it was in ends with it, said on its page, so the page never shows it working on.
       const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run.id).at(-1);
-      if (last?.phase === "start") appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "interrupted", why: `${agentName(run.agent)}'s window closed` });
+      // A resolved thread's agent that went is no failure: its thread is over (a closed tab of
+      // it, or a CLI that closed it before its turn ended).
+      if (last?.phase === "start" && recordState(readRecord(dir), readRuns(dir)) === "resolved") appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "stopped", why: "its thread was resolved" });
+      else if (last?.phase === "start") appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "interrupted", why: `${agentName(run.agent)}'s window closed` });
       // The newest run, gone before it began on the message that waits: that start failed.
       else if (unbegunMessage(readRecord(dir)) && readRuns(dir)[0]?.id === run.id) appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "failed", why: "its window closed before it began" });
       updateRun(dir, run.id, { endedAt: now.toISOString(), why: "its window is gone" });
@@ -679,10 +705,11 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     const turnOpen = last?.phase === "start";
     noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined, handoff: hosted !== "1" ? handoffError(pane) : undefined }, now);
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
-    // agent the settings name now.
-    if (last?.phase !== "start" && readRuns(dir).find((entry) => entry.id === run)?.switchAfterTurn) {
+    // agent the settings name now. One its coordinator closed in a turn rests the same way.
+    const afterTurn = readRuns(dir).find((entry) => entry.id === run);
+    if (last?.phase !== "start" && (afterTurn?.switchAfterTurn || afterTurn?.restAfterTurn)) {
       runTMux(["kill-window", "-t", window]);
-      updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: "switched to another agent" });
+      updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: afterTurn.switchAfterTurn ? "switched to another agent" : afterTurn.restAfterTurn });
       running -= 1;
       continue;
     }

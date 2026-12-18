@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
+import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
@@ -387,6 +388,58 @@ describe("the agents' home", () => {
     expect(endGoneRuns(program)).toEqual([kept.run]);
     // tmux that cannot be asked ends nothing.
     expect(endGoneRuns(program, undefined)).toEqual([]);
+  });
+
+  it("lets a thread its coordinator resolves finish its turn, its last words on its page, and never calls that a failure", async () => {
+    const files = path.join(program, "tasks", "k");
+    fs.mkdirSync(files, { recursive: true });
+    fs.writeFileSync(path.join(files, "task.json"), JSON.stringify({ task: "k", createdAt: new Date().toISOString() }));
+    fs.writeFileSync(path.join(files, "report.json"), JSON.stringify({ task: "k", state: "done", line: "Done.", outputs: [], history: [{ at: new Date().toISOString(), state: "done", line: "Done." }] }));
+    const k = startSubagent(program, "k", { command: "cat", agent: "kiro-cli" });
+    const dir = recordDir(program, "k");
+    expect(isHomeSubagentPane(k.pane)).toBe(true);
+    expect(isHomeSubagentPane(tmux("list-panes", "-t", "work", "-F", "#{pane_id}"))).toBe(false);
+    // It reported done in its turn and writes on: its coordinator resolves it meanwhile.
+    appendEntry(dir, { kind: "turn", run: k.run, phase: "start" });
+    await runAgentResolve({ tasks: ["k"], params: { program } });
+    expect(runningSubagent(program, "k")).toMatchObject({ run: k.run });
+    expect(homeTick(program, () => undefined)).toBe(1);
+    expect(endGoneRuns(program)).toEqual([]);
+    // Its last post and the end of its turn reach its page; then it rests.
+    appendEntry(dir, { kind: "post", run: k.run, text: "All done." });
+    appendEntry(dir, { kind: "turn", run: k.run, phase: "end", outcome: "ok" });
+    homeTick(program, () => undefined);
+    expect(runningSubagent(program, "k")).toBeUndefined();
+    expect(readRuns(dir)[0]).toMatchObject({ endedAt: expect.any(String), why: "its thread was resolved" });
+    const turns = readRecord(dir).filter((entry) => entry.kind === "turn");
+    expect(turns.map((entry) => entry.outcome).filter(Boolean)).toEqual(["ok"]);
+  });
+
+  it("ends the turn of a resolved thread whose agent went as stopped, not as its window closing", () => {
+    const k = startSubagent(program, "r", { command: "cat", agent: "kiro-cli" });
+    const dir = recordDir(program, "r");
+    appendEntry(dir, { kind: "turn", run: k.run, phase: "start" });
+    appendEntry(dir, { kind: "resolved", who: "coordinator" });
+    tmux("kill-window", "-t", k.window);
+    expect(endGoneRuns(program)).toEqual([k.run]);
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "stopped", why: "its thread was resolved" });
+  });
+
+  it("rests a subagent its coordinator closes once its turn ends, at once when it is in none", () => {
+    const busy = startSubagent(program, "c1", { command: "cat", agent: "kiro-cli" });
+    const idle = startSubagent(program, "c2", { command: "cat", agent: "kiro-cli" });
+    appendEntry(recordDir(program, "c1"), { kind: "turn", run: busy.run, phase: "start" });
+    expect(restAfterTurn(program, "c1", "its coordinator closed it")).toBe(true);
+    expect(restAfterTurn(program, "c2", "its coordinator closed it")).toBe(true);
+    expect(runningSubagent(program, "c2")).toBeUndefined();
+    expect(readRuns(recordDir(program, "c2"))[0]).toMatchObject({ why: "its coordinator closed it" });
+    homeTick(program, () => undefined);
+    expect(runningSubagent(program, "c1")).toMatchObject({ run: busy.run });
+    appendEntry(recordDir(program, "c1"), { kind: "turn", run: busy.run, phase: "end", outcome: "ok" });
+    homeTick(program, () => undefined);
+    expect(runningSubagent(program, "c1")).toBeUndefined();
+    expect(readRuns(recordDir(program, "c1"))[0]).toMatchObject({ endedAt: expect.any(String), why: "its coordinator closed it" });
+    expect(restAfterTurn(program, "c1", "again")).toBe(false);
   });
 
   it("opens a thread's agent itself: where it runs, else on in its session, else the one that runs now", () => {
