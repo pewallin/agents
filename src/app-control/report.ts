@@ -285,6 +285,12 @@ export async function runAgentStatus(command) {
   // A project's coordinator has every thread of its project: it starts a new run (a new pane, a
   // new identity) whenever its session goes cold, and threads its earlier runs started, or a
   // coordinator before the threads rework, are its threads all the same.
+  // Where the threads stand in a few lines, grouped as the user sees them (Peter, 2026-12-18): what
+  // a coordinator reads before it tells the user how things stand, instead of its memory of them.
+  if (params.overview) {
+    const { threadsDigest } = await import("./threads.js");
+    return { id: requestID("cli"), ok: true, result: { program, overview: threadsDigest(program) ?? "No thread is open, and you have no open question to the user." } };
+  }
   const filter = params.all || own.role === "coordinator"
     ? { live: record => record.role !== "coordinator", closed: () => true }
     : {

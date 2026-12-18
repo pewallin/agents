@@ -5,8 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { QUESTION_NOTE_DUE_MS, RIDER_SUFFIX, THREAD_NOTE_DUE_MS, THREADS_NOW, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
-import { recordUserQuestion } from "./questions.js";
+import { QUESTION_NOTE_DUE_MS, RIDER_SUFFIX, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
+import { recordUserQuestion, writeQuestion } from "./questions.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
 import { threadsDigest } from "./threads.js";
 import { freshPrompt } from "./record-send.js";
@@ -66,7 +66,7 @@ describe("a thread's note for its coordinator", () => {
 });
 
 describe("the threads' digest", () => {
-  it("says where each open thread stands, one line each, and leaves resolved ones out", () => {
+  it("says where each open thread stands, grouped as the user sees them, and leaves resolved ones out", () => {
     const program = newProgram();
     const thread = (task: string, title: string) => {
       const dir = recordDir(program, task);
@@ -83,21 +83,67 @@ describe("the threads' digest", () => {
     appendEntry(posted, { kind: "turn", run: "r-lamp-fix", phase: "start" }, new Date("2026-12-01T09:00:01Z"));
     appendEntry(posted, { kind: "post", text: "Klart: lampan blinkar inte längre.", status: "Väntar på release" }, new Date("2026-12-01T09:10:00Z"));
     appendEntry(posted, { kind: "turn", run: "r-lamp-fix", phase: "end", outcome: "ok" }, new Date("2026-12-01T09:10:01Z"));
-    const done = thread("old-work", "Gammalt arbete");
-    appendEntry(done, { kind: "resolved" }, new Date("2026-12-01T08:00:00Z"));
+    const old = thread("old-work", "Gammalt arbete");
+    appendEntry(old, { kind: "resolved" }, new Date("2026-12-01T08:00:00Z"));
+    // Done, as its worker reported and nothing woke it since: done on Threads, not idle.
+    const done = thread("icon-swap", "Byt appikonen");
+    appendEntry(done, { kind: "turn", run: "r-icon-swap", phase: "start" }, new Date("2026-12-01T08:30:00Z"));
+    appendEntry(done, { kind: "post", text: "Ikonen är bytt." }, new Date("2026-12-01T08:40:00Z"));
+    appendEntry(done, { kind: "turn", run: "r-icon-swap", phase: "end", outcome: "ok" }, new Date("2026-12-01T08:40:01Z"));
+    fs.writeFileSync(path.join(done, "report.json"), JSON.stringify({ task: "icon-swap", state: "done", line: "Ikonen är bytt.", updatedAt: "2026-12-01T08:41:00.000Z" }));
+    // A question for the coordinator it has not answered.
+    const asking = thread("db-move", "Flytta databasen");
+    appendEntry(asking, { kind: "message", from: "user", text: "Flytta den" }, new Date("2026-12-01T07:00:00Z"));
+    writeQuestion(program, { id: "m-ask1", task: "db-move", from: "w-1", to: "c-1", text: "Vilken region?", askedAt: "2026-12-01T07:10:00.000Z", state: "open" });
+    // The coordinator's own question to the user, still open.
+    fs.mkdirSync(recordDir(program), { recursive: true });
+    appendEntry(recordDir(program), { kind: "card", card: "q-own", ask: "question", text: "Ska vi släppa i kväll?" }, new Date("2026-12-01T10:30:00Z"));
     const digest = threadsDigest(program);
     const lines = digest.split("\n").slice(1);
     expect(lines).toEqual([
-      '- menu-copy "Byt text på menyknappen": needs-you; asks the user: "Ska knappen heta Spara eller Klar?"',
-      '- lamp-fix "Laga lampan som blinkar": idle; Väntar på release; last post 2026-12-01 09:10',
+      "Waiting on the user:",
+      '- menu-copy "Byt text på menyknappen": asks the user: "Ska knappen heta Spara eller Klar?"',
+      "Asking you:",
+      `- db-move "Flytta databasen": asks you: "Vilken region?" (answer: agents send "<answer>" --to db-move --reply-to m-ask1)`,
+      "Done, not resolved yet:",
+      '- icon-swap "Byt appikonen": Ikonen är bytt; last post 2026-12-01 08:40',
+      "Idle:",
+      '- lamp-fix "Laga lampan som blinkar": Väntar på release; last post 2026-12-01 09:10',
+      'Your own question to the user, not answered yet: "Ska vi släppa i kväll?"',
     ]);
     expect(digest).toContain("Before you start a thread");
+    expect(digest).toContain("by its title");
     // A coordinator starting fresh is given it; a thread is not.
-    expect(freshPrompt(program, undefined)).toContain(lines[0]);
+    expect(freshPrompt(program, undefined)).toContain(lines[1]);
     expect(freshPrompt(program, "lamp-fix")).not.toContain("Open threads now");
   });
 
   it("is nothing when no thread is open", () => {
     expect(threadsDigest(newProgram())).toBeUndefined();
+  });
+});
+
+describe("threads named in the CLI's lines", () => {
+  it("carry their title the first time, so the coordinator can name them as the user sees them", () => {
+    const program = newProgram();
+    fs.mkdirSync(path.join(program, "tasks", "lamp-fix"), { recursive: true });
+    fs.writeFileSync(path.join(program, "tasks", "lamp-fix", "task.json"), JSON.stringify({ title: "Laga lampan som blinkar" }));
+    expect(withThreadTitles(program, "Worker lamp-fix is done: fixed. Worker lamp-fix's report: x. Worker no-title asks you."))
+      .toBe('Worker lamp-fix ("Laga lampan som blinkar") is done: fixed. Worker lamp-fix\'s report: x. Worker no-title asks you.');
+  });
+
+  it("leave the user's own words as they are", () => {
+    const program = newProgram();
+    fs.mkdirSync(path.join(program, "tasks", "lamp-fix"), { recursive: true });
+    fs.writeFileSync(path.join(program, "tasks", "lamp-fix", "task.json"), JSON.stringify({ title: "Laga lampan som blinkar" }));
+    const line = deliveryLine(program, [
+      { text: "Thread lamp-fix posted: klart", summary: "Thread lamp-fix posted", event: { kind: "thread", from: "worker:lamp-fix" } },
+      { text: "Worker lamp-fix ska vänta", summary: "Worker lamp-fix ska vänta", event: { kind: "message", from: "user" } },
+    ]);
+    const file = /read (\S+)<\/agents-event>/.exec(line)?.[1] ?? "";
+    const body = fs.readFileSync(file, "utf8");
+    expect(body).toContain('Thread lamp-fix ("Laga lampan som blinkar") posted: klart');
+    expect(body).toContain("Worker lamp-fix ska vänta");
+    expect(body).not.toContain('lamp-fix ("Laga lampan som blinkar") ska');
   });
 });

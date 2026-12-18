@@ -227,7 +227,33 @@ function firstOf(entries) {
   return `${oneLine(entries[0].summary, SUMMARY_LIMIT - 12)} and ${entries.length - 1} more`;
 }
 
+/** A thread's title as the user sees it on Threads, when it has one (task.json `title`). */
+export function threadTitle(program, task) {
+  const title = readJSON(taskPaths(program, task).meta, {})?.title;
+  return typeof title === "string" && title.trim() && !/^(\[agents\]\s*)?ROLE:/i.test(title.trim()) ? oneLine(title, 100) : undefined;
+}
+
+/** The CLI's own text to an agent with each thread it names ("Worker <task>", "Thread <task>")
+ *  followed the first time by its title (Peter, 2026-12-18: a coordinator told only the task wrote
+ *  the thread to the user in words of its own, which the page could not link; by its title it
+ *  can). */
+export function withThreadTitles(program, text) {
+  if (!program || !text) return text;
+  const named = new Set();
+  return String(text).replace(/\b(Worker|Thread|thread) ([A-Za-z0-9][\w.-]*[A-Za-z0-9])(?=[\s:,;)]|\.(?:\s|$)|$)/g, (whole, word, task) => {
+    if (named.has(task)) return whole;
+    const title = threadTitle(program, task);
+    if (!title) return whole;
+    named.add(task);
+    return `${word} ${task} ("${title}")`;
+  });
+}
+
 export function deliveryLine(program, entries, reminder) {
+  // What the CLI and agents say, never the user's own words, names a thread with its title too.
+  entries = entries.map((entry) => entry.event?.from === "user" || messageEvent(entry.event).words === "verbatim"
+    ? entry
+    : { ...entry, text: withThreadTitles(program, entry.text), summary: withThreadTitles(program, entry.summary) });
   const dir = path.join(program, "messages");
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
   // The app knows the line by this name (TerminalAgentsMessageScanner): <stamp>-<4 hex>.md.
@@ -296,7 +322,7 @@ export const WAKE_DETAIL_LIMIT = 200;
 export function coordinatorReminder(program) {
   const protocol = protocolFile();
   const memory = memoryReminder(program);
-  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, a short paragraph per thing with blank lines between and your question last, name the thread whose page has the details instead of retelling them, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} quiet\` and no text, never both, and never a line saying that you stay quiet. A turn that acts (starts a thread, takes over a handover, holds something back) is never quiet: it posts one line at once. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
+  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, short but never clipped, a short paragraph per thing with blank lines between and your question last, name each thread by its whole title (the page links it) instead of retelling its details, give a status of several threads as lists (done, in progress, waiting on you) from \`agents status --overview\`, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} quiet\` and no text, never both, and never a line saying that you stay quiet. A turn that acts (starts a thread, takes over a handover, holds something back) is never quiet: it posts one line at once. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
 }
 
 // The project's language as every reminder says it; while the project has none, how to set it.
@@ -409,14 +435,14 @@ export function notBegunLine(task, paneID, minutes, status, screen) {
   // The pane's id is for commands, never for the user: the line names the thread only.
   void paneID;
   const shows = screen ? ` Its screen ends with: "${screen}"` : " Its screen shows nothing.";
-  return `Worker ${task} has not begun its work: ${minutes} minutes after it was started it has not reported, nothing shows it at work, and its screen has not changed (${state}).${shows} Tell the user what stops it, naming the thread by its task name; they can answer it in the thread's terminal, and your queued lines reach the worker once it is at its prompt. If it cannot start, \`agents respawn ${task} --replace\` starts it again.`;
+  return `Worker ${task} has not begun its work: ${minutes} minutes after it was started it has not reported, nothing shows it at work, and its screen has not changed (${state}).${shows} Tell the user what stops it, naming the thread by its title; they can answer it in the thread's terminal, and your queued lines reach the worker once it is at its prompt. If it cannot start, \`agents respawn ${task} --replace\` starts it again.`;
 }
 
 export function waitsLine(task, paneID, choice, { home = false } = {}) {
   // A thread in the agents' home asks on its page: a card the user answers there (Needs you lists it).
   if (home) return `Worker ${task} waits for a permission or a choice${choice ? `: "${choice}"` : ""}. It is a card on the thread's page, where the user answers it; Needs you lists it. Tell the user only if they may not know; do not answer it yourself unless the user told you to.`;
   void paneID;
-  return `Worker ${task} waits for a permission or a choice in its terminal${choice ? `: "${choice}"` : ""}. Tell the user what it asks, naming the thread by its task name; they answer it there. Do not answer it yourself unless the user told you to.`;
+  return `Worker ${task} waits for a permission or a choice in its terminal${choice ? `: "${choice}"` : ""}. Tell the user what it asks, naming the thread by its title; they answer it there. Do not answer it yourself unless the user told you to.`;
 }
 
 // The worker's own last report that handed its task back: done, blocked or a question.

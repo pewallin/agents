@@ -170,7 +170,9 @@ function lineOf(dir: string, entries: RecordEntry[]): string | undefined {
   }
 }
 
-function stateOf(dir: string, entries: RecordEntry[], name: string, runs: RunLine[] = readRuns(dir), now = Date.now()): string {
+/** Where a thread stands as the user sees it on Threads: done and blocked from its worker's report
+ *  where nothing woke it since, else its record's state. */
+export function stateOf(dir: string, entries: RecordEntry[], name: string, runs: RunLine[] = readRuns(dir), now = Date.now()): string {
   if (name !== "coordinator") {
     try {
       if ((JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { resolved?: unknown }).resolved) return "resolved";

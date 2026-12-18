@@ -209,8 +209,8 @@ export const MCP_TOOLS = [
   },
   {
     name: "status",
-    description: "List your workers (all: every task of the program) with their status, report line, latest question and queued messages.",
-    inputSchema: { type: "object", properties: { all: { type: "boolean" }, as: MCP_AS } },
+    description: "List your workers (all: every task of the program) with their status, report line, latest question and queued messages. overview: instead, where each open thread stands in a few lines, grouped as the user sees them (waiting on the user, asking you, working, done, idle), with the open questions: read it before you tell the user how things stand.",
+    inputSchema: { type: "object", properties: { all: { type: "boolean" }, overview: { type: "boolean" }, as: MCP_AS } },
   },
   {
     name: "delivery",
@@ -327,7 +327,7 @@ export function mcpArguments(name, input) {
   case "quiet":
     return { argv: ["quiet"] };
   case "status":
-    return { argv: ["status", ...(args.all ? ["--all"] : [])] };
+    return { argv: ["status", ...(args.all ? ["--all"] : []), ...(args.overview ? ["--overview"] : [])] };
   case "delivery":
     return { argv: ["delivery", text(args.message_id) || "", ...(args.cancel ? ["--cancel"] : [])] };
   case "app_ls":

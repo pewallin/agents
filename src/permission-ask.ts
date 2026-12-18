@@ -34,7 +34,7 @@ export const AGENTS_TOOL_INPUTS: Record<string, string[]> = {
   steps: ["steps", "done", "as"],
   edit: ["text", "match", "turn", "as"],
   quiet: ["as"],
-  status: ["all", "as"],
+  status: ["all", "overview", "as"],
   delivery: ["message_id", "cancel", "as"],
   app_ls: [],
   app_help: ["command"],

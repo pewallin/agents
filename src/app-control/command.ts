@@ -408,7 +408,7 @@ export function parseCommand(argv) {
   }
 
   if (command === "agent" && subcommand === "status") {
-    const { positional, params } = parseOptions(rest, new Set(["all"]));
+    const { positional, params } = parseOptions(rest, new Set(["all", "overview"]));
     if (positional.length > 0) {
       fail(64, "usage", "agents status does not accept positional arguments.");
     }

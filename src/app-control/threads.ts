@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { appendEntry, failure as recordFailure, latestTurnAgent, liveEntries, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine } from "./record.js";
+import { stateOf } from "./record-watch.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
 // A thread is its task directory (<program>/tasks/<task>/), never a pane: tmux numbers panes anew
@@ -956,30 +957,64 @@ function repairProgramUnlocked(program, options) {
 /** The most threads the digest names: a coordinator with more open is told how many are left out. */
 export const DIGEST_THREADS = 30;
 
+/** The digest's groups, in the order it gives them: what the user must act on first, as a status
+ *  post gives them last (Peter, 2026-12-18: done, in progress, waiting on you). */
+const DIGEST_GROUPS = [
+  ["waiting", "Waiting on the user"],
+  ["asks-you", "Asking you"],
+  ["failed", "Failed"],
+  ["working", "Working"],
+  ["done", "Done, not resolved yet"],
+  ["idle", "Idle"],
+] as const;
+
 /**
- * Where each open thread of a program stands, one line each, from its record alone (no pane, no
- * transcript: cheap enough for every start): its state, title, the question it waits on the user
- * with, else its row line and its last post. What a coordinator is given when its context lost the
- * threads (a fresh start, a compaction, a start in its last session; Peter, 2026-12-08: it started
- * a thread on what another one already did). Undefined when none is open.
+ * Where each open thread of a program stands, from its record alone (no pane, no transcript:
+ * cheap enough for every start), grouped as the user sees them on Threads: the question it waits on
+ * the user with, a question it asks the coordinator, else its row line and its last post; and the
+ * coordinator's own question to the user while it is open. What a coordinator is given when its
+ * context lost the threads (a fresh start, a compaction, a start in its last session; Peter,
+ * 2026-12-08: it started a thread on what another one already did), and what `agents status
+ * --overview` gives before it writes where things stand (Peter, 2026-12-18). Undefined when nothing
+ * is open.
  */
 export function threadsDigest(program) {
-  const lines = [];
+  const items = [];
+  const questions = questionsByTask(program);
   for (const row of threadRows(program)) {
+    if (row.meta.resolved) continue;
     const dir = recordDir(program, row.task);
     const entries = liveEntries(readRecord(dir));
     const record = fs.existsSync(path.join(dir, "runs.jsonl")) && entries.length > 0;
-    const state = record ? recordState(entries, readRuns(dir)) : row.meta.resolved ? "resolved" : (row.report?.state || "started");
-    if (state === "resolved" || row.meta.resolved) continue;
+    const state = record ? stateOf(dir, entries, row.task, readRuns(dir)) : (row.report?.state || "started");
+    if (state === "resolved") continue;
     const card = record ? openCard(entries) : undefined;
+    const asking = (questions.get(row.task) || []).filter(question => question.state === "open" && question.to !== "user").at(-1);
     const post = record ? [...entries].reverse().find((entry) => entry.kind === "post") : undefined;
+    const line = record ? rowLine(entries) : (row.report?.line ? plainLine(row.report.line) : undefined);
     const said = card
-      ? `asks the user: "${oneLine(plainLine(card.text), 140)}"`
-      : [record ? rowLine(entries) : (row.report?.line ? plainLine(row.report.line) : undefined), post ? `last post ${String(post.at).slice(0, 16).replace("T", " ")}` : undefined].filter(Boolean).join("; ");
-    lines.push({ at: entries.at(-1)?.at ?? row.meta.createdAt ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}": ${state === "idle" ? "idle" : state}${said ? `; ${oneLine(said, 220)}` : ""}` });
+      ? `asks the user: "${oneLine(plainLine(card.text), 160)}"`
+      : asking
+        ? `asks you: "${oneLine(plainLine(asking.text), 160)}" (answer: agents send "<answer>" --to ${row.task} --reply-to ${asking.id})`
+        : [state === "blocked" ? "blocked" : undefined, line?.replace(/\.$/, ""), post ? `last post ${String(post.at).slice(0, 16).replace("T", " ")}` : undefined].filter(Boolean).join("; ");
+    const group = card || state === "needs-you" || state === "blocked" || state === "ask-user" ? "waiting"
+      : asking || state === "ask-coordinator" ? "asks-you"
+      : state === "failed" || state === "dead" ? "failed"
+      : state === "working" || state === "started" || state === "progress" ? "working"
+      : state === "done" ? "done"
+      : "idle";
+    items.push({ group, at: entries.at(-1)?.at ?? row.meta.createdAt ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}"${said ? `: ${oneLine(said, 260)}` : ""}` });
   }
-  if (lines.length === 0) return undefined;
-  const shown = lines.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, DIGEST_THREADS).map((item) => item.line);
-  const more = lines.length > shown.length ? `\n(and ${lines.length - shown.length} more open: agents status --json)` : "";
-  return `Open threads now, latest first (state; what it waits on or last said). Before you start a thread, see whether one of these already covers it. Read one only when you need to: ${shellQuote(sharedCLIPath())} session-log --task <id> --program ${shellQuote(program)} --json\n${shown.join("\n")}${more}`;
+  // The coordinator's own question to the user, while they have not answered it.
+  const own = openCard(liveEntries(readRecord(recordDir(program))));
+  const ownLine = own ? `Your own question to the user, not answered yet: "${oneLine(plainLine(own.text), 200)}"` : undefined;
+  if (items.length === 0 && !ownLine) return undefined;
+  const shown = items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, DIGEST_THREADS);
+  const groups = DIGEST_GROUPS.flatMap(([key, label]) => {
+    const lines = shown.filter((item) => item.group === key).map((item) => item.line);
+    return lines.length ? [`${label}:\n${lines.join("\n")}`] : [];
+  });
+  const more = items.length > shown.length ? `(and ${items.length - shown.length} more open: agents status --json)` : undefined;
+  const head = `Open threads now, grouped as the user sees them on Threads, latest first (task "title": what it waits on or last said). Before you start a thread, see whether one of these already covers it. Name a thread to the user by its title as written here: the page links it. Read one only when you need to: ${shellQuote(sharedCLIPath())} session-log --task <task> --program ${shellQuote(program)} --json`;
+  return [head, ...groups, more, ownLine].filter(Boolean).join("\n");
 }
