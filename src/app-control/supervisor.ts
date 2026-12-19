@@ -7,7 +7,7 @@ import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
-import { RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeLine, wakeSummary } from "./messages.js";
+import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeLine, wakeSummary } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -617,8 +617,7 @@ export async function runSupervisor(command) {
         for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
         const moving = entries.filter(item => !stale(item));
         if (moving.length > 0) {
-          // A thread's note starts one only once it waited past its time, with the rest that came.
-          const starts = ({ entry }) => (entry.event?.kind !== "thread" && entry.event?.kind !== "note") || (entry.due && now - entry.due >= RESTED_NOTE_DELAY_MS);
+          const starts = ({ entry }) => startsRestedCoordinator(entry, now);
           const target = coordinatorFor(program, { start: moving.some(starts) });
           if (target && target !== uuid) {
             fs.mkdirSync(path.join(queueDir, target), { recursive: true });
@@ -629,7 +628,7 @@ export async function runSupervisor(command) {
             supervisorLog(`moved ${moving.length} line(s) for the coordinator to ${target}`);
           } else if (!target) {
             // Threads' notes wait for a coordinator to start for them: this supervisor waits too.
-            pending += moving.filter(({ entry }) => entry.due).length;
+            pending += moving.filter(({ entry }) => entry.due && !entry.held).length;
           }
         }
         continue;

@@ -48,25 +48,40 @@ export const RIDER_SUFFIX = ".info";
 // `due`: when a rider that nobody's line took yet goes in by itself (promoteDueRiders), so what a
 // coordinator should know never waits on another line for long. Without it, it waits for one.
 // `lines`: a rider written as Markdown (the threads' digest), kept as written.
-export function enqueueRider(program, targetUUID, text, summary, id = newMessageID(), event = {}, { due = undefined, lines = false } = {}) {
+// `held`: a note only for knowing (THREAD_NOTE_DUE_MS): once due it goes in to a coordinator that
+// runs, but never starts one that rested; it waits for whatever starts it next.
+export function enqueueRider(program, targetUUID, text, summary, id = newMessageID(), event = {}, { due = undefined, lines = false, held = false } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
   const kept = messageEvent({ kind: "note", ...event });
   const body = lines ? String(text || "").replace(/[ \t]+$/gm, "").trim() : oneLine(text, 2000);
-  const entry = { id, summary: oneLine(summary, summaryLimit(kept)), text: body, event: kept, ...(Number(due) > 0 ? { due: Number(due) } : {}) };
+  const entry = { id, summary: oneLine(summary, summaryLimit(kept)), text: body, event: kept, ...(Number(due) > 0 ? { due: Number(due) } : {}), ...(held ? { held: true } : {}) };
   writeFileAtomic(path.join(dir, `${Date.now()}-${id}${RIDER_SUFFIX}`), `${JSON.stringify(entry)}\n`);
   return id;
 }
 
-/** How long a note of a thread waits for the coordinator's next line before it goes in by itself
- *  (Peter, 2026-12-08: notes are for knowing, but must not lie unread while something may need
- *  the coordinator). Notes that come meanwhile go in with it, as one line: one turn for them all. */
-export const THREAD_NOTE_DUE_MS = 2 * 60 * 1000;
-/** A thread's question to the user: sooner, as another thread may have its answer. */
+/** How long a note of a thread (its post, the user's message there) waits for the coordinator's
+ *  next line before it goes in by itself (Peter, 2026-12-08: notes are for knowing, but must not
+ *  lie unread for long). It was two minutes, and each began a turn of its own: 67 of a Kiro
+ *  coordinator's 131 turns in a day ended quiet, 30 of 34 in one afternoon hour and a half (Peter,
+ *  2026-12-19: unread until it next runs). Now they wait for a line that needs the coordinator (a
+ *  report, a question, the user's words, a failure) and go in with it; this is only the cap, so
+ *  none lies unread for longer. Notes that come meanwhile go in with it: one turn for them all. */
+export const THREAD_NOTE_DUE_MS = 30 * 60 * 1000;
+/** A thread's question to the user: sooner, as another thread or the coordinator may have its
+ *  answer; it also starts a coordinator that rested (RESTED_NOTE_DELAY_MS), which a note does not. */
 export const QUESTION_NOTE_DUE_MS = 60 * 1000;
 /** A coordinator that rested is started for its threads' notes only this long after they were due:
  *  a start costs more than a turn, and more notes go in with it. */
 export const RESTED_NOTE_DELAY_MS = 8 * 60 * 1000;
+
+/** Whether a line for a coordinator that rested starts one: anything but a note does at once; a
+ *  thread's question once it waited RESTED_NOTE_DELAY_MS past its time, with the rest that came; a
+ *  note only for knowing (held) never does, and waits for what starts it next. */
+export function startsRestedCoordinator(entry, now = Date.now()) {
+  if (entry?.event?.kind !== "thread" && entry?.event?.kind !== "note") return true;
+  return Boolean(entry.due) && !entry.held && now - entry.due >= RESTED_NOTE_DELAY_MS;
+}
 
 /** The riders of an agent's queue whose time came go in as lines of their own; the rest ride on.
  *  Answers how many went in and how many still wait to (a supervisor stays for those). */
@@ -103,7 +118,7 @@ export function readQueued(file) {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}) };
     }
   } catch {
     // The bare line.
@@ -182,7 +197,7 @@ export function enqueueWorkerWrote(program, coordinatorUUID, task, text) {
 // coordinator's next line, or by itself once due, with whatever else came meanwhile.
 export function enqueueThreadEvent(program, coordinatorUUID, task, by, text, now = Date.now()) {
   const event = threadEvent(program, task, by, text);
-  return enqueueRider(program, coordinatorUUID, event.text, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS });
+  return enqueueRider(program, coordinatorUUID, event.text, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS, held: true });
 }
 
 /**
@@ -204,7 +219,7 @@ export function threadNote(program, task, kind, text) {
 
 export function enqueueThreadNote(program, coordinatorUUID, task, kind, text, now = Date.now()) {
   const note = threadNote(program, task, kind, text);
-  return enqueueRider(program, coordinatorUUID, note.text, note.summary, undefined, note.event, { due: now + (kind === "question" ? QUESTION_NOTE_DUE_MS : THREAD_NOTE_DUE_MS) });
+  return enqueueRider(program, coordinatorUUID, note.text, note.summary, undefined, note.event, kind === "question" ? { due: now + QUESTION_NOTE_DUE_MS } : { due: now + THREAD_NOTE_DUE_MS, held: true });
 }
 
 /** The summary the threads' digest goes by: one waiting is replaced by a newer one. */

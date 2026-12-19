@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { QUESTION_NOTE_DUE_MS, RIDER_SUFFIX, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
+import { QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
 import { recordUserQuestion, writeQuestion } from "./questions.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
 import { threadsDigest } from "./threads.js";
@@ -38,6 +38,8 @@ describe("a thread's note for its coordinator", () => {
     ]);
     expect(notes.map((note) => note.due)).toEqual([now + THREAD_NOTE_DUE_MS, now + QUESTION_NOTE_DUE_MS, now + THREAD_NOTE_DUE_MS]);
     expect(notes[0].event).toMatchObject({ kind: "thread", thread: "lamp-fix", from: "worker:lamp-fix" });
+    // The post and the user's message there are only for knowing; the question is not.
+    expect(notes.map((note) => note.held)).toEqual([true, undefined, true]);
     expect(notes[0].text).toContain("quiet");
     // Not yet due: they wait, and keep a supervisor.
     expect(promoteDueRiders(program, COORDINATOR, now + 1000)).toEqual({ promoted: 0, waiting: 3 });
@@ -46,6 +48,21 @@ describe("a thread's note for its coordinator", () => {
     expect(queued(program, ".txt").map((note) => note.event.thread)).toEqual(["menu-copy"]);
     expect(promoteDueRiders(program, COORDINATOR, now + THREAD_NOTE_DUE_MS)).toEqual({ promoted: 2, waiting: 0 });
     expect(queued(program, RIDER_SUFFIX)).toEqual([]);
+  });
+
+  it("waits up to half an hour for a line that needs the coordinator, and never starts one that rested", () => {
+    expect(THREAD_NOTE_DUE_MS).toBe(30 * 60 * 1000);
+    const now = 5_000_000;
+    const post = { event: { kind: "thread", thread: "lamp-fix" }, due: now, held: true };
+    const question = { event: { kind: "thread", thread: "menu-copy" }, due: now };
+    // A post never starts a rested coordinator, however long it waited.
+    expect(startsRestedCoordinator(post, now + 24 * 60 * 60 * 1000)).toBe(false);
+    // A question does, once it waited past its time.
+    expect(startsRestedCoordinator(question, now + RESTED_NOTE_DELAY_MS - 1)).toBe(false);
+    expect(startsRestedCoordinator(question, now + RESTED_NOTE_DELAY_MS)).toBe(true);
+    // A report or the user's words start one at once.
+    expect(startsRestedCoordinator({ event: { kind: "wake", thread: "lamp-fix" } }, now)).toBe(true);
+    expect(startsRestedCoordinator({ event: { kind: "message", from: "user" } }, now)).toBe(true);
   });
 
   it("is written for a thread's question to the user", () => {
