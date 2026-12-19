@@ -52,7 +52,7 @@ export interface RecordEntry {
   reason?: NoticeReason;
   since?: string;
   ended?: boolean;
-  /** The thread the coordinator started (a `started` entry), and its title then. */
+  /** The thread the coordinator started (a `started` entry), and its title then: no row of its own. */
   task?: string;
   title?: string;
   /** Delete From Here (a `deleted` entry): what it cut (its `from` is the first entry's id), how
@@ -390,7 +390,7 @@ export type PageItem =
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string }
-  | { kind: "event"; id: string; at: string; text: string; task?: string }
+  | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean;
@@ -663,11 +663,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         lastResolve = { kind: "event", id: entry.id, at: entry.at, text: entry.kind === "resolved" ? "Resolved" : "Reopened" };
         current().content.push(lastResolve);
         break;
-      case "started":
-        // The coordinator started a thread: a row in the turn that did it, from the record, so the
-        // user sees it also when that turn posts nothing (Peter, 2026-12-09). It stays where it is.
-        if (entry.task) current().content.push({ kind: "event", id: entry.id, at: entry.at, text: `Started ${entry.title ?? entry.task}`, task: entry.task });
-        break;
+      // A thread the coordinator started (`started`) has no row of its own: the coordinator says so
+      // in its own words (Peter, 2026-12-19: a "Started" row with a chip felt less like working
+      // together); the entry is there for Delete From Here's line.
       case "card":
         // A question the user answered stays where it was asked, as what the agent asked (it is
         // the conversation; it used to vanish, and what was under it jumped up, 2026-12-05 walk).

@@ -273,19 +273,13 @@ describe("a turn someone stopped", () => {
 });
 
 describe("a thread the coordinator started", () => {
-  it("shows a row in the turn that started it, also when that turn is quiet, and it stays in place", () => {
+  it("leaves no row of its own: the coordinator says it in its words", () => {
     const started = e("started", { task: "fix-export", title: "Fix the export button" });
-    // A wake's turn that starts a thread and posts nothing: the row is all it leaves.
     const quiet = pageItems([e("turn", { run: "r1", phase: "start", woke: true }), started, e("turn", { run: "r1", phase: "end", outcome: "quiet" })]);
-    expect(quiet.map((item) => item.kind)).toEqual(["event"]);
-    expect(quiet[0]).toMatchObject({ id: started.id, task: "fix-export", text: "Started Fix the export button" });
-    // A turn the user's message began: the row is above the post, and nothing moves as the turn goes on.
+    expect(quiet).toEqual([]);
     const said = e("message", { from: "user", text: "Starta en tråd för exporten" });
-    const running = [said, e("turn", { run: "r2", phase: "start" }), started];
-    const before = pageItems(running).filter((item) => item.kind !== "work").map((item) => item.id);
-    const after = pageItems([...running, e("post", { text: "Exporten har en egen tråd nu." }), e("turn", { run: "r2", phase: "end", outcome: "ok" })]);
-    expect(after.filter((item) => item.kind !== "work").map((item) => item.id).slice(0, before.length)).toEqual(before);
-    expect(after.map((item) => item.kind)).toEqual(["you", "event", "post", "work"]);
+    const items = pageItems([said, e("turn", { run: "r2", phase: "start" }), started, e("post", { text: "Exporten har en egen tråd nu." }), e("turn", { run: "r2", phase: "end", outcome: "ok" })]);
+    expect(items.map((item) => item.kind)).toEqual(["you", "post", "work"]);
   });
 });
 

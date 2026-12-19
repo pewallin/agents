@@ -13,7 +13,6 @@ import { followSent, followsAfterScroll, keepAtEnd, type PageFollow } from "./pa
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
-import { WorkerChip } from "./coordination-view";
 import { Usage } from "./usage-ring";
 import { AskCard } from "./ask-card";
 import { answerAppAsk, useAppAsks } from "./app-asks";
@@ -565,8 +564,6 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
     case "work":
       return <WorkLine item={item} now={now} />;
     case "event":
-      // A thread the coordinator started names it by its chip, as a post that names it does.
-      if (item.task) return <div className="event started system-line"><span className="what">Started <WorkerChip task={item.task} /></span></div>;
       return <div className="event system-line"><span className="what">{item.text}</span></div>;
     case "relay":
       return <Relay item={item} />;
