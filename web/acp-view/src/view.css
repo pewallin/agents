@@ -215,6 +215,8 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
 .you.external { background: none; color: var(--dim); font-size: var(--prose-small); padding: 2px 4px; }
 .you { align-self: flex-end; max-width: 84%; background: var(--you); border-radius: var(--radius-lg); padding: 8px 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .you.pending { opacity: .75; }
+/* Your inline Markdown (you-text.tsx) at the weight an agent's bold has. */
+.you strong { font-weight: 600; }
 .you-body { position: relative; }
 .you.folded .you-body { overflow: hidden; }
 /* The folded text fades into the bubble, whichever colour the bubble has. */

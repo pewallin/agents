@@ -21,6 +21,7 @@ import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
+import { YouText } from "./you-text";
 import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
@@ -250,7 +251,7 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
             <svg className="fwd" viewBox="0 0 12 12" aria-hidden="true"><path d="M7 2.5l3 3-3 3M10 5.5H5.5A3.5 3.5 0 0 0 2 9v.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
             Forwarded from the project chat
           </span>
-          {message.text}
+          <YouText text={message.text} />
           {message.attachments?.length ? <SentAttachments attachments={message.attachments} /> : null}
         </div>
       ))}
@@ -544,7 +545,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
           {item.answers && <div className="you-answers" title={item.answers}>{item.answers}</div>}
           {/* data-entry: the record entry the app's right-click menu deletes from (Delete From Here). */}
           <div className="you" data-entry={item.entry}>
-            {item.text}
+            <YouText text={item.text} />
             {item.attachments?.length ? <SentAttachments attachments={item.attachments} /> : null}
           </div>
           {/* When you sent it, as an agent's post shows its time (Peter, 2026-12-08): under the

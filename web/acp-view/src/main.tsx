@@ -43,6 +43,7 @@ import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpe
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
+import { YouText } from "./you-text";
 import { Usage } from "./usage-ring";
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
@@ -783,6 +784,11 @@ function clockTime(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Text you typed, with its inline Markdown drawn (you-text.tsx) and its ticket ids as their chips. */
+function TypedText({ text }: { text: string }) {
+  return <YouText text={text} plain={(part, key) => <TicketText key={key} text={part} />} />;
+}
+
 /** Text you typed, with its ticket ids as their chips (tickets.ts). */
 function TicketText({ text }: { text: string }) {
   const rules = useTicketRules();
@@ -847,7 +853,7 @@ function YouMessage({ text: written, pending, at, attachments: sent = [], mark }
         none (the agent does not say when it was sent), so it shows none rather than a wrong one. */}
     <div className={`you${pending ? " pending" : ""}${folds ? " folds" : ""}${folded ? " folded" : ""}`}>
       {at !== undefined && <span className="when you-when">{clockTime(at)}</span>}
-      {text && <div ref={body} className="you-body" style={folded ? { maxHeight: limit } : undefined}><TicketText text={text} /></div>}
+      {text && <div ref={body} className="you-body" style={folded ? { maxHeight: limit } : undefined}><TypedText text={text} /></div>}
       <SentAttachments attachments={attachments} />
       {folds && (
         <button type="button" className="you-more" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -883,7 +889,7 @@ function UserItem({ user }: { user: NonNullable<Turn["user"]> }) {
   if (brief) return (briefOnTop || PAGE_OPTIONS.threadPresentation) && !brief.respawn ? null : <BriefRow task={brief.task} brief={brief.brief} prompt={user.text} respawn={brief.respawn} />;
   if (user.external) {
     return user.text
-      ? <div className="you external with-text"><span className="from">From the terminal</span><TicketText text={user.text} /></div>
+      ? <div className="you external with-text"><span className="from">From the terminal</span><TypedText text={user.text} /></div>
       : <div className="you external">Sent from the terminal</div>;
   }
   return <SentMessage user={user} />;
