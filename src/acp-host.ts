@@ -733,8 +733,19 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     }
     const refused = hookRefused;
     hookRefused = undefined;
-    const outcome = turn.error || turn.stopReason === "refusal" || refused ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
-    const why = login ? `${options.agent.name} is not logged in (${turn.error})` : turn.error ?? (refused ? `a ${options.agent.name} hook errored and refused its tools: ${refused}` : outcome === "failed" ? turn.stopReason : undefined);
+    // A turn the agent ended with `agents quiet` has done its part: an error its agent answers
+    // after that is no failure of the work. Kiro answers "Internal error" when the turn's last
+    // message is empty, as a quiet turn's is (Peter's work Mac, 2026-12-19: every quiet turn of
+    // his Kiro coordinator showed as failed).
+    const quietError = quiet && turn.error && !login ? turn.error : undefined;
+    if (quietError) log(`the turn ended quiet; its agent then answered an error, left out of its record: ${quietError}`);
+    // An agent that answers a failed model call with the error as its reply (Copilot's "Error: You
+    // have exceeded your monthly quota", end_turn): a failed turn, said as what it is, never a quiet
+    // ok turn that is reminded to post (2026-12-19: the user's messages went unanswered in silence).
+    const replied = turn.error ? undefined : agentErrorReply(turn);
+    const error = quietError ? undefined : turn.error ?? (replied ? `${options.agent.name}: ${replied}` : undefined);
+    const outcome = error || turn.stopReason === "refusal" || refused ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
+    const why = login ? `${options.agent.name} is not logged in (${turn.error})` : error ?? (refused ? `a ${options.agent.name} hook errored and refused its tools: ${refused}` : outcome === "failed" ? turn.stopReason : undefined);
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}) });
     // A question the agent has had the user's answer to in words is answered: it no longer waits.
     const answered = answeredInWords(readRecord(dir));
@@ -2706,6 +2717,18 @@ export function turnWantsLogin(turn: { error?: string; errorCode?: number }): bo
   if (!turn.error) return false;
   if (turn.errorCode === ACP_AUTH_REQUIRED && /auth/i.test(turn.error)) return true;
   return /\b(authentication required|not (logged|signed) in|log(in|ged in)? (has )?expired|please (run )?\/?login|run \/login|sign in again|re-?authenticate)\b/i.test(turn.error);
+}
+
+/** The error an agent ended its turn with in place of an answer, without its word "Error:" and
+ *  the request id after it: Copilot ends a turn whose model call failed (its quota ran out, HTTP
+ *  402) with one last message "Error: You have exceeded your monthly quota (Request ID: …)" and
+ *  end_turn, at once or after the tools it ran before the call failed. Only a last message that is
+ *  that one line: an answer that quotes an error among other words is an answer. */
+export function agentErrorReply(turn: { reply: string; stopReason?: string }): string | undefined {
+  if (turn.stopReason && turn.stopReason !== "end_turn") return undefined;
+  const match = /^Error:\s*(\S[^\n]*)$/.exec(turn.reply.trim());
+  if (!match) return undefined;
+  return match[1].replace(/\s*\(Request ID: [^)]*\)\s*$/i, "").trim().slice(0, 300) || undefined;
 }
 
 /** The refusal of a tool call that a hook made because it errored ("Denied by preToolUse hook from
