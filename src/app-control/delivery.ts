@@ -96,12 +96,15 @@ export function effectiveStatus(hookStatus, pane, { hosted = () => false } = {})
 }
 
 // Why a queued line may not be typed into the pane yet, or nothing when it may.
-export function deliveryHold(record, status, pane, now) {
+// A pane whose ACP host holds the session (`hosted`) takes its lines as prompts through the host,
+// never typed: what its screen does says nothing, and waiting for it to stand still held each of
+// the user's messages to a coordinator 2-5 s after its turn ended (Peter's work Mac, 2026-12-19).
+export function deliveryHold(record, status, pane, now, { hosted = false } = {}) {
   if (!AT_PROMPT_STATES.has(status)) return `the agent in pane ${record.paneID} is ${status || "in an unknown state"}, not waiting at its prompt`;
   if (record.inMode) return `pane ${record.paneID} is in copy mode`;
   const front = paneRunsAgent(record);
   if (!front.ok) return front.reason;
-  if (!(pane.stableTicks >= 2)) return `the screen of pane ${record.paneID} is still changing`;
+  if (!hosted && !(pane.stableTicks >= 2)) return `the screen of pane ${record.paneID} is still changing`;
   if (now - (pane.deliveredAt || 0) <= 10000) return `a line was typed into pane ${record.paneID} moments ago`;
   return undefined;
 }
@@ -211,4 +214,6 @@ export function updateMessageRecord(program, id, state, detail, extra) {
 // Records go with the messages they stand for.
 export function pruneMessageRecords(program) {
   pruneMessages(path.join(program, ".run", "messages"));
+  // Lines that never reached their agent, kept as long (44 from November in Peter's project).
+  pruneMessages(path.join(program, ".queue", ".undelivered"));
 }

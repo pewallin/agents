@@ -662,7 +662,7 @@ export async function runSupervisor(command) {
       }
       pending += messages.length;
       const pane = panes.get(record.paneID) || {};
-      let waiting = deliveryHold(record, statusOf(record.paneID), pane, now);
+      let waiting = deliveryHold(record, statusOf(record.paneID), pane, now, { hosted: hostsSession(record.paneID) });
       if (!waiting) {
         const input = await appInputState(record.paneID);
         if (userIsWriting(input)) waiting = `the user ${input.mayHaveDraft ? "has an unsent draft" : "is typing"} in pane ${record.paneID}`;

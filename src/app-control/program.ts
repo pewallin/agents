@@ -48,7 +48,7 @@ export function coordinationPaneRecords(options = {}) {
   for (const line of output.split(/\r?\n/).filter(Boolean)) {
     const [paneID, sessionName, sessionID, windowID, uuid, parent, task, role, program, reportState, reportAt, tabOf, currentCommand, inMode, dead, windowName, panePid, title] = line.split("\t");
     const record = {
-      paneID, sessionName, sessionID, windowID, uuid, parent, task, role, program, reportState,
+      paneID, sessionName, sessionID, windowID, uuid, parent, task: paneTask(task, role), role, program, reportState,
       reportAt: Number(reportAt) || 0, tabOf, currentCommand, inMode: inMode === "1", dead: dead === "1", windowName,
       panePid: Number(panePid) || 0, title: title || undefined,
     };
@@ -57,6 +57,14 @@ export function coordinationPaneRecords(options = {}) {
     if (!existing || existing.sessionName.startsWith("_agents_next_")) byPane.set(paneID, record);
   }
   return [...byPane.values()];
+}
+
+/** A pane's task from `#{@agents_task}`, which falls back to its window's option: a coordinator
+ *  in the agents' home has none of its own, and its window is tagged "coordinator" (home.ts). Read
+ *  as its task, every post of the coordinator went back to it as "Thread coordinator posted" and
+ *  began a turn of its own (Peter's work Mac, 2026-12-19), and its project's lead was never found. */
+export function paneTask(task, role) {
+  return role === "coordinator" && task === "coordinator" ? "" : task;
 }
 
 // The tmux window of the workspace that shows a pane. A tab (`@agents_tab_of`) lives alone in a
