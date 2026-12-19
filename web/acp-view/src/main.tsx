@@ -14,9 +14,9 @@ import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
-import { placeSaid, saidIn, useLiveSaid, type SaidText } from "./live-said";
 import { AgentMark, agentMarkName } from "./agent-marks";
 import { create } from "zustand";
+import { LatestSaid } from "./latest-said";
 import type { ContentBlock, SessionConfigOption } from "@agentclientprotocol/sdk";
 import { applyChoices, CannotLoadSession, OpenElsewhere, connectSession, type AcpSession, type AllowAll, type FirstTurnChoices } from "./acp-connection";
 import { choicesOf, currentName, modesLabel, settingLabel, settingTitle, splitOptions, withModels } from "./session-options";
@@ -27,7 +27,7 @@ import { applyUpdate, attention, emptySession, reduce, shownMessage, type Permis
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { drawnFrom, earlierFrom, trimmedFrom } from "./drawn-turns";
-import { buildTurns, liveTurnIsSince, stepsSince, turnSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { ApprovalsIcon, changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
@@ -3551,42 +3551,25 @@ function LivePanel({ from }: { from?: string }) {
   );
 }
 
-/** What the agent wrote to the user in the turn under way, outside the Working fold (turnSaid):
- *  under the Working block it came in, each text under the one before (live-said.ts). */
+/** What the agent last wrote in the turn under way, under its Working line, outside the fold
+ *  (latestSaid): only the latest text, each fading in over the one before (Peter, 2026-12-19). It
+ *  is drawn as the work's own line, never as a post: a post is what the agent says to the user. */
 function LiveSaid({ since, from }: { since?: string; from?: string }) {
   const { turn } = useLiveTurn();
-  const pushes = useTranscript((state) => state.pushes);
   // Only the turn this row stands for: until the session has it, its newest turn is the one before,
   // whose answer is on the page already (Peter, 2026-12-04: the last answer streamed in again as he
   // wrote).
-  const live = turn && liveTurnIsSince(turn, since) ? turn : undefined;
-  const said = useMemo(() => (live && live.endedAt === undefined ? turnSaid(live) : []), [live]);
-  const key = since ?? "";
-  const block = from ?? "";
-  useLayoutEffect(() => {
-    if (!live) return;
-    const have = useLiveSaid.getState();
-    const next = placeSaid(have, key, said, block, pushes <= 1, live.endedAt !== undefined);
-    if (next !== have) useLiveSaid.setState(next, true);
-  });
-  const state = useLiveSaid();
+  const live = turn && liveTurnIsSince(turn, since) && turn.endedAt === undefined ? turn : undefined;
+  const said = useMemo(() => (live ? latestSaid(live, from) : undefined), [live, from]);
   // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
   // they scroll away from it).
   useLayoutEffect(followEnd);
-  const writing = said.at(-1)?.writing ? said.at(-1)!.id : undefined;
-  return <SaidTexts texts={saidIn(state, key, block)} writing={writing} />;
+  // One box per Working block: it goes, fading (said-leaving.ts), when its post comes or the turn ends.
+  return said ? <LatestSaid key={`${since ?? ""}|${from ?? ""}`} said={said} box={`${since ?? ""}|${from ?? ""}`} render={saidMarkdown} /> : null;
 }
 
-function SaidTexts({ texts, writing }: { texts: SaidText[]; writing?: string }) {
-  return (
-    <>
-      {texts.map((said) => (
-        <div key={said.id} className="say record-post live-said" data-said-id={said.id}>
-          <Suspense fallback={<p className="plain">{said.text}</p>}><Markdown text={said.text} streaming={said.id === writing} fade={said.id === writing} /></Suspense>
-        </div>
-      ))}
-    </>
-  );
+function saidMarkdown(text: string, writing: boolean) {
+  return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={text} streaming={writing} fade={writing} /></Suspense>;
 }
 
 /** A record page with its subagent's live turn handed in (record-view.tsx's LiveContext), and

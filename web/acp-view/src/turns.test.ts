@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, liveTurnIsSince, stepsSince, turnSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -399,13 +399,24 @@ describe("a coordinator's quiet turn", () => {
 
 describe("what an agent says to the user mid-turn", () => {
   const agent = (id: string, text: string) => ({ type: "agent" as const, id, text });
-  const long = "Containern finns nu i TEST och inget annat ändrades. Nu kan du:\n\n1. Avbryta den gamla körningen.\n2. Starta den nya på main.";
-  it("is every paragraph it wrote along the way, in order, and the answer it writes last", () => {
-    expect(turnSaid({ steps: [], answer: [agent("a1", "Let me check.")] })).toEqual([]);
-    expect(turnSaid({ steps: [], answer: [agent("a1", long)] })).toEqual([{ id: "a1", text: long, writing: true }]);
-    const later = { steps: [{ type: "remark" as const, id: "r1", text: long }, { type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [agent("a2", `${long} Again.`)] };
-    expect(turnSaid(later)).toEqual([{ id: "r1", text: long, writing: false }, { id: "a2", text: `${long} Again.`, writing: true }]);
-    expect(turnSaid({ steps: [{ type: "remark" as const, id: "r2", text: "Now the logs." }], answer: [] })).toEqual([]);
+  const remark = (id: string, text: string) => ({ type: "remark" as const, id, text });
+  it("is only its latest text: the answer it is writing, else its last remark", () => {
+    expect(latestSaid({ steps: [], answer: [] })).toBeUndefined();
+    expect(latestSaid({ steps: [], answer: [agent("a1", "Let me check.")] })).toEqual({ id: "a1", text: "Let me check.", writing: true });
+    const later = { steps: [remark("r1", "First a long paragraph about the plan."), remark("r2", "Now the logs.")], answer: [] };
+    expect(latestSaid(later)).toEqual({ id: "r2", text: "Now the logs.", writing: false });
+    expect(latestSaid({ ...later, answer: [agent("a2", "Done.")] })).toEqual({ id: "a2", text: "Done.", writing: true });
+  });
+
+  it("after a post, only what came after it", () => {
+    const tool = (id: string, startedAt: number) => ({ type: "tool" as const, id, call: { id, title: id, status: "completed" as const, content: [], locations: [], startedAt } });
+    const post = "2026-12-19T09:00:05.000Z";
+    const steps = [remark("r1", "Before the post."), tool("t1", Date.parse("2026-12-19T09:00:01.000Z"))];
+    expect(latestSaid({ steps, answer: [] })).toEqual({ id: "r1", text: "Before the post.", writing: false });
+    expect(latestSaid({ steps, answer: [] }, post)).toBeUndefined();
+    const after = [...steps, tool("t2", Date.parse("2026-12-19T09:00:06.000Z"))];
+    expect(latestSaid({ steps: after, answer: [] }, post)).toBeUndefined();
+    expect(latestSaid({ steps: [...after, remark("r2", "After it.")], answer: [] }, post)).toEqual({ id: "r2", text: "After it.", writing: false });
   });
 });
 

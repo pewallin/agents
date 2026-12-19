@@ -563,15 +563,19 @@ export function stepsSince(steps: Step[], from: string | undefined): Step[] {
   return steps.slice(before + 1);
 }
 
-/** What an agent wrote to the user in the turn under way, for a project page to show outside its
- *  Working fold (Peter, 2026-12-04: a worker's result and what he must do next sat hidden in the
- *  fold while it kept watching a deploy): every text it wrote that is more than a remark along
- *  the way (a paragraph, a list, or some length), in order; `writing` on the text it is writing,
- *  the turn's last. */
-export function turnSaid(turn: Pick<Turn, "steps" | "answer">): Array<{ id: string; text: string; writing: boolean }> {
-  const said = (text: string) => text.length >= 160 || /\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s/.test(text);
-  const texts = turn.steps.flatMap((step) => step.type === "remark" && said(step.text) ? [{ id: step.id, text: step.text, writing: false }] : []);
+/** What an agent last wrote in the turn under way, for a project page to show under its Working
+ *  line, outside the fold (Peter, 2026-12-04: a worker's result sat hidden in the fold while it
+ *  kept watching a deploy): the text it is writing, else its latest remark, of the steps from
+ *  `from` on (a Working block that began at a post). Only the latest, whatever its length, each
+ *  in the place of the one before (Peter, 2026-12-19: the first stayed while newer ones came);
+ *  `writing` while it is the answer being written. */
+export function latestSaid(turn: Pick<Turn, "steps" | "answer">, from?: string): { id: string; text: string; writing: boolean } | undefined {
   const answer = turn.answer.map((item) => item.text).join("").trim();
-  if (answer && said(answer)) texts.push({ id: turn.answer[0].id, text: answer, writing: true });
-  return texts;
+  if (answer) return { id: turn.answer[0].id, text: answer, writing: true };
+  const steps = stepsSince(turn.steps, from);
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const step = steps[index];
+    if (step.type === "remark" && step.text.trim()) return { id: step.id, text: step.text.trim(), writing: false };
+  }
+  return undefined;
 }

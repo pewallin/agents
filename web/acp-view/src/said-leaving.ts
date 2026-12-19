@@ -1,14 +1,14 @@
-// What a worker or coordinator wrote while its turn ran (live-said.ts) goes when the turn ends, and
-// its post stays. It fades and folds away over the design system's quick motion instead of
+// What a worker or coordinator last wrote while its turn ran (main.tsx LatestSaid) goes when the
+// turn ends, and its post stays. It fades and folds away over the design system's quick motion instead of
 // vanishing, so the post and the rows around it slide into place rather than jump (Peter,
 // 2026-12-18: the text popped out when the post took its place, "väldigt ryckigt").
 //
 // The page draws from its record and its session, and either can drop the texts first, so this
 // watches the page itself: a text the page takes out, and does not draw again elsewhere (a row
 // that is drawn anew keeps its texts), is put back where it was as a copy that fades out. A post
-// ends the texts before it too (live-said.ts): they fade as it comes in.
+// ends the text before it too: it fades as the post comes in.
 
-/** The attribute a said text carries: its id in the session, the same wherever the page draws it. */
+/** The attribute the box of what the agent said carries: its Working block, the same wherever the page draws it. */
 export const SAID_ID = "data-said-id";
 
 /** The class of a copy that is fading away; the page's own row lookups pass over it. */
@@ -40,6 +40,7 @@ function fadeAway(removed: Element, parent: Node, before: Node | null, after: No
   copy.removeAttribute(SAID_ID);
   if (before && before.parentNode === parent) parent.insertBefore(copy, before);
   else if (after && after.parentNode === parent) parent.insertBefore(copy, after.nextSibling);
+  else if (!before && !after) parent.appendChild(copy);
   else return;
   const style = getComputedStyle(copy);
   copy.style.height = `${copy.getBoundingClientRect().height}px`;
