@@ -4,7 +4,7 @@
 // directory, and it never touches the user's index, stashes or branches: a turn's snapshot is
 // written with a temporary index.
 import { execFile } from "node:child_process";
-import { type Dirent, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { type Dirent, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentsHome, getProgramsDir } from "./paths.js";
@@ -326,7 +326,13 @@ export async function snapshotTree(cwd: string): Promise<string | null> {
   const index = join(directory, "index");
   try {
     const realIndex = resolve(top, (await git(top, ["rev-parse", "--git-path", "index"])).trim());
-    if (existsSync(realIndex)) copyFileSync(realIndex, index);
+    if (existsSync(realIndex)) {
+      copyFileSync(realIndex, index);
+      // Git re-reads a file written in the same second as the index, since its stat data cannot
+      // tell a same-size rewrite apart. A copy is newer, so the copy keeps the real index's time.
+      const second = Math.floor(statSync(realIndex).mtimeMs / 1000);
+      utimesSync(index, second, second);
+    }
     const env = { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" };
     await git(top, ["add", "-A"], env);
     return (await git(top, ["write-tree"], env)).trim() || null;

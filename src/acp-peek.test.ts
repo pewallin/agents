@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -200,6 +200,24 @@ describe("a turn's changes", () => {
     writeFileSync(join(root, "node_modules/kept/patch.js"), "2\n");
     const changes = await changesSince(root, tree!);
     expect(changes?.files.map((file) => file.rel)).toEqual(["node_modules/kept/patch.js", "pkg/cart.py"]);
+  });
+
+  it("sees a same-size rewrite in the second the index was written", async () => {
+    // Fixed times and no ctime check make git's own stat data match, as a quick rewrite does.
+    git("config", "core.trustctime", "false");
+    const second = 1_700_000_000;
+    const file = join(root, "README.md");
+    writeFileSync(file, "# Hi 1\n");
+    utimesSync(file, second, second);
+    git("add", "README.md");
+    utimesSync(join(root, ".git/index"), second, second);
+    const tree = await snapshotTree(root);
+    writeFileSync(file, "# Hi 2\n");
+    utimesSync(file, second, second);
+    // Git itself sees it against the real index (diff, unlike status, leaves the index as it is).
+    expect(git("diff", "--name-only")).toBe("README.md\n");
+    const changes = await changesSince(root, tree!);
+    expect(changes?.files.map((change) => change.rel)).toEqual(["README.md"]);
   });
 
   it("has no snapshot outside a repository", async () => {
