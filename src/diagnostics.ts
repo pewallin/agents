@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { feedbackDirectory, feedbackLogPath } from "./app-control/feedback.js";
+import { programSessions, sessionTurns, type CoordinatorTurn } from "./program-usage.js";
 import { getProductHome, getProgramsDir, getRuntimeDir, getRuntimeTempDir, getSharedAgentsHome } from "./paths.js";
 
 export const DEFAULT_RANGE_MS = 60 * 60 * 1000;
@@ -235,10 +236,10 @@ function projectName(dir: string): string {
 }
 
 const PROJECT_LOGS = ["conversation.jsonl", "runs.jsonl", "coordinators.jsonl", "thread.jsonl", ".run/supervisor.log"];
-const PROJECT_STATE = ["program.json", "now.json", ".run/supervisor.json", ".run/workers.json", ".run/told-failures.json", ".run/reminded-turns.json", ".run/home-notices.json"];
+const PROJECT_STATE = ["program.json", "now.json", "usage.json", ".run/supervisor.json", ".run/workers.json", ".run/told-failures.json", ".run/reminded-turns.json", ".run/home-notices.json"];
 const PROJECT_STATE_DIRS = [".run/messages", ".run/delivery", ".run/questions", ".run/sent"];
 const TASK_LOGS = ["conversation.jsonl", "runs.jsonl", "sessions.jsonl"];
-const TASK_STATE = ["task.json", "now.json", "report.json"];
+const TASK_STATE = ["task.json", "now.json", "report.json", "usage.json"];
 
 function projectActive(dir: string, range: Range): boolean {
   const files = [...PROJECT_LOGS, ...PROJECT_STATE].map(name => path.join(dir, name));
@@ -266,6 +267,48 @@ function queueSections(dir: string, range: Range, home: string): Section[] {
   return [{ title: shown(queue, home), body: listing.join("\n"), note: "every queued entry" }, ...sections];
 }
 
+export type TurnsOf = (session: string, agent: unknown) => CoordinatorTurn[];
+
+function usageText(turn: CoordinatorTurn): string {
+  const usage = turn.usage;
+  const parts: string[] = [];
+  if (usage && usage.input + usage.cacheRead + usage.cacheWrite + usage.output > 0) {
+    parts.push(`input ${usage.input}`, `cache read ${usage.cacheRead}`, `cache write ${usage.cacheWrite}`, `output ${usage.output}`);
+  }
+  if (usage?.credits !== undefined) parts.push(`credits ${Number(usage.credits.toFixed(3))}`);
+  if (turn.cost !== undefined) parts.push(`cost ${turn.cost.toFixed(4)}`);
+  return parts.length > 0 ? parts.join(", ") : "not measured";
+}
+
+/**
+ * What each turn of the coordinator and of every thread used in the range, from the sessions'
+ * own files (program-usage.ts: Claude Code's tokens, Kiro's credits; other agents unmeasured),
+ * and the totals per thread. Peter, 2026-12-19: "are we burning too many tokens?" could not be
+ * answered from an export, which had every turn but no figure.
+ */
+export function usageSection(dir: string, range: Range, home: string, turnsOf: TurnsOf = (session, agent) => sessionTurns(session, agent)): Section | undefined {
+  const who = [{ name: "coordinator", task: undefined as string | undefined }, ...listDir(path.join(dir, "tasks")).map(task => ({ name: task, task }))];
+  const lines: string[] = [];
+  const totals: string[] = [];
+  for (const { name, task } of who) {
+    const turns = programSessions(dir, task).flatMap(entry => turnsOf(entry.session, entry.agent))
+      .filter(turn => { const at = Date.parse(turn.at); return at >= range.since && at <= range.until; });
+    if (turns.length === 0) continue;
+    for (const turn of turns) {
+      const what = turn.kind === "wake" ? `wake${turn.event ? `:${turn.event}` : ""}` : "user";
+      lines.push(`${turn.at} ${name} ${turn.agent} ${what}${turn.ms !== undefined ? ` ${(turn.ms / 1000).toFixed(1)}s` : ""} ${usageText(turn)}`);
+    }
+    const sum = (pick: (turn: CoordinatorTurn) => number | undefined) => turns.reduce((total, turn) => total + (pick(turn) ?? 0), 0);
+    const tokens = sum(turn => turn.usage ? turn.usage.input + turn.usage.cacheRead + turn.usage.cacheWrite + turn.usage.output : 0);
+    const credits = turns.some(turn => turn.usage?.credits !== undefined) ? sum(turn => turn.usage?.credits) : undefined;
+    const wakes = turns.filter(turn => turn.kind === "wake").length;
+    totals.push(`${name}: ${turns.length} turns (${wakes} wakes)${tokens ? `, ${tokens} tokens` : ""}${credits !== undefined ? `, ${Number(credits.toFixed(3))} credits` : ""}`);
+  }
+  if (lines.length === 0) return undefined;
+  lines.sort();
+  return { title: `${shown(dir, home)} token use per turn`, body: [...lines, "", ...totals].join("\n"), note: "tokens from Claude Code's transcripts, credits from Kiro's files; others not measured" };
+}
+
 function projectSections(dir: string, range: Range, home: string): Section[] {
   const sections: Section[] = [];
   const add = (section: Section | undefined) => { if (section) sections.push(section); };
@@ -278,6 +321,7 @@ function projectSections(dir: string, range: Range, home: string): Section[] {
     }
   }
   sections.push(...queueSections(dir, range, home));
+  add(usageSection(dir, range, home));
   for (const task of listDir(path.join(dir, "tasks"))) {
     const taskDir = path.join(dir, "tasks", task);
     const logs = TASK_LOGS.map(name => logSection(path.join(taskDir, name), shown(path.join(taskDir, name), home), range)).filter(Boolean) as Section[];

@@ -328,40 +328,48 @@ function turnSummary(turns: CoordinatorTurn[]): TurnSummary {
   return { turns: turns.length, usage, ...(cost !== undefined ? { cost } : {}), ms };
 }
 
+/** One session's turns from its session log, each with what its harness says it used: Claude
+ *  Code's tokens from its transcript, Kiro's credits from its own files; nothing for the others. */
+export function sessionTurns(session: string, agentName: unknown, root: string = sessionLogsRoot(), claude: (session: string) => string | undefined = claudeTranscripts()): CoordinatorTurn[] {
+  const agent = typeof agentName === "string" ? agentName.toLowerCase() : "";
+  const log = findSessionLog(session, root);
+  if (!log) return [];
+  const own = turnsInLog(jsonLines(log), session, agent);
+  if (agent === "claude") {
+    // Its messages in each turn's time, from its own transcript.
+    const file = claude(session);
+    const lines = file ? jsonLines(file) : [];
+    own.forEach((turn, index) => {
+      const start = Date.parse(turn.at);
+      const end = own[index + 1] ? Date.parse(own[index + 1].at) : Infinity;
+      turn.usage = claudeUsage(lines.filter((line) => {
+        const at = Date.parse(String((line as { timestamp?: unknown })?.timestamp ?? ""));
+        return at >= start && at < end;
+      }));
+    });
+  } else if (agent.startsWith("kiro")) {
+    const credits = readKiroTurnCredits(session);
+    // Kiro counts every prompt turn of the session; the log may begin later (a resumed one).
+    const offset = Math.max(0, credits.length - own.length);
+    own.forEach((turn, index) => {
+      const value = credits[offset + index];
+      if (value !== undefined) turn.usage = { ...empty(), credits: value };
+    });
+  }
+  return own;
+}
+
+/** The sessions of the coordinator, or of a thread (`task`), once each. */
+export function programSessions(program: string, task?: string): Array<{ agent?: unknown; session: string }> {
+  const seen = new Set<string>();
+  const file = task ? join(program, "tasks", task, "sessions.jsonl") : join(program, "coordinators.jsonl");
+  return sessionsIn(file).filter((entry) => (seen.has(entry.session) ? false : (seen.add(entry.session), true)));
+}
+
 export function coordinatorTurns(program: string, root: string = sessionLogsRoot()): CoordinatorTurns {
   const claude = claudeTranscripts();
   const turns: CoordinatorTurn[] = [];
-  const seen = new Set<string>();
-  for (const entry of sessionsIn(join(program, "coordinators.jsonl"))) {
-    if (seen.has(entry.session)) continue;
-    seen.add(entry.session);
-    const agent = typeof entry.agent === "string" ? entry.agent.toLowerCase() : "";
-    const log = findSessionLog(entry.session, root);
-    if (!log) continue;
-    const own = turnsInLog(jsonLines(log), entry.session, agent);
-    if (agent === "claude") {
-      // Its messages in each turn's time, from its own transcript.
-      const file = claude(entry.session);
-      const lines = file ? jsonLines(file) : [];
-      own.forEach((turn, index) => {
-        const start = Date.parse(turn.at);
-        const end = own[index + 1] ? Date.parse(own[index + 1].at) : Infinity;
-        turn.usage = claudeUsage(lines.filter((line) => {
-          const at = Date.parse(String((line as { timestamp?: unknown })?.timestamp ?? ""));
-          return at >= start && at < end;
-        }));
-      });
-    } else if (agent.startsWith("kiro")) {
-      const credits = readKiroTurnCredits(entry.session);
-      // Kiro counts every prompt turn of the session; the log may begin later (a resumed one).
-      const offset = Math.max(0, credits.length - own.length);
-      own.forEach((turn, index) => {
-        const value = credits[offset + index];
-        if (value !== undefined) turn.usage = { ...empty(), credits: value };
-      });
-    }
-    turns.push(...own);
-  }
+  for (const entry of programSessions(program)) turns.push(...sessionTurns(entry.session, entry.agent, root, claude));
   turns.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const from = turns[0]?.at;
   const to = turns.at(-1)?.at;

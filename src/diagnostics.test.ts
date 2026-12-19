@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
-import { clearFeedback, exportDiagnostics, lineTime, linesInRange, parseRange, parseTime, redact } from "./diagnostics.js";
+import { clearFeedback, exportDiagnostics, usageSection, lineTime, linesInRange, parseRange, parseTime, redact } from "./diagnostics.js";
 import { parseDiagnosticsArguments } from "./diagnostics-cli.js";
 import { FEEDBACK_KEPT_DAYS, feedbackLogPath, writeFeedback } from "./app-control/feedback.js";
 import { parseProcessTable } from "./app-control/processes.js";
@@ -178,4 +178,37 @@ test(`a new feedback entry drops entries older than ${FEEDBACK_KEPT_DAYS} days`,
   const written = writeFeedback({ command: "agents x", happened: "new" }, { env, table, pid: 1, now: at, cwd: "/tmp" });
   assert.ok(!written.error);
   assert.deepEqual(fs.readFileSync(feedbackLogPath(env), "utf8").trim().split("\n").map(line => JSON.parse(line).happened), ["recent", "new"]);
+});
+
+test("each turn's tokens or credits in the range, per coordinator and thread, with their totals", () => {
+  const program = fs.mkdtempSync(path.join(os.tmpdir(), "diagnostics-usage-"));
+  try {
+    fs.writeFileSync(path.join(program, "coordinators.jsonl"), `${JSON.stringify({ agent: "kiro", session: "s-lead" })}\n`);
+    fs.mkdirSync(path.join(program, "tasks", "lamp-fix"), { recursive: true });
+    fs.writeFileSync(path.join(program, "tasks", "lamp-fix", "sessions.jsonl"), `${JSON.stringify({ agent: "claude", session: "s-lamp" })}\n`);
+    const at = (minutes: number) => new Date(now - minutes * 60e3).toISOString();
+    const none = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+    const turns = {
+      "s-lead": [
+        { session: "s-lead", agent: "kiro", at: at(120), kind: "wake", event: "thread", usage: { ...none, credits: 9 } },
+        { session: "s-lead", agent: "kiro", at: at(30), kind: "wake", event: "thread", ms: 4200, usage: { ...none, credits: 0.5 } },
+        { session: "s-lead", agent: "kiro", at: at(20), kind: "user", usage: { ...none, credits: 1.25 } },
+      ],
+      "s-lamp": [{ session: "s-lamp", agent: "claude", at: at(10), kind: "user", usage: { input: 10, cacheRead: 40000, cacheWrite: 2000, output: 300 }, cost: 0.0216 }],
+    };
+    const section = usageSection(program, { since: now - 3600e3, until: now }, os.homedir(), (session) => turns[session as keyof typeof turns] as never);
+    assert.ok(section);
+    const lines = section.body.split("\n");
+    // The turn before the range is left out.
+    assert.equal(lines.filter((line) => line.includes("credits 9")).length, 0);
+    assert.equal(lines[0], `${at(30)} coordinator kiro wake:thread 4.2s credits 0.5`);
+    assert.equal(lines[1], `${at(20)} coordinator kiro user credits 1.25`);
+    assert.equal(lines[2], `${at(10)} lamp-fix claude user input 10, cache read 40000, cache write 2000, output 300, cost 0.0216`);
+    assert.ok(lines.includes("coordinator: 2 turns (1 wakes), 1.75 credits"));
+    assert.ok(lines.includes("lamp-fix: 1 turns (0 wakes), 42310 tokens"));
+    // Nothing in the range: no section.
+    assert.equal(usageSection(program, { since: now + 60e3, until: now + 120e3 }, os.homedir(), (session) => turns[session as keyof typeof turns] as never), undefined);
+  } finally {
+    fs.rmSync(program, { recursive: true, force: true });
+  }
 });
