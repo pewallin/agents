@@ -1145,6 +1145,164 @@
       "handler": "app"
     },
     {
+      "id": "session.list",
+      "title": "Sessions",
+      "summary": "Lists the tmux sessions on each computer: its name, its computer, how many workspaces it has, and whether it is on screen.",
+      "subject": "session",
+      "args": [],
+      "consent": {
+        "agent": "free"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "session.new",
+      "title": "New Session…",
+      "summary": "Starts a tmux session by a name, with a terminal in the pane's folder, and shows it; a name that is taken there shows that session.",
+      "subject": "session",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "A pane of the session, as `agents app ls` lists it (local:%12, or %12): its session and computer when none is named. The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "required": true,
+          "summary": "The new session's name; tmux takes no . or :, which become -."
+        },
+        {
+          "name": "host",
+          "kind": "text",
+          "summary": "Its computer, as `agents app session list` names it (local, or a remote host's name); the computer of --pane when left out."
+        },
+        {
+          "name": "cwd",
+          "kind": "text",
+          "summary": "The new terminal's folder, absolute or relative to the pane's; the pane's folder when left out (the home folder on another computer)."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "session.show",
+      "title": "Show Session",
+      "summary": "Shows a tmux session where the user left it: the workspace last on screen there, else its first.",
+      "subject": "session",
+      "args": [
+        {
+          "name": "session",
+          "kind": "text",
+          "required": true,
+          "summary": "The tmux session by its name, as `agents app session list` lists them."
+        },
+        {
+          "name": "host",
+          "kind": "text",
+          "summary": "Its computer, as `agents app session list` names it (local, or a remote host's name); the computer of the session on screen when left out."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "session.rename",
+      "title": "Rename Session…",
+      "summary": "Gives a tmux session a new name; its workspaces and panes stay as they are.",
+      "subject": "session",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "A pane of the session, as `agents app ls` lists it (local:%12, or %12): its session and computer when none is named. The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "session",
+          "kind": "text",
+          "summary": "The tmux session by its name, as `agents app session list` lists them; the session of --pane when left out."
+        },
+        {
+          "name": "host",
+          "kind": "text",
+          "summary": "Its computer, as `agents app session list` names it (local, or a remote host's name); the computer of --pane when left out."
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "required": true,
+          "summary": "The session's new name; tmux takes no . or :, which become -."
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "session.close",
+      "title": "Close Session…",
+      "summary": "Closes a tmux session: its workspaces close and what their panes run ends.",
+      "subject": "session",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "A pane of the session, as `agents app ls` lists it (local:%12, or %12): its session and computer when none is named. The agents CLI fills in your own pane when you leave it out."
+        },
+        {
+          "name": "session",
+          "kind": "text",
+          "summary": "The tmux session by its name, as `agents app session list` lists them; the session of --pane when left out."
+        },
+        {
+          "name": "host",
+          "kind": "text",
+          "summary": "Its computer, as `agents app session list` names it (local, or a remote host's name); the computer of --pane when left out."
+        }
+      ],
+      "consent": {
+        "agent": "asks",
+        "alwaysAllow": false
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
       "id": "thread.show-coordinator",
       "title": "Show Coordinator",
       "titles": {

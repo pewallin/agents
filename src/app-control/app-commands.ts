@@ -30,6 +30,7 @@ const CREATES_PANE = new Set([
   "file.open",
   "web.open",
   "workspace.new",
+  "session.new",
 ]);
 
 // Controls whose `pane` is what they act on: they take the caller's own pane when it is left out.
@@ -96,7 +97,7 @@ export function normalizeControlParams(controlID, params) {
     result.axis = axis;
     if (controlID !== "pane.split") result.placement = "split";
   }
-  if (controlID === "workspace.new" && typeof result.cwd === "string") {
+  if ((controlID === "workspace.new" || controlID === "session.new") && typeof result.cwd === "string") {
     result.cwd = path.resolve(result.cwd.replace(/^~(?=$|\/)/, os.homedir()));
   }
   if (controlID === "file.open" && typeof result.path === "string") {
@@ -138,7 +139,8 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   let result = { ...response.result };
   if (ANSWERS_JSON.has(controlID) && typeof result.output === "string") result = answeredJSON(result);
   if (params.pane) result.pane = params.pane;
-  if (before) {
+  // session new with a name that is taken shows that session: no pane is made.
+  if (before && !/\bexisted=true\b/.test(result.output ?? "")) {
     const created = await waitForNewPane(before);
     if (created) {
       const settled = SHOWS_PAGE.has(controlID) ? found => found.kind !== "terminal" : () => true;
@@ -295,6 +297,15 @@ const HELP = {
     "agents app workspace rename <name> [--pane <ref>] --json                         names the workspace of --pane (your own)",
     "agents app pane new-tab [--pane <ref>] --json                                    a terminal as a tab in your pane's place",
     "agents app pane split [--direction right|down] [--pane <ref>] --json             a terminal beside your pane",
+  ],
+  session: [
+    "agents app session list --json                      the tmux sessions on each computer, their workspaces, the one on screen",
+    "agents app session new --name <name> [--host <computer>] [--cwd <dir>] --json   a session with a terminal; answers newPane (asks)",
+    "agents app session show --session <name> [--host <computer>] --json             shows it where the user left it (asks)",
+    "agents app session rename --name <new> [--session <name>] --json                 your own pane's session unless named (asks)",
+    "agents app session close [--session <name>] --json                               ends its workspaces and what runs in them (asks)",
+    "agents app workspace move --session <name> [--pane <ref>] --json                moves your pane's workspace to another session (asks)",
+    "Start, rename or close a session only when the user asked for it.",
   ],
   review: [
     "agents app review [--cwd <repo>] [--base <rev> | --commit <sha>] [--path <file>]... [--direction right|down | --placement local-tab] --json",
