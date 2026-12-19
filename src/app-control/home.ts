@@ -295,8 +295,21 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
 export const REST_IDLE_MS = 30 * 60 * 1000;
 /** How long a resolved thread's agent may finish the turn it is in before it rests anyway. */
 export const RESOLVED_TURN_MS = 5 * 60 * 1000;
-/** A subagent whose context holds at least this many tokens compacts before it rests. */
-export const REST_COMPACT_TOKENS = 100_000;
+/** A context this large compacts before it rests, at most: the app's rule for a large context
+ *  (InventoryContextPill.largeContextTokens, the page's LARGE_CONTEXT_TOKENS). */
+export const REST_COMPACT_TOKENS = 150_000;
+
+/**
+ * How large a subagent's context must be before it compacts at rest, by what its agent said its
+ * window holds (usage.json `size`): half of it, and never more than REST_COMPACT_TOKENS. A smaller
+ * context keeps every detail (Peter, 2026-12-19: compact only once the context grows large, which
+ * depends on the agent). Claude's 1M window gives 150k, Codex's about 258k gives 129k, a 128k
+ * Copilot model 64k; an agent that gave no size gets REST_COMPACT_TOKENS.
+ */
+export function restCompactTokens(size: unknown): number {
+  const window = Number(size);
+  return window > 0 ? Math.min(REST_COMPACT_TOKENS, Math.round(window / 2)) : REST_COMPACT_TOKENS;
+}
 /** How long a compaction of the session may take before its agent rests anyway. */
 export const COMPACT_WAIT_MS = 10 * 60 * 1000;
 
@@ -308,7 +321,8 @@ export const COMPACT_WAIT_MS = 10 * 60 * 1000;
  * price (a 180k context cost about ten times what compacting it warm does; 40% of a coordinator's
  * tokens in his real use). Only when the setting is on, its host holds the session (the host turns
  * "/compact" into what its agent does), its session offered to compact (an old Copilot offers no
- * commands, and takes "/compact" as a message for its model), its last known size is this run's and large, and that size was said
+ * commands, and takes "/compact" as a message for its model), its last known size is this run's and large
+ * for its agent (restCompactTokens), and that size was said
  * after any compaction it had: a compaction that did not shrink it is not tried again.
  */
 export function compactsBeforeRest(dir, run, hosted, program = undefined, task = undefined) {
@@ -320,7 +334,7 @@ export function compactsBeforeRest(dir, run, hosted, program = undefined, task =
   if (fs.existsSync(path.join(dir, COMPACTING_FILE))) return false;
   let usage;
   try { usage = JSON.parse(fs.readFileSync(path.join(dir, "usage.json"), "utf8")); } catch { return false; }
-  if (usage?.run !== run || !(Number(usage?.tokens) >= REST_COMPACT_TOKENS)) return false;
+  if (usage?.run !== run || !(Number(usage?.tokens) >= restCompactTokens(usage?.size))) return false;
   const compacted = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run && (entry.outcome === "compacted" || entry.outcome === "compact-failed")).at(-1);
   if (compacted && (!usage.at || usage.at <= compacted.at)) return false;
   return true;

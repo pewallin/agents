@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
@@ -887,6 +887,31 @@ describe("the agents' home", () => {
     writeRestCompaction(program, { kind: "coordinator" }, true);
     writeRestCompaction(program, { kind: "workers" }, false);
     expect(rests("wi-7", (dir, run, pane) => { fs.mkdirSync(dir, { recursive: true }); hosted(pane); big(dir, run); }, false).asked).toEqual([]);
+  });
+
+  it("calls a context large for compacting at rest by its agent's window: half of it, at most the app's rule", () => {
+    expect(restCompactTokens(1_000_000)).toBe(REST_COMPACT_TOKENS);
+    expect(restCompactTokens(258_400)).toBe(129_200);
+    expect(restCompactTokens(128_000)).toBe(64_000);
+    expect(restCompactTokens(undefined)).toBe(REST_COMPACT_TOKENS);
+    expect(restCompactTokens(0)).toBe(REST_COMPACT_TOKENS);
+    const rests = (task: string, tokens: number, size: number) => {
+      const dir = recordDir(program, task);
+      fs.mkdirSync(dir, { recursive: true });
+      const started = startSubagent(program, task, { command: "cat", agent: "codex" });
+      tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+      updateRun(dir, started.run, { compacts: true });
+      appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "quiet" });
+      fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens, size, at: new Date().toISOString() }));
+      const asked: string[] = [];
+      homeTick(program, () => undefined, Date.now() + REST_IDLE_MS + 1000, undefined, undefined, (pane: string) => { asked.push(pane); return { state: "prompted" }; });
+      fs.rmSync(path.join(dir, "compacting.json"), { force: true });
+      restSubagent(program, task);
+      return asked.length;
+    };
+    // 120k is large in a 200k window, not in a 1M one.
+    expect(rests("wi-11", 120_000, 200_000)).toBe(1);
+    expect(rests("wi-12", 120_000, 1_000_000)).toBe(0);
   });
 
   it("compacts a large hosted thread before it rests, as it does the coordinator (Compact when resting)", () => {
