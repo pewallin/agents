@@ -55,3 +55,18 @@ test("lines that never reached their agent go once they are as old as message re
     fs.rmSync(program, { recursive: true, force: true });
   }
 });
+
+test("a status row names its thread by its title first, and keeps the task for commands", async () => {
+  const { statusRow } = await import("./report.js");
+  const row = statusRow("map-suppliers", "/nonexistent", undefined, { title: "Map suppliers in the vendor list", agent: "working" });
+  expect(Object.keys(row).slice(0, 2)).toEqual(["title", "task"]);
+  expect(row).toMatchObject({ title: "Map suppliers in the vendor list", task: "map-suppliers" });
+});
+
+test("workers are told to remove the copies they made only to look", async () => {
+  const { workerGuideLines } = await import("./briefs.js");
+  const text = workerGuideLines("/nonexistent", "agents").join("\n");
+  expect(text).toMatch(/## Cleaning up/);
+  expect(text).toMatch(/git worktree remove <path>/);
+  expect(text).toMatch(/steps --done <n>`\s+alone/);
+});

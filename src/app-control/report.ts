@@ -220,11 +220,14 @@ export function statusRows(records, program, filter) {
 // Rows leave out paths: every report is at <program>/tasks/<task>/report.md.
 export function statusRow(task, program, report, live) {
   return {
+    // The thread's title in the user's words, where the coordinator gave one; `about` otherwise.
+    // First in its row: what a coordinator names the thread by to the user. Its task came first,
+    // and a Kiro coordinator wrote "kartlagg-suppliers-i-vendor-api" to the user (2026-12-19).
+    title: live.title,
+    // The thread's id, for commands (agents send --to <task>); never its name to the user.
     task,
     // working, needs you, idle or closed: what the user sees on the worker's row.
     status: workerStatus(live.agent, live.reportState || report?.state),
-    // The thread's title in the user's words, where the coordinator gave one; `about` otherwise.
-    title: live.title,
     // False for a thread its coordinator has not named yet: it names it with agents title.
     titled: Boolean(live.title),
     about: briefSummary(program, task),
@@ -306,6 +309,7 @@ export async function runAgentStatus(command) {
       // MEMORY.md's size: a coordinator keeps it under 8 KB (MEMORY_CAP_BYTES).
       memoryBytes: memoryBytes(program),
       reports: "tasks/<task>/report.md",
+      names: "Name a thread to the user by its title; its task is only the id for commands.",
       tasks: statusRows(records, program, filter),
     },
   };
