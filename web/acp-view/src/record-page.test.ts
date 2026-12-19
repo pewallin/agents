@@ -506,7 +506,7 @@ describe("the order of a page as things arrive in any order", () => {
     expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c2", "g-c1-work"]);
   });
 
-  it("puts a steered message, and an answer to the turn's question, in the turn under way above its row", () => {
+  it("puts a steered message in the turn under way above its row, and an answer to the turn's question under the question, the turn going on under it", () => {
     const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
     const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");
     const steer = { id: "c3", text: "Hoppa över iOS", at: at(2), steer: true };
@@ -524,7 +524,21 @@ describe("the order of a page as things arrive in any order", () => {
     keepsOrder(steps);
     expect(steps[2].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work"]);
     expect(steps[3].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1"]);
-    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "c4", "g-c1-work"]);
+    expect(steps[4].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1", "c4"]);
+    expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1", "c4", "g-c4-work"]);
+    // The question stays as what the agent asked, whole; nothing is drawn over the answer.
+    expect(steps.at(-1)![3]).toEqual({ kind: "card", id: "k1", at: at(4), card: "q1", ask: "question", text: "Vilken branch?", answered: true });
+    expect(steps.at(-1)![4]).not.toHaveProperty("answers");
+    // The block up to the question ended there; the turn works on under the answer, from it.
+    expect(steps.at(-1)![2]).toMatchObject({ working: false, endedAt: at(5) });
+    expect(steps.at(-1)![5]).toMatchObject({ working: true, run: "r1", from: at(5) });
+    // What the turn posts next comes under the answer, and its end ends that row.
+    const p1 = id(e("post", { text: "Kör på main." }, at(6)), "p1");
+    const end = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(7)), "e1");
+    const after = [draw([m1, t1, m3, card, answer, p1]), draw([m1, t1, m3, card, answer, p1, end])];
+    keepsOrder([steps.at(-1)!, ...after]);
+    expect(after[1].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1", "c4", "p1", "g-c4-work-p1"]);
+    expect(after[1].some((item) => item.kind === "work" && item.working)).toBe(false);
   });
 
   it("says under a message whether it was steered into the turn or waits queued for its end", () => {

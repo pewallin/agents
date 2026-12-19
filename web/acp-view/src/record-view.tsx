@@ -542,7 +542,6 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
     case "you":
       return (
         <>
-          {item.answers && <div className="you-answers" title={item.answers}>{item.answers}</div>}
           {/* data-entry: the record entry the app's right-click menu deletes from (Delete From Here). */}
           <div className="you" data-entry={item.entry}>
             <YouText text={item.text} />

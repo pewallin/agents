@@ -316,6 +316,9 @@ export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: 
       : at >= 0 && !waiting && !answering ? { kind: send.steer ? "steering" : "queued" }
       : undefined;
     const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text, ...(send.attachments?.length ? { attachments: send.attachments } : {}), ...(mark ? { mark } : {}) };
+    // The answer to the question that waits goes under it, where the record puts it.
+    const asked = answering ? shown.findLastIndex((item) => item.kind === "card" && item.ask === "question" && !item.answered) : -1;
+    if (asked > at && at >= 0) { shown.splice(asked + 1, 0, bubble); continue; }
     if (joins && at >= 0) { shown.splice(at, 0, bubble); continue; }
     shown.push(bubble);
     if (at < 0 && mark?.kind !== "unsent") shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
@@ -383,7 +386,7 @@ export type YouMark = { kind: "steered" | "steering" | "queued" } | { kind: "uns
 
 export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
-  | { kind: "you"; id: string; at: string; text: string; answers?: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark }
+  | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string }
@@ -508,7 +511,6 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     if (entry.kind === "edit" && entry.post) edits.set(entry.post, entry);
     if (entry.kind === "answer" && entry.card) answered.set(entry.card, entry);
   }
-  const cardText = new Map(entries.filter((entry) => entry.kind === "card" && entry.card).map((entry) => [entry.card!, entry.text ?? ""]));
   // What each permission card asked, as a trace says it ("post", "git add …"); a card from before
   // the record kept its tool call says it in its text ("Read File" of "May it: Read File?").
   const permissionOf = new Map(entries.filter((entry) => entry.kind === "card" && entry.ask === "permission" && entry.card)
@@ -564,15 +566,32 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         break;
       case "answer":
         if (entry.text || entry.files?.length) {
-          // An answer to an open question goes on the turn that asked it.
           const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, entry: entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) };
-          // Answered in the turn that asks it: the answer goes into that turn and the question,
-          // under its row until then, goes (it is in the answer's words); answered after, the
-          // question stays where it was asked and the answer opens the next turn under it.
+          // The question stays where it was asked, as what the agent asked, and the answer goes
+          // under it, whether or not the turn that asked it still runs (Peter, 2026-12-19: answered
+          // in its turn, the question went and came back as a cut-off grey line over his answer,
+          // its ** unrendered). Answered after, the answer opens the next turn; answered in it, the
+          // turn's block ends at the question and the rest of the turn goes on under the answer,
+          // in a group of its own, so what it posts next comes after the answer, not above it.
           if (running) {
-            for (const group of groups) group.cards = group.cards.filter((card) => !(card.kind === "card" && card.card === entry.card));
-            // The question it answers goes with it, as a line over the answer.
-            running.content.push({ ...item, answers: cardText.get(entry.card ?? "") });
+            for (const group of groups) {
+              group.cards = group.cards.flatMap((card) => (card.kind !== "card" || card.card !== entry.card ? [card]
+                : card.ask === "question" && !card.terminal ? [{ kind: "card", id: card.id, at: card.at, card: card.card, ask: "question", text: card.text, answered: true }] : []));
+            }
+            const asked = running;
+            const rest = open(item.id);
+            rest.openers.push(item);
+            rest.run = asked.run;
+            if (asked.work) {
+              rest.work = { ...asked.work, id: `${rest.id}-work`, from: entry.at, working: asked.work.working };
+              delete rest.work.waiting;
+              delete rest.work.endedAt;
+              asked.work.working = false;
+              asked.work.endedAt = entry.at;
+              delete asked.work.waiting;
+            }
+            if (pending?.during === asked) pending.during = rest;
+            running = rest;
           } else said(item);
         } else if (entry.choice && permissionOf.has(entry.card ?? "")) {
           // A permission the user answered stays as one quiet line where its card was.
