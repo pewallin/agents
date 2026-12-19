@@ -406,6 +406,14 @@ th, td { overflow-wrap: break-word; }
 .box { background: var(--field); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--edge), var(--shadow); padding: 9px 10px 7px 13px; display: flex; flex-direction: column; gap: 6px; }
 .box .input { all: unset; display: block; width: 100%; min-height: 20px; line-height: 1.45; cursor: text; max-height: 40vh; overflow-y: hidden; resize: none; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 .box .input::placeholder { color: var(--dim); }
+/* Dictated words not final yet stand in dim on a copy of the field's text behind the field, whose
+   own text is clear meanwhile (a textarea colours all its text alike); the final text turns fg. */
+.box .field { position: relative; }
+.box .field .input { position: relative; }
+.box .input.masked { color: transparent; caret-color: var(--fg); }
+.box .spoken-mirror { position: absolute; inset: 0; pointer-events: none; overflow: hidden; line-height: 1.45; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.box .spoken-mirror .spoken { color: var(--dim); transition: color var(--duration-fast) ease-out; }
+.box .spoken-mirror .spoken.done { color: var(--fg); }
 .box { container: field / inline-size; }
 /* The field's controls stay on one row at any width; only what is typed makes the field taller.
    Labels go first, then the words beside icons and the usage figures (the ring stays), and in the
@@ -992,7 +1000,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .dock.compact .box { flex-direction: row; align-items: flex-end; gap: 6px; padding: 5px 6px 5px 8px; }
 .dock.compact .box:has(> .attachments) { flex-wrap: wrap; }
 .dock.compact .box > .attachments { flex: 1 0 100%; }
-.dock.compact .box .input { flex: 1 1 auto; width: auto; min-width: 0; padding: 2px 0; }
+.dock.compact .box .field { flex: 1 1 auto; min-width: 0; }
+.dock.compact .box .input, .dock.compact .box .spoken-mirror { padding: 2px 0; }
 .dock.compact .box .row { flex: none; }
 .dock.compact .box .row > :not(.go, .more, .mic) { display: none; }
 .dock.compact .more.fold-only { display: inline-flex; }

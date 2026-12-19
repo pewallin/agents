@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Cl
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
 import { flushSync } from "react-dom";
-import { caretAfterPlacing, endingText, fieldHeight, followEdit, placeSpoken, spotAt, useAppDictation, type DictationState, type SpokenSpot } from "./dictation";
+import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, spokenMark, spotAt, useAppDictation, type DictationState, type SpokenMark, type SpokenSpot } from "./dictation";
 
 /** The page is an agent's view on another computer than the app's (the app says `remote=1`): a
  *  file of the app's computer is no path for its agent, so a pasted file goes by its bytes, which
@@ -80,6 +80,8 @@ export interface Composer {
   ready: boolean;
   /** The user changed the field's text (dictated words make way for it). */
   typed: (previous: string, next: string) => void;
+  /** Dictated words not final yet, which stand dimmed. */
+  mark: SpokenMark | null;
 }
 
 /** The composer's state. `onNotice` says what went wrong with a file quietly above the field. */
@@ -153,6 +155,11 @@ export function useComposer({ draft, setDraft, onNotice }: {
   const spot = useRef<SpokenSpot | null>(null);
   const spoken = useRef("");
   const heldHeight = useRef(0);
+  // The words not final yet stand dimmed; the final text takes their place dimmed too and turns
+  // the field's colour over duration-fast, after which the mark goes.
+  const [mark, setMark] = useState<SpokenMark | null>(null);
+  const markTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(markTimer.current), []);
   const place = (text: string, settle: boolean) => {
     const current = spot.current;
     if (!current) return;
@@ -165,7 +172,12 @@ export function useComposer({ draft, setDraft, onNotice }: {
     draftRef.current = placed.draft;
     if (settle && element && current.placed) heldHeight.current = parseFloat(element.style.height) || 0;
     // The field takes the text and the caret in one go, so the caret never flashes at the end.
-    flushSync(() => setDraft(placed.draft));
+    clearTimeout(markTimer.current);
+    flushSync(() => {
+      setDraft(placed.draft);
+      setMark(settle && !current.placed ? null : spokenMark(placed.spot, settle));
+    });
+    if (settle) markTimer.current = setTimeout(() => setMark(null), 160);
     caret.current = at;
     if (element && focused) element.setSelectionRange(at, at);
     if (element && settle && !focused) {
@@ -177,16 +189,21 @@ export function useComposer({ draft, setDraft, onNotice }: {
     onStart: () => {
       spoken.current = "";
       spot.current = spotAt(draftRef.current, caret.current);
+      clearTimeout(markTimer.current);
+      setMark(null);
     },
     onLive: (text) => place(text, false),
     onEnd: (text) => {
       if (text !== undefined && spot.current) place(endingText(text, spoken.current, spot.current), true);
+      else setMark(null);
       spot.current = null;
     },
   });
   const typed = (previous: string, next: string) => {
     heldHeight.current = 0;
     if (spot.current) spot.current = followEdit(previous, next, spot.current, spoken.current);
+    clearTimeout(markTimer.current);
+    setMark(spokenMark(spot.current));
   };
 
   // The field fits its text after every change: typing, a paste, a cut or undo, and the clear
@@ -210,7 +227,7 @@ export function useComposer({ draft, setDraft, onNotice }: {
   };
 
   return {
-    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly, typed,
+    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly, typed, mark,
     ready: Boolean(draft.trim()) || attachments.length > 0,
   };
 }
@@ -296,6 +313,13 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
   figures?: ReactNode;
 }) {
   const { draft, setDraft, attachments, setAttachments, input, attach } = composer;
+  // The words not final yet, drawn dimmed on a copy of the field's text behind it while the
+  // field's own text is clear (a textarea colours all its text alike); its caret stays.
+  const parts = markedParts(draft, composer.mark);
+  const mirror = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (mirror.current && input.current) mirror.current.scrollTop = input.current.scrollTop;
+  });
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const data = event.clipboardData;
     const files = [...data.files];
@@ -313,14 +337,21 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
     <form className={`box${composer.dropping ? " dropping" : ""}${className ? ` ${className}` : ""}`} onSubmit={(event) => { event.preventDefault(); onSubmit(false); }}>
       <FieldAttachments attachments={attachments} remove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))} />
       {leading}
+      <div className="field">
+      {parts && (
+        <div ref={mirror} className="spoken-mirror" aria-hidden="true">
+          {parts[0]}<span className={`spoken${composer.mark?.done ? " done" : ""}`}>{parts[1]}</span>{parts[2]}{"\u200b"}
+        </div>
+      )}
       <textarea
         ref={input}
-        className="input"
+        className={`input${parts ? " masked" : ""}`}
         value={draft}
         rows={1}
         placeholder={placeholder}
         onChange={(event) => { composer.typed(draft, event.target.value); setDraft(event.target.value); onChange?.(event); }}
         onSelect={onSelect}
+        onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }}
         onPaste={onPaste}
         onKeyDown={(event) => {
           onKeyDown?.(event);
@@ -337,6 +368,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
           }
         }}
       />
+      </div>
       <div className="row">
         {chips}
         <span className="sp" />

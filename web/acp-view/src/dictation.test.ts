@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caretAfterPlacing, endingText, fieldHeight, followEdit, placeSpoken, spotAt } from "./dictation";
+import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, spokenMark, spotAt } from "./dictation";
 
 describe("dictation into the field", () => {
   it("goes in at the caret, a space joining it to the text around", () => {
@@ -93,5 +93,28 @@ describe("the end of a dictation", () => {
     expect(fieldHeight(500, 300, 0)).toBe(300);
     expect(fieldHeight(40, 300, 400)).toBe(300);
     expect(fieldHeight(40, 300, 0)).toBe(40);
+  });
+
+  it("marks the words not final yet, without the spaces that join them to the text around", () => {
+    const placed = placeSpoken("Look at please", spotAt("Look at please", 7), "the tests");
+    const mark = spokenMark(placed.spot);
+    expect(mark).toEqual({ start: 8, end: 17, done: false });
+    expect(markedParts(placed.draft, mark)).toEqual(["Look at ", "the tests", " please"]);
+    expect(spokenMark(placed.spot, true)?.done).toBe(true);
+    expect(spokenMark(spotAt("x", null))).toBeNull();
+    expect(spokenMark(null)).toBeNull();
+  });
+
+  it("drops the mark once the field no longer holds it", () => {
+    expect(markedParts("", { start: 0, end: 4, done: false })).toBeNull();
+    expect(markedParts("abc", null)).toBeNull();
+  });
+
+  it("moves the mark with an edit before the words, and drops it once an edit settled them", () => {
+    const placed = placeSpoken("ab", spotAt("ab", null), "hello there");
+    const moved = followEdit(placed.draft, "abc hello there", placed.spot, "hello there");
+    expect(markedParts("abc hello there", spokenMark(moved))).toEqual(["abc ", "hello there", ""]);
+    const touched = followEdit(placed.draft, "ab hellothere", placed.spot, "hello there");
+    expect(spokenMark(touched)).toBeNull();
   });
 });

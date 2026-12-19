@@ -75,6 +75,31 @@ export function fieldHeight(scrollHeight: number, limit: number, held: number): 
   return Math.max(Math.min(scrollHeight, limit), Math.min(held, limit));
 }
 
+/** The words of a dictation that are not final yet, as a stretch of the field: they stand dimmed
+ *  until the final text takes their place (`done`), then turn the field's colour. */
+export interface SpokenMark {
+  start: number;
+  end: number;
+  done: boolean;
+}
+
+/** The stretch the words placed at `spot` take, without the spaces that join them to the text
+ *  around; none while nothing of them stands in the field. */
+export function spokenMark(spot: SpokenSpot | null, done = false): SpokenMark | null {
+  if (!spot) return null;
+  const lead = spot.placed.length - spot.placed.trimStart().length;
+  const text = spot.placed.trim();
+  if (!text) return null;
+  return { start: spot.start + lead, end: spot.start + lead + text.length, done };
+}
+
+/** The field's text cut around the mark: before, the marked words, after. None when the mark no
+ *  longer lies inside the text (the field was cleared meanwhile). */
+export function markedParts(draft: string, mark: SpokenMark | null): [string, string, string] | null {
+  if (!mark || mark.start < 0 || mark.end > draft.length || mark.start >= mark.end) return null;
+  return [draft.slice(0, mark.start), draft.slice(mark.start, mark.end), draft.slice(mark.end)];
+}
+
 export type DictationState = "idle" | "recording" | "transcribing";
 
 export interface DictationHandlers {
