@@ -68,6 +68,12 @@ describe("a page from the record", () => {
     expect(pending[0]).toMatchObject({ kind: "you", attachments: [{ name: "Pasted.png", data: "AAAA" }] });
   });
 
+  it("shows the files a question attaches under it, open and answered", () => {
+    const card = e("card", { card: "q1", ask: "question", text: "Här är förslaget. Håller det?", files: ["/p/files/x/proposal.md"] });
+    expect(pageItems([card])[0]).toMatchObject({ kind: "card", files: ["/p/files/x/proposal.md"] });
+    expect(pageItems([card, e("answer", { card: "q1", text: "Ja" })])[0]).toMatchObject({ kind: "card", answered: true, files: ["/p/files/x/proposal.md"] });
+  });
+
   it("shows the one open card, and the answer as the user's words", () => {
     const entries = [
       e("card", { card: "q1", ask: "question", text: "Postgres?" }),

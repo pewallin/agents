@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "vitest";
 import { recordQuestion } from "./questions.js";
 import { wakeLine } from "./messages.js";
+import { readRecord, recordDir } from "./record.js";
 import { answerUserQuestions, closeOpenQuestions, closeUserQuestions, openQuestionsFor, openUserQuestion, questionsByTask, readQuestion, recordUserQuestion, writeQuestion } from "./questions.js";
 
 function newProgram() {
@@ -32,6 +33,20 @@ test("a question for the user is answered by their prompt after it, not by one b
   assert.equal(answered.state, "answered");
   assert.equal(answered.answer.via, "user");
   assert.equal(openUserQuestion(questionsByTask(program).get("export")), undefined);
+});
+
+test("a question for the user carries the files it attaches into its card, and one that cannot go asks nothing", () => {
+  const program = newProgram();
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "questions-attach-"));
+  fs.writeFileSync(path.join(work, "proposal.md"), "# Proposal\n");
+  recordUserQuestion(program, { ...worker }, "Here is the whole proposal; does it hold?", undefined, [path.join(work, "proposal.md")]);
+  const card = readRecord(recordDir(program, "export")).find((entry) => entry.kind === "card");
+  assert.equal(card.files.length, 1);
+  assert.equal(path.basename(card.files[0]), "proposal.md");
+  assert.equal(fs.readFileSync(card.files[0], "utf8"), "# Proposal\n");
+  const before = readRecord(recordDir(program, "export")).length;
+  assert.throws(() => recordUserQuestion(program, { ...worker }, "And this?", undefined, [path.join(work, "missing.md")]));
+  assert.equal(readRecord(recordDir(program, "export")).length, before);
 });
 
 test("a thread's new question takes the place of its open one", () => {

@@ -49,7 +49,7 @@ export type RecordEntry = EntryBase & (
   | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean; delivery?: string; files?: string[]; forwarded?: ForwardedMessage[] }
   | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string; files?: string[] }
   | { kind: "report"; run?: string; text: string; outputs?: string[]; state?: "done" | "blocked" }
-  | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean;
+  | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean; files?: string[];
       /** A permission's tool call (title, kind, input, locations) and each option's kind
        *  (allow_once, reject_once…): the page draws the chat view's card from them. */
       tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> }; kinds?: string[] }

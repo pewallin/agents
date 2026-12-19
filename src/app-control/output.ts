@@ -48,7 +48,7 @@ const AGENT_USAGE = [
   "  agents post <text> [--status <short status>] [--notify waiting|done|failed] [--attach <file>]... | --file <file> --json   (what the user reads, on your page)",
   "  agents report <one-line status> [--done|--blocked] [--output <url|file>]... [--details-file <file>] --json   (to your coordinator; no flag: progress, wakes nobody)",
   "  agents ask <question> | --file <file> [--to parent] [--timeout 50] --json   (asks your coordinator and waits for its answer)",
-  "  agents ask --user <question> | --file <file> --json   (a question for the user; end your turn, it closes when they answer in your pane)",
+  "  agents ask --user <question> [--attach <file>]... | --file <file> --json   (a question for the user, with the files it rests on; end your turn, it closes when they answer in your pane)",
   "  agents send <text> | --file <file> --to parent|<task>|<pane-ref>|<agent uuid> [--mode queue|steer] [--id <message-id>] [--reply-to <message-id>] [--supersedes <message-id>] [--forward <user-message-id>|last]... --json   (always wakes the agent; --forward carries the user's own messages from the project chat, word for word)",
   "  agents steps <step>... [--done <n>] | --clear --json   (your thread's list of steps, whole each time, when you have no todo list of your own)",
   "  agents edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier posts to the user in place)",

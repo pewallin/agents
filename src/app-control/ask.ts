@@ -124,7 +124,7 @@ export function askUser(params, line, text = line) {
     fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agents spawn' ask with agents ask --user; ask the user in your reply.`);
   }
   writeOwnReport(record, "ask-user", line);
-  const id = recordUserQuestion(record.program, record, line, text);
+  const id = recordUserQuestion(record.program, record, line, text, params.attach);
   ensureSupervisor(record.program);
   return {
     id: requestID("cli"),
@@ -132,6 +132,7 @@ export function askUser(params, line, text = line) {
     result: {
       questionId: id,
       to: "user",
+      ...(params.attach !== undefined ? { attached: [].concat(params.attach).length } : {}),
       task: record.task,
       next: "End your turn now, with the question as the last thing in your reply: the user answers in your pane, and the question closes when they do.",
     },

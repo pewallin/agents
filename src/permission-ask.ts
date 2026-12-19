@@ -29,7 +29,7 @@ export interface AskWords {
 export const AGENTS_TOOL_INPUTS: Record<string, string[]> = {
   post: ["text", "status", "notify", "attach", "as"],
   report: ["status", "state", "outputs", "details", "as"],
-  ask: ["question", "to_user", "timeout_seconds", "as"],
+  ask: ["question", "to_user", "attach", "timeout_seconds", "as"],
   send: ["text", "to", "mode", "reply_to", "supersedes", "id", "forward", "as"],
   steps: ["steps", "done", "as"],
   edit: ["text", "match", "turn", "as"],

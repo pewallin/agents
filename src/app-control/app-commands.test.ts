@@ -34,10 +34,14 @@ describe("agents app commands", () => {
     expect(parseCommand(["agent", "spawn", "--file", file, "--title", "Do it"]).prompt).toBe("Which goes first?\n\n- import\n- export\n");
     expect(parseCommand(["agent", "spawn", "--title", "Do it", "--brief-file", file])).toEqual({ kind: "agent-spawn", prompt: "Which goes first?\n\n- import\n- export\n", params: { title: "Do it" } });
     expect(parseCommand(["agent", "post", "--file", file]).text).toBe("Which goes first?\n\n- import\n- export\n");
+    // A question for the user carries the files it rests on; nothing else takes --attach unsaid.
+    expect(parseCommand(["agent", "ask", "--user", "Vilket?", "--attach", "/w/a.md", "--attach", "/w/b.md"]).params).toEqual({ user: true, attach: ["/w/a.md", "/w/b.md"] });
     const exit = vi.spyOn(process, "exit").mockImplementation(((code) => { throw new Error(`exit ${code}`); }) as never);
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     try {
       expect(() => parseCommand(["agent", "ask", "Which?", "--file", file])).toThrow("exit 64");
+      expect(() => parseCommand(["agent", "ask", "Which?", "--attach", file])).toThrow("exit 64");
+      expect(() => parseCommand(["agent", "report", "Klart", "--done", "--attach", file])).toThrow("exit 64");
       expect(() => parseCommand(["agent", "spawn", "Go", "--brief", "Go", "--title", "Do it"])).toThrow("exit 64");
       expect(() => parseCommand(["agent", "spawn", "--title", "Do it"])).toThrow("exit 64");
       expect(() => parseCommand(["agent", "ask", "--user", "--file", path.join(dir, "none.md")])).toThrow("exit 2");

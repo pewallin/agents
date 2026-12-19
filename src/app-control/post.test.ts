@@ -42,4 +42,10 @@ describe("a post's files", () => {
     expect(mcpArguments("post", { text: "Planen", attach: ["/w/plan.md", "/w/risks.md"] }).argv)
       .toEqual(["post", "Planen", "--attach", "/w/plan.md", "--attach", "/w/risks.md"]);
   });
+
+  it("takes the ask tool's attach for a question to the user, and refuses it for one to the coordinator", () => {
+    expect(mcpArguments("ask", { question: "Vilket förslag?", to_user: true, attach: ["/w/forslag.md"] }).argv)
+      .toEqual(["ask", "--user", "Vilket förslag?", "--attach", "/w/forslag.md"]);
+    expect(mcpArguments("ask", { question: "Vilket förslag?", attach: ["/w/forslag.md"] }).error).toMatch(/to_user/);
+  });
 });

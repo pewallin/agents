@@ -122,7 +122,7 @@ export const MCP_TOOLS = [
         text: { type: "string", description: "What the user reads, in Markdown: a command they run in a fenced block with its language; backticks only for what they would type or copy (a command, a path, an id, a version); a pull request as a link to it; repository, service and job names as plain words." },
         status: { type: "string", description: "A thread's status after this post, a few plain words (no links), e.g. \"Waiting for your OK to deploy\" or \"PR open, CI running\". Its row in the app shows it under the title." },
         notify: { type: "string", enum: ["waiting", "done", "failed"] },
-        attach: { type: "array", items: { type: "string" }, description: "Files to attach (a plan, a report): each shows as a card under the post that opens it beside the user's page. Paths to files you wrote, Markdown best." },
+        attach: { type: "array", items: { type: "string" }, description: "Files to attach (a plan, a report): each shows as a card under the post that opens it beside the user's page. A file you say is attached goes here, or it does not reach them. Paths to files you wrote, Markdown best." },
         as: MCP_AS,
       },
       required: ["text"],
@@ -151,6 +151,7 @@ export const MCP_TOOLS = [
       properties: {
         question: { type: "string" },
         to_user: { type: "boolean", description: "A question for the person you work for instead of your coordinator." },
+        attach: { type: "array", items: { type: "string" }, description: "With to_user only: files to attach (the plan or proposal they decide on), shown under the question on their page. A file you say is attached goes here, or it does not reach them. Paths to files you wrote, Markdown best." },
         timeout_seconds: { type: "number", description: "How long to wait, 1-600 seconds; 50 by default." },
         as: MCP_AS,
       },
@@ -293,7 +294,9 @@ export function mcpArguments(name, input) {
     return { argv };
   }
   case "ask": {
-    if (args.to_user) return { argv: ["ask", "--user", text(args.question) || ""] };
+    const attach = [].concat(args.attach || []).flatMap((file) => ["--attach", String(file)]);
+    if (args.to_user) return { argv: ["ask", "--user", text(args.question) || "", ...attach] };
+    if (attach.length) return { error: "attach goes with a question for the user (to_user): your coordinator reads files by their paths, so name them in the question." };
     const argv = ["ask", text(args.question) || "", "--to", "parent"];
     if (args.timeout_seconds !== undefined) {
       const seconds = Math.round(Number(args.timeout_seconds));

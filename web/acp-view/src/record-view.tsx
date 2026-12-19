@@ -589,6 +589,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         return (
           <div className="say record-post" role="group" aria-label="Asked">
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+            {item.files?.length ? <FileStrip paths={item.files} /> : null}
           </div>
         );
       }
@@ -613,6 +614,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
           <div className="record-question say" role="group" aria-label="Waits for your answer">
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+            {item.files?.length ? <FileStrip paths={item.files} /> : null}
             {item.options && item.options.length > 0 && (
               <div className="record-card-options">
                 {item.options.map((option) => (

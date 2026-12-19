@@ -398,13 +398,19 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "report") {
     const { positional, params } = parseOptions(rest, new Set(["done", "blocked"]), new Set(["output"]));
+    if (params.attach !== undefined) fail(64, "usage", "agents report goes to your coordinator and attaches nothing the user sees: attach a file to a post (agents post \"<text>\" --attach <file>) or a question (agents ask --user \"<question>\" --attach <file>), or name it in the report with --output <file>.");
     return { kind: "agent-report", text: positional.join(" "), params };
   }
 
   if (command === "agent" && subcommand === "ask") {
-    const { positional, params } = parseOptions(rest, new Set(["user"]));
+    const { positional, params } = parseOptions(rest, new Set(["user"]), new Set(["attach"]));
     const text = verbText("ask", positional, params);
-    if (!text?.trim()) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\", or --file <file>.");
+    // A file goes with a question for the user, shown under it on the page; never dropped unsaid
+    // (Peter, 2026-12-19: "the document is attached" in a question that carried none).
+    if (params.attach !== undefined && !params.user) {
+      fail(64, "usage", "agents ask --attach goes with a question for the user (--user): your coordinator reads files by their paths, so name them in the question.");
+    }
+    if (!text?.trim()) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\" [--attach <file>]..., or --file <file>.");
     if (params.to !== undefined && params.to !== "parent") {
       fail(64, "usage", "agents ask --to takes parent: a worker asks its coordinator, or the user with --user.");
     }
