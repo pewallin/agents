@@ -1038,8 +1038,6 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const acting = contextActionLine(contextAction, data);
   return (
     <div className="dock"><div className="inner">
-      {/* A resolved thread's steps are over: no list (its page says what it did). */}
-      {data.steps && data.steps.steps.length > 0 && data.state !== "resolved" && <Steps steps={data.steps} working={busy} />}
       {data.task && data.state === "resolved" && <ResolvedBar task={data.task} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
@@ -1060,6 +1058,10 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           {queueFirst ? <KeysHint enter="queue" altEnter="steer" /> : <KeysHint enter="steer" altEnter="queue" />}
         </div>
       )}
+      {/* The plan is a tab of the field, so it sits right on the box, under the notice and the keys
+          line: between the tab and the box they cut its foot off (Peter, 2026-12-19). A resolved
+          thread's steps are over: no list (its page says what it did). */}
+      {data.steps && data.steps.steps.length > 0 && data.state !== "resolved" && <Steps steps={data.steps} working={busy} />}
       <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}
         sendLabel={busy ? (queueFirst ? "Queue" : "Steer") : "Send"}
         placeholder={asked ? "Answer the question" : busy ? (queueFirst ? "Queue a message for when the turn ends" : `Steer the ${data.task ? "thread" : "coordinator"} while it works`) : data.task ? "Write to the thread" : "Write to the coordinator"}
