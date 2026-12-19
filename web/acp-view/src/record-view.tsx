@@ -612,7 +612,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       if (!item.terminal) {
         return (
           <div className="record-question say" role="group" aria-label="Waits for your answer">
-            <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
+            <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span title={item.edited ? footTitle(item.at, undefined, item.edited) : undefined}>{data.task ? "The thread asks you" : "The coordinator asks you"}{item.edited ? " · edited" : ""}</span></div>
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
             {item.files?.length ? <FileStrip paths={item.files} /> : null}
             {item.options && item.options.length > 0 && (

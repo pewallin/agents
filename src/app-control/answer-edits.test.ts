@@ -4,10 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentAnswers, editAnswer, pickAnswer, threadEditEvent } from "./answer-edits.js";
+import { agentAnswers, agentQuestions, editAnswer, pickAnswer, threadEditEvent } from "./answer-edits.js";
 import { workerGuideLines } from "./briefs.js";
 import { mcpArguments, MCP_TOOLS } from "./mcp.js";
-import { appendEntry, readRecord, recordDir, shownPosts } from "./record.js";
+import { appendEntry, openCard, readRecord, recordDir, rowLine, shownPosts } from "./record.js";
+import { readQuestion, writeQuestion } from "./questions.js";
 
 let program: string;
 beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "answer-edits-")); });
@@ -97,6 +98,62 @@ describe("a thread edits its own post", () => {
     const event = threadEditEvent("/p", "fix", 2, `Ny text ${"x".repeat(400)}`);
     expect(event.summary).toMatch(/^Worker fix edited its post 2 to the user: "Ny text x+…"$/);
     expect(event.text).toMatch(/end your turn with \S*agents quiet/);
+  });
+});
+
+describe("a thread edits its open question to the user", () => {
+  // Peter's work Mac, 2026-12-19: a thread matched the start of the question it had asked and was
+  // told "None of your 2 posts holds" it.
+  function asked(dir: string, text: string, at?: Date) {
+    const card = appendEntry(dir, { kind: "card", card: `q-${Math.random().toString(36).slice(2, 7)}`, ask: "question", text }, at);
+    writeQuestion(program, { id: card.card, task: "fix", from: "w-1", to: "user", text, askedAt: card.at, blocking: false, state: "open" });
+    return card;
+  }
+
+  it("finds it by words from it, changes what the page, the row and Needs you show, and wakes its coordinator", () => {
+    const dir = recordDir(program, "fix");
+    fs.mkdirSync(dir, { recursive: true });
+    appendEntry(dir, { kind: "post", text: "Mappen är städad." }, new Date("2026-12-19T08:00:00.000Z"));
+    appendEntry(dir, { kind: "post", text: "Testerna går igenom." }, new Date("2026-12-19T08:01:00.000Z"));
+    const card = asked(dir, "Får jag byta namn på mappen? Det rör två skript.", new Date("2026-12-19T08:02:00.000Z"));
+    const record = { role: "worker", task: "fix", paneID: "%5", uuid: "w-1", parent: "c-1", program };
+    const done = editAnswer({ program, dir, record, answers: agentAnswers(dir), questions: agentQuestions(dir), text: "Vänta med svaret: jag kollar först vem som använder mappen.", match: "Får jag byta namn", at: new Date("2026-12-19T08:05:00.000Z") });
+    expect(done).toMatchObject({ question: card.card, woke: true, original: "Får jag byta namn på mappen? Det rör två skript." });
+    const entries = readRecord(dir);
+    expect(entries.find((entry) => entry.id === card.id)).toMatchObject({ text: "Får jag byta namn på mappen? Det rör två skript." });
+    expect(openCard(entries)).toMatchObject({ card: card.card, text: "Vänta med svaret: jag kollar först vem som använder mappen.", edited: "2026-12-19T08:05:00.000Z" });
+    expect(rowLine(entries)).toMatch(/^Vänta med svaret/);
+    expect(shownPosts(entries).map((post) => post.text)).toEqual(["Mappen är städad.", "Testerna går igenom."]);
+    expect(readQuestion(program, card.card)).toMatchObject({ state: "open", text: "Vänta med svaret: jag kollar först vem som använder mappen." });
+    expect(queued("c-1")[0].text).toContain("Worker fix edited its open question to the user: \"Vänta med svaret");
+  });
+
+  it("picks the newer of a post and the open question that both hold the words", () => {
+    const answers = [{ post: "p1", at: "2026-12-19T08:00:00.000Z", text: "Mappen heter gamla." }];
+    const questions = [{ post: "c1", card: "q1", at: "2026-12-19T08:02:00.000Z", text: "Mappen heter gamla: byta?", open: true, question: true }];
+    expect(pickAnswer(answers, { match: "mappen heter" }, questions)).toMatchObject({ question: true, answer: { card: "q1" } });
+    expect(pickAnswer([{ ...answers[0], at: "2026-12-19T08:03:00.000Z" }], { match: "mappen heter" }, questions)).toMatchObject({ number: 1 });
+    // Without --match, the latest post, as before.
+    expect(pickAnswer(answers, {}, questions)).toMatchObject({ number: 1 });
+    expect(pickAnswer([], {}, questions).error).toMatch(/--match with words from it/);
+  });
+
+  it("refuses a question the user answered, saying so", () => {
+    const answers = [{ post: "p1", at: "2026-12-19T08:00:00.000Z", text: "Klart." }];
+    const questions = [{ post: "c1", card: "q1", at: "2026-12-19T08:02:00.000Z", text: "Får jag byta namn på mappen?", open: false, question: true }];
+    expect(pickAnswer(answers, { match: "byta namn" }, questions).error).toMatch(/question of yours the user has answered.*agents ask --user/);
+  });
+
+  it("names the starts of the posts and the open question when nothing holds the words", () => {
+    const answers = Array.from({ length: 7 }, (_, index) => ({ post: `p${index}`, at: `2026-12-19T08:0${index}:00.000Z`, text: `Inlägg nummer ${index + 1} med **fet** text` }));
+    const questions = [{ post: "c1", card: "q1", at: "2026-12-19T08:09:00.000Z", text: "Får jag byta namn på mappen?", open: true, question: true }];
+    const { error } = pickAnswer(answers, { match: "något annat" }, questions);
+    expect(error).toMatch(/^None of your 7 posts, nor your open question, holds "något annat"\./);
+    expect(error).toContain('Your latest posts start: 3 "Inlägg nummer 3 med fet text"');
+    expect(error).toContain('7 "Inlägg nummer 7 med fet text"');
+    expect(error).not.toContain('2 "Inlägg');
+    expect(error).toContain('Your open question starts: "Får jag byta namn på mappen?"');
+    expect(pickAnswer(answers.slice(0, 2), { match: "zzz" }).error).toMatch(/^None of your 2 posts holds "zzz"\. Your posts start: 1 .*, 2 .*\. Match words/);
   });
 });
 

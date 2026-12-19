@@ -393,7 +393,7 @@ export type PageItem =
   | { kind: "event"; id: string; at: string; text: string }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
-  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[];
+  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[];
       /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
       tool?: AskedToolCall; kinds?: string[]; agent?: string }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
@@ -576,7 +576,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           if (running) {
             for (const group of groups) {
               group.cards = group.cards.flatMap((card) => (card.kind !== "card" || card.card !== entry.card ? [card]
-                : card.ask === "question" && !card.terminal ? [{ kind: "card", id: card.id, at: card.at, card: card.card, ask: "question", text: card.text, answered: true, ...(card.files ? { files: card.files } : {}) }] : []));
+                : card.ask === "question" && !card.terminal ? [{ kind: "card", id: card.id, at: card.at, card: card.card, ask: "question", text: card.text, ...(card.edited ? { edited: card.edited } : {}), answered: true, ...(card.files ? { files: card.files } : {}) }] : []));
             }
             const asked = running;
             const rest = open(item.id);
@@ -666,13 +666,18 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
       // A thread the coordinator started (`started`) has no row of its own: the coordinator says so
       // in its own words (Peter, 2026-12-19: a "Started" row with a chip felt less like working
       // together); the entry is there for Delete From Here's line.
-      case "card":
+      case "card": {
+        // A question its agent edited reads as it is now (agents edit), marked edited.
+        const edit = edits.get(entry.id);
+        const text = edit?.text ?? entry.text ?? "";
+        const edited = edit ? { edited: edit.at } : {};
         // A question the user answered stays where it was asked, as what the agent asked (it is
         // the conversation; it used to vanish, and what was under it jumped up, 2026-12-05 walk).
-        if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text: entry.text ?? "", answered: true, ...(entry.files?.length ? { files: entry.files } : {}) });
-        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text: entry.text ?? "", ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}), ...(entry.files?.length ? { files: entry.files } : {}),
+        if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text, ...edited, answered: true, ...(entry.files?.length ? { files: entry.files } : {}) });
+        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text, ...edited, ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}), ...(entry.files?.length ? { files: entry.files } : {}),
           ...(entry.tool ? { tool: entry.tool } : {}), ...(entry.kinds ? { kinds: entry.kinds } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}) });
         break;
+      }
       case "deleted": {
         // Lines taken out of the queue: a row where the turn goes on, no group of its own.
         if (entry.only) {

@@ -486,7 +486,7 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "edit") {
     const { positional, params } = parseOptions(rest);
-    if (positional.length === 0 && params.file === undefined) fail(64, "usage", "agents edit needs the answer's new text: agents edit \"<new text>\" [--match \"<words from the answer>\" | --turn <n>], or --file <file>.");
+    if (positional.length === 0 && params.file === undefined) fail(64, "usage", "agents edit needs the new text: agents edit \"<new text>\" [--match \"<words from the post or open question>\" | --turn <n>], or --file <file>.");
     if (params.match !== undefined && params.turn !== undefined) fail(64, "usage", "agents edit takes --match or --turn, not both.");
     return { kind: "agent-edit", text: positional.join(" "), params };
   }

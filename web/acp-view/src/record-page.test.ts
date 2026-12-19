@@ -74,6 +74,13 @@ describe("a page from the record", () => {
     expect(pageItems([card, e("answer", { card: "q1", text: "Ja" })])[0]).toMatchObject({ kind: "card", answered: true, files: ["/p/files/x/proposal.md"] });
   });
 
+  it("shows a question its agent edited as it is now, marked edited, open and answered", () => {
+    const card = e("card", { card: "q1", ask: "question", text: "Får jag byta namn på mappen?" });
+    const edit = e("edit", { post: card.id, text: "Vänta med svaret: jag kollar först vem som använder mappen." }, "2026-12-02T10:05:00.000Z");
+    expect(pageItems([card, edit])[0]).toMatchObject({ kind: "card", text: "Vänta med svaret: jag kollar först vem som använder mappen.", edited: "2026-12-02T10:05:00.000Z" });
+    expect(pageItems([card, edit, e("answer", { card: "q1", text: "Okej" })])[0]).toMatchObject({ kind: "card", answered: true, text: "Vänta med svaret: jag kollar först vem som använder mappen." });
+  });
+
   it("shows the one open card, and the answer as the user's words", () => {
     const entries = [
       e("card", { card: "q1", ask: "question", text: "Postgres?" }),

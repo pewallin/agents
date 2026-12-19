@@ -55,6 +55,7 @@ export type RecordEntry = EntryBase & (
       tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> }; kinds?: string[] }
   | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean; files?: string[] }
   | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean }
+  /** `post`: the entry it changes, a post or a question's card (its entry id, not its card id). */
   | { kind: "edit"; post: string; text: string }
   | { kind: "resolved"; who: string }
   | { kind: "reopened"; who: string }
@@ -291,7 +292,7 @@ export function recordPageStart(entries: RecordEntry[], end: number, limit: numb
   let start = back(Math.max(0, end - limit));
   if (end === entries.length) {
     const card = openCard(entries);
-    const at = card ? entries.indexOf(card) : -1;
+    const at = card ? entries.findIndex((entry) => entry.id === card.id) : -1;
     if (at >= 0 && at < start) start = back(at);
   }
   return start;
@@ -316,12 +317,32 @@ export function shownPosts(entries: RecordEntry[]): Array<Extract<RecordEntry, {
   });
 }
 
-/** The card that waits on the user, if any: the latest card no answer took. */
-export function openCard(entries: RecordEntry[]): Extract<RecordEntry, { kind: "card" }> | undefined {
+/** Cards as the user reads them: an edited question has its new text and `edited` (agents edit);
+ *  `open` while no answer took it. */
+export function shownCards(entries: RecordEntry[]): Array<Extract<RecordEntry, { kind: "card" }> & { edited?: string; open: boolean }> {
+  const edits = new Map<string, Extract<RecordEntry, { kind: "edit" }>>();
+  const answered = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === "edit") edits.set(entry.post, entry);
+    if (entry.kind === "answer") answered.add(entry.card);
+  }
+  return entries.flatMap((entry) => {
+    if (entry.kind !== "card") return [];
+    const edit = edits.get(entry.id);
+    return [{ ...entry, ...(edit ? { text: edit.text, edited: edit.at } : {}), open: !answered.has(entry.card) }];
+  });
+}
+
+/** The card that waits on the user, if any: the latest card no answer took, with its edited text
+ *  (a copy then: find its place in the record by its id). */
+export function openCard(entries: RecordEntry[]): (Extract<RecordEntry, { kind: "card" }> & { edited?: string }) | undefined {
   const answered = new Set(entries.flatMap((entry) => (entry.kind === "answer" ? [entry.card] : [])));
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index];
-    if (entry.kind === "card" && !answered.has(entry.card)) return entry;
+    if (entry.kind !== "card" || answered.has(entry.card)) continue;
+    let edit: Extract<RecordEntry, { kind: "edit" }> | undefined;
+    for (const other of entries.slice(index)) if (other.kind === "edit" && other.post === entry.id) edit = other;
+    return edit ? { ...entry, text: edit.text, edited: edit.at } : entry;
   }
   return undefined;
 }
@@ -336,7 +357,7 @@ export function openCard(entries: RecordEntry[]): Extract<RecordEntry, { kind: "
 export function answeredInWords(entries: RecordEntry[]): Extract<RecordEntry, { kind: "card" }> | undefined {
   const card = openCard(entries);
   if (!card || card.ask === "permission" || card.terminal) return undefined;
-  const after = entries.slice(entries.indexOf(card) + 1);
+  const after = entries.slice(entries.findIndex((entry) => entry.id === card.id) + 1);
   const reply = after.findIndex((entry) => entry.kind === "message" && (entry.from === "user" || (entry.from === "coordinator" && Boolean(entry.forwarded?.length))));
   if (reply < 0) return undefined;
   return after.slice(reply + 1).some((entry) => entry.kind === "turn" && entry.phase === "end" && (entry.outcome === "ok" || entry.outcome === "quiet")) ? card : undefined;

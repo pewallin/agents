@@ -191,12 +191,12 @@ export const MCP_TOOLS = [
   },
   {
     name: "edit",
-    description: "Edit one of your own earlier posts to the user in place, when it turned out wrong or needs a correction: the user sees the new text where that post was, marked edited, and nobody is notified. By default your latest post; match picks the latest that holds those words, turn one by number. A new result or question still goes in a new post, so the user sees it at the bottom.",
+    description: "Edit one of your own earlier posts to the user in place, when it turned out wrong or needs a correction: the user sees the new text where that post was, marked edited, and nobody is notified. By default your latest post; match picks the latest that holds those words, turn one by number. A new result or question still goes in a new post, so the user sees it at the bottom. Your open question to the user is edited the same way, with match, until they answer it.",
     inputSchema: {
       type: "object",
       properties: {
         text: { type: "string", description: "The post's whole new text." },
-        match: { type: "string", description: "Words from the post to edit: the latest post that holds them." },
+        match: { type: "string", description: "Words from the post to edit: the latest post that holds them, or your open question when it does." },
         turn: { type: "number", description: "Which post: 1 your first, -1 your latest, -2 the one before." },
         as: MCP_AS,
       },
