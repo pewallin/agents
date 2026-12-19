@@ -32,6 +32,7 @@ describe("agents app commands", () => {
     expect(parseCommand(["agent", "ask", "--user", "--file", file])).toEqual({ kind: "agent-ask", text: "Which goes first?\n\n- import\n- export\n", params: { user: true } });
     expect(parseCommand(["agent", "spawn", "--title", "Do it", "--brief", "ROLE: worker\n\n## Goal"])).toEqual({ kind: "agent-spawn", prompt: "ROLE: worker\n\n## Goal", params: { title: "Do it" } });
     expect(parseCommand(["agent", "spawn", "--file", file, "--title", "Do it"]).prompt).toBe("Which goes first?\n\n- import\n- export\n");
+    expect(parseCommand(["agent", "spawn", "--title", "Do it", "--brief-file", file])).toEqual({ kind: "agent-spawn", prompt: "Which goes first?\n\n- import\n- export\n", params: { title: "Do it" } });
     expect(parseCommand(["agent", "post", "--file", file]).text).toBe("Which goes first?\n\n- import\n- export\n");
     const exit = vi.spyOn(process, "exit").mockImplementation(((code) => { throw new Error(`exit ${code}`); }) as never);
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);

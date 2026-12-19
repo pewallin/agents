@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { AcpPlanRecorder, readPlanFile, stepsFromList, threadStepsPath } from "../acp-plan.js";
 import { ownThreadPage } from "../acp-host.js";
 import { workerGuideLines } from "./briefs.js";
 import { mcpArguments, MCP_TOOLS } from "./mcp.js";
 import { taskPaths } from "./program.js";
+import { listedSteps } from "./steps.js";
 import { threadEntry } from "./threads.js";
 import { writePlanFile } from "../acp-plan.js";
 
@@ -59,6 +60,28 @@ test("the thread listing has the steps the thread keeps", () => {
     const entry = threadEntry(dir, row, record, undefined, () => undefined, []);
     expect(entry.plan).toMatchObject({ done: 1, total: 2, current: 1 });
     expect(threadEntry(dir, { ...row, task: "other" }, { ...record, task: "other" }, undefined, () => undefined, []).plan).toBeUndefined();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--done alone moves on in the list the thread set, and needs one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "steps-"));
+  try {
+    const file = threadStepsPath(dir, "cart");
+    writePlanFile(file, stepsFromList(["Read", "Fix", "Ship"], 1));
+    expect(listedSteps(file, [], { done: "2" })).toEqual(["Read", "Fix", "Ship"]);
+    expect(listedSteps(file, ["Other"], { done: "0" })).toEqual(["Other"]);
+    expect(listedSteps(file, ["Other"], { clear: true })).toEqual([]);
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      expect(() => listedSteps(threadStepsPath(dir, "none"), [], { done: "1" })).toThrow("exit 64");
+      expect(() => listedSteps(file, [], {})).toThrow("exit 64");
+    } finally {
+      exit.mockRestore();
+      write.mockRestore();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

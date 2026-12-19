@@ -54,6 +54,13 @@ export function parseOptions(tokens, booleanOptions = new Set(), repeatableOptio
 // was refused as having no prompt (Peter's work computer, 2026-12-14), as `agents ask --user --file
 // <file>` was as having no question. Answers undefined when none is given.
 export function verbText(verb, positional, params, named) {
+  // A brief's file by its name (--brief-file), as agents write it: the same as --file (Copilot
+  // tried it on Peter's work Mac and got "needs the brief" though it had given one, 2026-12-17/18).
+  if (named && params[`${named}-file`] !== undefined) {
+    if (params.file !== undefined) fail(64, "usage", `agents ${verb} takes its text once: --file or --${named}-file, not both.`);
+    params.file = params[`${named}-file`];
+    delete params[`${named}-file`];
+  }
   const given = [
     positional.length > 0 ? "words" : undefined,
     params.file !== undefined ? "--file" : undefined,
@@ -467,7 +474,7 @@ export function parseCommand(argv) {
 
   if (command === "agent" && subcommand === "steps") {
     const { positional, params } = parseOptions(rest, new Set(["clear"]));
-    if (!params.clear && positional.length === 0) fail(64, "usage", "agents steps needs the whole list, one argument per step: agents steps \"<step>\" \"<step>\" ... --done <how many are done>; or --clear.");
+    if (!params.clear && positional.length === 0 && params.done === undefined) fail(64, "usage", "agents steps needs the whole list, one argument per step: agents steps \"<step>\" \"<step>\" ... --done <how many are done>; --done <how many> alone for the list you set; or --clear.");
     return { kind: "agent-steps", steps: positional, params };
   }
 
