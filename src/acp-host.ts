@@ -637,7 +637,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const text = writing;
     writing = "";
     const own = options.ownThread?.();
-    if (!own || !saysToUser(text)) return;
+    // Its agent's error line (Copilot's quota) is the turn's failure, said on its page, not words for the user.
+    if (!own || !saysToUser(text) || agentErrorReply({ reply: text })) return;
     saidInTurn.push({ at: Date.now(), text });
     let parent = "";
     try {

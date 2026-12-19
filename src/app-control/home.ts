@@ -330,6 +330,16 @@ function remindedFile(program) {
   return path.join(program, ".run", "reminded-turns.json");
 }
 
+/** How many looked-at turns the file keeps: only a subagent's last two ends are ever looked up, and
+ *  every one was kept (800 in Peter's project after two weeks, read on every tick). */
+export const REMINDED_KEEP = 200;
+
+/** The newest REMINDED_KEEP of the looked-at turns, in the order they were noted. */
+export function keptReminded(reminded) {
+  const ids = Object.keys(reminded);
+  return ids.length <= REMINDED_KEEP ? reminded : Object.fromEntries(ids.slice(-REMINDED_KEEP).map((id) => [id, reminded[id]]));
+}
+
 /**
  * The supervisor's look at the home, every tick: a subagent that died mid-turn is an interrupted
  * turn; an idle one rests after 30 minutes with no open card, a resolved thread's at once; a turn
@@ -781,7 +791,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       }
       reminded[last.id] = remindNow ? new Date(now).toISOString() : "checked";
       fs.mkdirSync(path.dirname(remindedFile(program)), { recursive: true });
-      fs.writeFileSync(remindedFile(program), `${JSON.stringify(reminded)}\n`);
+      fs.writeFileSync(remindedFile(program), `${JSON.stringify(keptReminded(reminded))}\n`);
     }
   }
   closeEndedWindows(program);
