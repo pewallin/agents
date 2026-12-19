@@ -80,6 +80,14 @@ export function envelopeFile() {
   return fs.existsSync(file) ? file : undefined;
 }
 
+// How a thread designs before it builds: the agents-coordinator skill's design.md.
+export function designFile() {
+  const directory = appControlSkillDirectory();
+  if (!directory) return undefined;
+  const file = path.resolve(directory, "..", "agents-coordinator", "design.md");
+  return fs.existsSync(file) ? file : undefined;
+}
+
 export function protocolText(file, program, cli) {
   const text = readFileOr(file, "")
     .replace(/`agents /g, `\`${shellQuote(cli)} `)

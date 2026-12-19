@@ -1,7 +1,7 @@
 // @ts-nocheck
 // The shared CLI, worker prompts, briefs, task files and status files.
 
-import { envelopeFile } from "./coordinator.js";
+import { designFile, envelopeFile } from "./coordinator.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -246,6 +246,7 @@ export function workerGuideLines(program, cli) {
     "names it in one line. Your report may say what you wrote where, but it is never the only place a",
     "lasting fact is written.",
     "",
+    ...workerDesignLines(),
     "## Cleaning up",
     "",
     "A git worktree, clone or copy you made only to read or try something (a detached checkout in",
@@ -315,6 +316,22 @@ export function workerGuideLines(program, cli) {
   if (instructions) lines.push("", "## The user's instructions", "", instructions);
   if (guardrails) lines.push("", "## Guardrails", "", guardrails);
   return lines;
+}
+
+// A design task (the brief asks for a design, not a build) follows the design steps in the
+// agents-coordinator skill, wherever the app linked it from.
+function workerDesignLines() {
+  const file = designFile();
+  if (!file) return [];
+  return [
+    "## Design tasks",
+    "",
+    "When your brief asks you to design a feature, a view or a change to how something works or",
+    `looks, rather than build it, follow ${file}: ground it in the project's design system and the`,
+    "user's rules, write a proposal page with variants and numbered decisions and a build spec beside",
+    "it, and ask the user once with both attached. Build nothing until they pick.",
+    "",
+  ];
 }
 
 export function writeWorkerGuide(program, cli) {

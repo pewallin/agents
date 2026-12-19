@@ -268,6 +268,29 @@ describe("every thread keeps the project's memory (M1)", () => {
   });
 });
 
+describe("a design task follows the design steps (2026-12-19)", () => {
+  it("points WORKER.md at the agents-coordinator skill's design.md when the app's skills are there", () => {
+    const skills = fs.mkdtempSync(path.join(os.tmpdir(), "design-skills-"));
+    const saved = process.env.AGENTS_APP_SKILL_DIR;
+    try {
+      fs.mkdirSync(path.join(skills, "agents-next"));
+      fs.writeFileSync(path.join(skills, "agents-next", "SKILL.md"), "# Agents Next\n");
+      process.env.AGENTS_APP_SKILL_DIR = path.join(skills, "agents-next");
+      expect(workerGuideLines(program, "agents-app-control").join("\n")).not.toContain("## Design tasks");
+      fs.mkdirSync(path.join(skills, "agents-coordinator"));
+      fs.writeFileSync(path.join(skills, "agents-coordinator", "design.md"), "# Design first\n");
+      const text = workerGuideLines(program, "agents-app-control").join("\n");
+      expect(text).toContain("## Design tasks");
+      expect(text).toContain(path.join(skills, "agents-coordinator", "design.md"));
+      expect(text).toMatch(/Build nothing until they pick/);
+    } finally {
+      if (saved === undefined) delete process.env.AGENTS_APP_SKILL_DIR;
+      else process.env.AGENTS_APP_SKILL_DIR = saved;
+      fs.rmSync(skills, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("a thread posts only what is for the user (Peter, 2026-12-16)", () => {
   it("is told to end a turn that only moves the work along quietly, and never to post its report again", () => {
     const text = workerGuideLines(program, "agents-app-control").join("\n");
