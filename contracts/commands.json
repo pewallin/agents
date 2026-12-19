@@ -2632,6 +2632,27 @@
       "handler": "menu"
     },
     {
+      "id": "web.pick",
+      "title": "Pick Element",
+      "shortcuts": {
+        "default": "cmd+opt+c"
+      },
+      "summary": "Lets you point at an element of the web pane's page: a click puts it in the agent's field, with its selector, text, HTML, a picture and its component when the page says it. Esc stops.",
+      "subject": "web",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace/Web Page"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
       "id": "web.read",
       "title": "Read Page",
       "summary": "Reads the web pane's page as it shows now: its address, title and visible text, and its HTML when asked.",
@@ -2739,6 +2760,29 @@
       ],
       "consent": {
         "agent": "own"
+      },
+      "places": {
+        "palette": false
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "web.picked",
+      "title": "Picked Element",
+      "summary": "The element the user last picked in the web pane's page (Pick Element): its address, selector, text, HTML, component and source when the page's framework says them, and the picture's path.",
+      "subject": "web",
+      "args": [
+        {
+          "name": "pane",
+          "kind": "ref:pane",
+          "summary": "The web pane, as `agents app ls` lists it (local:%12, or %12)."
+        }
+      ],
+      "consent": {
+        "agent": "free"
       },
       "places": {
         "palette": false

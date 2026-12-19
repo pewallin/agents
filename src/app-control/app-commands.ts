@@ -35,11 +35,11 @@ const CREATES_PANE = new Set([
 
 // Controls whose `pane` is what they act on: they take the caller's own pane when it is left out.
 // Typing into a pane and reading one always name it (`surface ...`).
-const NEEDS_NAMED_PANE = new Set(["surface.send-text", "surface.send-key", "surface.read", "web.read", "web.snapshot", "web.console", "web.eval"]);
+const NEEDS_NAMED_PANE = new Set(["surface.send-text", "surface.send-key", "surface.read", "web.read", "web.snapshot", "web.console", "web.eval", "web.picked"]);
 
 // Commands that answer their result as JSON in result.output (WebPageControls in the app): the
 // result is that JSON.
-const ANSWERS_JSON = new Set(["web.read", "web.snapshot", "web.console", "web.eval"]);
+const ANSWERS_JSON = new Set(["web.read", "web.snapshot", "web.console", "web.eval", "web.picked"]);
 
 // "right" and "down" as the app says them: a split's axis.
 const DIRECTIONS = { right: "horizontal", down: "vertical" };
@@ -363,6 +363,8 @@ const HELP = {
     "                                                                 and failed requests; console messages are caught from the first time you ask",
     "agents app web eval <script> --pane <ref> --json                  runs JavaScript in the page, apart from its own scripts: the body of an async",
     "                                                                 function, `return` what you want back (only when the user turned it on in Settings › Web)",
+    "agents app web picked --pane <ref> --json                         the element the user last picked in the page (Pick Element, ⌥⌘C): url, selector,",
+    "                                                                 text, html, picture, and component/source when its framework says them",
     "agents app web back|forward|reload --pane <ref> --json",
     "Any web pane: a site, a dev server on localhost, a Markdown preview, an agent's Chat view. `agents app ls` lists them (kind web).",
     "It is the page in the app, as the user sees it (logged in, after their clicks): use it when they ask what a pane shows.",

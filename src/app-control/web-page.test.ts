@@ -1,5 +1,5 @@
 // @ts-nocheck
-// What an agent sees of a web pane's page: agents app web read|snapshot|console|eval.
+// What an agent sees of a web pane's page: agents app web read|snapshot|console|eval|picked.
 
 import fs from "node:fs";
 import net from "node:net";
@@ -41,6 +41,11 @@ describe("agents app web", () => {
     expect(parseCommand(["web", "eval", "return 1", "--pane", "%4", "--wait", "0"]).params).toEqual({ pane: "%4", wait: "0", script: "return 1" });
   });
 
+  it("reads the element the user picked", () => {
+    expect(parseCommand(["web", "picked", "--pane", "%4"])).toEqual({ kind: "invoke", controlID: "web.picked", params: { pane: "%4" } });
+    expect(appRunArguments({ command: "web.picked", subject: "%4", args: {} }).argv).toEqual(["app", "web", "picked", "--pane", "%4"]);
+  });
+
   it("refuses what it does not take", () => {
     exits();
     expect(() => parseCommand(["web", "read", "--pane", "%4", "--lines", "3"])).toThrow("exit 64");
@@ -57,6 +62,7 @@ describe("agents app web", () => {
     process.env.AGENTS_APP_TOKEN = "t";
     exits();
     await expect(invokeControl("/tmp/none.sock", "web.read", {})).rejects.toThrow("exit 64");
+    await expect(invokeControl("/tmp/none.sock", "web.picked", {})).rejects.toThrow("exit 64");
   });
 
   it("answers the page itself, not the app's envelope", async () => {

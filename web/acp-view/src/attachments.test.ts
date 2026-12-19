@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment } from "./attachments";
+import { attachedPaths, attachmentBlocks, attachmentsFromApp, attachmentsFromURIs, readAttachment } from "./attachments";
 
 describe("attachments", () => {
   it("reads a pasted image with a picture of it", async () => {
@@ -13,6 +13,20 @@ describe("attachments", () => {
       { kind: "image", name: "My Shot.png", path: "/Users/p/My Shot.png" },
       { kind: "file", name: "notes.md", path: "/tmp/notes.md" },
     ]);
+  });
+
+  it("takes the images the app hands over, with their path when it saved one", () => {
+    const [picked, plain] = attachmentsFromApp([
+      { name: "button.png", mimeType: "image/png", data: "iVBORw==", path: "/Users/p/.agents/attachments/a-pick-1/button.png" },
+      { data: "AQID" },
+      { name: "nothing.png" },
+      "junk",
+    ]);
+    expect(picked).toMatchObject({ kind: "image", name: "button.png", mimeType: "image/png", data: "iVBORw==", path: "/Users/p/.agents/attachments/a-pick-1/button.png", preview: "data:image/png;base64,iVBORw==" });
+    expect(plain).toMatchObject({ kind: "image", name: "picture.png", mimeType: "image/png", data: "AQID" });
+    expect(plain.path).toBeUndefined();
+    expect(attachmentsFromApp([{ name: "x" }, null])).toEqual([]);
+    expect(attachmentsFromApp(undefined)).toEqual([]);
   });
 
   it("sends an image as an image when the agent takes images, else as a link to a saved copy", async () => {

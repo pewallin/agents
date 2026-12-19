@@ -49,6 +49,27 @@ export function attachmentsFromURIs(list: string): Attachment[] {
   });
 }
 
+/** Images the app hands the field (a picked element's picture): base64 bytes, and the file's path
+ *  on the app's computer when it saved one. Anything that is not an image with bytes is left out. */
+export function attachmentsFromApp(images: unknown): Attachment[] {
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((image) => {
+    if (!image || typeof image !== "object") return [];
+    const { name, mimeType, data, path } = image as Record<string, unknown>;
+    if (typeof data !== "string" || !data) return [];
+    const type = typeof mimeType === "string" && mimeType.startsWith("image/") ? mimeType : "image/png";
+    return [{
+      id: `att-${(next += 1)}`,
+      name: typeof name === "string" && name ? name : "picture.png",
+      kind: "image",
+      mimeType: type,
+      data,
+      ...(typeof path === "string" && path ? { path } : {}),
+      preview: `data:${type};base64,${data}`,
+    } satisfies Attachment];
+  });
+}
+
 export function fileURI(path: string): string {
   return `file://${encodeURI(path)}`;
 }

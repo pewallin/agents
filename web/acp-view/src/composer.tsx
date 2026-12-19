@@ -5,8 +5,9 @@
 // live here once; each page brings what is its own: the chips in its row, its figures, what its
 // keys do first (the ACP view's / commands and @ mentions) and where a message goes.
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
-import { APP_HANDLERS, appHandler } from "./bridge";
-import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
+import { APP_HANDLERS, PAGE_ENTRIES, appHandler, definePageEntry } from "./bridge";
+import { attachmentsFromApp, attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
+import { appended } from "./compose";
 import { flushSync } from "react-dom";
 import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, spokenMark, spotAt, useAppDictation, type DictationState, type SpokenMark, type SpokenSpot } from "./dictation";
 
@@ -108,6 +109,26 @@ export function useComposer({ draft, setDraft, onNotice }: {
   };
   const attachRef = useRef(attach);
   attachRef.current = attach;
+
+  // What the app adds to the field (an element the user picked in a web page): below what is
+  // written there, its picture as a file of the message, the caret after it. Not sent: the user
+  // writes their words around it.
+  useEffect(() => {
+    definePageEntry(PAGE_ENTRIES.insertDraft, (detail: unknown) => {
+      const element = input.current;
+      if (!element || !detail || typeof detail !== "object") return false;
+      const { text, images } = detail as { text?: unknown; images?: unknown };
+      const added = attachmentsFromApp(images);
+      if (typeof text === "string" && text.trim()) setDraft((current) => appended(text, current));
+      if (added.length) setAttachments((current) => [...current, ...added]);
+      requestAnimationFrame(() => {
+        element.focus();
+        element.setSelectionRange(element.value.length, element.value.length);
+      });
+      return true;
+    });
+    return () => definePageEntry(PAGE_ENTRIES.insertDraft, undefined);
+  }, [setDraft]);
 
   // A file dropped anywhere on the page goes into the field (a drop the page let through would
   // open the file in its place). A chip dragged within the page is a link, not a drop to take.
