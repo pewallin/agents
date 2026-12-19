@@ -1,9 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { pasteWay } from "./composer";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { pasteFromApp, pasteWay } from "./composer";
 
 describe("a paste into the composer", () => {
   it("attaches the files it carries", () => {
     expect(pasteWay({ files: 1, types: ["Files", "image/png"], uris: "" })).toBe("files");
+  });
+
+  it("asks the app when a picture comes with its words, as a picked web element does", () => {
+    expect(pasteWay({ files: 1, types: ["Files", "image/png", "text/plain"], uris: "" })).toBe("app");
+    expect(pasteWay({ files: 1, types: ["Files", "text/uri-list", "text/plain"], uris: "file:///Users/me/shot.png" })).toBe("files");
   });
 
   it("attaches a file copied in Finder by its path when the page got no bytes", () => {
@@ -25,5 +30,19 @@ describe("a paste into the composer", () => {
   it("leaves text and web addresses to the field", () => {
     expect(pasteWay({ files: 0, types: ["text/plain"], uris: "" })).toBe("text");
     expect(pasteWay({ files: 0, types: ["text/uri-list", "text/plain"], uris: "https://example.com" })).toBe("text");
+  });
+});
+
+describe("what the app hands a paste", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const app = (reply: unknown) => vi.stubGlobal("window", { webkit: { messageHandlers: { agentsNextPasteboard: { postMessage: async () => reply } } } });
+  const image = { name: "a.png", mimeType: "image/png", data: "AAAA" };
+
+  it("leaves a picture's words out, unless it is a picked element's", async () => {
+    app({ text: "https://example.com/a.png", images: [image] });
+    expect(await pasteFromApp()).toMatchObject({ attachments: [{ kind: "image" }] });
+    expect((await pasteFromApp()).text).toBeUndefined();
+    app({ text: "The element I picked", images: [image], withText: true });
+    expect(await pasteFromApp()).toMatchObject({ text: "The element I picked", attachments: [{ kind: "image" }] });
   });
 });

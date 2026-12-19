@@ -8,11 +8,3 @@ export function quoted(selection: string, draft: string): string {
   const before = draft.trimEnd();
   return `${before ? `${before}\n\n` : ""}${quote}\n\n`;
 }
-
-/** What the app adds to the field (a web page's element the user picked, Pick Element): below what
- *  was written already, with room to write under it. */
-export function appended(text: string, draft: string): string {
-  if (!text.trim()) return draft;
-  const before = draft.trimEnd();
-  return `${before ? `${before}\n\n` : ""}${text.trim()}\n\n`;
-}

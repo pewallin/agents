@@ -5,9 +5,8 @@
 // live here once; each page brings what is its own: the chips in its row, its figures, what its
 // keys do first (the ACP view's / commands and @ mentions) and where a message goes.
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
-import { APP_HANDLERS, PAGE_ENTRIES, appHandler, definePageEntry } from "./bridge";
-import { attachmentsFromApp, attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
-import { appended } from "./compose";
+import { APP_HANDLERS, appHandler } from "./bridge";
+import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
 import { flushSync } from "react-dom";
 import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, spokenMark, spotAt, useAppDictation, type DictationState, type SpokenMark, type SpokenSpot } from "./dictation";
 
@@ -30,6 +29,7 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
       files?: Array<{ name: string; path: string }>;
       attached?: Array<{ name: string; mimeType: string; data: string }>;
       images?: Array<{ name: string; mimeType: string; data: string }>;
+      withText?: boolean;
     } | undefined;
     const files: Attachment[] = (reply?.files ?? []).flatMap((file) => attachmentsFromURIs(fileURI(file.path)));
     const attached: Attachment[] = (reply?.attached ?? []).map((file, index) => {
@@ -44,7 +44,9 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
       preview: `data:${image.mimeType};base64,${image.data}`,
     }));
     const all = [...files, ...attached, ...images];
-    return { ...(reply?.text && !all.length ? { text: reply.text } : {}), attachments: all };
+    // The text of a paste with files is mostly their names; an element picked in a web page
+    // (withText) goes as its text with its picture.
+    return { ...(reply?.text && (!all.length || reply.withText) ? { text: reply.text } : {}), attachments: all };
   } catch {
     return { attachments: [] };
   }
@@ -55,9 +57,11 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
  *  app for the pasteboard (the page got no text and no files: its process could not reach the
  *  pasteboard, which macOS refuses now and then, or WebKit kept a picture's bytes to itself), and
  *  `text` leaves it to the field. A `remote` view asks the app for files named by path, which
- *  hands it their bytes. */
+ *  hands it their bytes. Files with text but no file addresses (a picture copied with its words,
+ *  as Pick Element copies a web page's element) ask the app too, which says whether the text
+ *  goes in beside them. */
 export function pasteWay(paste: { files: number; types: string[]; uris: string }, remote = false): "files" | "uris" | "app" | "text" {
-  if (paste.files > 0) return "files";
+  if (paste.files > 0) return paste.types.includes("text/plain") && !paste.uris ? "app" : "files";
   if (attachmentsFromURIs(paste.uris).length > 0) return remote ? "app" : "uris";
   if (!paste.types.some((type) => type.startsWith("text/"))) return "app";
   return "text";
@@ -109,26 +113,6 @@ export function useComposer({ draft, setDraft, onNotice }: {
   };
   const attachRef = useRef(attach);
   attachRef.current = attach;
-
-  // What the app adds to the field (an element the user picked in a web page): below what is
-  // written there, its picture as a file of the message, the caret after it. Not sent: the user
-  // writes their words around it.
-  useEffect(() => {
-    definePageEntry(PAGE_ENTRIES.insertDraft, (detail: unknown) => {
-      const element = input.current;
-      if (!element || !detail || typeof detail !== "object") return false;
-      const { text, images } = detail as { text?: unknown; images?: unknown };
-      const added = attachmentsFromApp(images);
-      if (typeof text === "string" && text.trim()) setDraft((current) => appended(text, current));
-      if (added.length) setAttachments((current) => [...current, ...added]);
-      requestAnimationFrame(() => {
-        element.focus();
-        element.setSelectionRange(element.value.length, element.value.length);
-      });
-      return true;
-    });
-    return () => definePageEntry(PAGE_ENTRIES.insertDraft, undefined);
-  }, [setDraft]);
 
   // A file dropped anywhere on the page goes into the field (a drop the page let through would
   // open the file in its place). A chip dragged within the page is a link, not a drop to take.

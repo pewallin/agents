@@ -2637,7 +2637,7 @@
       "shortcuts": {
         "default": "cmd+opt+c"
       },
-      "summary": "Lets you point at an element of the web pane's page: a click puts it in the agent's field, with its selector, text, HTML, a picture and its component when the page says it. Esc stops.",
+      "summary": "Lets you point at an element of the web pane's page: a click copies it for an agent, with its selector, text, HTML, a picture and its component when the page says it. Esc stops.",
       "subject": "web",
       "args": [],
       "consent": {
