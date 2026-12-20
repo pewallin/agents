@@ -36,7 +36,7 @@
     "error": { "description": "reply: why not.", "type": "object", "required": ["code", "message"], "additionalProperties": false, "properties": { "code": { "type": "string" }, "message": { "type": "string" } } },
     "page": { "description": "reply to page: the record's page.", "$ref": "#/$defs/page" },
     "same": { "description": "reply to page: nothing changed since the version the client gave.", "type": "boolean" },
-    "version": { "description": "reply to page and threads: what the client gives back as since.", "type": "object", "additionalProperties": false, "properties": { "record": { "type": "integer" }, "list": { "type": "integer" } } },
+    "version": { "description": "reply to page and threads: what the client gives back as since. The counts are the host's own and only compare under the same epoch.", "type": "object", "additionalProperties": false, "properties": { "epoch": { "type": "string" }, "record": { "type": "integer" }, "list": { "type": "integer" } } },
     "threads": { "description": "reply to threads: the project's Threads rows.", "$ref": "#/$defs/threads" },
     "result": { "description": "reply to action: what its command answered.", "type": "object" }
   },

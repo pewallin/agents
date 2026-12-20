@@ -9,7 +9,7 @@
     "id": { "type": "string" },
     "op": { "enum": ["page", "threads", "read", "earlier", "action"] },
     "record": { "description": "\"coordinator\" (also when left out) or a thread's task.", "type": "string" },
-    "since": { "description": "page: the version the client has; the reply is then only `same` when nothing changed.", "type": "object", "additionalProperties": false, "properties": { "record": { "type": "integer" }, "list": { "type": "integer" } } },
+    "since": { "description": "page: the version the client has; the reply is then only `same` when nothing changed under the same epoch.", "type": "object", "additionalProperties": false, "properties": { "epoch": { "type": "string" }, "record": { "type": "integer" }, "list": { "type": "integer" } } },
     "before": { "description": "read: entries before this entry id.", "type": "string" },
     "after": { "description": "read: entries after this entry id.", "type": "string" },
     "limit": { "description": "read: at most this many (120 when left out, 1000 at most).", "type": "integer" },

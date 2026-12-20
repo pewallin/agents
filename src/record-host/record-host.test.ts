@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendEntry, appendRun, recordDir } from "../app-control/record.js";
 import { watchStep } from "../app-control/record-watch.js";
 import { actionArguments, runAction, savedName, type CommandRunner } from "./actions.js";
@@ -215,6 +215,20 @@ describe("a session answers the contract's requests", () => {
     expect(first).toMatchObject({ type: "reply", record: "", id: "p", ok: true, page: { task: "a" }, version: { record: expect.any(Number), list: expect.any(Number) } });
     expect(await session.handle({ op: "page", record: "a", since: first.version })).toMatchObject({ ok: true, same: true });
     expect(await session.handle({ op: "page", record: "../x" })).toMatchObject({ ok: false, error: { code: "usage" } });
+    // A host that started again counts from the start too: the same counts under another epoch
+    // are another page, so the client gets it whole.
+    const again = new RecordSession(program, fed());
+    const after = await again.handle({ op: "page", record: "a", since: first.version });
+    expect(after).toMatchObject({ ok: true, page: { task: "a" } });
+    expect(after.same).toBeUndefined();
+  });
+
+  it("reads from the storage it is given", async () => {
+    project();
+    const read = vi.fn(() => ({ entries: [], more: false }));
+    const session = new RecordSession(program, new RecordStore(program), { read });
+    expect(await session.handle({ op: "read", record: "a", after: "m1" })).toMatchObject({ ok: true, entries: [], more: false });
+    expect(read).toHaveBeenCalledWith(program, "a", { after: "m1" });
   });
 
   it("reads entries from a cursor, either way", async () => {

@@ -21,6 +21,11 @@ at /). Its version is `hello.contract`; types, ops, actions and fields are only 
 (`ProjectRecordStreams`), and its `RecordHostContractTests` hold its pages and Threads rows to
 the `page` and `threads` of the examples here.
 
+Nothing in the contract names a file or a process, so a host over other storage (a hosted hub
+that scales to zero) can speak it too: entries are read from a cursor that is an entry id, a page
+version's counts only compare under its `epoch` (a host that starts again has a new one), and a
+send carries the client's `cid`, kept on its entry.
+
 The other way round, `commands.json` (schema `commands.schema.json`) is the command catalog: every
 command the app runs for the user and for agents (docs/agent-control-build-spec.md in the app).
 The app writes its Swift from it with `scripts/commands.py` (`CommandCatalogTests`); the CLI keeps

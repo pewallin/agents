@@ -1,5 +1,5 @@
 {"id": "1", "op": "page", "record": "fix-export"}
-{"id": "2", "op": "page", "record": "fix-export", "since": {"record": 7, "list": 3}}
+{"id": "2", "op": "page", "record": "fix-export", "since": {"epoch": "h-5c1e9a", "record": 7, "list": 3}}
 {"id": "3", "op": "threads"}
 {"id": "4", "op": "read", "record": "fix-export", "before": "c1", "limit": 50}
 {"op": "read", "record": "coordinator", "after": "m9"}

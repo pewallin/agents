@@ -339,9 +339,10 @@ describe("what the CLI writes fits the contracts", () => {
     expect(published).toHaveLength(1);
     // The example's pages are what a store makes of its lines: the app holds its own to the same.
     const example = readExample("record-host") as Array<Record<string, unknown>>;
-    const fromExample = new RecordStore(String(example[0].program));
-    for (const line of example.filter((line) => line.type !== "reply")) fromExample.take(line);
     const reply = (id: string) => example.find((line) => line.id === id) as Record<string, unknown>;
+    const fromExample = new RecordStore(String(example[0].program), String((reply("2").version as { epoch: string }).epoch));
+    for (const line of example.filter((line) => line.type !== "reply")) fromExample.take(line);
+    expect(fromExample.version("fix-export")).toEqual(reply("2").version);
     expect(fromExample.page("fix-export", "Docs site")).toEqual(reply("1").page);
     expect(fromExample.threads("Docs site")).toEqual(reply("3").threads);
     // Every request the contract shows is one a host takes.

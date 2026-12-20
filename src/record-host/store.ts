@@ -2,6 +2,7 @@
 // (the record contract's `page` and `threads`). This is the middle the app had to write for itself
 // (the Mac's ProjectRecordStreams, Windows' copy of it); a host now hands it to any client. Its
 // output is the app's, field for field: contracts/record-host.example.jsonl is held to both.
+import { randomUUID } from "node:crypto";
 import { readRecord, recordDir, recordEarlier, type RecordEntry } from "../app-control/record.js";
 
 export interface StoredRecord {
@@ -22,8 +23,11 @@ export interface StoredRecord {
   more: boolean;
 }
 
-/** What a page was last handed: its record's version and that of what every page shows. */
-export interface PageVersion { record: number; list: number }
+/** What a page was last handed: its record's version and that of what every page shows. The
+ *  counts are this store's own, so they only compare under the same epoch: a host that starts
+ *  again (or another host over the same project) has another epoch, and a client then gets the
+ *  whole page back instead of a wrong `same`. */
+export interface PageVersion { epoch: string; record: number; list: number }
 
 /** How many entries a long record's page takes at a time. */
 export const PAGE_ENTRIES = 120;
@@ -36,7 +40,8 @@ export class RecordStore {
   listVersion = 0;
   host?: { url: string; token: string; cwd: string };
 
-  constructor(readonly program: string) {}
+  /** program: the project's folder. epoch: names this store's counts (a fresh one by default). */
+  constructor(readonly program: string, readonly epoch: string = randomUUID()) {}
 
   /** Takes one line of the stream (record-watch.ts). */
   take(line: Record<string, unknown>): void {
@@ -113,7 +118,7 @@ export class RecordStore {
   }
 
   version(name: string): PageVersion {
-    return { record: this.recordVersions.get(name) ?? 0, list: this.listVersion };
+    return { epoch: this.epoch, record: this.recordVersions.get(name) ?? 0, list: this.listVersion };
   }
 
   /** What a page of `name` ("coordinator" or a task) shows: its record and the project's threads.

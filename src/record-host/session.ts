@@ -10,6 +10,9 @@ export interface SessionOptions {
   run?: CommandRunner;
   /** Hands on a line the store took because of a request (an `earlier`), as the stream would. */
   publish?: (line: Record<string, unknown>) => void;
+  /** Reads entries from a cursor (an entry id): the record files by default. A host over other
+   *  storage gives its own; nothing in the contract names a file or a process. */
+  read?: typeof readFrom;
 }
 
 export class RecordSession {
@@ -26,14 +29,14 @@ export class RecordSession {
       switch (request.op) {
         case "page": {
           const version = this.store.version(name);
-          const since = request.since as { record?: unknown; list?: unknown } | undefined;
-          if (since && since.record === version.record && since.list === version.list) return answered(request, { same: true, version });
+          const since = request.since as { epoch?: unknown; record?: unknown; list?: unknown } | undefined;
+          if (since && since.epoch === version.epoch && since.record === version.record && since.list === version.list) return answered(request, { same: true, version });
           return answered(request, { page: this.store.page(name, this.project()), version });
         }
         case "threads":
-          return answered(request, { threads: this.store.threads(this.project()), version: { list: this.store.listVersion } });
+          return answered(request, { threads: this.store.threads(this.project()), version: { epoch: this.store.epoch, list: this.store.listVersion } });
         case "read":
-          return answered(request, { ...readFrom(this.program, name, {
+          return answered(request, { ...(this.options.read ?? readFrom)(this.program, name, {
             ...(typeof request.before === "string" ? { before: request.before } : {}),
             ...(typeof request.after === "string" ? { after: request.after } : {}),
             ...(typeof request.limit === "number" ? { limit: request.limit } : {}),
