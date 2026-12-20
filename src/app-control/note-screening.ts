@@ -12,7 +12,13 @@
 // agent harness, with its cheapest model and no tools, reads the notes beside the threads' digest
 // and says WAKE or HOLD. WAKE goes in at once (and starts a coordinator that rested); HOLD waits
 // for the coordinator's next line, however long. A harness it cannot run, an answer it cannot
-// read, or the project's setting off (program.json noteScreening: false) wakes as before.
+// read wakes as before.
+//
+// How a project takes its notes is its own (program.json noteWakes, Peter 2026-12-20: "what you
+// already did could be the default and the old way an option"):
+//   "screen"  (default) as above;
+//   "hold"    no model: every note waits for the coordinator's next line (what 71c7deb did);
+//   "always"  the old way: every note goes in once due, two minutes on.
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,12 +30,15 @@ import { threadsDigest } from "./threads.js";
 /** How long a screening may take before the notes wake the coordinator as before. */
 export const SCREEN_TIMEOUT_MS = 90_000;
 
-/** Whether the project screens its threads' notes: on unless its program.json says otherwise. */
-export function screensNotes(program) {
+export const NOTE_WAKES = ["screen", "hold", "always"];
+
+/** How the project takes its threads' notes (program.json noteWakes): "screen" unless it says. */
+export function noteWakes(program) {
   try {
-    return JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))?.noteScreening !== false;
+    const mode = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))?.noteWakes;
+    return NOTE_WAKES.includes(mode) ? mode : "screen";
   } catch {
-    return true;
+    return "screen";
   }
 }
 
@@ -131,8 +140,9 @@ const screening = new Set();
 export function screenNotes(program, uuid, names, { run = runScreening, log = (_line) => {}, digest = threadsDigest } = {}) {
   const fresh = names.filter((name) => !screening.has(`${uuid}/${name}`));
   if (fresh.length === 0) return Promise.resolve(undefined);
-  if (!screensNotes(program)) {
-    settleScreened(program, uuid, fresh, undefined);
+  const mode = noteWakes(program);
+  if (mode !== "screen") {
+    settleScreened(program, uuid, fresh, mode === "hold" ? "hold" : undefined);
     return Promise.resolve(undefined);
   }
   for (const name of fresh) screening.add(`${uuid}/${name}`);

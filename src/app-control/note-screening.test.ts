@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RIDER_SUFFIX, enqueueThreadNote, queueNames, readQueued } from "./messages.js";
-import { kiroScreenModel, parseVerdict, screenCommand, screenNotes, screenPrompt, screensNotes } from "./note-screening.js";
+import { kiroScreenModel, noteWakes, parseVerdict, screenCommand, screenNotes, screenPrompt } from "./note-screening.js";
 
 const COORDINATOR = "33333333-3333-4333-8333-333333333333";
 
@@ -55,9 +55,11 @@ describe("screening a coordinator's notes", () => {
     expect(screenPrompt(undefined, [])).toContain("(no open thread)");
   });
 
-  it("is on unless the project turned it off", () => {
-    expect(screensNotes(newProgram())).toBe(true);
-    expect(screensNotes(newProgram({ noteScreening: false }))).toBe(false);
+  it("is the project's way unless it holds every note or lets every note in", () => {
+    expect(noteWakes(newProgram())).toBe("screen");
+    expect(noteWakes(newProgram({ noteWakes: "hold" }))).toBe("hold");
+    expect(noteWakes(newProgram({ noteWakes: "always" }))).toBe("always");
+    expect(noteWakes(newProgram({ noteWakes: "sometimes" }))).toBe("screen");
   });
 
   it("lets in what it wakes for, keeps what it holds, lets in what it could not screen, and logs each", async () => {
@@ -93,12 +95,18 @@ describe("screening a coordinator's notes", () => {
     expect(queueNames(threw, COORDINATOR, ".txt")).toHaveLength(1);
     expect(lines.at(-1)).toContain("failed, so they go in: boom");
 
-    // Turned off: in at once, nothing asked.
-    const off = newProgram({ agent: "claude", noteScreening: false });
+    // The old way: in at once, nothing asked.
     let ran = false;
-    await screenNotes(off, COORDINATOR, note(off, "Klart"), { log, digest, run: async () => { ran = true; return { verdict: "hold", why: "" }; } });
-    expect(ran).toBe(false);
-    const line = readQueued(path.join(off, ".queue", COORDINATOR, queueNames(off, COORDINATOR, ".txt")[0]));
+    const never = async () => { ran = true; return { verdict: "wake", why: "" }; };
+    const always = newProgram({ agent: "claude", noteWakes: "always" });
+    await screenNotes(always, COORDINATOR, note(always, "Klart"), { log, digest, run: never });
+    const line = readQueued(path.join(always, ".queue", COORDINATOR, queueNames(always, COORDINATOR, ".txt")[0]));
     expect(line).toMatchObject({ screened: "unscreened" });
+    // Hold every note: none in, nothing asked; it waits for the coordinator's next line.
+    const holds = newProgram({ agent: "claude", noteWakes: "hold" });
+    await screenNotes(holds, COORDINATOR, note(holds, "Jag bygger samma sak som menu-copy"), { log, digest, run: never });
+    expect(queueNames(holds, COORDINATOR, ".txt")).toEqual([]);
+    expect(readQueued(path.join(holds, ".queue", COORDINATOR, queueNames(holds, COORDINATOR, RIDER_SUFFIX)[0]))).toMatchObject({ screened: "hold" });
+    expect(ran).toBe(false);
   });
 });
