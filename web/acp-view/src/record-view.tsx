@@ -4,6 +4,7 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
+import { hostedAct, isHosted } from "./record-host-client";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
@@ -55,9 +56,11 @@ function usePagePrepared(data: RecordPageData | null): boolean {
   return prepared;
 }
 
-/** Asks the app to act for the user. */
+/** Asks the app to act for the user; a page with no app around it asks its record host. */
 export function act(body: Record<string, unknown>): void {
-  appHandler(APP_HANDLERS.record)?.postMessage(body);
+  const app = appHandler(APP_HANDLERS.record);
+  if (app) app.postMessage(body);
+  else if (isHosted()) hostedAct(body);
 }
 
 /** How a click opens a thread's agent, by the app's link rule: ⌥ or the middle button as a tab

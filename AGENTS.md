@@ -39,6 +39,10 @@ src/
                       run them by ~/.agents/<app>/bin/agents (self.ts writes it) and read the
                       app's agents-next skill (its modules start `// @ts-nocheck` until each is
                       typed; `self.ts` is typed)
+  record-host/      — the record contract (contract.ts, contracts/record-*.schema.json): a project's
+                      pages put together from its records (store.ts), the user's actions as the
+                      `agents project …` commands (actions.ts), over ssh stdio (`project watch`) and
+                      loopback (`project host`, `watch --serve`: bundle, POST /api/record, SSE events)
   acp-handoff.ts    — `acp-session --tui`: an agent without a shared session runs its TUI under
                       a supervisor that hands the session to the ACP view and back
   components/

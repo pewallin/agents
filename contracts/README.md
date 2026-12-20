@@ -11,6 +11,16 @@ Schema and an example here:
 | `agents history --json` | `history.schema.json` | `AgentSessionHistoryParser` |
 | `agents history --folders --json` | `history-folders.schema.json` | `AgentHistoryFolders` |
 
+The record contract (`record-host.schema.json`, `record-request.schema.json`) is how any client
+reads a project's records and acts on them: the lines and replies a record host sends, and the
+requests it takes. The same messages go over ssh stdio (`agents project watch --program <dir>`:
+lines on stdout, requests on stdin) and over loopback (`agents project host --program <dir>`, and
+`watch --serve` beside the app's stream: POST /api/record, GET /api/record/events, the page bundle
+at /). Its version is `hello.contract`; types, ops, actions and fields are only ever added
+(src/record-host/contract.ts). The app's own record pages are still fed by the app
+(`ProjectRecordStreams`), and its `RecordHostContractTests` hold its pages and Threads rows to
+the `page` and `threads` of the examples here.
+
 The other way round, `commands.json` (schema `commands.schema.json`) is the command catalog: every
 command the app runs for the user and for agents (docs/agent-control-build-spec.md in the app).
 The app writes its Swift from it with `scripts/commands.py` (`CommandCatalogTests`); the CLI keeps

@@ -1,0 +1,12 @@
+{"id": "1", "op": "page", "record": "fix-export"}
+{"id": "2", "op": "page", "record": "fix-export", "since": {"record": 7, "list": 3}}
+{"id": "3", "op": "threads"}
+{"id": "4", "op": "read", "record": "fix-export", "before": "c1", "limit": 50}
+{"op": "read", "record": "coordinator", "after": "m9"}
+{"op": "earlier", "record": "fix-export"}
+{"id": "5", "op": "action", "action": "send", "record": "fix-export", "task": "fix-export", "act": "6b1f…", "text": "Trim them", "card": "q1", "cid": "s-1734688000", "steer": false, "files": [{"name": "Pasted image.png", "mimeType": "image/png", "data": "iVBORw0KGgo="}, {"name": "notes.md", "path": "/Users/me/notes.md"}]}
+{"op": "action", "action": "settings", "record": "fix-export", "target": "thread", "agent": "codex", "model": "gpt-5", "effort": "high", "approvals": "auto", "follow": false}
+{"op": "action", "action": "settings", "record": "coordinator", "target": "workers", "restCompact": "on"}
+{"op": "action", "action": "settings", "record": "coordinator", "target": "coordinator", "noteWakes": "screen", "screenerAgent": "claude", "screenerModel": "haiku"}
+{"op": "action", "action": "delete", "record": "fix-export", "entry": "m1"}
+{"op": "action", "action": "undelete", "record": "fix-export", "deleted": "d1"}

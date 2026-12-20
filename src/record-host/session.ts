@@ -1,0 +1,61 @@
+// Answers the record contract's requests for one project, whatever transport brought them (the
+// stream's stdin, the loopback host's POST /api/record). contract.ts says what each one is.
+import { programName } from "../app-control/program.js";
+import { ActionError, runAction, type ActionRequest, type CommandRunner } from "./actions.js";
+import { RECORD_ACTIONS, answered, failed, recordName, type RecordReply, type RecordRequest } from "./contract.js";
+import { readFrom, type RecordStore } from "./store.js";
+
+export interface SessionOptions {
+  /** Runs an action's command (tests give their own). */
+  run?: CommandRunner;
+  /** Hands on a line the store took because of a request (an `earlier`), as the stream would. */
+  publish?: (line: Record<string, unknown>) => void;
+}
+
+export class RecordSession {
+  constructor(readonly program: string, readonly store: RecordStore, private readonly options: SessionOptions = {}) {}
+
+  project(): string {
+    try { return programName(this.program); } catch { return this.program.split("/").at(-1) ?? this.program; }
+  }
+
+  async handle(request: RecordRequest): Promise<RecordReply> {
+    const name = recordName(request.record);
+    if (!name) return failed(request, "usage", "record is \"coordinator\" or a thread's task.");
+    try {
+      switch (request.op) {
+        case "page": {
+          const version = this.store.version(name);
+          const since = request.since as { record?: unknown; list?: unknown } | undefined;
+          if (since && since.record === version.record && since.list === version.list) return answered(request, { same: true, version });
+          return answered(request, { page: this.store.page(name, this.project()), version });
+        }
+        case "threads":
+          return answered(request, { threads: this.store.threads(this.project()), version: { list: this.store.listVersion } });
+        case "read":
+          return answered(request, { ...readFrom(this.program, name, {
+            ...(typeof request.before === "string" ? { before: request.before } : {}),
+            ...(typeof request.after === "string" ? { after: request.after } : {}),
+            ...(typeof request.limit === "number" ? { limit: request.limit } : {}),
+          }) });
+        case "earlier": {
+          const { more, line } = this.store.earlier(name);
+          if (line) this.options.publish?.(line);
+          return answered(request, { more });
+        }
+        case "action": {
+          if (typeof request.action !== "string" || !(RECORD_ACTIONS as readonly string[]).includes(request.action)) {
+            return failed(request, "unknownAction", `action is one of ${RECORD_ACTIONS.join(", ")}.`);
+          }
+          const result = await runAction(this.program, { ...request, record: name } as ActionRequest, this.options.run);
+          return answered(request, { result });
+        }
+        default:
+          return failed(request, "usage", `No op '${String(request.op)}'.`);
+      }
+    } catch (error) {
+      if (error instanceof ActionError) return failed(request, error.code, error.message);
+      return failed(request, "failed", error instanceof Error ? error.message : String(error));
+    }
+  }
+}

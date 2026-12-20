@@ -364,39 +364,64 @@ export function watchRequest(program: string, line: string, tail = 120): WatchLi
 
 export async function runWatch(program: string, options: { entries?: boolean; tail?: number; once?: boolean; intervalMs?: number; write?: (line: string) => void; serve?: boolean } = {}): Promise<void> {
   const write = options.write ?? ((line: string) => process.stdout.write(`${line}\n`));
-  // The pages' own host, for the view's file links and peeks in the project's folder.
+  // The stream is the record contract's stdio transport (record-host/contract.ts): its lines put
+  // together into pages here too, for a client that asks for a page instead of building its own.
+  const { RecordStore } = await import("../record-host/store.js");
+  const { RecordSession } = await import("../record-host/session.js");
+  const { hello, parseRequest, failed } = await import("../record-host/contract.js");
+  const store = new RecordStore(program);
+  let host: { publish: (line: Record<string, unknown>) => void } | undefined;
+  const send = (line: Record<string, unknown>) => {
+    store.take(line);
+    host?.publish(line);
+    write(wellFormedJSON(line));
+  };
+  const session = new RecordSession(program, store, { publish: (line) => write(wellFormedJSON(line)) });
+  write(JSON.stringify(hello(program, session.project())));
+  // The pages' own host, on loopback: the bundle, their records, their actions, and the chips'
+  // file links and peeks in the project's folder.
   if (options.serve && !options.once) {
     try {
       const folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder as string | undefined;
-      const { startPageHost } = await import("../page-host.js");
-      const host = await startPageHost(folder || process.env.HOME || "/");
-      write(JSON.stringify({ type: "host", record: "", url: host.url, token: host.token, cwd: host.cwd }));
+      const { startRecordHost } = await import("../record-host/loopback.js");
+      const started = await startRecordHost(program, { cwd: folder || process.env.HOME || "/", store, publish: (line) => write(wellFormedJSON(line)) });
+      host = started;
+      send({ type: "host", record: "", url: started.url, token: started.token, cwd: started.cwd });
     } catch { /* the pages draw their links as plain text */ }
   }
   const seen = new Map<string, Watched>();
   // Well formed, so the app reads every line, also of a record written before its writers were.
-  const emit = () => { for (const line of watchStep(program, seen, options)) write(wellFormedJSON(line)); };
+  const emit = () => { for (const line of watchStep(program, seen, options)) send(line); };
   emit();
   if (options.once) return;
+  const input = process.stdin;
   // The app holds the stream's stdin open while it reads it: when the app goes, stdin ends and so
   // does the stream (a stream must never outlive its reader). A terminal's stdin is left alone.
-  if (!process.stdin.isTTY) {
-    process.stdin.on("end", () => process.exit(0));
-    process.stdin.on("error", () => process.exit(0));
-    // What the app asks for on it: older entries of a record (with --tail).
+  if (!input.isTTY) {
+    input.on("end", () => process.exit(0));
+    input.on("error", () => process.exit(0));
+    // What the app asks for on it: the contract's requests, one JSON line each, and older entries
+    // of a record as the app has always asked for them ({"earlier": …}, Windows still does).
     let rest = "";
-    process.stdin.on("data", (chunk) => {
+    input.on("data", (chunk) => {
       const lines = (rest + chunk.toString("utf8")).split("\n");
       rest = lines.pop() ?? "";
       for (const line of lines) {
         if (!line.trim()) continue;
+        let value: unknown;
+        try { value = JSON.parse(line); } catch { continue; }
+        const request = parseRequest(value);
+        if (request) {
+          void session.handle(request).then((reply) => write(wellFormedJSON(reply)), (error) => write(wellFormedJSON(failed(request, "failed", String(error)))));
+          continue;
+        }
         try {
           const answer = watchRequest(program, line, options.tail);
-          if (answer) write(wellFormedJSON(answer));
+          if (answer) send(answer);
         } catch { /* a record that could not be read: the page keeps what it has */ }
       }
     });
-    process.stdin.resume();
+    input.resume();
   }
   process.stdout.on("error", () => process.exit(0));
   const interval = options.intervalMs ?? 300;

@@ -13,6 +13,11 @@ import { listDoneProjection, recordDoneEvent, updateDoneProjection } from "./don
 import { reportState } from "./state.js";
 import { getSessionHistory, scan } from "./scanner.js";
 import { getHistoryFolders } from "./history-folders.js";
+import { appendEntry, appendRun, recordDir, writeSteps } from "./app-control/record.js";
+import { runWatch, watchStep } from "./app-control/record-watch.js";
+import { RecordSession } from "./record-host/session.js";
+import { RecordStore } from "./record-host/store.js";
+import { parseRequest } from "./record-host/contract.js";
 
 // tmux, ps and git answer from the test.
 vi.mock(import("./shell.js"), async (importOriginal) => {
@@ -129,8 +134,8 @@ const contracts = readdirSync(contractsDir)
   .map((entry) => entry.replace(/\.schema\.json$/, ""));
 
 describe("contracts", () => {
-  it("has the five the app reads, and the command catalog", () => {
-    expect(contracts.sort()).toEqual(["commands", "done", "history", "history-folders", "ls", "runtime-state-event"]);
+  it("has the five the app reads, the command catalog and the record contract", () => {
+    expect(contracts.sort()).toEqual(["commands", "done", "history", "history-folders", "ls", "record-host", "record-request", "runtime-state-event"]);
   });
 
   for (const name of contracts) {
@@ -284,5 +289,62 @@ describe("what the CLI writes fits the contracts", () => {
     expect(groups[0].sessions.map((session) => session.sessionId)).toEqual(["conversation-1"]);
     expectValid(groups, readSchema("history"));
     expectValid(getHistoryFolders(5), readSchema("history-folders"));
+  });
+
+  it("the record host: its stream, its pages and its replies", async () => {
+    setEnv("HOME", directory);
+    const program = join(directory, "proj");
+    mkdirSync(program);
+    writeFileSync(join(program, "program.json"), JSON.stringify({ name: "Docs site", folder: program }));
+    appendEntry(recordDir(program), { kind: "message", from: "user", text: "Fix the export" });
+    const thread = recordDir(program, "a");
+    mkdirSync(thread, { recursive: true });
+    writeFileSync(join(thread, "task.json"), JSON.stringify({ title: "Fix export quoting", createdAt: "2026-12-20T10:00:00.000Z" }));
+    writeFileSync(join(thread, "brief.md"), "## Brief\nQuoted fields split.\n");
+    writeFileSync(join(thread, "report.json"), JSON.stringify({ state: "progress", line: "Fixed", updatedAt: "2026-12-20T10:00:00.000Z" }));
+    writeFileSync(join(thread, "now.json"), JSON.stringify({ run: "r1", step: "Testing", at: "2026-12-20T10:00:00.000Z" }));
+    writeFileSync(join(thread, "usage.json"), JSON.stringify({ run: "r1", tokens: 100, size: 1000, cost: { amount: 0.1, currency: "USD" }, at: "2026-12-20T10:00:00.000Z" }));
+    appendRun(thread, { id: "r1", agent: "claude", start: "fresh", startedAt: "2026-12-20T10:00:01.000Z", pane: "%7" });
+    writeSteps(thread, ["Read", "Fix"], 1);
+    for (let index = 0; index < 700; index += 1) appendEntry(thread, { kind: "post", run: "r1", text: `Post ${index}` });
+    const question = appendEntry(thread, { kind: "card", card: "q1", ask: "question", text: "Keep the spaces?", run: "r1" });
+
+    const host = readSchema("record-host");
+    const lines: string[] = [];
+    await runWatch(program, { entries: true, tail: 120, once: true, write: (line) => lines.push(line) });
+    expect(JSON.parse(lines[0]).type).toBe("hello");
+    for (const line of lines) expectValid(JSON.parse(line), host);
+    const store = new RecordStore(program);
+    for (const line of watchStep(program, new Map(), { entries: true, tail: 120 })) store.take(JSON.parse(JSON.stringify(line)));
+    store.take({ type: "host", record: "", url: "http://127.0.0.1:1", token: "t", cwd: program });
+    for (const line of store.snapshot()) expectValid(line, host);
+    const published: unknown[] = [];
+    const session = new RecordSession(program, store, {
+      publish: (line) => published.push(line),
+      run: async (args) => ({ status: 0, stdout: args.includes("--reopen") ? '{"ok":false,"error":{"code":"usage","message":"no"}}' : '{"ok":true,"result":{"delivered":true}}' }),
+    });
+    const page = await session.handle({ id: "1", op: "page", record: "a" });
+    expect(page).toMatchObject({ ok: true, page: { more: true, report: {}, now: {}, usage: {}, steps: {}, host: {} } });
+    const replies = [
+      page,
+      await session.handle({ id: "2", op: "page", record: "a", since: page.version }),
+      await session.handle({ id: "3", op: "threads" }),
+      await session.handle({ id: "4", op: "read", record: "a", before: question.id, limit: 5 }),
+      await session.handle({ id: "5", op: "earlier", record: "a" }),
+      await session.handle({ id: "6", op: "action", action: "send", record: "a", text: "Trim", card: "q1" }),
+      await session.handle({ id: "7", op: "action", action: "reopen", record: "a" }),
+      await session.handle({ id: "8", op: "page", record: "../x" }),
+    ];
+    for (const reply of [...replies, ...published]) expectValid(JSON.parse(JSON.stringify(reply)), host);
+    expect(published).toHaveLength(1);
+    // The example's pages are what a store makes of its lines: the app holds its own to the same.
+    const example = readExample("record-host") as Array<Record<string, unknown>>;
+    const fromExample = new RecordStore(String(example[0].program));
+    for (const line of example.filter((line) => line.type !== "reply")) fromExample.take(line);
+    const reply = (id: string) => example.find((line) => line.id === id) as Record<string, unknown>;
+    expect(fromExample.page("fix-export", "Docs site")).toEqual(reply("1").page);
+    expect(fromExample.threads("Docs site")).toEqual(reply("3").threads);
+    // Every request the contract shows is one a host takes.
+    for (const request of readExample("record-request")) expect(parseRequest(request)).toBeDefined();
   });
 });

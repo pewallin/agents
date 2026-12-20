@@ -1,0 +1,42 @@
+// `agents project host --program <dir> [--tail N]`: the record host alone, for a client that has no
+// app in between (a browser, later the phone through its ssh tunnel). It prints one line, where it
+// listens and its token ({type: "host", url, token, cwd, contract}), then follows the project's
+// records itself, and ends when its stdin does, as the record stream does.
+import fs from "node:fs";
+import path from "node:path";
+import { wellFormedJSON } from "../app-control/record.js";
+import { watchStep } from "../app-control/record-watch.js";
+import { RECORD_CONTRACT } from "./contract.js";
+import { startRecordHost } from "./loopback.js";
+import { PAGE_ENTRIES } from "./store.js";
+
+export async function runProjectHost(program: string, options: { tail?: number; intervalMs?: number } = {}): Promise<void> {
+  if (!fs.existsSync(path.join(program, "program.json"))) {
+    process.stdout.write(`${JSON.stringify({ ok: false, error: { code: "unknownProgram", message: `No project at ${program}.` } })}\n`);
+    process.exit(2);
+  }
+  let folder: string | undefined;
+  try { folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder; } catch { /* the home folder then */ }
+  const host = await startRecordHost(program, { cwd: folder || process.env.HOME || "/" });
+  const line = { type: "host", record: "", url: host.url, token: host.token, cwd: host.cwd };
+  host.store.take(line);
+  process.stdout.write(`${JSON.stringify({ ...line, contract: RECORD_CONTRACT })}\n`);
+  if (!process.stdin.isTTY) {
+    process.stdin.on("end", () => process.exit(0));
+    process.stdin.on("error", () => process.exit(0));
+    process.stdin.resume();
+  }
+  process.stdout.on("error", () => process.exit(0));
+  const seen = new Map();
+  const follow = () => {
+    for (const change of watchStep(program, seen, { entries: true, tail: options.tail ?? PAGE_ENTRIES })) {
+      host.store.take(change);
+      host.publish(JSON.parse(wellFormedJSON(change)));
+    }
+  };
+  follow();
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, options.intervalMs ?? 300));
+    follow();
+  }
+}

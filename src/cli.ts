@@ -112,10 +112,22 @@ if (firstArg === "program" && args[1] === "language") movedForm(["agents", "lang
 // What the app runs for the user on a project's records (threads rework): the user's message to a
 // thread or the coordinator, resolving a thread, its settings, stopping or switching its agent,
 // deleting from a message (record-delete.ts), and the stream of its records the app follows, locally or over SSH (src/app-control/record-send.ts,
-// record-watch.ts). Only the app can vouch for the user (AppUserAct).
-if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "delete", "watch"].includes(args[1])) {
+// record-watch.ts), which is also the record contract's stdio transport (src/record-host). Only the app can vouch for the user (AppUserAct).
+if (firstArg === "project" && ["send", "resolve", "set", "stop", "switch", "delete", "watch", "host"].includes(args[1])) {
   const words = args.slice(2);
   const { outputResponse } = await import("./app-control/output.js");
+  // The record host alone, on loopback (src/record-host): the pages, their records and actions
+  // for a client with no app in between.
+  if (args[1] === "host") {
+    const at = words.indexOf("--program");
+    const program = at >= 0 ? words[at + 1] : undefined;
+    if (!program) { console.error("agents project host needs --program <dir>"); process.exit(64); }
+    const tailAt = words.indexOf("--tail");
+    const tail = tailAt >= 0 ? Number(words[tailAt + 1]) : 0;
+    const { resolve } = await import("node:path");
+    await (await import("./record-host/serve.js")).runProjectHost(resolve(program), tail > 0 ? { tail: Math.floor(tail) } : {});
+    process.exit(0);
+  }
   if (args[1] === "watch") {
     const { runWatch, runWatchSession } = await import("./app-control/record-watch.js");
     const value = (name: string) => { const at = words.indexOf(name); return at >= 0 ? words[at + 1] : undefined; };

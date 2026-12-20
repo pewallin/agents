@@ -3574,7 +3574,7 @@ function saidMarkdown(text: string, writing: boolean) {
 
 /** A record page with its subagent's live turn handed in (record-view.tsx's LiveContext), and
  *  the ACP view's chips: file and ticket links with their peeks and titles, through the page host
- *  the app's record stream starts for the project's folder (page-host.ts). */
+ *  the app's record stream starts for the project's folder (record-host/loopback.ts). */
 function RecordWithLive() {
   const parts = useMemo<LiveParts>(() => ({ Panel: LivePanel, Said: LiveSaid, Ended: EndedPanel }), []);
   const host = useRecordPage((state) => state.data?.host);
@@ -3624,7 +3624,8 @@ function App() {
     return followOwnThread(() => hostJson<{ thread: OwnThread | null }>("/api/thread"));
   }, []);
   useEffect(() => {
-    if (!token) return;
+    // A record's pages ask their record host, never a pane's (record-host-client.ts).
+    if (!token || recordPage || subagentsPage || transcriptPage || threadsPageProgram) return;
     fetch("/api/info", { headers: { Authorization: `Bearer ${token}` } })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`the host answered ${response.status}`))))
       .then((value: HostInfo) => { mark("info"); setInfo(value); })

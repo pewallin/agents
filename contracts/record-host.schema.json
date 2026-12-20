@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a record host sends (record contract 1)",
+  "description": "One JSON object per line of `agents project watch` (ssh stdio), per server-sent event of /api/record/events, or as the body of a POST /api/record answer (a reply). A hello comes first; then the record lines; a reply answers each request (record-request.schema.json). Types, fields and values are only ever added. src/record-host/contract.ts.",
+  "type": "object",
+  "required": ["type", "record"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "enum": ["hello", "state", "entry", "steps", "runs", "meta", "settings", "report", "now", "usage", "removed", "window", "earlier", "host", "reply"] },
+    "record": { "description": "\"coordinator\", a thread's task, or \"\" for what is about no record (hello, host, reply).", "type": "string" },
+    "contract": { "description": "hello: the contract's version.", "type": "integer" },
+    "program": { "description": "hello: the project's folder under the projects folder.", "type": "string" },
+    "project": { "description": "hello: the project's name.", "type": "string" },
+    "ops": { "description": "hello: what a client may ask.", "type": "array", "items": { "enum": ["page", "threads", "read", "earlier", "action"] } },
+    "actions": { "description": "hello: what the user may do on a page.", "type": "array", "items": { "$ref": "#/$defs/action" } },
+    "state": { "description": "state: where the record stands.", "$ref": "#/$defs/state" },
+    "line": { "description": "state: a thread's row line.", "type": "string" },
+    "title": { "description": "state, meta: a thread's title.", "type": "string" },
+    "brief": { "description": "meta: a thread's brief.", "type": "string" },
+    "createdAt": { "description": "meta: when a thread started.", "type": "string" },
+    "entry": { "description": "entry: a new entry of the record.", "$ref": "#/$defs/entry" },
+    "steps": { "description": "steps: its live step list, whole.", "$ref": "#/$defs/steps" },
+    "runs": { "description": "runs: its subagents, newest first, whole.", "type": "array", "items": { "$ref": "#/$defs/run" } },
+    "settings": { "description": "settings: the agent, model and effort it runs, whole (record-watch.ts recordSettings).", "type": "object" },
+    "report": { "description": "report: what its worker last reported.", "$ref": "#/$defs/report" },
+    "now": { "description": "now: what its subagent does right now.", "$ref": "#/$defs/now" },
+    "usage": { "description": "usage: how full its subagent's context is; null when gone.", "$ref": "#/$defs/usage" },
+    "more": { "description": "window, earlier, reply to read and earlier: older (or, after a cursor, newer) entries are left out.", "type": "boolean" },
+    "before": { "description": "earlier: the entry the older page ends before.", "type": "string" },
+    "entries": { "description": "earlier, reply to read: entries, oldest first.", "type": "array", "items": { "$ref": "#/$defs/entry" } },
+    "url": { "description": "host: where the loopback host listens.", "type": "string" },
+    "token": { "description": "host: its token.", "type": "string" },
+    "cwd": { "description": "host: the folder its chips read in.", "type": "string" },
+    "id": { "description": "reply: the request's id.", "type": "string" },
+    "ok": { "description": "reply: whether it was done.", "type": "boolean" },
+    "error": { "description": "reply: why not.", "type": "object", "required": ["code", "message"], "additionalProperties": false, "properties": { "code": { "type": "string" }, "message": { "type": "string" } } },
+    "page": { "description": "reply to page: the record's page.", "$ref": "#/$defs/page" },
+    "same": { "description": "reply to page: nothing changed since the version the client gave.", "type": "boolean" },
+    "version": { "description": "reply to page and threads: what the client gives back as since.", "type": "object", "additionalProperties": false, "properties": { "record": { "type": "integer" }, "list": { "type": "integer" } } },
+    "threads": { "description": "reply to threads: the project's Threads rows.", "$ref": "#/$defs/threads" },
+    "result": { "description": "reply to action: what its command answered.", "type": "object" }
+  },
+  "$defs": {
+    "state": { "enum": ["needs-you", "working", "failed", "idle", "resolved", "done", "blocked"] },
+    "action": { "enum": ["send", "settings", "switch", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] },
+    "entry": {
+      "description": "An entry of conversation.jsonl; its kind's own fields are record.ts's (RecordEntry).",
+      "type": "object",
+      "required": ["id", "at", "kind"],
+      "properties": {
+        "id": { "type": "string" },
+        "at": { "type": "string" },
+        "kind": { "enum": ["message", "post", "report", "card", "answer", "turn", "edit", "resolved", "reopened", "started", "notice", "deleted", "restored", "purged"] }
+      }
+    },
+    "run": {
+      "description": "A subagent's run as runs.jsonl last says it (record.ts RunLine).",
+      "type": "object",
+      "required": ["id", "agent", "start", "startedAt"],
+      "properties": {
+        "id": { "type": "string" },
+        "agent": { "type": "string" },
+        "start": { "enum": ["fresh", "continued", "replaced"] },
+        "startedAt": { "type": "string" },
+        "endedAt": { "type": "string" },
+        "session": { "type": "string" },
+        "pane": { "type": "string" }
+      }
+    },
+    "steps": { "type": "object", "required": ["steps", "done"], "additionalProperties": false, "properties": { "steps": { "type": "array", "items": { "type": "string" } }, "done": { "type": "integer" }, "at": { "type": "string" } } },
+    "report": { "type": "object", "required": ["state", "line"], "additionalProperties": false, "properties": { "state": { "type": "string" }, "line": { "type": "string" }, "at": { "type": "string" } } },
+    "now": { "type": "object", "required": ["step"], "additionalProperties": false, "properties": { "step": { "type": "string" }, "run": { "type": "string" }, "at": { "type": "string" } } },
+    "usage": {
+      "type": ["object", "null"],
+      "required": ["tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "tokens": { "type": "number" },
+        "size": { "type": "number" },
+        "cost": { "type": "object", "required": ["amount", "currency"], "additionalProperties": false, "properties": { "amount": { "type": "number" }, "currency": { "type": "string" } } },
+        "run": { "type": "string" },
+        "at": { "type": "string" }
+      }
+    },
+    "page": {
+      "description": "What a record's page shows, put together from the lines (store.ts page; the app's ProjectRecordStreams.pageJSON gives the same, plus its agent profiles).",
+      "type": "object",
+      "required": ["project", "program", "entries", "runs", "state", "threads"],
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "program": { "type": "string" },
+        "task": { "type": "string" },
+        "title": { "type": "string" },
+        "brief": { "type": "string" },
+        "state": { "$ref": "#/$defs/state" },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/entry" } },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/run" } },
+        "more": { "type": "boolean" },
+        "threads": {
+          "type": "array",
+          "items": { "type": "object", "required": ["task", "title", "state"], "additionalProperties": false, "properties": { "task": { "type": "string" }, "title": { "type": "string" }, "state": { "$ref": "#/$defs/state" }, "pane": { "type": "string" } } }
+        },
+        "report": { "$ref": "#/$defs/report" },
+        "now": { "$ref": "#/$defs/now" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "host": { "type": "object", "required": ["url", "token", "cwd"], "additionalProperties": false, "properties": { "url": { "type": "string" }, "token": { "type": "string" }, "cwd": { "type": "string" } } },
+        "steps": { "$ref": "#/$defs/steps" },
+        "settings": { "type": "object" }
+      }
+    },
+    "threads": {
+      "description": "The project's Threads rows from its records alone (store.ts threads; the app's ProjectRecordStreams.threadsJSON).",
+      "type": "object",
+      "required": ["program", "name", "threads"],
+      "additionalProperties": false,
+      "properties": {
+        "program": { "type": "string" },
+        "name": { "type": "string" },
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["task", "title", "mark"],
+            "additionalProperties": false,
+            "properties": {
+              "task": { "type": "string" },
+              "title": { "type": "string" },
+              "mark": { "enum": ["waits", "working", "failed", "resolved", "idle"] },
+              "line": { "type": "string" },
+              "at": { "type": "string" },
+              "startedAt": { "type": "string" },
+              "agent": { "type": "string" },
+              "run": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
