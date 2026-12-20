@@ -20,9 +20,9 @@
 //   "hold"    no model: every note waits for the coordinator's next line (what 71c7deb did);
 //   "always"  the old way: every note goes in once due, two minutes on.
 import { execFile, execFileSync } from "node:child_process";
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { NOTE_WAKES, noteSettings } from "./agent-settings.js";
 import { readQueued, settleScreened } from "./messages.js";
 import { oneLine } from "./processes.js";
 import { threadsDigest } from "./threads.js";
@@ -30,26 +30,11 @@ import { threadsDigest } from "./threads.js";
 /** How long a screening may take before the notes wake the coordinator as before. */
 export const SCREEN_TIMEOUT_MS = 90_000;
 
-export const NOTE_WAKES = ["screen", "hold", "always"];
+export { NOTE_WAKES };
 
 /** How the project takes its threads' notes (program.json noteWakes): "screen" unless it says. */
 export function noteWakes(program) {
-  try {
-    const mode = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))?.noteWakes;
-    return NOTE_WAKES.includes(mode) ? mode : "screen";
-  } catch {
-    return "screen";
-  }
-}
-
-/** The project's agent (its coordinator's), as program.json names it. */
-export function projectAgent(program) {
-  try {
-    const agent = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))?.agent;
-    return typeof agent === "string" ? agent.toLowerCase() : "claude";
-  } catch {
-    return "claude";
-  }
+  return noteSettings(program).mode;
 }
 
 /** Kiro's cheapest Haiku among the models this account offers (`--list-models --format json`). */
@@ -77,14 +62,14 @@ function cachedKiroModel() {
  * it cannot here. Claude Code's Haiku; Kiro's cheapest Haiku. Codex, Copilot and the others have
  * no screening yet: their notes wake as before.
  */
-export function screenCommand(agent, prompt, kiro = cachedKiroModel) {
+export function screenCommand(agent, prompt, model = undefined, kiro = cachedKiroModel) {
   if (agent === "claude") {
-    return { command: "claude", args: ["-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", prompt] };
+    return { command: "claude", args: ["-p", "--model", model || "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", prompt] };
   }
   if (agent.startsWith("kiro")) {
-    const model = kiro();
-    if (!model) return undefined;
-    return { command: "kiro-cli", args: ["chat", "--no-interactive", "--trust-tools=", "--workspace-trust", "untrusted", "--model", model, "--wrap", "never", prompt] };
+    const chosen = model || kiro();
+    if (!chosen) return undefined;
+    return { command: "kiro-cli", args: ["chat", "--no-interactive", "--trust-tools=", "--workspace-trust", "untrusted", "--model", chosen, "--wrap", "never", prompt] };
   }
   return undefined;
 }
@@ -116,8 +101,8 @@ export function parseVerdict(text) {
 }
 
 /** Runs the screening; answers its verdict, or nothing when it could not (the notes then wake). */
-export function runScreening(agent, prompt, { timeout = SCREEN_TIMEOUT_MS, command = screenCommand } = {}) {
-  const how = command(agent, prompt);
+export function runScreening(agent, prompt, { model = undefined, timeout = SCREEN_TIMEOUT_MS, command = screenCommand } = {}) {
+  const how = command(agent, prompt, model);
   if (!how) return Promise.resolve({ verdict: undefined, why: `${agent || "its agent"} cannot screen notes` });
   return new Promise((resolve) => {
     execFile(how.command, how.args, { cwd: os.tmpdir(), timeout, encoding: "utf8", maxBuffer: 1024 * 1024, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout) => {
@@ -140,7 +125,7 @@ const screening = new Set();
 export function screenNotes(program, uuid, names, { run = runScreening, log = (_line) => {}, digest = threadsDigest } = {}) {
   const fresh = names.filter((name) => !screening.has(`${uuid}/${name}`));
   if (fresh.length === 0) return Promise.resolve(undefined);
-  const mode = noteWakes(program);
+  const { mode, agent, model } = noteSettings(program);
   if (mode !== "screen") {
     settleScreened(program, uuid, fresh, mode === "hold" ? "hold" : undefined);
     return Promise.resolve(undefined);
@@ -150,11 +135,10 @@ export function screenNotes(program, uuid, names, { run = runScreening, log = (_
   const notes = fresh.map((name) => readQueued(path.join(dir, name))?.summary).filter(Boolean);
   let threads;
   try { threads = digest(program); } catch { threads = undefined; }
-  const agent = projectAgent(program);
-  return Promise.resolve().then(() => run(agent, screenPrompt(threads, notes))).then((result) => {
+  return Promise.resolve().then(() => run(agent, screenPrompt(threads, notes), { model })).then((result) => {
     const settled = settleScreened(program, uuid, fresh, result?.verdict);
     const said = result?.verdict ? `${result.verdict}${result.why ? `: ${result.why}` : ""}` : `not screened, so they go in (${result?.why || "no answer"})`;
-    log(`screened ${settled} note(s) for the coordinator with ${agent}: ${said}`);
+    log(`screened ${settled} note(s) for the coordinator with ${agent}${model ? ` (${model})` : ""}: ${said}`);
     return result;
   }, (error) => {
     settleScreened(program, uuid, fresh, undefined);

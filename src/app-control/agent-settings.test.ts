@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noCompactionReason, noEffortReason, restCompaction, workersSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { recordDir } from "./record.js";
 
 let program: string;
@@ -194,5 +194,29 @@ describe("Compact when resting", () => {
     expect(noCompactionReason("copilot", "Copilot", false)).toMatch(/Update Copilot to 1\.0\.39/);
     expect(noCompactionReason("claude", "Claude", false)).toMatch(/did not offer/);
     expect(noCompactionReason("claude", "Claude", true)).toBeUndefined();
+  });
+});
+
+describe("How the coordinator takes its threads' notes", () => {
+  it("screens with the coordinator's agent and its cheapest model until the project chooses", () => {
+    expect(noteSettings(program)).toEqual({ mode: "screen", agent: "kiro", agents: ["claude", "kiro"], fallback: "kiro" });
+    // A coordinator whose agent cannot screen: Claude screens.
+    writeSettings(program, { kind: "coordinator" }, { agent: "codex" });
+    expect(noteSettings(program).agent).toBe("claude");
+  });
+
+  it("keeps the mode, the agent and its model; another agent starts from its cheapest", () => {
+    expect(writeNoteSettings(program, { mode: "hold" }).mode).toBe("hold");
+    expect(writeNoteSettings(program, { agent: "claude" })).toMatchObject({ agent: "claude", chosen: "claude" });
+    expect(writeNoteSettings(program, { model: "sonnet" }).model).toBe("sonnet");
+    expect(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))).toMatchObject({ name: "Butik", noteWakes: "hold", noteScreener: { agent: "claude", model: "sonnet" } });
+    expect(writeNoteSettings(program, { agent: "kiro" }).model).toBeUndefined();
+    // Defaults are not kept.
+    writeNoteSettings(program, { mode: "screen", agent: "default" });
+    const meta = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"));
+    expect(meta.noteWakes).toBeUndefined();
+    expect(meta.noteScreener).toBeUndefined();
+    expect(() => writeNoteSettings(program, { mode: "sometimes" })).toThrow(/screen, hold or always/);
+    expect(() => writeNoteSettings(program, { agent: "codex" })).toThrow(/Only claude or kiro/);
   });
 });

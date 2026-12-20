@@ -23,7 +23,7 @@ import { requireUserAct } from "./send.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted } from "./spawn-support.js";
 import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
@@ -482,7 +482,9 @@ function threadTasks(program) {
 /**
  * `agents project set --program <dir> [--thread <task> | --workers] [--agent "<command>" | --follow]
  * [--model <id>|default] [--effort <level>|default] [--approvals <level>|default]` (Project Agent
- * Settings), or `--rest-compact on|off|follow` alone (Compact when resting, agent-settings.ts): the user's choice of the agent, model, effort and approval level the coordinator, the
+ * Settings), or `--rest-compact on|off|follow` alone (Compact when resting, agent-settings.ts), or
+ * `--notes screen|hold|always`, `--screener-agent`, `--screener-model` alone (how the coordinator
+ * takes its threads' notes, note-screening.ts): the user's choice of the agent, model, effort and approval level the coordinator, the
  * workers or one thread runs. Saved at once; a new
  * agent takes over at the record's next start (nothing restarts by itself), while a model or effort
  * is also set on a subagent running the same agent now, from its next turn. From the app only.
@@ -497,9 +499,26 @@ export async function runProjectSet(args) {
   const effort = flag("effort");
   const approvals = flag("approvals");
   const restCompact = flag("rest-compact");
+  const notes = flag("notes");
+  const screenerAgent = flag("screener-agent");
+  const screenerModel = flag("screener-model");
   const workers = words.includes("--workers");
   const follow = words.includes("--follow");
-  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow]";
+  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow] | [--notes screen|hold|always] [--screener-agent claude|kiro|default] [--screener-model <id>|default]";
+  if (notes !== undefined || screenerAgent !== undefined || screenerModel !== undefined) {
+    // How the coordinator takes its threads' notes (note-screening.ts): the project's own, given alone.
+    if (!program || thread || workers || restCompact !== undefined || agent || model !== undefined || effort !== undefined || approvals !== undefined || follow) fail(64, "usage", usage);
+    await requireUserAct();
+    const dir = path.resolve(program);
+    if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
+    let settled;
+    try {
+      settled = writeNoteSettings(dir, { ...(notes !== undefined ? { mode: notes } : {}), ...(screenerAgent !== undefined ? { agent: screenerAgent } : {}), ...(screenerModel !== undefined ? { model: screenerModel } : {}) });
+    } catch (error) {
+      fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
+    }
+    return { id: requestID("cli"), ok: true, result: { program: dir, target: "coordinator", notes: settled } };
+  }
   if (restCompact !== undefined) {
     // Compact when resting: a setting of its own, given alone.
     if (!program || (thread && workers) || !["on", "off", "follow"].includes(restCompact) || (restCompact === "follow" && !thread) || agent || model !== undefined || effort !== undefined || approvals !== undefined || follow) fail(64, "usage", usage);

@@ -64,7 +64,8 @@ turn's folded line too; the summary, where the agent gives one, is the step's ou
 ### Compact when resting (2026-12-09)
 
 A subagent in the agents' home, the coordinator and every thread alike, compacts its context
-before it rests when it has been idle 30 minutes with more than 100k tokens (home.ts,
+before it rests when it has been idle 30 minutes with a large context, half its agent's window
+and at most 150k tokens (home.ts, `restCompactTokens`,
 `compactsBeforeRest`): its prompt cache is still warm, and its next start resumes the summary
 instead of the whole session cold. On by default; the coordinator's page sets its own and the
 workers' default, a thread's page its own (`agents project set --rest-compact on|off|follow`,
@@ -78,6 +79,18 @@ and a coordinator gets its threads' digest again after either.
 
 Without the host, Kiro takes "/compact" as text for the model, which answers that it compacted.
 Esc during Kiro's compaction answers the prompt as cancelled; Kiro may still finish the summary.
+
+### Thread notes (2026-12-20)
+
+What a thread posts for the coordinator to know waits two minutes for a line it can ride with.
+Then, by default, a cheap model reads it beside the threads' digest and says whether the
+coordinator must act now (note-screening.ts): WAKE lets it in at once, HOLD keeps it for the
+coordinator's next line. The coordinator's page sets it in the project's settings card, under
+Notes: Screened, Held (no model; every note waits) or Every one wakes (the old way), and the
+screener's agent (Claude or Kiro; the coordinator's when it can, else Claude) and model (its
+cheapest unless chosen): `agents project set --notes screen|hold|always --screener-agent
+claude|kiro|default --screener-model <id>|default`, kept in program.json `noteWakes` and
+`noteScreener`. An agent that cannot screen, or an answer with neither word, lets the note in.
 
 ### Delete From Here (2026-12-11)
 

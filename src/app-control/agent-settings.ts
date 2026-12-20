@@ -531,6 +531,67 @@ export function writeRestCompaction(program: string, target: SettingsTarget, on:
   return restCompaction(program);
 }
 
+// ---------------------------------------------------------------- thread notes
+
+/**
+ * How the coordinator takes its threads' notes (note-screening.ts; Peter, 2026-12-20): screened
+ * by a cheap model (the default), all held for its next line, or every one let in as before. The
+ * screener is the coordinator's agent with its cheapest model unless the project chose another
+ * (Peter: "the screener's model should be choosable like the other agents'").
+ *
+ *   program.json  { noteWakes?: "hold" | "always", noteScreener?: { agent?: "claude" | "kiro", model?: string } }
+ */
+export const NOTE_WAKES = ["screen", "hold", "always"] as const;
+export type NoteWakes = typeof NOTE_WAKES[number];
+
+/** The agents that can screen notes: those with a one-shot run without tools (note-screening.ts). */
+export const SCREENERS = ["claude", "kiro"];
+
+export interface NoteSettings {
+  mode: NoteWakes;
+  /** The agent that screens: the chosen one, else the coordinator's when it can, else Claude. */
+  agent: string;
+  /** The project's own choice of agent, when it made one. */
+  chosen?: string;
+  /** The model it screens with, when chosen; else its cheapest (Claude's Haiku, Kiro's cheapest Haiku). */
+  model?: string;
+  /** The agents that can screen. */
+  agents: string[];
+  /** The agent that screens without a choice. */
+  fallback: string;
+}
+
+export function noteSettings(program: string): NoteSettings {
+  const meta = readJSON(programFile(program), {}) ?? {};
+  const mode = NOTE_WAKES.includes(meta.noteWakes) ? meta.noteWakes as NoteWakes : "screen";
+  const own = meta.noteScreener && typeof meta.noteScreener === "object" ? meta.noteScreener as Record<string, unknown> : {};
+  const chosen = typeof own.agent === "string" && SCREENERS.includes(own.agent) ? own.agent : undefined;
+  const coordinator = agentOf(coordinatorChoice(program).agent);
+  const fallback = SCREENERS.includes(coordinator) ? coordinator : "claude";
+  const model = typeof own.model === "string" && own.model ? own.model : undefined;
+  return { mode, agent: chosen ?? fallback, ...(chosen ? { chosen } : {}), ...(model ? { model } : {}), agents: [...SCREENERS], fallback };
+}
+
+/** Writes how the coordinator takes its notes, or which agent and model screen them ("default"
+ *  goes back to the coordinator's agent, its cheapest model). Choosing an agent drops the model. */
+export function writeNoteSettings(program: string, change: { mode?: string; agent?: string; model?: string }): NoteSettings {
+  if (change.mode !== undefined && !(NOTE_WAKES as readonly string[]).includes(change.mode)) throw new Error(`Notes are screen, hold or always, not '${change.mode}'`);
+  if (change.agent !== undefined && change.agent !== "default" && !SCREENERS.includes(change.agent)) throw new Error(`Only ${SCREENERS.join(" or ")} can screen notes`);
+  const file = programFile(program);
+  const object = readJSON(file, {}) ?? {};
+  if (change.mode !== undefined) { if (change.mode === "screen") delete object.noteWakes; else object.noteWakes = change.mode; }
+  const own = object.noteScreener && typeof object.noteScreener === "object" ? { ...object.noteScreener as Record<string, unknown> } : {};
+  if (change.agent !== undefined) {
+    if (change.agent === "default") delete own.agent; else own.agent = change.agent;
+    // A model is its agent's: a choice of agent starts again from its cheapest.
+    delete own.model;
+  }
+  if (change.model !== undefined) { if (change.model === "default") delete own.model; else own.model = change.model; }
+  if (Object.keys(own).length > 0) object.noteScreener = own; else delete object.noteScreener;
+  writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
+  return noteSettings(program);
+}
+
 /** The agents that can compact a session from its view: by their own command (Claude, Codex,
  *  Copilot from 1.0.39, Pi), or through the host (Kiro, OpenCode; acp-compaction.ts). */
 const COMPACTS = new Set(["claude", "codex", "copilot", "pi", "kiro", "opencode"]);

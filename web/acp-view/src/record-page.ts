@@ -134,6 +134,29 @@ export interface RecordSettings extends AgentSetting {
   /** Compact when resting (Peter, 2026-12-09): this record's, where it comes from, the workers'
    *  default, and why its agent cannot compact (the choice is then dimmed with it). */
   restCompact?: RestCompact;
+  /** The coordinator's page: how it takes its threads' notes, and who screens them. */
+  notes?: NoteSettings;
+}
+
+/** How the coordinator takes its threads' notes (note-screening.ts, Peter 2026-12-20): screened by
+ *  a cheap model, all held for its next line, or every one let in. The agent that screens (the
+ *  chosen one, else `fallback`: the coordinator's when it can, else Claude) and its model when chosen. */
+export interface NoteSettings { mode: "screen" | "hold" | "always"; agent: string; chosen?: string; model?: string; agents: string[]; fallback: string }
+
+export const NOTE_MODES: Array<{ value: NoteSettings["mode"]; name: string; title: string }> = [
+  { value: "screen", name: "Screened", title: "A cheap model reads each note and wakes the coordinator only when it should act now; the rest wait for its next turn" },
+  { value: "hold", name: "Held", title: "Every note waits for the coordinator's next turn" },
+  { value: "always", name: "Every note", title: "Every note wakes the coordinator two minutes on" },
+];
+
+/** What the screener's Agent row lists: the default (the coordinator's agent when it can screen,
+ *  else Claude, by name), then each agent that can screen, by its profile's title. */
+export function screenerOptions(notes: NoteSettings, agents: Array<{ title: string; command: string }> | undefined): Choice[] {
+  const title = (agent: string) => agents?.find((entry) => agentKey(entry.command) === agent)?.title ?? agent.charAt(0).toUpperCase() + agent.slice(1);
+  return [
+    { value: "default", name: `Default (${title(notes.fallback)})` },
+    ...notes.agents.map((agent) => ({ value: agent, name: title(agent) })),
+  ];
 }
 
 export interface RestCompact { on: boolean; from: "coordinator" | "workers" | "thread"; workers: boolean; why?: string }

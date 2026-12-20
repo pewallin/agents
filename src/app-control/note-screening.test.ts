@@ -27,11 +27,14 @@ describe("screening a coordinator's notes", () => {
     const claude = screenCommand("claude", "prompt");
     expect(claude?.command).toBe("claude");
     expect(claude?.args).toEqual(expect.arrayContaining(["-p", "--model", "haiku", "--tools", "", "prompt"]));
-    const kiro = screenCommand("kiro-cli", "prompt", () => "claude-haiku-4.5");
+    const kiro = screenCommand("kiro", "prompt", undefined, () => "claude-haiku-4.5");
     expect(kiro?.command).toBe("kiro-cli");
     expect(kiro?.args).toEqual(expect.arrayContaining(["--no-interactive", "--trust-tools=", "--model", "claude-haiku-4.5", "prompt"]));
     // A Kiro account with no Haiku, Codex and Copilot: no screening.
-    expect(screenCommand("kiro-cli", "prompt", () => undefined)).toBeUndefined();
+    expect(screenCommand("kiro", "prompt", undefined, () => undefined)).toBeUndefined();
+    // A model the project chose goes before the cheapest.
+    expect(screenCommand("claude", "prompt", "sonnet")?.args).toEqual(expect.arrayContaining(["--model", "sonnet"]));
+    expect(screenCommand("kiro", "prompt", "claude-sonnet-4.5", () => "claude-haiku-4.5")?.args).toEqual(expect.arrayContaining(["--model", "claude-sonnet-4.5"]));
     expect(screenCommand("codex", "prompt")).toBeUndefined();
     expect(screenCommand("copilot", "prompt")).toBeUndefined();
   });
@@ -74,11 +77,11 @@ describe("screening a coordinator's notes", () => {
     const held = newProgram();
     const asked: string[] = [];
     await screenNotes(held, COORDINATOR, note(held, "Klart"), { log, digest, run: async (agent: string, prompt: string) => { asked.push(agent, prompt); return { verdict: "hold", why: "progress" }; } });
-    expect(asked[0]).toBe("kiro-cli");
+    expect(asked[0]).toBe("kiro");
     expect(asked[1]).toContain("Thread lamp-fix posted: \"Klart\"");
     expect(queueNames(held, COORDINATOR, ".txt")).toEqual([]);
     expect(queueNames(held, COORDINATOR, RIDER_SUFFIX)).toHaveLength(1);
-    expect(lines.at(-1)).toBe("screened 1 note(s) for the coordinator with kiro-cli: hold: progress");
+    expect(lines.at(-1)).toBe("screened 1 note(s) for the coordinator with kiro: hold: progress");
 
     const woke = newProgram();
     await screenNotes(woke, COORDINATOR, note(woke, "Jag bygger samma sak som menu-copy"), { log, digest, run: async () => ({ verdict: "wake", why: "duplicate work" }) });
@@ -108,5 +111,12 @@ describe("screening a coordinator's notes", () => {
     expect(queueNames(holds, COORDINATOR, ".txt")).toEqual([]);
     expect(readQueued(path.join(holds, ".queue", COORDINATOR, queueNames(holds, COORDINATOR, RIDER_SUFFIX)[0]))).toMatchObject({ screened: "hold" });
     expect(ran).toBe(false);
+
+    // The project's own screener and model.
+    const chosen = newProgram({ agent: "kiro-cli", noteScreener: { agent: "claude", model: "sonnet" } });
+    const used: unknown[] = [];
+    await screenNotes(chosen, COORDINATOR, note(chosen, "Klart"), { log, digest, run: async (agent: string, _prompt: string, options: unknown) => { used.push(agent, options); return { verdict: "hold", why: "" }; } });
+    expect(used).toEqual(["claude", { model: "sonnet" }]);
+    expect(lines.at(-1)).toBe("screened 1 note(s) for the coordinator with claude (sonnet): hold");
   });
 });

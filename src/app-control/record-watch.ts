@@ -21,7 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath, sessionLogPath, sessionLogsRoot, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
-import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, restCompaction, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
+import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry, type RunLine } from "./record.js";
 import { workUnderWay } from "../record-work.js";
 
@@ -89,7 +89,8 @@ export function recordSettings(program: string, record: string, dir: string): Re
   const effective = effectiveSettings(program, task);
   const workers = workersSettings(program);
   const choices: Record<string, AgentChoices> = {};
-  for (const agent of new Set([...ACP_VIEW_AGENTS.map((entry) => entry.agent), agentOf(effective.agent), agentOf(workers.agent)])) {
+  // The screener's agents too (Claude, Kiro), for its Model row.
+  for (const agent of new Set([...ACP_VIEW_AGENTS.map((entry) => entry.agent), agentOf(effective.agent), agentOf(workers.agent), ...SCREENERS])) {
     if (!agent) continue;
     const offered = choicesOf(agent);
     // Until a session of it said which efforts it has, the levels its command takes.
@@ -110,7 +111,7 @@ export function recordSettings(program: string, record: string, dir: string): Re
     ...described(effective, level, chosenAt),
     from: effective.from,
     restCompact: { ...rest, ...(cannot ? { why: cannot } : {}) },
-    ...(task ? { follows: !threadOwnChoice(program, task) } : {}),
+    ...(task ? { follows: !threadOwnChoice(program, task) } : { notes: noteSettings(program) }),
     workers: { ...described(workers), follows: !workersOwnChoice(program) },
     ...(running ? { running } : {}),
     choices,

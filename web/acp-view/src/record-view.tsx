@@ -21,7 +21,7 @@ import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
 import { YouText } from "./you-text";
-import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -417,9 +417,9 @@ function ContextUsage({ usage, large, acting, act: run, rest, thread, setRest }:
           {/* Following is undone by the thread's own row: a click on it while it follows does nothing. */}
           {rows.map((row) => (
             <button key={row.key} type="button" role="menuitemcheckbox" aria-checked={row.checked} className="check-row" disabled={cannot(row.key)}
-              title={row.key === "workers" ? "The threads' default: each compacts its context after 30 minutes idle with over 100k, before it rests"
+              title={row.key === "workers" ? "The threads' default: each compacts its context after 30 minutes idle with a large context (half its window, at most 150k), before it rests"
                 : row.key === "follow" ? "This thread compacts when resting as the workers' default says"
-                : "After 30 minutes idle with over 100k, it compacts its context before it rests, so its next start is cheaper"}
+                : "After 30 minutes idle with a large context (half its window, at most 150k), it compacts its context before it rests, so its next start is cheaper"}
               onClick={() => row.key === "follow" ? (row.checked ? undefined : setRest("follow", true)) : setRest(row.key, !row.checked)}>
               <span className="check" aria-hidden="true">{row.checked && !cannot(row.key) ? <svg viewBox="0 0 10 10"><path d="M2 5.3l2 2 4-4.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}</span>
               {row.label}
@@ -947,9 +947,48 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
           </CardRow>
           {modelAndEffort(data, settings, workers, "workers", CardRow, workers.follows)}
           <div className="settings-note">A thread can differ on its own page.</div>
+          {settings.notes && <NotesRows data={data} settings={settings} notes={settings.notes} />}
         </div>
       ))}
     </div>
+  );
+}
+
+/** The project card's Thread notes: whether a thread's note wakes the coordinator (screened by a
+ *  cheap model, held for its next turn, or every one), and the agent and model that screen. The
+ *  rows are always there, dimmed when nothing is screened, so the card keeps its height. */
+function NotesRows({ data, settings, notes }: { data: RecordPageData; settings: RecordSettings; notes: NoteSettings }) {
+  const set = (change: { noteWakes?: string; screenerAgent?: string; screenerModel?: string }) => act({ action: "settings", target: "coordinator", ...change });
+  const mode = NOTE_MODES.find((entry) => entry.value === notes.mode) ?? NOTE_MODES[0];
+  const agents = screenerOptions(notes, data.agents);
+  const agentName = choiceName(agents, notes.chosen ?? "default");
+  const offered = settings.choices[notes.agent]?.model;
+  const models = [{ value: "default", name: "Cheapest" }, ...settingChoices(offered, notes.model).slice(1)];
+  const modelName = notes.model ? choiceName(models, notes.model) : "Cheapest";
+  const screened = notes.mode === "screen";
+  const why = "Only screened notes ask a model";
+  return (
+    <>
+      <div className="gh">Thread notes</div>
+      <CardRow label="Wakes" value={mode.name} current={mode.value} title={mode.title} onChange={(value) => set({ noteWakes: value })}>
+        {NOTE_MODES.map((entry) => <option key={entry.value} value={entry.value}>{entry.name}</option>)}
+      </CardRow>
+      {screened ? (
+        <>
+          <CardRow label="Screener" value={agentName} current={notes.chosen ?? "default"} title={`The agent that screens notes: ${agentName}`} onChange={(value) => set({ screenerAgent: value })}>
+            {agents.map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
+          </CardRow>
+          <CardRow label="Model" value={modelName} current={notes.model ?? "default"} title={`The model that screens notes: ${modelName}`} onChange={(value) => set({ screenerModel: value })}>
+            {models.map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
+          </CardRow>
+        </>
+      ) : (
+        <>
+          <Off label="Screener" why={why} value={agentName} card />
+          <Off label="Model" why={why} value={modelName} card />
+        </>
+      )}
+    </>
   );
 }
 

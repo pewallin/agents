@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -896,4 +896,16 @@ describe("the page and the listing read work under way alike", () => {
       expect(workUnderWay(entries, runs, now).working).toBe(expected);
     });
   }
+});
+
+describe("the screener of a coordinator's notes", () => {
+  it("lists the default by the agent it is, then each agent that screens by its profile's title", () => {
+    const notes = { mode: "screen" as const, agent: "kiro", agents: ["claude", "kiro"], fallback: "kiro" };
+    expect(screenerOptions(notes, [{ title: "Kiro", command: "kiro-cli" }, { title: "Claude Code", command: "claude" }])).toEqual([
+      { value: "default", name: "Default (Kiro)" },
+      { value: "claude", name: "Claude Code" },
+      { value: "kiro", name: "Kiro" },
+    ]);
+    expect(screenerOptions({ ...notes, agent: "claude", chosen: "claude", fallback: "claude" }, undefined)[0]).toEqual({ value: "default", name: "Default (Claude)" });
+  });
 });
