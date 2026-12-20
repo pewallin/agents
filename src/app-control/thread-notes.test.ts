@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
+import { QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, settleScreened, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
 import { recordUserQuestion, writeQuestion } from "./questions.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
 import { threadsDigest } from "./threads.js";
@@ -42,25 +42,57 @@ describe("a thread's note for its coordinator", () => {
     expect(notes.map((note) => note.held)).toEqual([true, undefined, true]);
     expect(notes[0].text).toContain("quiet");
     // Not yet due: they wait, and keep a supervisor.
-    expect(promoteDueRiders(program, COORDINATOR, now + 1000)).toEqual({ promoted: 0, waiting: 3 });
-    // The question is due first; the others ride with it.
-    expect(promoteDueRiders(program, COORDINATOR, now + QUESTION_NOTE_DUE_MS)).toEqual({ promoted: 1, waiting: 2 });
+    expect(promoteDueRiders(program, COORDINATOR, now + 1000)).toEqual({ promoted: 0, waiting: 3, screen: [] });
+    // The question is due first and goes in; the others ride with it.
+    expect(promoteDueRiders(program, COORDINATOR, now + QUESTION_NOTE_DUE_MS)).toMatchObject({ promoted: 1, waiting: 2, screen: [] });
     expect(queued(program, ".txt").map((note) => note.event.thread)).toEqual(["menu-copy"]);
-    expect(promoteDueRiders(program, COORDINATOR, now + THREAD_NOTE_DUE_MS)).toEqual({ promoted: 2, waiting: 0 });
-    expect(queued(program, RIDER_SUFFIX)).toEqual([]);
+    // Due, the two notes for knowing are not let in: they are to be screened first.
+    const due = promoteDueRiders(program, COORDINATOR, now + THREAD_NOTE_DUE_MS);
+    expect(due).toMatchObject({ promoted: 0, waiting: 2 });
+    expect(due.screen).toHaveLength(2);
+    expect(queued(program, RIDER_SUFFIX)).toHaveLength(2);
   });
 
-  it("waits up to half an hour for a line that needs the coordinator, and never starts one that rested", () => {
-    expect(THREAD_NOTE_DUE_MS).toBe(30 * 60 * 1000);
+  it("is screened once due: wake goes in and starts a rested coordinator, hold waits for its next line, none goes in as before", () => {
+    const program = newProgram();
     const now = 5_000_000;
-    const post = { event: { kind: "thread", thread: "lamp-fix" }, due: now, held: true };
+    const names = () => queueNames(program, COORDINATOR, RIDER_SUFFIX);
+    enqueueThreadNote(program, COORDINATOR, "lamp-fix", "post", "Klart.", now);
+    const [held] = names();
+    expect(settleScreened(program, COORDINATOR, [held], "hold")).toBe(1);
+    const kept = readQueued(path.join(program, ".queue", COORDINATOR, held));
+    expect(kept).toMatchObject({ held: true, screened: "hold" });
+    expect(kept.due).toBeUndefined();
+    // Held: never in by itself, and it starts no rested coordinator however long it waits.
+    expect(promoteDueRiders(program, COORDINATOR, now + 24 * 3600e3)).toMatchObject({ promoted: 0, waiting: 0, screen: [] });
+    expect(startsRestedCoordinator(kept, now + 24 * 3600e3)).toBe(false);
+    fs.rmSync(path.join(program, ".queue", COORDINATOR, held));
+
+    enqueueThreadNote(program, COORDINATOR, "menu-copy", "post", "Jag gör om lamp-fix arbete.", now);
+    const [woke] = names();
+    expect(settleScreened(program, COORDINATOR, [woke], "wake")).toBe(1);
+    const line = queued(program, ".txt")[0];
+    expect(line).toMatchObject({ screened: "wake" });
+    expect(startsRestedCoordinator(line, now)).toBe(true);
+
+    // No screening (none here, or it failed): in now, and a rested one starts as before.
+    const other = newProgram();
+    enqueueThreadNote(other, COORDINATOR, "lamp-fix", "post", "Klart.", now);
+    const [plain] = queueNames(other, COORDINATOR, RIDER_SUFFIX);
+    settleScreened(other, COORDINATOR, [plain], undefined);
+    const unscreened = queueNames(other, COORDINATOR, ".txt").map((name) => readQueued(path.join(other, ".queue", COORDINATOR, name)))[0];
+    expect(unscreened).toMatchObject({ screened: "unscreened", due: now + THREAD_NOTE_DUE_MS });
+    expect(startsRestedCoordinator(unscreened, now + THREAD_NOTE_DUE_MS + RESTED_NOTE_DELAY_MS)).toBe(true);
+    // A note gone meanwhile (it went in with a line) is not settled.
+    expect(settleScreened(other, COORDINATOR, ["gone.info"], "wake")).toBe(0);
+  });
+
+  it("starts a rested coordinator for a question once it waited, for a report or the user's words at once, and not for a note still to be screened", () => {
+    const now = 5_000_000;
     const question = { event: { kind: "thread", thread: "menu-copy" }, due: now };
-    // A post never starts a rested coordinator, however long it waited.
-    expect(startsRestedCoordinator(post, now + 24 * 60 * 60 * 1000)).toBe(false);
-    // A question does, once it waited past its time.
     expect(startsRestedCoordinator(question, now + RESTED_NOTE_DELAY_MS - 1)).toBe(false);
     expect(startsRestedCoordinator(question, now + RESTED_NOTE_DELAY_MS)).toBe(true);
-    // A report or the user's words start one at once.
+    expect(startsRestedCoordinator({ event: { kind: "thread" }, due: now, held: true }, now + 3600e3)).toBe(false);
     expect(startsRestedCoordinator({ event: { kind: "wake", thread: "lamp-fix" } }, now)).toBe(true);
     expect(startsRestedCoordinator({ event: { kind: "message", from: "user" } }, now)).toBe(true);
   });

@@ -48,8 +48,8 @@ export const RIDER_SUFFIX = ".info";
 // `due`: when a rider that nobody's line took yet goes in by itself (promoteDueRiders), so what a
 // coordinator should know never waits on another line for long. Without it, it waits for one.
 // `lines`: a rider written as Markdown (the threads' digest), kept as written.
-// `held`: a note only for knowing (THREAD_NOTE_DUE_MS): once due it goes in to a coordinator that
-// runs, but never starts one that rested; it waits for whatever starts it next.
+// `held`: a note only for knowing (THREAD_NOTE_DUE_MS): once due it is screened (note-screening.ts)
+// before it may go in by itself; `screened` then says how that went (settleScreened).
 export function enqueueRider(program, targetUUID, text, summary, id = newMessageID(), event = {}, { due = undefined, lines = false, held = false } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
@@ -62,12 +62,11 @@ export function enqueueRider(program, targetUUID, text, summary, id = newMessage
 
 /** How long a note of a thread (its post, the user's message there) waits for the coordinator's
  *  next line before it goes in by itself (Peter, 2026-12-08: notes are for knowing, but must not
- *  lie unread for long). It was two minutes, and each began a turn of its own: 67 of a Kiro
- *  coordinator's 131 turns in a day ended quiet, 30 of 34 in one afternoon hour and a half (Peter,
- *  2026-12-19: unread until it next runs). Now they wait for a line that needs the coordinator (a
- *  report, a question, the user's words, a failure) and go in with it; this is only the cap, so
- *  none lies unread for longer. Notes that come meanwhile go in with it: one turn for them all. */
-export const THREAD_NOTE_DUE_MS = 30 * 60 * 1000;
+ *  lie unread while something may need the coordinator). Notes that come meanwhile go in with it,
+ *  as one line: one turn for them all. Once due, a cheap model first screens them
+ *  (note-screening.ts, Peter 2026-12-20): only those that need the coordinator now go in; the rest
+ *  wait for its next line. */
+export const THREAD_NOTE_DUE_MS = 2 * 60 * 1000;
 /** A thread's question to the user: sooner, as another thread or the coordinator may have its
  *  answer; it also starts a coordinator that rested (RESTED_NOTE_DELAY_MS), which a note does not. */
 export const QUESTION_NOTE_DUE_MS = 60 * 1000;
@@ -80,19 +79,26 @@ export const RESTED_NOTE_DELAY_MS = 8 * 60 * 1000;
  *  note only for knowing (held) never does, and waits for what starts it next. */
 export function startsRestedCoordinator(entry, now = Date.now()) {
   if (entry?.event?.kind !== "thread" && entry?.event?.kind !== "note") return true;
-  return Boolean(entry.due) && !entry.held && now - entry.due >= RESTED_NOTE_DELAY_MS;
+  // A screened note: as its screening said; one still to be screened waits for it.
+  if (entry.screened === "wake") return true;
+  if (entry.screened === "hold" || (entry.held && !entry.screened)) return false;
+  return Boolean(entry.due) && now - entry.due >= RESTED_NOTE_DELAY_MS;
 }
 
 /** The riders of an agent's queue whose time came go in as lines of their own; the rest ride on.
+ *  A note to be screened is not one of them: it is named in `screen` (settleScreened decides).
  *  Answers how many went in and how many still wait to (a supervisor stays for those). */
 export function promoteDueRiders(program, uuid, now = Date.now()) {
   const dir = path.join(program, ".queue", uuid);
   let promoted = 0;
   let waiting = 0;
+  const screen = [];
   for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
-    const due = readQueued(path.join(dir, name))?.due;
+    const entry = readQueued(path.join(dir, name));
+    const due = entry?.due;
     if (!due) continue;
     if (due > now) { waiting += 1; continue; }
+    if (entry.held && !entry.screened) { waiting += 1; screen.push(name); continue; }
     try {
       fs.renameSync(path.join(dir, name), path.join(dir, `${name.slice(0, -RIDER_SUFFIX.length)}.txt`));
       promoted += 1;
@@ -100,7 +106,32 @@ export function promoteDueRiders(program, uuid, now = Date.now()) {
       if (error?.code !== "ENOENT") throw error;
     }
   }
-  return { promoted, waiting };
+  return { promoted, waiting, screen };
+}
+
+/**
+ * What a screening of a coordinator's notes (riders named by `names`) decided: "wake" goes in now
+ * as a line, and starts a coordinator that rested; "hold" rides with its next line however long
+ * that takes; no verdict (no screening here, or it failed) goes in now as before. Answers how many
+ * notes it settled (some may have gone in with a line meanwhile).
+ */
+export function settleScreened(program, uuid, names, verdict) {
+  const dir = path.join(program, ".queue", uuid);
+  let settled = 0;
+  for (const name of names) {
+    const file = path.join(dir, name);
+    let entry;
+    try { entry = JSON.parse(fs.readFileSync(file, "utf8")); } catch { continue; }
+    const screened = verdict === "wake" ? "wake" : verdict === "hold" ? "hold" : "unscreened";
+    const { due, ...rest } = entry;
+    const next = verdict === "hold" ? { ...rest, screened } : { ...entry, screened };
+    writeFileAtomic(file, `${JSON.stringify(next)}\n`);
+    if (verdict !== "hold") {
+      try { fs.renameSync(file, path.join(dir, `${name.slice(0, -RIDER_SUFFIX.length)}.txt`)); } catch (error) { if (error?.code !== "ENOENT") throw error; continue; }
+    }
+    settled += 1;
+  }
+  return settled;
 }
 
 export function queueNames(program, uuid, suffix) {
@@ -118,7 +149,7 @@ export function readQueued(file) {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}) };
     }
   } catch {
     // The bare line.

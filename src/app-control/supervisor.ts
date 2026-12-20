@@ -21,6 +21,7 @@ import { closedReportState, lastWorkerReport, setWorkerReportState } from "./rep
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
 import { hostEnded } from "./alive.js";
+import { screenNotes } from "./note-screening.js";
 import { doneAt, markResolved, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, resolvesOnClose, threadsEpoch } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
 import { processWatches, readWatches } from "./watch.js";
@@ -600,6 +601,7 @@ export async function runSupervisor(command) {
       // Notes whose time came go in by themselves; one waiting for its time keeps this supervisor.
       const riders = promoteDueRiders(program, uuid, now);
       pending += riders.waiting;
+      if (riders.screen.length > 0) screenNotes(program, uuid, riders.screen, { log: supervisorLog });
       let messages = [];
       try {
         messages = fs.readdirSync(dir).filter(name => name.endsWith(".txt")).sort();

@@ -1,0 +1,104 @@
+// Screening of a coordinator's notes by a cheap model (Peter, 2026-12-20). Names are made up.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { RIDER_SUFFIX, enqueueThreadNote, queueNames, readQueued } from "./messages.js";
+import { kiroScreenModel, parseVerdict, screenCommand, screenNotes, screenPrompt, screensNotes } from "./note-screening.js";
+
+const COORDINATOR = "33333333-3333-4333-8333-333333333333";
+
+function newProgram(meta: Record<string, unknown> = { agent: "kiro-cli" }) {
+  const program = fs.mkdtempSync(path.join(os.tmpdir(), "note-screening-"));
+  fs.writeFileSync(path.join(program, "program.json"), JSON.stringify(meta));
+  return program;
+}
+
+describe("screening a coordinator's notes", () => {
+  it("reads WAKE or HOLD, whichever the answer says first, with its reason", () => {
+    expect(parseVerdict("HOLD: a thread reports progress on its own task")).toEqual({ verdict: "hold", why: "a thread reports progress on its own task" });
+    expect(parseVerdict("> WAKE – two threads build the same endpoint\n")).toEqual({ verdict: "wake", why: "two threads build the same endpoint" });
+    expect(parseVerdict("I think it should HOLD")).toEqual({ verdict: "hold", why: "" });
+    expect(parseVerdict("Wakeful thoughts")).toBeUndefined();
+    expect(parseVerdict("")).toBeUndefined();
+  });
+
+  it("asks each harness's cheap model with no tools, and none it cannot run", () => {
+    const claude = screenCommand("claude", "prompt");
+    expect(claude?.command).toBe("claude");
+    expect(claude?.args).toEqual(expect.arrayContaining(["-p", "--model", "haiku", "--tools", "", "prompt"]));
+    const kiro = screenCommand("kiro-cli", "prompt", () => "claude-haiku-4.5");
+    expect(kiro?.command).toBe("kiro-cli");
+    expect(kiro?.args).toEqual(expect.arrayContaining(["--no-interactive", "--trust-tools=", "--model", "claude-haiku-4.5", "prompt"]));
+    // A Kiro account with no Haiku, Codex and Copilot: no screening.
+    expect(screenCommand("kiro-cli", "prompt", () => undefined)).toBeUndefined();
+    expect(screenCommand("codex", "prompt")).toBeUndefined();
+    expect(screenCommand("copilot", "prompt")).toBeUndefined();
+  });
+
+  it("picks Kiro's cheapest Haiku", () => {
+    expect(kiroScreenModel({ models: [
+      { model_id: "auto", rate_multiplier: 1 },
+      { model_id: "claude-haiku-4.5", rate_multiplier: 0.4 },
+      { model_id: "claude-haiku-5.5", rate_multiplier: 0.3 },
+      { model_id: "qwen3-coder-next", rate_multiplier: 0.05 },
+    ] })).toBe("claude-haiku-5.5");
+    expect(kiroScreenModel({ models: [{ model_id: "auto" }] })).toBeUndefined();
+    expect(kiroScreenModel(undefined)).toBeUndefined();
+  });
+
+  it("gives the model the threads and the notes", () => {
+    const prompt = screenPrompt("- lamp-fix: working", ["Thread lamp-fix posted: \"Klart\""]);
+    expect(prompt).toContain("- lamp-fix: working");
+    expect(prompt).toContain("- Thread lamp-fix posted: \"Klart\"");
+    expect(prompt).toMatch(/WAKE or HOLD/);
+    expect(screenPrompt(undefined, [])).toContain("(no open thread)");
+  });
+
+  it("is on unless the project turned it off", () => {
+    expect(screensNotes(newProgram())).toBe(true);
+    expect(screensNotes(newProgram({ noteScreening: false }))).toBe(false);
+  });
+
+  it("lets in what it wakes for, keeps what it holds, lets in what it could not screen, and logs each", async () => {
+    const lines: string[] = [];
+    const log = (line: string) => lines.push(line);
+    const digest = () => "- lamp-fix: working";
+    const note = (program: string, text: string) => {
+      enqueueThreadNote(program, COORDINATOR, "lamp-fix", "post", text);
+      return queueNames(program, COORDINATOR, RIDER_SUFFIX);
+    };
+
+    const held = newProgram();
+    const asked: string[] = [];
+    await screenNotes(held, COORDINATOR, note(held, "Klart"), { log, digest, run: async (agent: string, prompt: string) => { asked.push(agent, prompt); return { verdict: "hold", why: "progress" }; } });
+    expect(asked[0]).toBe("kiro-cli");
+    expect(asked[1]).toContain("Thread lamp-fix posted: \"Klart\"");
+    expect(queueNames(held, COORDINATOR, ".txt")).toEqual([]);
+    expect(queueNames(held, COORDINATOR, RIDER_SUFFIX)).toHaveLength(1);
+    expect(lines.at(-1)).toBe("screened 1 note(s) for the coordinator with kiro-cli: hold: progress");
+
+    const woke = newProgram();
+    await screenNotes(woke, COORDINATOR, note(woke, "Jag bygger samma sak som menu-copy"), { log, digest, run: async () => ({ verdict: "wake", why: "duplicate work" }) });
+    expect(queueNames(woke, COORDINATOR, ".txt")).toHaveLength(1);
+    expect(lines.at(-1)).toContain("wake: duplicate work");
+
+    const failed = newProgram();
+    await screenNotes(failed, COORDINATOR, note(failed, "Klart"), { log, digest, run: async () => ({ verdict: undefined, why: "codex cannot screen notes" }) });
+    expect(queueNames(failed, COORDINATOR, ".txt")).toHaveLength(1);
+    expect(lines.at(-1)).toContain("not screened, so they go in (codex cannot screen notes)");
+
+    const threw = newProgram();
+    await screenNotes(threw, COORDINATOR, note(threw, "Klart"), { log, digest, run: async () => { throw new Error("boom"); } });
+    expect(queueNames(threw, COORDINATOR, ".txt")).toHaveLength(1);
+    expect(lines.at(-1)).toContain("failed, so they go in: boom");
+
+    // Turned off: in at once, nothing asked.
+    const off = newProgram({ agent: "claude", noteScreening: false });
+    let ran = false;
+    await screenNotes(off, COORDINATOR, note(off, "Klart"), { log, digest, run: async () => { ran = true; return { verdict: "hold", why: "" }; } });
+    expect(ran).toBe(false);
+    const line = readQueued(path.join(off, ".queue", COORDINATOR, queueNames(off, COORDINATOR, ".txt")[0]));
+    expect(line).toMatchObject({ screened: "unscreened" });
+  });
+});
