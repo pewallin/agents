@@ -55,7 +55,11 @@ describe("screening a coordinator's notes", () => {
     expect(prompt).toContain("- lamp-fix: working");
     expect(prompt).toContain("- Thread lamp-fix posted: \"Klart\"");
     expect(prompt).toMatch(/WAKE or HOLD/);
-    expect(screenPrompt(undefined, [])).toContain("(no open thread)");
+    // Threads that are done are not listed, but a note about their work still counts (a live trial,
+    // 2026-12-20: with none open, a thread replacing a done thread's function was held).
+    expect(screenPrompt(undefined, [])).toContain("(none open now; earlier threads are done)");
+    expect(prompt).toMatch(/their work stays in the project/);
+    expect(prompt).toMatch(/bug, gap or wrong assumption in another thread's work/);
   });
 
   it("is the project's way unless it holds every note or lets every note in", () => {

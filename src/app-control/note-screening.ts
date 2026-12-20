@@ -14,6 +14,12 @@
 // for the coordinator's next line, however long. A harness it cannot run, an answer it cannot
 // read wakes as before.
 //
+// A live trial (2026-12-20, three Claude threads, real Haiku): eight routine notes held, each in
+// about five seconds; a note that replaced a done thread's function was held while no thread was
+// open, so the prompt says done threads' work still counts. Over 11 made-up notes it then woke for
+// every one it should; it still wakes now and then for a change the user asked for in a thread,
+// which it cannot see.
+//
 // How a project takes its notes is its own (program.json noteWakes, Peter 2026-12-20: "what you
 // already did could be the default and the old way an option"):
 //   "screen"  (default) as above;
@@ -79,13 +85,15 @@ export function screenPrompt(digest, notes) {
     "You screen notes for the coordinator of a project. The coordinator is a costly agent that leads several threads (worker agents), each with a task of its own, and talks with the user. Waking it costs a turn with its whole context, so wake it only when a note calls for it to act now:",
     "- the note changes the project's plan, or what another thread should do;",
     "- a thread repeats or works against another thread's work, or asks what another thread or the coordinator already has;",
+    "- a thread finds a bug, gap or wrong assumption in another thread's work, works around it, copies or replaces it with its own, or changes something another thread's work uses;",
     "- the user, writing in a thread, asks for something only the coordinator can do (start, stop or join threads, decide between them);",
     "- something is stuck or failed and no one else will see it.",
     "Otherwise HOLD: the coordinator reads the notes the next time it runs. A thread reporting progress or its result to the user, or the user talking with a thread about that thread's own task, is HOLD.",
+    "Only open threads are listed below. Threads that are done are left out, but their work stays in the project: a note about it calls for the coordinator as much as one about an open thread's.",
     "Answer with one line: WAKE or HOLD, a colon, and at most 15 words why.",
     "",
     "The threads now:",
-    digest?.trim() || "(no open thread)",
+    digest?.trim() || "(none open now; earlier threads are done)",
     "",
     "The notes:",
     ...notes.map((note) => `- ${oneLine(note, 600)}`),
