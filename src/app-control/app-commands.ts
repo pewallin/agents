@@ -31,6 +31,7 @@ const CREATES_PANE = new Set([
   "web.open",
   "workspace.new",
   "session.new",
+  "pane.reopen-closed",
 ]);
 
 // Controls whose `pane` is what they act on: they take the caller's own pane when it is left out.

@@ -499,6 +499,27 @@
       "handler": "app"
     },
     {
+      "id": "pane.reopen-closed",
+      "title": "Reopen Closed Pane",
+      "shortcuts": {
+        "default": "cmd+shift+t"
+      },
+      "summary": "Brings back the pane closed last, where it was: its text, its folder, and what it ran (an agent goes on with its conversation, a page opens again). Panes closed since the app started are kept, the last ten per host; a workspace or project closed whole is not.",
+      "subject": "pane",
+      "args": [],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true,
+        "menuBar": "Workspace"
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
       "id": "pane.move",
       "title": "Move Pane",
       "summary": "Moves one pane: to a session as a workspace of its own, as a tab of another pane, or beside another pane.",
@@ -569,7 +590,7 @@
       "id": "workspace.new",
       "title": "New Workspace",
       "shortcuts": {
-        "default": "cmd+shift+t"
+        "default": "cmd+opt+t"
       },
       "summary": "Opens a new workspace (a tmux window) with a terminal in the pane's session; it is shown and focused.",
       "subject": "workspace",
