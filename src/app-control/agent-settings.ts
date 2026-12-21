@@ -348,25 +348,20 @@ export function workersSettings(program: string): EffectiveSettings {
 }
 
 /**
- * A coordinator names an agent or a model for a thread (`agents spawn` or `agents respawn` with
- * --profile, --launch-command or --model): that is the thread's own choice, which its page shows
- * and every later start follows. The workers' agent with no model of its own follows the workers
- * again. A respawn on another agent wrote nothing: Peter's thread ran Kiro while its field said
- * Claude, the agent it was first started with (2026-12-21), and the next message would have
- * handed it back to Claude.
+ * Which agent, model and effort a thread runs is the user's choice alone: the project's Workers, or
+ * the thread's own in its field (`agents project set`, from the app). One owner, so the field always
+ * shows what runs and a switch hands over through one path (home.ts followSettings). An agent or a
+ * model a coordinator names when it starts a thread (`agents spawn`, `agents respawn` with
+ * --profile, --launch-command or --model) is not followed: Peter switched his workers from Kiro to
+ * Codex, and his Codex coordinator, which still named "kiro chat" as its Kiro predecessor had,
+ * started his next thread on Kiro, asking him about every step (2026-12-21). Answers what the
+ * coordinator is told instead, or nothing when it named nothing.
  */
-export function nameThreadAgent(program: string, task: string, { agent: named, model }: { agent?: string; model?: string }): void {
-  if (!named && !model) return;
-  const workersNow = workersSettings(program);
-  const agent = named || threadOwnChoice(program, task)?.agent || workersNow.agent;
-  const workersAgent = agentOf(agent) === agentOf(workersNow.agent);
-  if (workersAgent && !model) {
-    writeSettings(program, { kind: "thread", task }, { follow: true });
-    return;
-  }
-  // The same agent keeps the workers' approval level.
-  const level = workersAgent ? workersNow.approvals ?? approvalsOf(workersNow.agent) : undefined;
-  writeSettings(program, { kind: "thread", task }, { agent, ...(model ? { model } : {}), ...(level ? { approvals: level } : {}) });
+export function namedAgentNote(program: string, task: string, { agent: named, model }: { agent?: string; model?: string }): string | undefined {
+  if (!named && !model) return undefined;
+  const runs = effectiveSettings(program, task);
+  const whose = runs.from === "thread" ? "the user chose for this thread" : "the user chose for the project's threads";
+  return `This thread runs ${agentOf(runs.agent) || runs.agent}${runs.model ? ` (${runs.model})` : ""}, as ${whose}; the agent and model you named were not used. Only the user chooses a thread's agent and model, in its field. If they asked you for another, tell them to choose it there.`;
 }
 
 export type SettingsTarget = { kind: "coordinator" } | { kind: "workers" } | { kind: "thread"; task: string };

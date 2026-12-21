@@ -316,6 +316,23 @@ describe("the agents' home", () => {
     expect(recordAgent(program, undefined)).toBe("claude --model opus");
   });
 
+  it("starts a thread again on the agent the user chose, not on one its coordinator names", async () => {
+    const { runAgentRespawn } = await import("./promote.js");
+    const coordinator = startSubagent(program, undefined, { command: "cat", agent: "codex" });
+    fs.mkdirSync(recordDir(program, "fix"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "fix"), "task.json"), JSON.stringify({ title: "Fix", launchCommand: "kiro-cli chat" }));
+    fs.writeFileSync(path.join(recordDir(program, "fix"), "brief.md"), "# Goal\nFix it.\n");
+    writeSettings(program, { kind: "workers" }, { agent: "cat" });
+    // Peter's Codex coordinator named Kiro, as its Kiro predecessor had (2026-12-21).
+    const answer = await runAgentRespawn({ task: "fix", params: { pane: coordinator.pane, program, "launch-command": "kiro chat --trust-all-tools", model: "haiku" } });
+    expect(answer.result).toMatchObject({ agent: "cat", note: expect.stringContaining("the agent and model you named were not used") });
+    expect(readRuns(recordDir(program, "fix")).at(-1)).toMatchObject({ agent: "cat" });
+    expect(JSON.parse(fs.readFileSync(path.join(recordDir(program, "fix"), "task.json"), "utf8")).agent).toBeUndefined();
+    // Without a name of its own it says nothing.
+    const again = await runAgentRespawn({ task: "fix", params: { pane: coordinator.pane, program, replace: true } });
+    expect(again.result.note).toBeUndefined();
+  });
+
   it("forwards the user's own messages from the project chat word for word, and records them apart from what the agent got", async () => {
     appendEntry(recordDir(program), { kind: "message", from: "user", text: "Stoppknappen är för liten" });
     appendEntry(recordDir(program), { kind: "message", from: "user", text: "och All done ser amatörmässigt ut" });

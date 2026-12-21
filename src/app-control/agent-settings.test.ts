@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, nameThreadAgent, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, namedAgentNote, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { recordDir } from "./record.js";
 
 let program: string;
@@ -107,20 +107,17 @@ describe("a project's agent settings", () => {
     expect(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))).toEqual({ name: "Butik", folder: "/w", agent: "kiro-cli chat --agent agents-reporting" });
   });
 
-  it("takes an agent a coordinator names for a thread as the thread's own choice, and the workers' agent as following them", () => {
-    writeSettings(program, { kind: "workers" }, { agent: "kiro-cli", approvals: "all" });
-    nameThreadAgent(program, "fix", {});
-    expect(effectiveSettings(program, "fix").from).toBe("workers");
-    // Started on Claude: its own choice, shown on its page.
-    nameThreadAgent(program, "fix", { agent: "claude" });
+  it("leaves a thread on the agent the user chose when its coordinator names another, and says so", () => {
+    writeSettings(program, { kind: "workers" }, { agent: "codex", model: "gpt-6.3" });
+    expect(namedAgentNote(program, "fix", {})).toBeUndefined();
+    // Peter's Codex coordinator named Kiro, as its Kiro predecessor had (2026-12-21).
+    const note = namedAgentNote(program, "fix", { agent: "kiro chat --trust-all-tools" });
+    expect(note).toContain("runs codex (gpt-6.3), as the user chose for the project's threads");
+    expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "codex", model: "gpt-6.3", from: "workers" });
+    // A thread's own choice stands as well.
+    writeSettings(program, { kind: "thread", task: "fix" }, { agent: "claude" });
+    expect(namedAgentNote(program, "fix", { model: "haiku" })).toContain("runs claude, as the user chose for this thread");
     expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "claude", from: "thread" });
-    expect(effectiveSettings(program, "fix").approvals).toBeUndefined();
-    // Started again on Kiro, the workers' agent: it follows the workers again.
-    nameThreadAgent(program, "fix", { agent: "kiro-cli chat" });
-    expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "kiro-cli", approvals: "all", from: "workers" });
-    // A model of its own on the workers' agent keeps their approval level.
-    nameThreadAgent(program, "fix", { model: "claude-sonnet-5.5" });
-    expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "kiro-cli", model: "claude-sonnet-5.5", approvals: "all", from: "thread" });
   });
 
   it("puts model and effort back to the agent's defaults with another agent, and keeps them with the same", () => {

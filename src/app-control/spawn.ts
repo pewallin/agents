@@ -2,7 +2,7 @@
 import { inHome, startSubagent } from "./home.js";
 import { freshPrompt, recordAgent } from "./record-send.js";
 import { appendEntry, recordDir } from "./record.js";
-import { effectiveSettings, nameThreadAgent } from "./agent-settings.js";
+import { effectiveSettings, namedAgentNote } from "./agent-settings.js";
 // agents spawn.
 
 import fs from "node:fs";
@@ -82,7 +82,10 @@ export async function runAgentSpawn(command, currentSocketPath) {
   }
 
   const state = readAgentStateForPane(sourcePane);
-  const profile = params.profile ? agentProfile(params.profile) : undefined;
+  // A thread in the project's agents' home runs what the user chose for it (namedAgentNote): a
+  // profile named there is not looked up, so one this machine lacks does not stop the start.
+  const homeThread = Boolean(task && parentRecord && !params["dry-run"] && !params.into && inHome(parentRecord.paneID));
+  const profile = params.profile && !homeThread ? agentProfile(params.profile) : undefined;
   // A respawned worker keeps its own harness; a new one gets its source pane's.
   const commandGiven = profile?.command
     || params["launch-command"]
@@ -184,7 +187,9 @@ export async function runAgentSpawn(command, currentSocketPath) {
     if (!respawn) coordinatorProgram(parentRecord, params.program, records);
     if (!parentRecord.role) setPaneOption(localPaneRef(parentRecord.paneID), "@agents_role", "coordinator");
     if (!respawn) writeBrief(program, task, command.prompt, parentRecord, language);
-    writeTaskMeta(program, task, { launchCommand, cwd, parentUUID, ...(sub ? { parentTask: sub.parentTask } : {}), ...(explicitModel ? { model: explicitModel } : {}), ...(title ? { title } : {}) });
+    // A home thread's command is what its settings say (a model of its own is in them, never here).
+    const homeCommand = homeThread ? recordAgent(program, task) : undefined;
+    writeTaskMeta(program, task, { launchCommand: homeCommand || launchCommand, cwd, parentUUID, ...(sub ? { parentTask: sub.parentTask } : {}), ...(explicitModel && !homeThread ? { model: explicitModel } : {}), ...(title ? { title } : {}) });
     // A thread's subagent runs in the project's agents' home, without the app (threads rework):
     // nothing appears on screen. Only a project's coordinator, which runs there, starts threads.
     if (!params["dry-run"] && !inHome(parentRecord.paneID)) {
@@ -193,9 +198,8 @@ export async function runAgentSpawn(command, currentSocketPath) {
     }
     if (!params["dry-run"]) {
       releaseSpawnLock();
-      // A thread runs as the project's workers do (Project Agent Settings), unless its coordinator
-      // named an agent or a model for it: then that is the thread's own choice.
-      nameThreadAgent(program, task, { agent: profile?.command || params["launch-command"], model: params.model });
+      // A thread runs as the user chose (Project Agent Settings): the workers', or its own.
+      const note = namedAgentNote(program, task, { agent: params.profile || params["launch-command"], model: params.model });
       // A level the user chose in the project's settings stands; else the coordinator's as it is now.
       const threadCommand = effectiveSettings(program, task).approvals ? recordAgent(program, task) : withApprovals(recordAgent(program, task), approvals);
       const started = startSubagent(program, task, { command: threadCommand, agent: threadCommand.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" });
@@ -207,7 +211,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
       const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
       enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task } });
       ensureSupervisor(program);
-      return { id: requestID("cli"), ok: true, result: { task, program, title, home: started.home, run: started.run, placement: "home" } };
+      return { id: requestID("cli"), ok: true, result: { task, program, title, home: started.home, run: started.run, placement: "home", agent: threadCommand.split(/\s+/)[0], ...(note ? { note } : {}) } };
     }
   }
   const markWorker = newPane => {
