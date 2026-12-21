@@ -127,6 +127,35 @@ describe("a page from the record", () => {
     expect(pageItems([...entries, e("message", { text: "Fortsätt" })]).some((item) => item.kind === "failure")).toBe(true);
   });
 
+  it("says when an agent out of usage goes on by itself, in the failure's own row, until it has", () => {
+    const now = Date.parse("2026-12-21T20:00:00.000Z");
+    const until = "2026-12-21T20:56:00.000Z";
+    const clock = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const runs = [{ id: "r1", agent: "codex", startedAt: "2026-12-21T19:50:00.000Z", endedAt: "2026-12-21T19:59:59.000Z" }];
+    const why = "Codex: You've hit your usage limit.";
+    const failed = [
+      e("message", { text: "Bygg" }, "2026-12-21T19:54:59.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-21T19:55:00.000Z"),
+      e("turn", { run: "r1", phase: "end", outcome: "failed", why, trouble: { kind: "usage", resetsAt: "2026-12-21T20:55:00.000Z" } }, "2026-12-21T19:59:00.000Z"),
+    ];
+    const waits = [...failed, e("notice", { notice: "n1", reason: "resume", text: "Goes on by itself at 21:56", until }, "2026-12-21T19:59:02.000Z")];
+    const items = pageItems(waits, runs, now);
+    expect(items.filter((item) => item.kind === "notice")).toEqual([]);
+    const row = items.find((item) => item.kind === "failure");
+    expect(failureText(row as never, now)).toBe(`Codex failed after 4m: You've hit your usage limit. It goes on by itself at ${clock}, or when you write.`);
+    // What its coordinator writes waits with it: the row stands as it is, and nothing says Working.
+    const written = pageItems([...waits, e("message", { from: "coordinator", text: "Ta detta också" }, "2026-12-21T20:00:30.000Z")], runs, now + 60_000);
+    expect(written.find((item) => item.kind === "failure")).not.toHaveProperty("past");
+    expect(written.some((item) => item.kind === "work" && item.working)).toBe(false);
+    // It went on.
+    const after = pageItems([...waits, e("notice", { notice: "n1", reason: "resume", ended: true, resumed: true }, until), e("turn", { run: "r2", phase: "start", woke: true }, until)], runs, now);
+    expect(after.find((item) => item.kind === "failure")).toMatchObject({ past: true });
+    // A limit too far off to wait for, and a login only the user can make.
+    const far = pageItems([...failed.slice(0, 2), { ...failed[2], trouble: { kind: "usage", resetsAt: "2027-01-01T00:00:00.000Z" } }] as RecordEntry[], runs, now).find((item) => item.kind === "failure");
+    expect(failureText(far as never, now)).toMatch(/^Codex failed after 4m: You've hit your usage limit\. Its limit opens again .+\. Choose another agent to go on now\.$/);
+    expect(failureText({ ...(far as object), trouble: { kind: "login" }, why: "unauthorized" } as never, now)).toBe("Codex failed after 4m: unauthorized. Log in to Codex in a terminal, then write to go on.");
+  });
+
   it("says an agent that is not logged in as that, and as past once its turn went again", () => {
     const entries = [
       e("message", { text: "Fortsätt" }, "2026-12-05T16:37:16.000Z"),

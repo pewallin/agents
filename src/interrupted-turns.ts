@@ -1,16 +1,19 @@
-// Whether an agent's latest turn is one the user interrupted, read from its transcript.
+// Whether an agent's latest turn is one the user interrupted, or one that failed (out of usage, not
+// logged in, its provider down), read from its transcript.
 //
 // Claude Code and Codex run no Stop hook for a turn the user interrupts (Esc), so the pane's hooks
 // leave it "working" while the agent waits at its prompt. Their transcripts say the turn ended:
 // Claude writes a user entry "[Request interrupted by user]" (or "… for tool use") as the turn's
 // last line (~/.claude/projects/<dir>/<id>.jsonl); Codex writes a turn_aborted event to its
-// rollout (~/.codex/sessions/…/rollout-…-<id>.jsonl).
+// rollout (~/.codex/sessions/…/rollout-…-<id>.jsonl). Neither runs its Stop hook for a turn that
+// failed either: Claude's last entry is then an assistant one marked `isApiErrorMessage`, Codex's
+// `task_complete` has an `error`. What the error was is agent-trouble.ts's.
 
 import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export type TurnBoundary = { interrupted: boolean; at: number };
+export type TurnBoundary = { interrupted: boolean; at: number; failed?: boolean };
 
 const TURN_TAIL_BYTES = 256 * 1024;
 const boundaryCache = new Map<string, { size: number; mtimeMs: number; boundary?: TurnBoundary }>();
@@ -100,7 +103,7 @@ function isInterruptMarker(content: unknown): boolean {
 }
 
 /** The latest user or assistant entry of Claude's main conversation: whether it is Claude's
- *  interrupt marker, and when it was written. */
+ *  interrupt marker or a failed call's error, and when it was written. */
 export function claudeLastTurnBoundary(transcript: string): TurnBoundary | undefined {
   return lastTurnBoundary(transcript, (line) => {
     if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return undefined;
@@ -108,13 +111,15 @@ export function claudeLastTurnBoundary(transcript: string): TurnBoundary | undef
     if ((record?.type !== "user" && record?.type !== "assistant") || record.isSidechain) return undefined;
     const at = Date.parse(record.timestamp ?? "");
     if (!Number.isFinite(at)) return undefined;
-    return { interrupted: record.type === "user" && isInterruptMarker(record.message?.content), at };
+    // An answer cut at its longest is one Claude goes on from by itself.
+    const failed = record.type === "assistant" && record.isApiErrorMessage === true && record.error !== "max_output_tokens";
+    return { interrupted: record.type === "user" && isInterruptMarker(record.message?.content), at, ...(failed ? { failed } : {}) };
   });
 }
 
 const CODEX_TURN_EVENTS = new Set(["task_started", "task_complete", "turn_started", "turn_complete", "turn_aborted"]);
 
-/** The latest turn event of a Codex rollout: whether the turn was aborted, and when. */
+/** The latest turn event of a Codex rollout: whether the turn was aborted or failed, and when. */
 export function codexLastTurnBoundary(transcript: string): TurnBoundary | undefined {
   return lastTurnBoundary(transcript, (line) => {
     if (!line.includes('"event_msg"') || !/"(task|turn)_(started|complete|aborted)"/.test(line)) return undefined;
@@ -123,6 +128,6 @@ export function codexLastTurnBoundary(transcript: string): TurnBoundary | undefi
     if (record?.type !== "event_msg" || !CODEX_TURN_EVENTS.has(type)) return undefined;
     const at = Date.parse(record.timestamp ?? "");
     if (!Number.isFinite(at)) return undefined;
-    return { interrupted: type === "turn_aborted", at };
+    return { interrupted: type === "turn_aborted", at, ...(record.payload.error ? { failed: true } : {}) };
   });
 }

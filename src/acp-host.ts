@@ -609,6 +609,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   let acpTurnTokens: { tokens: import("./turn-usage.js").TurnTokens; model?: string } | undefined;
   let usageReaders: typeof import("./turn-usage.js") | undefined;
   void import("./turn-usage.js").then((module) => { usageReaders = module; }).catch(() => undefined);
+  /** What a failed turn met, and how the agent's own file says a turn ended (agent-trouble.ts). */
+  let troubles: typeof import("./agent-trouble.js") | undefined;
+  void import("./agent-trouble.js").then((module) => { troubles = module; }).catch(() => undefined);
   const usageAgent = () => options.historyAgent ?? options.agent.id;
   /** What the turn of `sessionId` used, read when it ends; nothing when the host cannot say. */
   const turnUsageNow = (dir: string, sessionId: string): import("./turn-usage.js").TurnUsage | undefined => {
@@ -716,6 +719,14 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start", ...(woke ? { woke: true } : {}), ...(cause ? { cause } : {}) });
     workSteps.reset();
   };
+  const ownTurnEnd = (turn: SessionLogTurn) => {
+    try {
+      return troubles?.sessionTurnEnd(usageAgent(), turn.sessionId, turn.startedAt.getTime());
+    } catch (error) {
+      log(`reading how the turn ended: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
     turnOpen = false;
     // A turn the agent refused for want of a login: the pane's terminal offers the login, and
@@ -784,11 +795,16 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // have exceeded your monthly quota", end_turn): a failed turn, said as what it is, never a quiet
     // ok turn that is reminded to post (2026-12-19: the user's messages went unanswered in silence).
     const replied = turn.error ? undefined : agentErrorReply(turn);
-    const error = quietError ? undefined : turn.error ?? (replied ? `${options.agent.name}: ${replied}` : undefined);
+    // What its own session file says, first: a turn that ran out of usage can end as any other over
+    // ACP, with the error as its answer (agent-trouble.ts).
+    const own = quiet || turn.stopReason === "cancelled" ? undefined : ownTurnEnd(turn);
+    const filed = own?.outcome === "failed" && own.text ? `${options.agent.name}: ${own.text}` : undefined;
+    const error = quietError ? undefined : filed ?? turn.error ?? (replied ? `${options.agent.name}: ${replied}` : undefined);
     const outcome = error || turn.stopReason === "refusal" || refused ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = login ? `${options.agent.name} is not logged in (${turn.error})` : error ?? (refused ? `a ${options.agent.name} hook errored and refused its tools: ${refused}` : outcome === "failed" ? turn.stopReason : undefined);
+    const trouble = !error ? undefined : login ? { kind: "login" as const } : own?.trouble ?? troubles?.troubleOf(error);
     const usage = turnUsageNow(dir, turn.sessionId);
-    appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}), ...(usage ? { usage } : {}) });
+    appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}), ...(trouble ? { trouble } : {}), ...(usage ? { usage } : {}) });
     // A question the agent has had the user's answer to in words is answered: it no longer waits.
     const answered = answeredInWords(readRecord(dir));
     if (answered) appendEntry(dir, { kind: "answer", card: answered.card });

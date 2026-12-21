@@ -31,6 +31,9 @@ import { handsOver, homeTick, inHome, recordOfAddress } from "./home.js";
 import { paneRetry } from "./rate-limit.js";
 import { readRecord, recordDir } from "./record.js";
 import { subagentFor } from "./record-send.js";
+import { holdsForLimit, resumeTick } from "./resume.js";
+import { effectiveSettings } from "./agent-settings.js";
+import { RESUME_SUMMARY } from "../turn-usage.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
 import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState } from "./taken.js";
@@ -174,6 +177,7 @@ export async function runSupervisor(command) {
   let quietTicks = 0;
   let quietCheckedAt = 0;
   let unreachableTicks = 0;
+  const agentOf = task => String(effectiveSettings(program, task).agent || "").trim().split(/\s+/)[0] || undefined;
   for (;;) {
     if (Number(readFileOr(pidFile, "").trim()) !== process.pid) {
       supervisorLog("another supervisor took over; exiting");
@@ -625,6 +629,8 @@ export async function runSupervisor(command) {
         const stale = ({ entry }) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
         for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
         const moving = entries.filter(item => !stale(item));
+        // Its agent is out of usage: what agents sent it waits in its queue until it goes on by itself.
+        if (moving.length > 0 && !moving.some(({ entry }) => entry.event?.from === "user") && holdsForLimit(program, owner.task, agentOf(owner.task), now)) continue;
         if (moving.length > 0) {
           const starts = owner.task ? ({ entry }) => entry.event?.kind === "message" : ({ entry }) => startsRestedCoordinator(entry, now);
           const target = subagentFor(program, owner.task, { start: moving.some(starts) });
@@ -681,6 +687,12 @@ export async function runSupervisor(command) {
       }
       pending += messages.length;
       const pane = panes.get(record.paneID) || {};
+      const home = recordOfAddress(program, uuid);
+      if (home && !messages.some(name => readQueued(path.join(dir, name))?.event?.from === "user") && holdsForLimit(program, home.task, agentOf(home.task), now)) {
+        pending -= messages.length;
+        noteDelivery(program, uuid, record.paneID, { queued: messages.length, waiting: "its agent is out of usage: it waits until the limit opens again" }, now);
+        continue;
+      }
       let waiting = deliveryHold(record, statusOf(record.paneID), pane, now, { hosted: hostsSession(record.paneID) });
       if (!waiting) {
         const input = await appInputState(record.paneID);
@@ -712,11 +724,22 @@ export async function runSupervisor(command) {
     // The agents' home (threads rework, step 2): rest, reminders, a subagent that died mid-turn.
     const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note" } }), now, statuses,
       (uuid, text, summary, task) => enqueueMessage(program, uuid, text, summary, undefined, { event: { kind: "wake", thread: task } }));
+    // Those whose agent stopped on something that passes go on by themselves once it has.
+    const resuming = resumeTick(program, {
+      agentOf,
+      now,
+      log: supervisorLog,
+      resume: (task, line) => {
+        const uuid = subagentFor(program, task, { start: true, why: "it went on by itself" });
+        if (uuid) enqueueMessage(program, uuid, line, RESUME_SUMMARY, undefined, { event: { kind: "note" } });
+        return Boolean(uuid);
+      },
+    });
     const watching = processWatches(program);
     // A notify mark waits for its coordinator's turn to end.
     if (dropStaleNotify(program, now)) supervisorLog("a notify mark no turn took is dropped");
     const notifying = pendingTurnNotify(program) && records.some(record => record.program === program && record.role === "coordinator" && !record.dead) ? 1 : 0;
-    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 && goalWaits === 0 && homeRunning === 0 ? quietTicks + 1 : 0;
+    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 && goalWaits === 0 && homeRunning === 0 && !resuming.stay ? quietTicks + 1 : 0;
     if (quietTicks >= 10) {
       supervisorLog("no workers, watches or queued lines; exiting");
       fs.rmSync(pidFile, { force: true });

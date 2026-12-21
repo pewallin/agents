@@ -19,6 +19,15 @@ describe("work under way on a record", () => {
     expect(workUnderWay([message(0), start(1)], [{ id: "r1", endedAt: at(40) }], ms(60))).toEqual({ working: false });
   });
 
+  it("is no agent's message that waits with its record for a usage limit to open again, but the user's own is", () => {
+    const waits: WorkEntry = { kind: "notice", notice: "n1", reason: "resume", at: at(31) };
+    const stopped = [message(0), start(1), end(30, "r1", "failed"), waits];
+    expect(workUnderWay([...stopped, message(40, { from: "coordinator" })], live, ms(41))).toEqual({ working: false, stale: "resume" });
+    expect(workUnderWay([...stopped, message(40, { from: "user" })], live, ms(41))).toMatchObject({ working: true });
+    // It went on: the message is work again.
+    expect(workUnderWay([...stopped, message(40, { from: "coordinator" }), { ...waits, ended: true, at: at(50) }], live, ms(51))).toMatchObject({ working: true });
+  });
+
   it("takes no message steered into the turn as one waiting after it", () => {
     // Peter, 2026-12-17: ⌥⏎ into a turn, the turn ended, and the row said Working until the next turn.
     const entries = [message(0), start(1), message(10, { steer: true }), end(30)];

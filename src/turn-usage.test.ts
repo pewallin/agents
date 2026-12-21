@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { envelopeLine } from "./agent-envelope.js";
-import { claudeTurnUsage, codexTurnUsage, copilotTurnUsage, piTurnUsage, turnCause, turnUsage } from "./turn-usage.js";
+import { claudeTurnUsage, codexTurnUsage, copilotTurnUsage, piTurnUsage, RESUME_SUMMARY, turnCause, turnUsage } from "./turn-usage.js";
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 11, 21, 9, 0, seconds)).toISOString();
 const ms = (seconds: number) => Date.parse(at(seconds));
@@ -100,6 +100,7 @@ describe("Why a turn began", () => {
     expect(turnCause("/compact")).toBe("compact");
     expect(turnCause(line({ kind: "message", from: "user", words: "verbatim" }, "hi"))).toBe("user");
     expect(turnCause(line({ kind: "start", thread: "a" }, "Your start"))).toBe("start");
+    expect(turnCause(line({ kind: "note", from: "agents" }, RESUME_SUMMARY))).toBe("resume");
     expect(turnCause(line({ kind: "wake", thread: "a" }, "Worker a is done"))).toBe("done");
     expect(turnCause(line({ kind: "wake", thread: "a" }, "Worker a is blocked"))).toBe("blocked");
     expect(turnCause(line({ kind: "wake", thread: "a" }, "Worker a has gone quiet"))).toBe("stall");

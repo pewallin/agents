@@ -10,6 +10,8 @@
 //     not one the turn under way then took in, nor one whose start failed. It stops waiting once a
 //     turn takes it, once its subagent's agent said it would not begin on it (an "unbegun" notice),
 //     or NO_AGENT_MS after it was written while no subagent runs for it (the page says so instead).
+//     One from an agent waits with a record that goes on by itself later (a "resume" notice: its
+//     agent is out of usage): that is a wait the page tells, not work.
 // A message written while a turn ran, and no turn started on it after that turn ended, was taken
 // into that turn (an agent reads what is typed while it works): it waits only NO_AGENT_MS more.
 
@@ -21,6 +23,7 @@ export interface WorkEntry {
   id?: string;
   kind: string;
   at: string;
+  from?: string;
   phase?: "start" | "end";
   run?: string;
   woke?: boolean;
@@ -46,8 +49,9 @@ export interface Work {
   /** Why a message written since the last turn began does not wait (undefined when there is none,
    *  or it waits): a turn under way will take it (behind), the turn it was written in took it
    *  (taken), the start made for it failed (failed), its agent has not begun on it and said why
-   *  (unbegun), or no subagent runs for it (no-agent: the page says so in its place). */
-  stale?: "behind" | "taken" | "failed" | "unbegun" | "no-agent";
+   *  (unbegun), no subagent runs for it (no-agent: the page says so in its place), or it waits with
+   *  its record for the agent's limit to open again (resume). */
+  stale?: "behind" | "taken" | "failed" | "unbegun" | "no-agent" | "resume";
   /** When this answer changes with time alone (ms): a reader that keeps it reads again then. */
   until?: number;
 }
@@ -61,7 +65,7 @@ export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkR
   const ended = (run: string | undefined) => Boolean(run && runs?.find((candidate) => candidate.id === run)?.endedAt);
   let running: { run?: string; woke: boolean } | undefined;
   // The message that waits: when it was written, the turn it was written in, when that turn took it.
-  let pending: { at: string; during?: { run?: string; woke: boolean }; taken?: string; failed?: boolean } | undefined;
+  let pending: { at: string; users?: boolean; during?: { run?: string; woke: boolean }; taken?: string; failed?: boolean } | undefined;
   let lastEndAt: string | undefined;
   let lastStart = -1;
   for (let index = 0; index < entries.length; index++) {
@@ -71,6 +75,7 @@ export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkR
       if (running && (entry.steer || entry.kind === "answer")) continue;
       if (pending?.taken) pending = undefined;
       pending ??= { at: entry.at };
+      if (entry.kind === "answer" || entry.from === undefined || entry.from === "user") pending.users = true;
       if (running && !running.woke) pending.during ??= running;
       continue;
     }
@@ -110,8 +115,10 @@ export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkR
   }
   // What its subagent's agent says about it: it has not begun on it, and why.
   const closed = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
-  const notice = [...entries].reverse().find((entry, back) => entry.kind === "notice" && !entry.ended && !closed.has(entry.notice ?? "")
+  const open = [...entries].reverse().find((entry, back) => entry.kind === "notice" && !entry.ended && !closed.has(entry.notice ?? "")
     && entries.length - 1 - back > lastStart && !ended(entry.run));
+  if (open?.reason === "resume" && !pending.users) return { working, ...turn, stale: "resume" };
+  const notice = open?.reason === "resume" ? undefined : open;
   if (notice?.reason === "unbegun") return { working, ...turn, stale: "unbegun" };
   const since = lastEndAt && Date.parse(lastEndAt) > Date.parse(pending.at) ? lastEndAt : pending.at;
   if (!notice && runs && runs.every((run) => run.endedAt)) {

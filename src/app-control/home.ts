@@ -18,14 +18,16 @@ import { paneRetry, retryText } from "./rate-limit.js";
 import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import fs from "node:fs";
 import path from "node:path";
-import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
+import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, openNotice, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
 import { turnUsageFromFiles } from "../turn-usage.js";
+import { sessionTurnEnd, troubleOf } from "../agent-trouble.js";
 import { promptHosted } from "./spawn-support.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { AT_PROMPT_STATES } from "./processes.js";
 import { screenErrorLine, screenState } from "./delivery.js";
 import { effectiveSettings, restCompaction } from "./agent-settings.js";
 import { sameAgent } from "../agent-registry.js";
+import { resumesAt, resumeWhen, RESUME_TRIES, standingFailure } from "./resume.js";
 
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
@@ -303,7 +305,7 @@ export function restSubagent(program, task, why = "rested") {
   const running = runningSubagent(program, task);
   if (!running) return false;
   runTMux(["kill-window", "-t", running.window]);
-  updateRun(recordDir(program, task || undefined), running.run, { endedAt: new Date().toISOString(), why });
+  updateRun(recordDir(program, task || undefined), running.run, { endedAt: new Date().toISOString(), closed: true, why });
   return true;
 }
 
@@ -509,6 +511,20 @@ function terminalTurnUsage(dir, run, from) {
   }
 }
 
+/** How a turn its agent ran in its terminal ended, by the agent's own file (agent-trouble.ts), as
+ *  its end entry says it; undefined where the file says nothing. */
+function terminalTurnEnd(dir, run, since) {
+  const known = readRuns(dir).find((entry) => entry.id === run);
+  if (!known?.agent || !known.session) return undefined;
+  let own;
+  try { own = sessionTurnEnd(known.agent, known.session, since); } catch { return undefined; }
+  if (!own) return undefined;
+  return {
+    final: own.final,
+    entry: { outcome: own.outcome, ...(own.outcome === "failed" ? { why: `${agentName(known.agent)}: ${own.text}`.slice(0, 300), trouble: own.trouble } : {}) },
+  };
+}
+
 /** Hook states in which an agent works on a turn. */
 const TURN_STATES = new Set(["working", "compacting", "attention", "approval"]);
 
@@ -521,6 +537,8 @@ const TURN_STATES = new Set(["working", "compacting", "attention", "approval"]);
  * `stateAt` is when the agent last reported (ms), `deliveredAt` when a line was last typed into
  * its pane: a turn shorter than a supervisor tick still counts once the agent reported back at its
  * prompt after a line went in. Answers what it wrote: "started", "ended", "both" or undefined.
+ * An agent runs no hook for a turn that failed or was interrupted (Codex, Claude): its own session
+ * file says when its turn is over and how, at once, whatever its hooks last said (terminalTurnEnd).
  * `ownOnly`: its pane's host records the turns its clients prompt (live mode), so only a turn begun
  * here is ended here; one the host began, the host ends.
  */
@@ -533,21 +551,34 @@ export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt, ownO
   // A report from before the last turn ended opens none: a turn closed on its page (Stop, a
   // handover) while its hooks still said working would open again at once.
   if (!open && TURN_STATES.has(status) && !(stateAt && last?.phase === "end" && stateAt < lastAt - 1_000)) {
+    // Nor one closed from its file in the very second its hooks said working.
+    if (last?.terminal && stateAt && stateAt <= lastAt && last.outcome !== "ok" && terminalTurnEnd(dir, run, stateAt)?.final) return undefined;
     // No line of ours went in since the last turn: someone wrote in its terminal, and reads its answer there.
     appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true, ...(typedAt > lastAt ? {} : { typedThere: true, cause: "user" }) });
     return "started";
+  }
+  if (open && last.terminal && TURN_STATES.has(status)) {
+    // Over since the hooks' last report, by its own file: a turn that began after that report's
+    // second would have been reported itself.
+    const over = terminalTurnEnd(dir, run, Math.floor((stateAt || lastAt - TURN_GRACE_MS) / 1000) * 1000);
+    if (!over?.final) return undefined;
+    const usage = terminalTurnUsage(dir, run, lastAt);
+    appendEntry(dir, { kind: "turn", run, phase: "end", terminal: true, ...over.entry, ...(usage ? { usage } : {}) });
+    return "ended";
   }
   if (!AT_PROMPT_STATES.has(status)) return undefined;
   // Back at its prompt since the turn began (a report from before it says nothing of it).
   if (open && (!stateAt || stateAt >= lastAt - 1_000)) {
     const usage = terminalTurnUsage(dir, run, lastAt);
-    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true, ...(usage ? { usage } : {}) });
+    const end = terminalTurnEnd(dir, run, lastAt - TURN_GRACE_MS)?.entry ?? { outcome: "ok" };
+    appendEntry(dir, { kind: "turn", run, phase: "end", terminal: true, ...end, ...(usage ? { usage } : {}) });
     return "ended";
   }
   if (!open && stateAt && typedAt > lastAt && stateAt > typedAt) {
     appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true });
     const usage = terminalTurnUsage(dir, run, typedAt);
-    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true, ...(usage ? { usage } : {}) });
+    const end = terminalTurnEnd(dir, run, typedAt)?.entry ?? { outcome: "ok" };
+    appendEntry(dir, { kind: "turn", run, phase: "end", terminal: true, ...end, ...(usage ? { usage } : {}) });
     return "both";
   }
   return undefined;
@@ -699,7 +730,8 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
   }
   // A message it has not begun on for a while, its turn not under way: said with why where known,
   // in place of the page's Working row (which was only the page's own hope).
-  const waits = !turnOpen && !card ? unbegunMessage(entries) : undefined;
+  // One that waits with its thread for the agent's limit to open again is told by that wait (resume.ts).
+  const waits = !turnOpen && !card && openNotice(entries)?.reason !== "resume" ? unbegunMessage(entries) : undefined;
   if (waits && now - waits.since >= BEGIN_MS && !BEGUN_STATES.has(messageRecord(program, waits.message)?.state)) {
     // An error its terminal shows last (Codex out of usage takes the line and answers with it).
     const cause = screenError || unbegunCause(program, waits.message, delivery, handoff);
@@ -755,11 +787,16 @@ function toldFile(program) {
 }
 
 /** What a thread's coordinator is told when its subagent stopped unexpectedly in a turn. */
-export function failureLine(task, why, login = false) {
+export function failureLine(task, why, login = false, { goesOnAt = undefined, trouble = undefined, tries = 0, now = Date.now() } = {}) {
   // Not a failure of the work: nothing goes on, for this thread or any other of the same agent,
   // until the user logs in. Its pane offers the login; the refused turn goes again after it.
   if (login) return `Worker ${task} cannot go on: its agent is not logged in (${why || "its login expired"}). This is no ordinary failure and sending it more work does not help: the user has to log in. Its page says so with Log In, which opens the agent where Enter in its terminal logs it in; the refused turn then goes on by itself in the same session. Tell the user, naming the thread by its title; other threads of the same agent need the same login.`;
-  return `Worker ${task} stopped unexpectedly in its turn: ${why || "its agent ended"}. Its page says so in red, and the thread shows as failed until something comes after. Tell the user, naming the thread by its title; their next message in the thread goes on in the same session, or agents send --to ${task} "<what to do>".`;
+  why = why?.replace(/\.$/, "");
+  // On something that passes: it goes on by itself, and anything done for it now is refused too.
+  if (goesOnAt !== undefined) return `Worker ${task} stopped: ${why || "its agent could not go on"}. It goes on by itself at ${resumeWhen(goesOnAt, now)}, in the same session, and its page says so. Do nothing for it: what you send it waits until then, and closing or starting it again does not help. Other threads of the same agent stop on the same limit and go on by themselves too, one at a time. Tell the user only if the wait changes something for them.`;
+  if (trouble?.kind === "usage" || trouble?.kind === "billing") return `Worker ${task} stopped: ${why || "its agent is out of usage"}. It does not go on by itself${trouble.resetsAt ? `: its limit opens again only at ${resumeWhen(Date.parse(trouble.resetsAt), now)}` : tries >= RESUME_TRIES ? `: it has tried ${tries} times` : ""}. Sending it more work does not help. Tell the user, naming the thread by its title; choosing another agent for it on its page lets it go on at once.`;
+  if (trouble?.kind === "login") return `Worker ${task} cannot go on: its agent is not logged in (${why || "its login expired"}). Sending it more work does not help: the user has to log in to it, in a terminal. Tell the user, naming the thread by its title; other threads of the same agent need the same login.`;
+  return `Worker ${task} stopped unexpectedly in its turn: ${why || "its agent ended"}.${tries >= RESUME_TRIES ? ` It has gone on by itself ${tries} times already and does not again.` : ""} Its page says so in red, and the thread shows as failed until something comes after. Tell the user, naming the thread by its title; their next message in the thread goes on in the same session, or agents send --to ${task} "<what to do>".`;
 }
 
 /**
@@ -775,7 +812,10 @@ export function tellFailures(program, task, pane, entries, wake, now = Date.now(
   try { told = JSON.parse(fs.readFileSync(toldFile(program), "utf8")); } catch { /* none yet */ }
   if (told[last.id]) return false;
   const parent = (pane && runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"])) || COORDINATOR_ADDRESS;
-  wake(parent, failureLine(task, last.why, last.login === true), last.login ? `Worker ${task} is not logged in` : `Worker ${task} stopped unexpectedly`, task);
+  const failed = standingFailure(entries, readRuns(recordDir(program, task)));
+  const goesOnAt = failed && resumesAt(failed, { now });
+  wake(parent, failureLine(task, last.why, last.login === true, { goesOnAt, trouble: last.trouble, tries: failed?.tries ?? 0, now }),
+    last.login || last.trouble?.kind === "login" ? `Worker ${task} is not logged in` : goesOnAt !== undefined ? `Worker ${task} stopped and goes on by itself at ${resumeWhen(goesOnAt, now)}` : `Worker ${task} stopped unexpectedly`, task);
   told[last.id] = new Date(now).toISOString();
   fs.mkdirSync(path.dirname(toldFile(program)), { recursive: true });
   fs.writeFileSync(toldFile(program), `${JSON.stringify(told)}\n`);
@@ -860,7 +900,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
         // and told to the coordinator once (tellFailures); never a quiet stop that a reminder wakes.
         const error = screenErrorLine(screenText);
         appendEntry(dir, error
-          ? { kind: "turn", run, phase: "end", outcome: "failed", terminal: true, why: `${agentName(agent)}: ${error}` }
+          ? { kind: "turn", run, phase: "end", outcome: "failed", terminal: true, why: `${agentName(agent)}: ${error}`, trouble: troubleOf(error, now) }
           : { kind: "turn", run, phase: "end", outcome: "stopped", terminal: true, why: "its agent was back at its prompt without saying the turn had ended" });
         changed = "ended";
       }
@@ -883,7 +923,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     }
     if (last?.phase !== "start" && (afterTurn?.switchAfterTurn || afterTurn?.restAfterTurn)) {
       runTMux(["kill-window", "-t", window]);
-      updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: afterTurn.switchAfterTurn ? "switched to another agent" : afterTurn.restAfterTurn });
+      updateRun(dir, run, { endedAt: new Date(now).toISOString(), ...(afterTurn.switchAfterTurn ? { why: "switched to another agent" } : { closed: true, why: afterTurn.restAfterTurn }) });
       running -= 1;
       continue;
     }
@@ -937,8 +977,9 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // Every turn looked at is noted, so it is looked at once; only one that was reminded says so.
       const previous = ends.length > 1 ? reminded[ends[ends.length - 2].id] : undefined;
       const afterReminder = Boolean(previous) && previous !== "checked";
-      // A turn the user's own message began is an answer they wait for.
-      const asked = entries.some((entry) => entry.kind === "message" && entry.from === "user" && startAt && entry.at <= startAt && entry.at > (ends.at(-2)?.at ?? ""));
+      // A turn the user's own message began is an answer they wait for, also when the turn before
+      // this one failed on it and its agent went on from there.
+      const asked = entries.some((entry) => entry.kind === "message" && entry.from === "user" && startAt && entry.at <= startAt && entry.at > (ends.slice(0, -1).filter((end) => end.outcome !== "failed").at(-1)?.at ?? ""));
       // A thread posts only what is for the user (Peter, 2026-12-16: threads ended every turn by
       // posting their report to him): a turn that only moved the work along owes them nothing. One
       // that reported done or blocked does: the result, or what stops it, is theirs to read.

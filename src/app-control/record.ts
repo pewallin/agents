@@ -16,12 +16,14 @@
 //   report    {run?, text, outputs?}                        `agents report`: for the coordinator
 //   card      {card, ask: question|permission|resolve, text, options?, run?}   the one orange card
 //   answer    {card, text?, choice?}                        the user's answer; the card leaves
-//   turn      {run, phase: start|end, outcome?, why?}       a subagent's turn; end has its outcome
+//   turn      {run, phase: start|end, outcome?, why?, trouble?}   a subagent's turn; end has its outcome,
+//             and what kind of trouble a failed one met (agent-trouble.ts)
 //   edit      {post, text}                                  `agents edit`: a post changes in place
 //   resolved  {who}  /  reopened {who}                       the thread's own state
 //   notice    {notice, reason: silent|held, text, run?, since?, ended?}   something about its subagent
 //             the user should know while it lasts (no output for long, a message that cannot reach
-//             it); the same notice with ended closes it
+//             it); the same notice with ended closes it. reason resume: it goes on by itself at
+//             `until`; closed with `resumed` when it did (resume.ts)
 //   deleted   {from, run?, how, said, session?, fork?, why?}   Delete From Here: the entries from `from`
 //             up to this one are gone from the page and from its agent's context (record-delete.ts)
 //   restored  {deleted}                                     its Undo: that cut is taken back
@@ -54,7 +56,8 @@ export type RecordEntry = EntryBase & (
        *  (allow_once, reject_once…): the page draws the chat view's card from them. */
       tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> }; kinds?: string[] }
   | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean; files?: string[] }
-  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean;
+  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean;
+      /** What kind of trouble a failed turn met, and when its limit opens again. */ trouble?: import("../agent-trouble.js").Trouble; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean;
       /** Why it began (start entries, turn-usage.ts TurnCause). */ cause?: string;
       /** What it used (end entries): numbers only, turn-usage.ts TurnUsage. */ usage?: import("../turn-usage.js").TurnUsage }
   /** `post`: the entry it changes, a post or a question's card (its entry id, not its card id). */
@@ -64,7 +67,7 @@ export type RecordEntry = EntryBase & (
   /** The coordinator started a thread (agents spawn): the project chat shows a row for it from the
    *  record, whether or not the coordinator's turn posts anything (Peter, 2026-12-09). */
   | { kind: "started"; task: string; title?: string }
-  | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean }
+  | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean; /** resume: when it goes on by itself. */ until?: string; /** resume, ended: it went on by itself. */ resumed?: boolean }
   /** Delete From Here (Peter, 2026-12-11): everything from the entry `from` up to this one is cut,
    *  from the page and from what its agent knows. `how` says how its agent forgot it: its session
    *  went on in a copy cut before the message (fork: `session` the old one, `fork` the copy), or
@@ -92,8 +95,9 @@ export interface ForwardedMessage { id: string; at: string; text: string; name?:
 
 /** Why the page says something about a subagent: it has said nothing for long (silent), a
  *  message for it waits because nothing tells whether it is at its prompt (held), its provider
- *  makes it wait (limited), or it has not begun on a message for a while (unbegun). */
-export type NoticeReason = "silent" | "held" | "limited" | "unbegun";
+ *  makes it wait (limited), it has not begun on a message for a while (unbegun), or its last turn
+ *  failed on something that passes and it goes on by itself then (resume). */
+export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "resume";
 
 export type RecordEntryInput = RecordEntry extends infer E ? E extends RecordEntry ? Omit<E, "id" | "at"> & { at?: string } : never : never;
 
@@ -122,6 +126,9 @@ export interface RunLine {
   /** Closed by its coordinator while it was in a turn (`agents close`): it rests once the turn ends,
    *  with this why, so the turn's last words reach its page. */
   restAfterTurn?: string;
+  /** Ended on purpose (its coordinator closed or replaced it, the user started it afresh or resolved
+   *  its thread), not because it rested or went: its failed turn does not go on by itself (resume.ts). */
+  closed?: boolean;
   /** Delete From Here could not cut its session: its next start is a fresh session, told the
    *  record without what was deleted (an agent that cannot fork, such as Copilot). */
   freshNext?: boolean;
@@ -382,7 +389,8 @@ export function openNotice(entries: RecordEntry[]): Extract<RecordEntry, { kind:
  * an input. Resolved: the last of resolved/reopened is resolved. Needs you: an open card. Working:
  * work is under way as record-work.ts says, which its page's Working row says too (a turn whose
  * subagent ended is over; a message steered into a turn, or taken into the one it was written in,
- * waits for none). Failed: the last turn ended failed or interrupted and nothing came after.
+ * waits for none). Failed: the last turn ended failed or interrupted and nothing came after; an
+ * agent's message that waits with it for its limit to open again (resume.ts) changes nothing.
  * Idle: anything else. `runs` undefined: not known, so no turn is over for want of its subagent.
  */
 export function recordState(entries: RecordEntry[], runs: readonly WorkRun[] | undefined, now = Date.now()): RecordState {
@@ -394,7 +402,8 @@ export function recordState(entries: RecordEntry[], runs: readonly WorkRun[] | u
   entries.forEach((entry, index) => { if (entry.kind === "turn") lastTurnIndex = index; });
   const lastTurn = entries[lastTurnIndex];
   if (lastTurn?.kind === "turn" && lastTurn.phase === "end" && (lastTurn.outcome === "failed" || lastTurn.outcome === "interrupted")) {
-    const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit" && entry.kind !== "notice");
+    const waits = openNotice(entries)?.reason === "resume";
+    const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit" && entry.kind !== "notice" && !(waits && entry.kind === "message" && entry.from !== "user"));
     if (!after) return "failed";
   }
   return "idle";

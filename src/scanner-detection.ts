@@ -307,14 +307,16 @@ export function reconcileCancelledKiroTurn(paneId?: string, snapshot?: StateSnap
  *  "working" while the agent waited at its prompt: Claude's until its idle notification a minute
  *  later, Codex's until the next prompt. The transcript's latest turn boundary then says the turn
  *  was interrupted: a "working" reported before that boundary's second is idle. A boundary in the
- *  same second as the report may belong to a turn the user started right after it, so it is left. */
+ *  same second as the report may belong to a turn the user started right after it, so it is left.
+ *  A failed turn (out of usage, not logged in) runs no Stop hook either, and fails at once: one that
+ *  failed in the second its working was reported in is over. */
 export function isWorkingStateAfterInterrupt(
   entry: StateEntry | null,
   boundaryOf: (sessionId: string, cwd?: string) => TurnBoundary | undefined,
 ): boolean {
   if (!entry || entry.state !== "working" || !entry.externalSessionId) return false;
   const boundary = boundaryOf(entry.externalSessionId, entry.workspace?.cwd);
-  return Boolean(boundary?.interrupted && boundary.at >= (entry.ts + 1) * 1000);
+  return Boolean((boundary?.interrupted && boundary.at >= (entry.ts + 1) * 1000) || (boundary?.failed && boundary.at >= entry.ts * 1000));
 }
 
 function claudeTurnBoundaryOfSession(sessionId: string, cwd?: string): TurnBoundary | undefined {

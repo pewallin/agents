@@ -660,7 +660,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         // An agent that failed is said plainly, in red, where it happened (Peter, 2026-12-04: the user
         // must learn of it); nothing to press, the next message goes on in the same session.
         <div className={`record-failure${item.past ? " past" : ""}`} role={item.past ? undefined : "alert"}>
-          <span className="record-failure-text">{item.past ? failureText(item).replace(/ Write to go on\.$/, "") : failureText(item)}</span>
+          <span className="record-failure-text">{failureText(item, now)}</span>
           <div className="record-failure-actions">
             {/* Its agent wants its login made again: the agent opens beside, where Enter in its
                 terminal logs it in (its pane offers the login), and the refused turn goes again. */}

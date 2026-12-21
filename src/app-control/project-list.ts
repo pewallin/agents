@@ -192,8 +192,18 @@ export async function runProjectList(options: { watch?: boolean; intervalMs?: nu
   }
   process.stdout.on("error", () => process.exit(0));
   let last = "";
+  // A project whose agents wait for their limit to open again goes on also when no page of its is
+  // open, and after the machine started again.
+  const { reviveForResume } = await import("./resume.js");
+  const { ensureSupervisor } = await import("./supervisor-control.js");
+  let lookedAt = 0;
   for (;;) {
-    const line = wellFormedJSON({ type: "projects", projects: listProjects(options.dir) });
+    const projects = listProjects(options.dir);
+    if (Date.now() - lookedAt >= 10_000) {
+      lookedAt = Date.now();
+      for (const { program } of projects) try { reviveForResume(program, ensureSupervisor); } catch { /* the next look */ }
+    }
+    const line = wellFormedJSON({ type: "projects", projects });
     if (line !== last) {
       write(line);
       last = line;

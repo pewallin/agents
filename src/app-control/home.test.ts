@@ -7,7 +7,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
-import { appendEntry, updateRun } from "./record.js";
+import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord } from "./record-send.js";
 import { writeRestCompaction, writeSettings } from "./agent-settings.js";
@@ -778,6 +778,59 @@ describe("the agents' home", () => {
     expect(noteTerminalTurns(other, "r2", "idle", typed)).toBe("both");
     expect(noteTerminalTurns(other, "r2", "idle", typed)).toBeUndefined();
     expect(readRecord(other).map((entry) => `${entry.kind}:${entry.phase}`)).toEqual(["turn:start", "turn:end"]);
+  });
+
+  it("ends a turn that failed or was interrupted as its agent's own session file says, though its hooks still say working", () => {
+    const dir = recordDir(program, "w");
+    const config = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, "claude");
+    try {
+      const session = "5f0c1f8e-0000-4000-8000-000000000001";
+      const file = path.join(root, "claude", "projects", "-shop", `${session}.jsonl`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const write = (entry: Record<string, unknown>) => fs.appendFileSync(file, `${JSON.stringify({ timestamp: new Date().toISOString(), ...entry })}\n`);
+      appendRun(dir, { id: "r1", agent: "claude", session, start: "fresh", startedAt: new Date().toISOString() });
+      const stateAt = Math.floor(Date.now() / 1000) * 1000;
+      write({ type: "user", message: { content: "Go on" } });
+      expect(noteTerminalTurns(dir, "r1", "working", { stateAt })).toBe("started");
+      // Trying again is not the end of it.
+      write({ type: "system", subtype: "api_error", retryInMs: 1000 });
+      expect(noteTerminalTurns(dir, "r1", "working", { stateAt })).toBeUndefined();
+      write({ type: "assistant", isApiErrorMessage: true, error: "rate_limit", message: { content: [{ type: "text", text: "You've hit your session limit · resets 3pm (Europe/Stockholm)" }] } });
+      expect(noteTerminalTurns(dir, "r1", "working", { stateAt })).toBe("ended");
+      const end = readRecord(dir).at(-1)!;
+      expect(end).toMatchObject({ kind: "turn", phase: "end", outcome: "failed", terminal: true, why: "Claude: You've hit your session limit · resets 3pm (Europe/Stockholm)", trouble: { kind: "usage" } });
+      expect(Date.parse((end as { trouble: { resetsAt: string } }).trouble.resetsAt)).toBeGreaterThan(Date.now() - 120_000);
+      // Its hooks still say working, from that second: no new turn.
+      expect(noteTerminalTurns(dir, "r1", "working", { stateAt })).toBeUndefined();
+      expect(readRecord(dir)).toHaveLength(2);
+      // Back at its prompt after one the user interrupted: stopped, not done.
+      appendEntry(dir, { kind: "turn", run: "r1", phase: "start", terminal: true });
+      write({ type: "user", message: { content: [{ type: "text", text: "[Request interrupted by user]" }] } });
+      expect(noteTerminalTurns(dir, "r1", "idle", { stateAt: Date.now() })).toBe("ended");
+      expect(readRecord(dir).at(-1)).toMatchObject({ outcome: "stopped" });
+    } finally {
+      if (config === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = config;
+    }
+  });
+
+  it("tells the coordinator of a thread out of usage when it goes on by itself, and that nothing is to be done", () => {
+    const told: string[][] = [];
+    const now = Date.now();
+    const stop = (task: string, trouble: Record<string, unknown>) => {
+      const dir = recordDir(program, task);
+      appendRun(dir, { id: "r1", agent: "codex", start: "fresh", startedAt: new Date(now).toISOString(), window: "@1" });
+      appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+      appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "failed", why: "Codex: You've hit your usage limit.", trouble } as never);
+      tellFailures(program, task, undefined, readRecord(dir), (...line: string[]) => told.push(line), now);
+      return told.at(-1)!;
+    };
+    const waits = stop("a", { kind: "usage", resetsAt: new Date(now + 3_600_000).toISOString() });
+    expect(waits[1]).toMatch(/^Worker a stopped: Codex: You've hit your usage limit\. It goes on by itself at .*Do nothing for it/);
+    expect(waits[2]).toMatch(/^Worker a stopped and goes on by itself at /);
+    expect(stop("b", { kind: "usage", resetsAt: new Date(now + 20 * 86_400_000).toISOString() })[1]).toMatch(/does not go on by itself: its limit opens again only at .*choosing another agent/);
+    expect(stop("c", { kind: "login" })[2]).toBe("Worker c is not logged in");
+    expect(stop("d", { kind: "other" })[1]).toMatch(/^Worker d stopped unexpectedly in its turn/);
   });
 
   it("records a Codex TUI's turns from its hooks beside its live host, and leaves the host's own turns to it", () => {

@@ -1646,6 +1646,9 @@ describe("a Claude or Codex turn the user interrupted", () => {
 
   it("stays working while the turn runs, or when the marker may be older than the working report", () => {
     expect(isWorkingStateAfterInterrupt(working, () => ({ interrupted: false, at: 1_005_000 }))).toBe(false);
+    // A turn that failed (out of usage) runs no Stop hook either, and may fail in the second it began.
+    expect(isWorkingStateAfterInterrupt(working, () => ({ interrupted: false, failed: true, at: working.ts * 1000 + 300 }))).toBe(true);
+    expect(isWorkingStateAfterInterrupt(working, () => ({ interrupted: false, failed: true, at: working.ts * 1000 - 1 }))).toBe(false);
     // In the report's second: the user may have started a new turn right after the interrupt.
     expect(isWorkingStateAfterInterrupt(working, () => ({ interrupted: true, at: 1_000_400 }))).toBe(false);
     expect(isWorkingStateAfterInterrupt(working, () => ({ interrupted: true, at: 999_000 }))).toBe(false);

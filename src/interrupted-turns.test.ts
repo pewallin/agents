@@ -39,6 +39,20 @@ describe("claudeLastTurnBoundary", () => {
     }
   });
 
+  it("reads a turn that ended on a failed call, and not an answer cut at its longest", () => {
+    const root = mkdtempSync(join(tmpdir(), "claude-failed-"));
+    try {
+      const transcript = join(root, "s.jsonl");
+      const failed = (at: string, error: string) => JSON.stringify({ type: "assistant", timestamp: at, isApiErrorMessage: true, error, message: { role: "assistant", content: [{ type: "text", text: "You've hit your session limit" }] } });
+      writeFileSync(transcript, `${user("2026-12-21T16:00:17.000Z", "Go")}\n${failed("2026-12-21T16:00:18.000Z", "rate_limit")}\n`);
+      expect(claudeLastTurnBoundary(transcript)).toEqual({ interrupted: false, failed: true, at: Date.parse("2026-12-21T16:00:18.000Z") });
+      appendFileSync(transcript, `${failed("2026-12-21T16:00:19.000Z", "max_output_tokens")}\n`);
+      expect(claudeLastTurnBoundary(transcript)).toEqual({ interrupted: false, at: Date.parse("2026-12-21T16:00:19.000Z") });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("finds a session's transcript by its folder, or in any project folder", () => {
     const root = mkdtempSync(join(tmpdir(), "claude-projects-"));
     try {
@@ -77,6 +91,8 @@ describe("codexLastTurnBoundary", () => {
       appendFileSync(rollout, `${event("2026-11-22T16:07:00.000Z", "task_started", { turn_id: "t2" })}\n`);
       expect(codexLastTurnBoundary(rollout)).toEqual({ interrupted: false, at: Date.parse("2026-11-22T16:07:00.000Z") });
 
+      appendFileSync(rollout, `${event("2026-11-22T16:07:20.000Z", "task_complete", { turn_id: "t2", error: { message: "You’ve hit your usage limit.", codex_error_info: "usage_limit_exceeded" } })}\n`);
+      expect(codexLastTurnBoundary(rollout)).toEqual({ interrupted: false, failed: true, at: Date.parse("2026-11-22T16:07:20.000Z") });
       appendFileSync(rollout, `${event("2026-11-22T16:07:30.000Z", "task_complete", { turn_id: "t2" })}\n`);
       expect(codexLastTurnBoundary(rollout)).toEqual({ interrupted: false, at: Date.parse("2026-11-22T16:07:30.000Z") });
     } finally {

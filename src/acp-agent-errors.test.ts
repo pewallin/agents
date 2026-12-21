@@ -21,6 +21,12 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     if (text.includes("quota")) {
       say(m.params.sessionId, "Error: You have exceeded your monthly quota (Request ID: 181B:208BCF)");
       send({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
+    } else if (text.includes("limit")) {
+      // As Claude does: its words as an answer, the error in its transcript.
+      const said = "You've hit your session limit · resets 3pm (Europe/Stockholm)";
+      require("node:fs").appendFileSync(process.env.TRANSCRIPT, JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), isApiErrorMessage: true, error: "rate_limit", message: { role: "assistant", content: [{ type: "text", text: said }] } }) + "\\n");
+      say(m.params.sessionId, said);
+      send({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
     } else if (text.includes("empty")) {
       send({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error" } });
     } else {
@@ -64,10 +70,13 @@ describe("an agent that answers a turn with an error", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const start = async () => {
+  const start = async (more: { historyAgent?: string; env?: NodeJS.ProcessEnv } = {}) => {
+    // The host loads it beside its start; here a turn ends before that is done.
+    await import("./agent-trouble.js");
     host = await startAcpHost({
       paneId: "%9", agent: { id: "test-acp", name: "Test" }, runtimeTempDir: join(dir, "rt"), webRoot: join(dir, "web"), cwd: dir,
-      agentCommand: { command: process.execPath, args: ["-e", AGENT], env: process.env },
+      agentCommand: { command: process.execPath, args: ["-e", AGENT], env: { ...process.env, ...more.env } },
+      ...(more.historyAgent ? { historyAgent: more.historyAgent } : {}),
       sessionLog: { harness: "test", root: join(dir, "sessions") },
       coordinatorProgram: () => program,
     });
@@ -78,9 +87,26 @@ describe("an agent that answers a turn with an error", () => {
   it("records a turn whose last message is the agent's error as failed, with that error", async () => {
     const h = await start();
     await h.hostedPrompt('<agents-event kind="message" from="user" words="verbatim">How is the quota? · read /p/u.md</agents-event>');
-    expect(ends(program).at(-1)).toMatchObject({ outcome: "failed", why: "Test: You have exceeded your monthly quota" });
+    expect(ends(program).at(-1)).toMatchObject({ outcome: "failed", why: "Test: You have exceeded your monthly quota", trouble: { kind: "usage" } });
     await h.hostedPrompt("Go on");
     expect(ends(program).at(-1)).toMatchObject({ outcome: "ok" });
+  }, 20_000);
+
+  it("records a turn its own session file says failed as failed, though it ended as any other over ACP", async () => {
+    const config = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
+    try {
+      mkdirSync(join(dir, "claude", "projects", "-shop"), { recursive: true });
+      const transcript = join(dir, "claude", "projects", "-shop", "fake-1.jsonl");
+      writeFileSync(transcript, "");
+      const h = await start({ historyAgent: "claude", env: { TRANSCRIPT: transcript } });
+      await h.hostedPrompt("Is there a limit?");
+      expect(ends(program).at(-1)).toMatchObject({ outcome: "failed", why: "Test: You've hit your session limit · resets 3pm (Europe/Stockholm)", trouble: { kind: "usage", resetsAt: expect.any(String) } });
+      await h.hostedPrompt("Go on");
+      expect(ends(program).at(-1)).toMatchObject({ outcome: "ok" });
+    } finally {
+      if (config === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = config;
+    }
   }, 20_000);
 
   it("keeps a turn it ended with agents quiet quiet when its agent then answers an error", async () => {

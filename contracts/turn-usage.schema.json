@@ -11,7 +11,7 @@
     "run": { "type": "string" },
     "phase": { "enum": ["start", "end"] },
     "outcome": { "type": "string" },
-    "cause": { "enum": ["user", "start", "done", "blocked", "question", "answer", "message", "note", "note-woke", "failure", "stall", "compact", "rest-compact", "agents"] },
+    "cause": { "enum": ["user", "start", "done", "blocked", "question", "answer", "message", "note", "note-woke", "failure", "stall", "resume", "compact", "rest-compact", "agents"] },
     "notes": { "description": "screen: how many notes it screened.", "type": "integer" },
     "verdict": { "description": "screen: what it said, or none when it failed.", "enum": ["wake", "hold", "none"] },
     "ms": { "type": "integer" },

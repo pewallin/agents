@@ -52,6 +52,11 @@ export interface RecordEntry {
   reason?: NoticeReason;
   since?: string;
   ended?: boolean;
+  /** A "resume" notice: when the record goes on by itself, and on its end, that it did. */
+  until?: string;
+  resumed?: boolean;
+  /** What a failed turn met, and when its limit opens again (agent-trouble.ts). */
+  trouble?: { kind: string; resetsAt?: string };
   /** The thread the coordinator started (a `started` entry), and its title then: no row of its own. */
   task?: string;
   title?: string;
@@ -385,8 +390,8 @@ if (typeof window !== "undefined") {
 
 /** Why a notice stands: no output for long (silent), a message held (held), a rate limit
  *  (limited), or a message not begun on (unbegun). One the app has not handed on says so under
- *  its own bubble (YouMark). */
-export type NoticeReason = "silent" | "held" | "limited" | "unbegun";
+ *  its own bubble (YouMark). resume has no row of its own: the failure says when it goes on. */
+export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "resume";
 
 /** How long a message may wait with no agent running for it before the page says so, and how
  *  long the page's own send may go unrecorded (Peter, 2026-12-07: "Working" is only the page's hope;
@@ -418,7 +423,8 @@ export type PageItem =
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[];
       /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
       tool?: AskedToolCall; kinds?: string[]; agent?: string }
-  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean }
+  | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean;
+      trouble?: { kind: string; resetsAt?: string }; /** When it goes on by itself (ISO). */ goesOnAt?: string }
   | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string }
   /** What Delete From Here cut, as one quiet line in its place; Undo while nothing happened since. */
   | { kind: "deleted"; id: string; at: string; text: string; why?: string; undo: boolean };
@@ -676,7 +682,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           if (entry.outcome === "compact-failed") into.content.push({ kind: "event", id: entry.id, at: entry.at, text: `Could not compact${entry.why ? `: ${entry.why}` : ""}` });
           if (entry.outcome === "interrupted" || entry.outcome === "failed") {
             failedGroup = group?.openers.length ? group : undefined;
-            into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.run ? { run: entry.run } : {}), ...(entry.why ? { why: entry.why } : {}), ...(entry.login ? { login: true } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
+            into.content.push({ kind: "failure", id: entry.id, at: entry.at, outcome: entry.outcome, ...(entry.run ? { run: entry.run } : {}), ...(entry.why ? { why: entry.why } : {}), ...(entry.login ? { login: true } : {}), ...(entry.trouble ? { trouble: entry.trouble } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}), ...(group?.work || group ? { ms: Date.parse(entry.at) - Date.parse(group?.work?.startedAt ?? entry.at) } : {}) });
           }
         }
         break;
@@ -743,7 +749,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const lastStart = entries.findLastIndex((entry) => entry.kind === "turn" && entry.phase === "start");
   const standing = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? "")
     && entries.indexOf(entry) > lastStart && !runs.find((run) => run.id === entry.run)?.endedAt);
-  let notice: Extract<PageItem, { kind: "notice" }> | undefined = standing
+  // One that goes on by itself says so in its failure's own row, where the user reads that it stopped.
+  const goesOnAt = standing?.reason === "resume" ? standing.until : undefined;
+  let notice: Extract<PageItem, { kind: "notice" }> | undefined = standing && !goesOnAt
     ? { kind: "notice", id: standing.id, at: standing.at, reason: standing.reason ?? "silent", text: standing.text ?? "", ...(standing.since ? { since: standing.since } : {}), ...(agentOf(standing.run) ? { agent: agentOf(standing.run) } : {}), ...(standing.run ? { run: standing.run } : {}) }
     : undefined;
   // A message nothing has begun on is said as such in its row's place, not as work: its agent has
@@ -784,10 +792,14 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // A failure the user has written past is history: it stays, said quietly (the same row, only
   // its tone changes; nothing goes or moves). A login is past once a turn began after it (the
   // refused turn goes again by itself once the user logged in); any failure is, once a turn began
-  // on a line after it (the line went again: failedGroup).
+  // on a line after it (the line went again: failedGroup), or it went on by itself. One that is to
+  // go on by itself is not past for what other agents wrote since: that waits with it.
   const wentAgain = new Set(entries.flatMap((entry, index) => entry.kind === "turn" && entry.phase === "end" && (entry.outcome === "failed" || entry.outcome === "interrupted")
-    && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start" && (entry.login || !later.woke)) ? [entry.id] : []));
+    && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start" && (entry.login || !later.woke) || later.kind === "notice" && later.resumed) ? [entry.id] : []));
+  const last = goesOnAt ? items.findLast((item) => item.kind === "failure") : undefined;
+  if (last?.kind === "failure") last.goesOnAt = goesOnAt!;
   for (const [index, item] of items.entries()) {
+    if (item === last) continue;
     if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "forwarded" || later.kind === "post") || wentAgain.has(item.id))) item.past = true;
   }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
@@ -916,16 +928,34 @@ export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: num
   return item.text;
 }
 
+/** A time to come as the page says it: the clock, with its day when that is not today. */
+function whenOf(at: string, now: number): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return "";
+  if (date.toDateString() === new Date(now).toDateString()) return clockOf(at);
+  return `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${clockOf(at)}`;
+}
+
 /** What the failure box says: "Claude failed after 4m: <why>. Write to go on." A turn the user
  *  stopped is no failure: it is the quiet "Stopped" line. */
-export function failureText(item: Extract<PageItem, { kind: "failure" }>): string {
+export function failureText(item: Extract<PageItem, { kind: "failure" }>, now = Date.now()): string {
   const who = item.agent ? agentLabel(item.agent) : "The agent";
   // Not the work failing: the agent wants its login made again, and nothing goes on until then.
   if (item.login) return item.past ? `${who} was not logged in.` : `${who} is not logged in, so it cannot go on. Log in, and its turn goes on by itself.`;
   const minutes = item.ms !== undefined ? Math.round(item.ms / 60_000) : 0;
   const took = minutes >= 1 ? ` after ${minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`}` : "";
-  const why = item.why ?? (item.outcome === "interrupted" ? "it ended unexpectedly" : "it could not go on");
-  return `${who} failed${took}: ${why}. Write to go on.`;
+  // Its own words, without its name again before them and with one full stop.
+  const said = (item.why ?? (item.outcome === "interrupted" ? "it ended unexpectedly" : "it could not go on"));
+  const why = (said.startsWith(`${who}: `) ? said.slice(who.length + 2) : said).replace(/\.$/, "");
+  const failed = `${who} failed${took}: ${why}.`;
+  if (item.past) return failed;
+  if (item.goesOnAt) {
+    return Date.parse(item.goesOnAt) > now ? `${failed} It goes on by itself at ${whenOf(item.goesOnAt, now)}, or when you write.` : `${failed} It goes on by itself in a moment.`;
+  }
+  // Its limit opens too late for it to wait for: another agent can take over (its Agent menu).
+  if (item.trouble?.kind === "usage" && item.trouble.resetsAt && Date.parse(item.trouble.resetsAt) > now) return `${failed} Its limit opens again ${whenOf(item.trouble.resetsAt, now)}. Choose another agent to go on now.`;
+  if (item.trouble?.kind === "login") return `${failed} Log in to ${who} in a terminal, then write to go on.`;
+  return `${failed} Write to go on.`;
 }
 
 /** The app's rule for a large context (InventoryContextPill.largeContextTokens): past it every

@@ -927,7 +927,7 @@ function claudeWeeklyResetDate(text: string | undefined, now: Date): string | un
   return next.value;
 }
 
-function monthNumber(value: string): number | undefined {
+export function monthNumber(value: string): number | undefined {
   const months: Record<string, number> = {
     jan: 1,
     feb: 2,
@@ -945,7 +945,7 @@ function monthNumber(value: string): number | undefined {
   return months[value.slice(0, 3).toLowerCase()];
 }
 
-function zonedTimestamp(
+export function zonedTimestamp(
   year: number,
   month: number,
   day: number,
