@@ -142,13 +142,23 @@ export function runScreening(agent, prompt, { model = undefined, timeout = SCREE
   const how = command(agent, prompt, model);
   if (!how) return Promise.resolve({ verdict: undefined, why: `${agent || "its agent"} cannot screen notes` });
   return new Promise((resolve) => {
-    execFile(how.command, how.args, { cwd: os.tmpdir(), timeout, encoding: "utf8", maxBuffer: 1024 * 1024, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout) => {
+    execFile(how.command, how.args, { cwd: os.tmpdir(), timeout, encoding: "utf8", maxBuffer: 1024 * 1024, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout, stderr) => {
       const answer = screeningAnswer(agent, stdout);
       const parsed = parseVerdict(answer.text);
       if (parsed) resolve({ ...parsed, usage: answer.usage });
-      else resolve({ verdict: undefined, why: error ? oneLine(error.message, 160) : "its answer said neither WAKE nor HOLD", usage: answer.usage });
+      else resolve({ verdict: undefined, why: error ? screeningFailure(how.command, error, stderr) : "its answer said neither WAKE nor HOLD", usage: answer.usage });
     });
   });
+}
+
+/** Why a screening's command failed, in its own words: the last line it wrote on stderr, its exit
+ *  code, or its timeout. The error's message starts with the whole command line, prompt and all, and
+ *  a log line cut from it never said why (Peter's work Mac, 2026-12-21: Kiro failed every
+ *  screening, and the log showed only its arguments). */
+export function screeningFailure(command, error, stderr) {
+  const said = String(stderr || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((line) => line.trim()).filter(Boolean).at(-1);
+  const how = error?.killed ? "timed out" : typeof error?.code === "number" ? `exited ${error.code}` : typeof error?.code === "string" ? error.code : "failed";
+  return oneLine(`${command} ${how}${said ? `: ${said}` : ""}`, 200);
 }
 
 /** One screening's line in <program>/screenings.jsonl, for `agents project usage`. */

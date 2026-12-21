@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RIDER_SUFFIX, enqueueThreadNote, queueNames, readQueued } from "./messages.js";
-import { kiroScreenModel, noteWakes, parseVerdict, screenCommand, screeningAnswer, screenNotes, screenPrompt, SCREENINGS_FILE } from "./note-screening.js";
+import { kiroScreenModel, noteWakes, parseVerdict, runScreening, screenCommand, screeningAnswer, screeningFailure, screenNotes, screenPrompt, SCREENINGS_FILE } from "./note-screening.js";
 
 const COORDINATOR = "33333333-3333-4333-8333-333333333333";
 
@@ -135,5 +135,17 @@ describe("screening a coordinator's notes", () => {
     await screenNotes(chosen, COORDINATOR, note(chosen, "Klart"), { log, digest, run: async (agent: string, _prompt: string, options: unknown) => { used.push(agent, options); return { verdict: "hold", why: "" }; } });
     expect(used).toEqual(["claude", { model: "sonnet" }]);
     expect(lines.at(-1)).toBe("screened 1 note(s) for the coordinator with claude (sonnet): hold");
+  });
+});
+
+describe("a screening that fails", () => {
+  it("says why in the command's own words, not its arguments", async () => {
+    // Kiro failed every screening on Peter's work Mac, and the log showed only its prompt (2026-12-21).
+    const result = await runScreening("kiro", "the prompt", {
+      command: () => ({ command: "sh", args: ["-c", "echo 'a long prompt the model never saw' >&2; echo 'error: unknown model claude-haiku-5.5' >&2; exit 3"] }),
+    });
+    expect(result.verdict).toBeUndefined();
+    expect(result.why).toBe("sh exited 3: error: unknown model claude-haiku-5.5");
+    expect(screeningFailure("kiro-cli", { killed: true }, "")).toBe("kiro-cli timed out");
   });
 });
