@@ -1,0 +1,32 @@
+# What drives a project's token spend: a change to any of these runs `usage-scenarios quick`
+# before a release (the app's scripts/package-macos.sh and windows release script) and before a
+# thread pushes it (AGENTS.md). One glob per line: `cli <path>` in this repo, `app <path>` in
+# the app's (agents-next). A new file that drives spend belongs here.
+cli src/acp-host.ts
+cli src/acp-host-*.ts
+cli src/acp-compaction.ts
+cli src/acp-queue.ts
+cli src/acp-usage-fill.ts
+cli src/acp-hosted-session.ts
+cli src/claude-acp-adapter.ts
+cli src/coordinator-*.ts
+cli src/agent-envelope.ts
+cli src/app-control/note-screening.ts
+cli src/app-control/coordinator.ts
+cli src/app-control/delivery.ts
+cli src/app-control/messages.ts
+cli src/app-control/promote.ts
+cli src/app-control/quiet.ts
+cli src/app-control/quiet-threads.ts
+cli src/app-control/briefs.ts
+cli src/app-control/agent-settings.ts
+cli src/app-control/record-send.ts
+cli src/app-control/home.ts
+cli src/app-control/report.ts
+cli src/app-control/questions.ts
+cli src/app-control/spawn.ts
+cli src/app-control/supervisor*.ts
+cli src/app-control/threads.ts
+cli scripts/usage-scenarios/**
+app skills/agents-coordinator/**
+app skills/agents-next/**

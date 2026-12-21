@@ -128,6 +128,26 @@ Use a branch or worktree only when parallel work, review isolation, or an
 explicit user request makes it materially useful. Merge validated work back to
 `main` promptly.
 
+### Token spend check
+
+A change to a path in `scripts/usage-scenarios/watched-paths` (the ACP host, the
+coordinator and its wakes, note screening, envelopes, the app's agents-next and
+agents-coordinator skills) can change what a project spends. Before pushing such a
+change, run the quick check and put its table in your report:
+
+```bash
+npm run build
+env -u TMUX -u TMUX_PANE node scripts/usage-scenarios/usage-scenarios.mjs quick --app <agents-app checkout>
+```
+
+It runs two use cases with Claude Sonnet in a private instance (about 10 minutes) against
+the last baseline in `~/.cache/agents-usage-scenarios/baseline.json`. Exit 2 is a jump
+confirmed by a second run: find the cause before pushing. `run --cases 1,2,3,4` runs all
+four cases, `--compare key=a,b` or `--cli dirA,dirB` compares settings or builds, and
+`changed <from> <to>` lists watched paths a range touched. The app's `package-macos.sh
+--release` runs `quick` itself when the range since the previous release touched one.
+Never pass `--agent copilot` unless Peter asks: Copilot bills his work account.
+
 ## Issue tracking
 
 This project uses **beads** (`br`) for issue tracking. Issues live in `.beads/` and sync via git.

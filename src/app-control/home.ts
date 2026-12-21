@@ -399,6 +399,9 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
 
 /** A subagent rests after this long idle with no open card (and when its thread is resolved, once its turn ends). */
 export const REST_IDLE_MS = 30 * 60 * 1000;
+/** The coordinator's own: AGENTS_COORDINATOR_REST_IDLE_MS shortens it for the usage scenarios
+ *  (scripts/usage-scenarios), which test a coordinator's rest while its threads work on. */
+export const COORDINATOR_REST_IDLE_MS = Number(process.env.AGENTS_COORDINATOR_REST_IDLE_MS) > 0 ? Number(process.env.AGENTS_COORDINATOR_REST_IDLE_MS) : REST_IDLE_MS;
 /** How long a resolved thread's agent may finish the turn it is in before it rests anyway. */
 export const RESOLVED_TURN_MS = 5 * 60 * 1000;
 /** A context this large compacts before it rests, at most: the app's rule for a large context
@@ -891,7 +894,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     const inTurn = last?.phase === "start";
     const resolvedAt = Date.parse([...entries].reverse().find((entry) => entry.kind === "resolved")?.at ?? "") || now;
     const restsResolved = resolved && (!inTurn || now - resolvedAt >= RESOLVED_TURN_MS);
-    if (restsResolved || (!inTurn && !openCard(entries) && now - lastAt >= REST_IDLE_MS)) {
+    if (restsResolved || (!inTurn && !openCard(entries) && now - lastAt >= (task ? REST_IDLE_MS : COORDINATOR_REST_IDLE_MS))) {
       // It compacts first, while its cache is warm; it rests once that turn has ended and it has
       // been idle again (its next wake then resumes the summary, not it all).
       const mark = path.join(dir, COMPACTING_FILE);
