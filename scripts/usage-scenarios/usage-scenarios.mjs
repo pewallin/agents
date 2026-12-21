@@ -7,7 +7,7 @@
 //                       [--compare key=a,b | --cli <dirA>,<dirB>] [--app <dir>] [--out <dir>]
 //   usage-scenarios quick [--app <dir>] [--out <dir>] [--cli <dir>]
 //       use cases 2 and 4 with Claude Sonnet, against <out>/baseline.json: exit 2 on a clear jump a
-//       second run confirms (more coordinator turns, or tokens up by more than 30 %), 3 when a
+//       second run confirms (coordinator turns up by more than two or half, tokens by more than 30 %), 3 when a
 //       run did not finish, 0 otherwise (a first run only writes the baseline).
 //   usage-scenarios changed <from> <to> [--app <dir> --app-from <ref> --app-to <ref>]
 //       the watched paths (watched-paths beside this file) a range of commits touches; exit 1 on
@@ -381,14 +381,18 @@ function printTable(results) {
 export const QUICK_CASES = [2, 4];
 export const TOKEN_JUMP = 0.3;
 
-/** What jumped in a run against the baseline: more coordinator turns in a case, or tokens up by
- *  more than TOKEN_JUMP. */
+/** Coordinator turns a case may add to its baseline before it counts: at least two, or half.
+ *  Unchanged code gave case 2 three to five turns and case 4 three to six (2026-12-21). */
+export const TURN_SLACK = (base) => Math.max(2, Math.round(base * 0.5));
+
+/** What jumped in a run against the baseline: coordinator turns up by more than TURN_SLACK, or
+ *  tokens up by more than TOKEN_JUMP (a second run confirms either). */
 export function jumps(baseline, results) {
   const found = [];
   for (const run of results.filter((item) => item.case && item.finished)) {
     const base = baseline?.cases?.[run.case];
     if (!base) continue;
-    if (run.coordinatorTurns > base.coordinatorTurns) found.push({ case: run.case, what: `coordinator turns ${base.coordinatorTurns} → ${run.coordinatorTurns}` });
+    if (run.coordinatorTurns > base.coordinatorTurns + TURN_SLACK(base.coordinatorTurns)) found.push({ case: run.case, what: `coordinator turns ${base.coordinatorTurns} → ${run.coordinatorTurns}` });
     else if (base.tokens > 0 && run.tokens > base.tokens * (1 + TOKEN_JUMP)) found.push({ case: run.case, what: `tokens ${(base.tokens / 1e6).toFixed(2)}M → ${(run.tokens / 1e6).toFixed(2)}M` });
   }
   return found;
@@ -404,7 +408,7 @@ function baselineOf(results, cli) {
 async function quick(options) {
   const file = path.join(options.out, "baseline.json");
   const baseline = readJSON(file, undefined);
-  const variant = { label: "screen", settings: {} };
+  const variant = { label: "as-is", settings: {} };
   let first = await runAll({ ...options, cases: QUICK_CASES, variants: [variant] });
   printTable(first);
   // A coordinator that made no threads says nothing about spend: those cases once more.

@@ -28,7 +28,9 @@ test("a jump is more coordinator turns, or tokens up by more than 30 %, in a fin
     { case: 2, finished: true, coordinatorTurns: 5, tokens: 1_250_000 },
     { case: 4, finished: true, coordinatorTurns: 3, tokens: 700_000 },
   ]), [{ case: 4, what: "tokens 0.50M → 0.70M" }]);
-  assert.deepEqual(jumps(baseline, [{ case: 2, finished: true, coordinatorTurns: 6, tokens: 900_000 }]), [{ case: 2, what: "coordinator turns 5 → 6" }]);
+  assert.deepEqual(jumps(baseline, [{ case: 2, finished: true, coordinatorTurns: 8, tokens: 900_000 }]), []);
+  assert.deepEqual(jumps(baseline, [{ case: 2, finished: true, coordinatorTurns: 9, tokens: 900_000 }]), [{ case: 2, what: "coordinator turns 5 → 9" }]);
+  assert.deepEqual(jumps(baseline, [{ case: 4, finished: true, coordinatorTurns: 6, tokens: 500_000 }]), [{ case: 4, what: "coordinator turns 3 → 6" }]);
   assert.deepEqual(jumps(baseline, [{ case: 2, finished: false, coordinatorTurns: 9, tokens: 9e6 }]), []);
   assert.deepEqual(jumps(undefined, [{ case: 2, finished: true, coordinatorTurns: 9, tokens: 9e6 }]), []);
 });

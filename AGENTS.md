@@ -140,9 +140,10 @@ npm run build
 env -u TMUX -u TMUX_PANE node scripts/usage-scenarios/usage-scenarios.mjs quick --app <agents-app checkout>
 ```
 
-It runs two use cases with Claude Sonnet in a private instance (about 10 minutes) against
+It runs two use cases with Claude Sonnet in a private instance (about six minutes, ~$1.50) against
 the last baseline in `~/.cache/agents-usage-scenarios/baseline.json`. Exit 2 is a jump
-confirmed by a second run: find the cause before pushing. `run --cases 1,2,3,4` runs all
+confirmed by a second run: find the cause before pushing. Exit 3 is no verdict (a case did
+not finish): look at the run's `screens/` and records under the same folder. `run --cases 1,2,3,4` runs all
 four cases, `--compare key=a,b` or `--cli dirA,dirB` compares settings or builds, and
 `changed <from> <to>` lists watched paths a range touched. The app's `package-macos.sh
 --release` runs `quick` itself when the range since the previous release touched one.
