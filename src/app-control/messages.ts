@@ -321,10 +321,11 @@ export function deliveryLine(program, entries, reminder) {
     ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}),
   })) })}\n`);
   pruneMessages(dir);
-  // A coordinator's start goes in with the user's first words (New Project's goal): the turn is
-  // theirs, and the start is what the agent reads on the way.
+  // A coordinator's start goes in with the user's first words (New Project's goal), and the notes
+  // that waited ride after them (ridingEntries): the turn is theirs, and the rest is what the agent
+  // reads on the way. The line is the user's, so a page shows their words alone in their bubble.
   const theirs = entries.filter((_, index) => events[index].words === "verbatim");
-  if (theirs.length > 0 && events.every(event => event.words === "verbatim" || event.kind === "start")
+  if (theirs.length > 0 && events.every((event, index) => event.words === "verbatim" || event.kind === "start" || entries[index].riding)
     && theirs.length < entries.length) {
     const said = theirs.map(entry => entry.summary).join("; ");
     return envelopeLine(
@@ -346,6 +347,50 @@ export function deliveryLine(program, entries, reminder) {
       ...([...new Set(events.map(event => event.thread))].length === 1 && events[0].thread ? { thread: events[0].thread } : {}),
     };
   return envelopeLine(line, summary, file);
+}
+
+/** How much of what rides with a line (the threads' notes, the threads' digest) goes in whole: past
+ *  it, older notes go as their gist, and past RIDING_GIST_LIMIT of those, as a count. */
+export const RIDING_TEXT_LIMIT = 6000;
+export const RIDING_GIST_LIMIT = 12;
+
+/**
+ * What rides with a line (riders and notes, oldest first), kept short however long they waited:
+ * the threads' digest and the newest notes whole while they fit RIDING_TEXT_LIMIT, older ones by
+ * their summary, the oldest only counted. With the user's own words (`users`) they go after them,
+ * under a line saying they are for knowing and the user comes first (Peter, 2026-12-21: the
+ * coordinator should know what its threads said; it once got their notes only on a turn of
+ * agents', which could be hours off once it no longer had reminders). Each comes back `riding`, so
+ * the line stays the user's (deliveryLine).
+ */
+export function ridingEntries(entries, { users = false } = {}) {
+  const kept = entries.filter((entry) => entry && typeof entry.text === "string" && entry.text.trim());
+  if (kept.length === 0) return [];
+  let room = RIDING_TEXT_LIMIT;
+  let gists = 0;
+  let counted = 0;
+  const shaped = new Array(kept.length);
+  // The digest first (it says where each thread stands now), then the newest notes.
+  const order = kept.map((_, index) => index).sort((a, b) => (kept[b].summary === THREADS_NOW) - (kept[a].summary === THREADS_NOW) || b - a);
+  for (const index of order) {
+    const entry = kept[index];
+    if (entry.text.length <= room) {
+      room -= entry.text.length;
+      shaped[index] = entry;
+    } else if (gists < RIDING_GIST_LIMIT) {
+      gists += 1;
+      shaped[index] = { ...entry, text: `${oneLine(entry.summary || entry.text, THREAD_SUMMARY_LIMIT)} (cut to its gist: the thread's page has it whole)` };
+    } else {
+      counted += 1;
+    }
+  }
+  const riding = shaped.filter(Boolean).map((entry) => ({ ...entry, riding: true }));
+  const lead = [
+    users ? "Notes from your threads that waited since your last turn, for knowing only. Answer the user's message above first; act on a note only where it bears on what they asked or cannot wait." : "",
+    counted > 0 ? `${counted} older note${counted === 1 ? " is" : "s are"} left out; \`agents status --overview\` says where each thread stands.` : "",
+  ].filter(Boolean).join(" ");
+  if (!lead) return riding;
+  return [{ summary: users ? "Notes from your threads" : "Older notes left out", text: lead, event: messageEvent({ kind: "note", from: "agents" }), riding: true }, ...riding];
 }
 
 // The lines that go in now: when the user's own words wait among lines from agents (a coordinator

@@ -13,7 +13,9 @@ import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, r
 import { writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 import { screenErrorLine } from "./delivery.js";
-import { enqueueMessage } from "./messages.js";
+import { enqueueMessage, enqueueRider, noteForCoordinator, queueNames, queuedNotes, settleScreened } from "./messages.js";
+import { typeQueuedLines } from "./ask.js";
+import { parseEnvelopeLine } from "../agent-envelope.js";
 
 /** A time past the grace a just-started run gets before its window counts as gone. */
 const later = () => new Date(Date.now() + GONE_GRACE_MS + 1);
@@ -1152,5 +1154,33 @@ describe("the agents' home", () => {
     tmux("unlink-window", "-t", `work:${tmux("display-message", "-p", "-t", started.pane, "#{window_index}")}`);
     expect(closeEndedWindows(program)).toEqual([started.window]);
     expect(readRuns(recordDir(program)).at(0)?.endedAt).toEqual(expect.any(String));
+  });
+});
+
+describe("the user's message to a coordinator", () => {
+  it("carries the threads' notes it held after the user's words, and the line stays theirs", () => {
+    const pane = tmux("display-message", "-p", "-t", "work", "#{pane_id}");
+    tmux("send-keys", "-t", pane, "cat", "Enter");
+    const uuid = "c-1";
+    const held = enqueueRider(program, uuid, "Thread pay posted: the refund flow is done", "Thread pay posted", undefined, { kind: "thread", thread: "pay", from: "worker:pay" }, { due: Date.now() - 1, held: true });
+    settleScreened(program, uuid, queueNames(program, uuid, ".info"), "hold");
+    noteForCoordinator(program, uuid, "cart", "the user asked cart for a smaller button");
+    enqueueMessage(program, uuid, "From the user: how are the threads?", "how are the threads?", "m-1", { event: { kind: "message", from: "user" } });
+    expect(held).toBeTruthy();
+    const names = queueNames(program, uuid, ".txt");
+    expect(typeQueuedLines(program, uuid, { paneID: pane }, names, undefined)).toBe(true);
+    // Taken with the user's turn, not left for a turn of agents' that may be hours off.
+    expect(queueNames(program, uuid, ".info")).toEqual([]);
+    expect(queuedNotes(program, uuid)).toEqual([]);
+    const file = fs.readdirSync(path.join(program, "messages")).filter((name) => name.endsWith(".md")).map((name) => path.join(program, "messages", name))[0];
+    const text = fs.readFileSync(file, "utf8");
+    const at = (words: string) => text.indexOf(words);
+    expect(at("how are the threads?")).toBeGreaterThanOrEqual(0);
+    expect(at("for knowing only")).toBeGreaterThan(at("how are the threads?"));
+    expect(at("the refund flow is done")).toBeGreaterThan(at("for knowing only"));
+    expect(at("smaller button")).toBeGreaterThan(at("for knowing only"));
+    const typed = tmux("capture-pane", "-p", "-J", "-t", pane);
+    const line = typed.split("\n").find((row) => row.includes("<agents-event")) ?? "";
+    expect(parseEnvelopeLine(line)).toMatchObject({ from: "user", words: "verbatim", summary: "how are the threads?" });
   });
 });

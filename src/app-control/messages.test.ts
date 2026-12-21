@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseEnvelopeLine } from "../agent-envelope.js";
-import { deliveryLine, readQueued, threadEvent, usersTurn, wakeLine, wakeSummary } from "./messages.js";
+import { RIDING_GIST_LIMIT, RIDING_TEXT_LIMIT, THREADS_NOW, deliveryLine, readQueued, ridingEntries, threadEvent, usersTurn, wakeLine, wakeSummary } from "./messages.js";
+import { userWordsIn } from "../../web/acp-view/src/coordination.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -61,6 +62,40 @@ describe("the user's message among the threads' notes", () => {
     expect(usersTurn([start, note("1-a"), said])).toEqual(["0-s", "2-u"]);
     const program = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
     expect(parseEnvelopeLine(deliveryLine(program, [said.entry]))).toMatchObject({ from: "user", words: "verbatim" });
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+
+  it("carries the notes that waited after the user's words, as theirs, and short however many", () => {
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
+    const words = { summary: "hur går det?", text: "From the user: hur går det?", event: { kind: "message", from: "user" } };
+    const thread = (n: number, length = 40) => ({ summary: `Worker t${n} posted`, text: `t${n} ${"x".repeat(length)}`, event: { kind: "thread", thread: `t${n}`, from: "agents" } });
+    const digest = { summary: THREADS_NOW, text: "- t1: working\n- t2: done", event: { kind: "note", from: "agents" } };
+    const riding = ridingEntries([digest, thread(1), thread(2)], { users: true });
+    expect(riding[0].text).toMatch(/for knowing only\. Answer the user's message above first/);
+    const line = deliveryLine(program, [words, ...riding]);
+    const parsed = parseEnvelopeLine(line);
+    expect(parsed).toMatchObject({ from: "user", words: "verbatim", summary: "hur går det?" });
+    const file = fs.readFileSync(parsed!.file!, "utf8");
+    // The user's words first, then the notes; a page's bubble shows their words alone.
+    expect(file.indexOf("hur går det?")).toBeLessThan(file.indexOf("t1 x"));
+    expect(file).toContain("- t2: done");
+    expect(userWordsIn(file)).toBe("hur går det?");
+    // A backlog: the digest and the newest notes whole, older ones by their gist, the oldest counted.
+    const many = Array.from({ length: 60 }, (_, n) => thread(n, 900));
+    const shaped = ridingEntries([digest, ...many], { users: true });
+    const total = shaped.reduce((sum, entry) => sum + entry.text.length, 0);
+    expect(total).toBeLessThan(RIDING_TEXT_LIMIT + RIDING_GIST_LIMIT * 400 + 400);
+    expect(shaped.some((entry) => entry.text === digest.text)).toBe(true);
+    expect(shaped.some((entry) => entry.text.startsWith("t59 "))).toBe(true);
+    expect(shaped.some((entry) => entry.text.startsWith("t0 "))).toBe(false);
+    expect(shaped.filter((entry) => /cut to its gist/.test(entry.text))).toHaveLength(RIDING_GIST_LIMIT);
+    expect(shaped[0].text).toMatch(/older notes are left out; `agents status --overview`/);
+    // Oldest first, as they waited.
+    const whole = shaped.filter((entry) => /^t\d+ x/.test(entry.text)).map((entry) => Number(/^t(\d+)/.exec(entry.text)![1]));
+    expect(whole).toEqual([...whole].sort((a, b) => a - b));
+    // Without the user's words, nothing to say ahead of a short backlog.
+    expect(ridingEntries([thread(1)])).toEqual([{ ...thread(1), riding: true }]);
+    expect(ridingEntries([])).toEqual([]);
     fs.rmSync(program, { recursive: true, force: true });
   });
 

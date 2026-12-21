@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { requestID } from "./app-socket.js";
 import { writeStatusFile } from "./briefs.js";
 import { deliveryState, paneContent, readMessageRecord, screenState, updateMessageRecord, writeMessageRecord } from "./delivery.js";
-import { RIDER_SUFFIX, deliveryLine, queueNames, queuedNotes, readQueued, usersTurn } from "./messages.js";
+import { RIDER_SUFFIX, deliveryLine, queueNames, queuedNotes, readQueued, ridingEntries, usersTurn } from "./messages.js";
 import { fail, usage } from "./output.js";
 import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -258,10 +258,12 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
     claimed.push({ name, entry });
   }
   if (claimed.length === 0) return false;
-  // A turn of the user's words carries nothing from agents; riders and notes wait for the next.
+  // A turn of the user's words carries their words first and the notes that waited after them,
+  // for knowing (ridingEntries); lines from agents still wait for a turn of their own (usersTurn).
   const users = claimed.some(({ entry }) => entry.event?.from === "user");
+  const lines = claimed.length;
   // Riders go with the first line that wakes the agent, after the lines themselves.
-  for (const name of users ? [] : queueNames(program, uuid, RIDER_SUFFIX)) {
+  for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
     try {
       fs.renameSync(path.join(dir, name), path.join(dir, `${name}.sending`));
     } catch {
@@ -272,8 +274,9 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
     else fs.rmSync(path.join(dir, `${name}.sending`), { force: true });
   }
   for (const { entry } of claimed) updateMessageRecord(program, entry.id, "typing", `into pane ${record.paneID}`);
-  const notes = users ? [] : queuedNotes(program, uuid);
-  const line = deliveryLine(program, [...claimed.map(item => item.entry), ...notes.map(note => note.entry)], reminder);
+  const notes = queuedNotes(program, uuid);
+  const riding = ridingEntries([...claimed.slice(lines).map(item => item.entry), ...notes.map(note => note.entry)], { users });
+  const line = deliveryLine(program, [...claimed.slice(0, lines).map(item => item.entry), ...riding], reminder);
   const hosted = hostsSession(record.paneID);
   // Whether it has shown itself: what is typed before that may go to a TUI that only starts.
   const fresh = !hosted && !readAgentStateForPane(record.paneID)?.ts;
