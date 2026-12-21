@@ -372,7 +372,9 @@ th, td { overflow-wrap: break-word; }
 .pl-list { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; max-height: 38vh; overflow-y: auto; border-radius: var(--radius-md);
   background: var(--field); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: 0 0 0 1px var(--edge); }
 .pl-item { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; color: var(--fg2); line-height: 1.4; }
-.pl-item .pl-mark { transform: translateY(1px); }
+/* Nudged down by `top`, not `transform`: the spin animates transform, and a translate under it
+   made the ring under way slide a pixel and jump back instead of turning (Peter, 2026-12-21). */
+.pl-item .pl-mark { position: relative; top: 1px; }
 .pl-item.in_progress { color: var(--fg); font-weight: 500; }
 .pl-item.completed .pl-text { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--faint); }
 .pl-mark { flex: none; width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; }
