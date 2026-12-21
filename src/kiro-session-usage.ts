@@ -176,7 +176,7 @@ export function readKiroSessionUsage(sessionId?: string, root: string = kiroSess
 }
 
 /** The credits of each of a Kiro session's prompt turns, in order, where Kiro's files say them;
- *  empty when they do not (for what each of a coordinator's turns cost, program-usage.ts). */
+ *  empty when they do not (what a Kiro turn used, turn-usage.ts). */
 export function readKiroTurnCredits(sessionId?: string, root: string = kiroSessionsRoot()): number[] {
   if (!sessionId || !/^[\w.-]+$/.test(sessionId)) return [];
   const cliFile = join(root, "cli", `${sessionId}.json`);

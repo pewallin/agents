@@ -180,34 +180,36 @@ test(`a new feedback entry drops entries older than ${FEEDBACK_KEPT_DAYS} days`,
   assert.deepEqual(fs.readFileSync(feedbackLogPath(env), "utf8").trim().split("\n").map(line => JSON.parse(line).happened), ["recent", "new"]);
 });
 
-test("each turn's tokens or credits in the range, per coordinator and thread, with their totals", () => {
+test("the project's spend over a week by day and cause, and its turns of the last day, numbers only, whatever the export's range", () => {
   const program = fs.mkdtempSync(path.join(os.tmpdir(), "diagnostics-usage-"));
   try {
-    fs.writeFileSync(path.join(program, "coordinators.jsonl"), `${JSON.stringify({ agent: "kiro", session: "s-lead" })}\n`);
-    fs.mkdirSync(path.join(program, "tasks", "lamp-fix"), { recursive: true });
-    fs.writeFileSync(path.join(program, "tasks", "lamp-fix", "sessions.jsonl"), `${JSON.stringify({ agent: "claude", session: "s-lamp" })}\n`);
     const at = (minutes: number) => new Date(now - minutes * 60e3).toISOString();
-    const none = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
-    const turns = {
-      "s-lead": [
-        { session: "s-lead", agent: "kiro", at: at(120), kind: "wake", event: "thread", usage: { ...none, credits: 9 } },
-        { session: "s-lead", agent: "kiro", at: at(30), kind: "wake", event: "thread", ms: 4200, usage: { ...none, credits: 0.5 } },
-        { session: "s-lead", agent: "kiro", at: at(20), kind: "user", usage: { ...none, credits: 1.25 } },
-      ],
-      "s-lamp": [{ session: "s-lamp", agent: "claude", at: at(10), kind: "user", usage: { input: 10, cacheRead: 40000, cacheWrite: 2000, output: 300 }, cost: 0.0216 }],
-    };
-    const section = usageSection(program, { since: now - 3600e3, until: now }, os.homedir(), (session) => turns[session as keyof typeof turns] as never);
+    const lines = (values: unknown[]) => `${values.map((value) => JSON.stringify(value)).join("\n")}\n`;
+    fs.writeFileSync(path.join(program, "runs.jsonl"), lines([{ id: "c1", agent: "kiro-cli", session: "s-lead", start: "fresh", startedAt: at(3 * 1440) }]));
+    fs.writeFileSync(path.join(program, "conversation.jsonl"), lines([
+      // Two days ago: in the week, not in the last day's turns.
+      { id: "t1", at: at(2 * 1440), kind: "turn", run: "c1", phase: "start", cause: "note" },
+      { id: "t2", at: at(2 * 1440 - 1), kind: "turn", run: "c1", phase: "end", outcome: "quiet", usage: { agent: "kiro", credits: 9, source: "kiro-credits", read: true } },
+      { id: "p0", at: at(2 * 1440 - 0.5), kind: "post", run: "c1", text: "private words" },
+      { id: "t3", at: at(20), kind: "turn", run: "c1", phase: "start", cause: "user" },
+      { id: "t4", at: at(19.9), kind: "turn", run: "c1", phase: "end", outcome: "ok", usage: { agent: "kiro", credits: 1.25, source: "kiro-credits", read: true } },
+      // Ten days ago: out of the week.
+      { id: "t5", at: at(10 * 1440), kind: "turn", run: "c1", phase: "start", cause: "user" },
+      { id: "t6", at: at(10 * 1440 - 1), kind: "turn", run: "c1", phase: "end", outcome: "ok", usage: { agent: "kiro", credits: 50, source: "kiro-credits", read: true } },
+    ]));
+    // The export's range is its last hour; the section still covers the week.
+    const section = usageSection(program, { since: now - 3600e3, until: now }, os.homedir());
     assert.ok(section);
-    const lines = section.body.split("\n");
-    // The turn before the range is left out.
-    assert.equal(lines.filter((line) => line.includes("credits 9")).length, 0);
-    assert.equal(lines[0], `${at(30)} coordinator kiro wake:thread 4.2s credits 0.5`);
-    assert.equal(lines[1], `${at(20)} coordinator kiro user credits 1.25`);
-    assert.equal(lines[2], `${at(10)} lamp-fix claude user input 10, cache read 40000, cache write 2000, output 300, cost 0.0216`);
-    assert.ok(lines.includes("coordinator: 2 turns (1 wakes), 1.75 credits"));
-    assert.ok(lines.includes("lamp-fix: 1 turns (0 wakes), 42310 tokens"));
-    // Nothing in the range: no section.
-    assert.equal(usageSection(program, { since: now + 60e3, until: now + 120e3 }, os.homedir(), (session) => turns[session as keyof typeof turns] as never), undefined);
+    assert.match(section.title, /token use \(7 days\)/);
+    assert.ok(!section.body.includes("private"));
+    assert.ok(!section.body.includes("50 cr"));
+    assert.match(section.body, /note, let in: 1 turns \(1 quiet\)/);
+    assert.match(section.body, /you wrote: 1 turns/);
+    assert.match(section.body, /coordinator: 2 turns \(kiro\), 0 tokens, 10\.25 cr/);
+    const last = section.body.split("turns, last 24 h:")[1].trim().split("\n");
+    assert.deepEqual(last, [`${at(20)} coordinator kiro user 6.0s ok 1.25 cr`]);
+    // Nothing in the week: no section.
+    assert.equal(usageSection(program, { since: now + 30 * 86400e3, until: now + 31 * 86400e3 }, os.homedir()), undefined);
   } finally {
     fs.rmSync(program, { recursive: true, force: true });
   }

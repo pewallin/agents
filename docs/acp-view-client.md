@@ -623,12 +623,22 @@ user's words began, `byUser` in its delivery record) each queue one `kind="threa
 coordinator, with the first 200 characters in the line; lines that come while it works go in as
 one. Its page shows no row for a wake it ends without a reply. What the user writes to a
 coordinator starts with `<agents-context thread="<task>">…</agents-context>` while a thread of its
-is open beside it (`agentsNextBeside`, bridge version 7); the bubble leaves it out. What this
-costs: `agents usage --program <dir> --turns` reads the coordinator's session logs (each turnEnd
-now carries the agent's last usage_update) and splits its turns into wakes and the user's own, per
-hour, with tokens from Claude Code's transcripts, credits from Kiro's per-turn figures, and cost
-where the agent reports it. A coordinator in its terminal (no ACP view) has no session log and is
-not counted.
+is open beside it (`agentsNextBeside`, bridge version 7); the bubble leaves it out.
+
+What a project spends (2026-12-21): every turn's start entry in a record says why it began
+(`cause`: you wrote, start, thread done/blocked, question, a note let in or one the screener woke
+it for, failure, stall, a compaction) and its end what it used (`usage`: agent, model, tokens in /
+cached read / cache write / out / reasoning, the agent's own cost, Kiro's credits, Copilot's AIU,
+Codex's % of its 5 h limit), read from the agent's own files when the turn ends (Claude's
+transcript, Codex's rollout, Copilot's events.jsonl, Pi's session) or summed from ACP token_usage
+updates where the agent sends them (src/turn-usage.ts, contracts/turn-usage.schema.json). Each
+screening of the coordinator's notes is a line in `<program>/screenings.jsonl`. A delivered line's
+file has a note beside it (`<file>.json`: each message's kind, a wake's summary, the screener's
+verdict) that the cause is read from. `agents project usage --program <dir> [--since 7d]
+[--turns] [--by day] [--json]` adds them up per record, cause and day, with dollars the agent's own
+or estimated at list price (src/model-prices.ts); turns from before the lines are read from the
+agents' files then. The diagnostics export has the same numbers for the project's last 7 days,
+whatever its own range. Numbers, names and causes only.
 
 A prompt put in the field by the app (bridge version 9): `__agentsNextSetDraft(text)` puts text in
 the prompt field without sending it, with the caret at its end, and returns true once the field is

@@ -11,7 +11,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { feedbackDirectory, feedbackLogPath } from "./app-control/feedback.js";
-import { programSessions, sessionTurns, type CoordinatorTurn } from "./program-usage.js";
+import { amount, costText, readProjectUsage, sumUsage, usageReport } from "./project-usage.js";
+import { tokenTotal } from "./turn-usage.js";
 import { getProductHome, getProgramsDir, getRuntimeDir, getRuntimeTempDir, getSharedAgentsHome } from "./paths.js";
 
 export const DEFAULT_RANGE_MS = 60 * 60 * 1000;
@@ -267,46 +268,41 @@ function queueSections(dir: string, range: Range, home: string): Section[] {
   return [{ title: shown(queue, home), body: listing.join("\n"), note: "every queued entry" }, ...sections];
 }
 
-export type TurnsOf = (session: string, agent: unknown) => CoordinatorTurn[];
-
-function usageText(turn: CoordinatorTurn): string {
-  const usage = turn.usage;
-  const parts: string[] = [];
-  if (usage && usage.input + usage.cacheRead + usage.cacheWrite + usage.output > 0) {
-    parts.push(`input ${usage.input}`, `cache read ${usage.cacheRead}`, `cache write ${usage.cacheWrite}`, `output ${usage.output}`);
-  }
-  if (usage?.credits !== undefined) parts.push(`credits ${Number(usage.credits.toFixed(3))}`);
-  if (turn.cost !== undefined) parts.push(`cost ${turn.cost.toFixed(4)}`);
-  return parts.length > 0 ? parts.join(", ") : "not measured";
-}
+export const USAGE_DAYS = 7;
 
 /**
- * What each turn of the coordinator and of every thread used in the range, from the sessions'
- * own files (program-usage.ts: Claude Code's tokens, Kiro's credits; other agents unmeasured),
- * and the totals per thread. Peter, 2026-12-19: "are we burning too many tokens?" could not be
- * answered from an export, which had every turn but no figure.
+ * What the project spent, numbers only, whatever range the export covers (Peter, 2026-12-21: the
+ * burn of a day showed nowhere in an export of its last hour): its last USAGE_DAYS days by day,
+ * the coordinator's turns by cause over them, and each turn of the last 24 hours, from its
+ * records (project-usage.ts). The records' words keep the export's own range.
  */
-export function usageSection(dir: string, range: Range, home: string, turnsOf: TurnsOf = (session, agent) => sessionTurns(session, agent)): Section | undefined {
-  const who = [{ name: "coordinator", task: undefined as string | undefined }, ...listDir(path.join(dir, "tasks")).map(task => ({ name: task, task }))];
+export function usageSection(dir: string, range: Range, home: string, read: typeof readProjectUsage = readProjectUsage): Section | undefined {
+  const until = range.until;
+  const usage = read(dir, { since: until - USAGE_DAYS * 86_400_000, until });
+  if (usage.turns.length === 0 && usage.screenings.length === 0) return undefined;
+  const report = usageReport(usage);
   const lines: string[] = [];
-  const totals: string[] = [];
-  for (const { name, task } of who) {
-    const turns = programSessions(dir, task).flatMap(entry => turnsOf(entry.session, entry.agent))
-      .filter(turn => { const at = Date.parse(turn.at); return at >= range.since && at <= range.until; });
-    if (turns.length === 0) continue;
-    for (const turn of turns) {
-      const what = turn.kind === "wake" ? `wake${turn.event ? `:${turn.event}` : ""}` : "user";
-      lines.push(`${turn.at} ${name} ${turn.agent} ${what}${turn.ms !== undefined ? ` ${(turn.ms / 1000).toFixed(1)}s` : ""} ${usageText(turn)}`);
-    }
-    const sum = (pick: (turn: CoordinatorTurn) => number | undefined) => turns.reduce((total, turn) => total + (pick(turn) ?? 0), 0);
-    const tokens = sum(turn => turn.usage ? turn.usage.input + turn.usage.cacheRead + turn.usage.cacheWrite + turn.usage.output : 0);
-    const credits = turns.some(turn => turn.usage?.credits !== undefined) ? sum(turn => turn.usage?.credits) : undefined;
-    const wakes = turns.filter(turn => turn.kind === "wake").length;
-    totals.push(`${name}: ${turns.length} turns (${wakes} wakes)${tokens ? `, ${tokens} tokens` : ""}${credits !== undefined ? `, ${Number(credits.toFixed(3))} credits` : ""}`);
+  lines.push("day        turns  coordinator  threads  screener  not read");
+  for (const day of report.days) {
+    lines.push(`${day.day} ${String(day.coordinator.turns + day.threads.turns).padStart(5)}  ${costText(day.coordinator) || amount(tokenTotal(day.coordinator.tokens))}  |  ${costText(day.threads) || amount(tokenTotal(day.threads.tokens))}  |  ${day.screener.turns ? costText(day.screener) || String(day.screener.turns) : "-"}  |  ${day.notRead.join("; ") || "-"}`);
   }
-  if (lines.length === 0) return undefined;
-  lines.sort();
-  return { title: `${shown(dir, home)} token use per turn`, body: [...lines, "", ...totals].join("\n"), note: "tokens from Claude Code's transcripts, credits from Kiro's files; others not measured" };
+  lines.push("", `coordinator turns by cause (${USAGE_DAYS} days):`);
+  for (const row of report.coordinatorByCause) {
+    lines.push(`${row.name}: ${row.turns} turns${row.quiet ? ` (${row.quiet} quiet)` : ""}, in ${amount(row.tokens.input)}, cached ${amount(row.tokens.cachedRead)}, out ${amount(row.tokens.output)}${costText(row) ? `, ${costText(row)}` : ""}`);
+  }
+  for (const row of report.records) {
+    lines.push(`${row.record}: ${row.turns} turns (${row.agents.join(", ")}), ${amount(tokenTotal(row.tokens))} tokens${costText(row) ? `, ${costText(row)}` : ""}`);
+  }
+  if (report.screener) lines.push(`note screener: ${report.screener.turns} screenings, woke ${report.screener.woke}, held ${report.screener.held}${costText(report.screener) ? `, ${costText(report.screener)}` : ""}`);
+  lines.push("", "turns, last 24 h:");
+  for (const turn of usage.turns.filter((item) => Date.parse(item.at) >= until - 86_400_000)) {
+    const tokens = turn.usage?.tokens;
+    const numbers = turn.usage?.read
+      ? [tokens ? `in ${tokens.input}, cached ${tokens.cachedRead}, write ${tokens.cacheWrite}, out ${tokens.output}` : "", costText(sumUsage([turn]))].filter(Boolean).join(", ")
+      : `not read: ${turn.usage?.why ?? "no usage on its end"}`;
+    lines.push(`${turn.at} ${turn.record} ${turn.agent}${turn.model ? ` ${turn.model}` : ""} ${turn.cause}${turn.ms !== undefined ? ` ${(turn.ms / 1000).toFixed(1)}s` : ""}${turn.outcome ? ` ${turn.outcome}` : ""}${turn.filled ? " (from files)" : ""} ${numbers}`);
+  }
+  return { title: `${shown(dir, home)} token use (${USAGE_DAYS} days)`, body: lines.join("\n"), note: "numbers only; dollars the agent's own or list price (est.)" };
 }
 
 function projectSections(dir: string, range: Range, home: string): Section[] {

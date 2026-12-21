@@ -113,6 +113,11 @@ if (firstArg === "program" && args[1] === "language") movedForm(["agents", "lang
 // thread or the coordinator, resolving a thread, its settings (its agent among them), stopping it,
 // deleting from a message (record-delete.ts), and the stream of its records the app follows, locally or over SSH (src/app-control/record-send.ts,
 // record-watch.ts), which is also the record contract's stdio transport (src/record-host). Only the app can vouch for the user (AppUserAct).
+// What a project spent, read afterwards from its records (src/project-usage.ts).
+if (firstArg === "project" && args[1] === "usage") {
+  await (await import("./project-usage.js")).runProjectUsage(args.slice(2));
+  process.exit(0);
+}
 if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watch", "host"].includes(args[1])) {
   const words = args.slice(2);
   const { outputResponse } = await import("./app-control/output.js");
@@ -674,23 +679,9 @@ program
 
 program
   .command("usage")
-  .description("Show normalized provider quota usage, or with --program the tokens a coordinator's program used")
-  .option("--program <dir>", "A coordinator's program folder: tokens per thread and for the coordinator, from the sessions' transcripts")
-  .option("--turns", "With --program: the coordinator's turns, wakes against your own, per hour, from its session logs")
+  .description("Show normalized provider quota usage (a project's spend: agents project usage --program <dir>)")
   .option("--json", "Output as JSON")
   .action(async (opts) => {
-    if (opts.program && opts.turns) {
-      const { coordinatorTurns, formatCoordinatorTurns } = await import("./program-usage.js");
-      const report = coordinatorTurns(resolve(opts.program));
-      console.log(opts.json || !process.stdout.isTTY ? JSON.stringify(report, null, 2) : formatCoordinatorTurns(report));
-      return;
-    }
-    if (opts.program) {
-      const { programUsage, formatProgramUsage } = await import("./program-usage.js");
-      const usage = programUsage(resolve(opts.program));
-      console.log(opts.json || !process.stdout.isTTY ? JSON.stringify(usage, null, 2) : formatProgramUsage(usage));
-      return;
-    }
     const snapshot = await fetchAgentUsageSnapshot();
     if (opts.json || !process.stdout.isTTY) {
       console.log(JSON.stringify(snapshot, null, 2));
