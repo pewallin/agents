@@ -943,15 +943,17 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // posting their report to him): a turn that only moved the work along owes them nothing. One
       // that reported done or blocked does: the result, or what stops it, is theirs to read.
       const outcome = entries.find((entry) => entry.kind === "report" && entry.state && (!startAt || entry.at >= startAt));
-      const owesUser = !task || asked || Boolean(outcome);
+      // The coordinator owes the user an answer only to their own message: a turn a thread's note or
+      // report began is that thread's to show, and a reminder of it cost a whole turn of the
+      // coordinator's context (6 of a Codex coordinator's 31 turns in an hour, Peter's work Mac,
+      // 2026-12-21).
+      const owesUser = asked || (Boolean(task) && Boolean(outcome));
       const remindNow = !posted && !afterReminder && owesUser;
       if (remindNow) {
         const uuid = runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]);
         if (uuid) remind(uuid, asked
           ? "The user wrote to you and sees nothing of your turn's text: post your answer to them now with `agents post \"<answer>\"`."
-          : task
-            ? `You reported ${outcome?.kind === "report" && outcome.state === "blocked" ? "blocked" : "done"}, and the user reads only what you post, never your report. Post ${outcome?.kind === "report" && outcome.state === "blocked" ? "what stops you" : "the result"} for them now with \`agents post "<text>"\`, and ask anything they must decide with \`agents ask --user "<question>"\` (the MCP tool ask with to_user), or end with \`agents quiet\` if they have it already.`
-            : "Your turn ended without `agents post` or `agents quiet`: post what the user should read now, or end with `agents quiet` if there is nothing for them.");
+          : `You reported ${outcome?.kind === "report" && outcome.state === "blocked" ? "blocked" : "done"}, and the user reads only what you post, never your report. Post ${outcome?.kind === "report" && outcome.state === "blocked" ? "what stops you" : "the result"} for them now with \`agents post "<text>"\`, and ask anything they must decide with \`agents ask --user "<question>"\` (the MCP tool ask with to_user), or end with \`agents quiet\` if they have it already.`);
       }
       reminded[last.id] = remindNow ? new Date(now).toISOString() : "checked";
       fs.mkdirSync(path.dirname(remindedFile(program)), { recursive: true });

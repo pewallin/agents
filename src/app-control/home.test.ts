@@ -993,6 +993,19 @@ describe("the agents' home", () => {
     appendEntry(bdir, { kind: "turn", run: live.run, phase: "end", outcome: "ok", terminal: true });
     homeTick(program, remind);
     expect(reminders).toHaveLength(remindedSoFar);
+    // The coordinator is reminded only of a turn the user's own message began (2026-12-21).
+    const coordinator = startSubagent(program, undefined, { command: "cat", agent: "codex" });
+    const cdir = recordDir(program);
+    appendEntry(cdir, { kind: "turn", run: coordinator.run, phase: "start" });
+    appendEntry(cdir, { kind: "turn", run: coordinator.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    expect(reminders).toHaveLength(remindedSoFar);
+    appendEntry(cdir, { kind: "message", from: "user", text: "Hur går det?" });
+    appendEntry(cdir, { kind: "turn", run: coordinator.run, phase: "start" });
+    appendEntry(cdir, { kind: "turn", run: coordinator.run, phase: "end", outcome: "ok" });
+    homeTick(program, remind);
+    expect(reminders).toHaveLength(remindedSoFar + 1);
+    expect(reminders.at(-1)).toMatch(/The user wrote to you/);
     expect(homeTick(program, remind, Date.now() + REST_IDLE_MS + 1000)).toBe(0);
     expect(runningSubagent(program, "b")).toBeUndefined();
     expect(readRuns(bdir)[0].why).toMatch(/rested/);
