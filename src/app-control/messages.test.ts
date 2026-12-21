@@ -103,3 +103,20 @@ describe("typing queued lines into a pane", () => {
     fs.rmSync(program, { recursive: true, force: true });
   });
 });
+
+describe("the note beside a delivered line", () => {
+  it("says each message's kind, a wake's summary and the screener's verdict, and no one's words", async () => {
+    const { turnCause } = await import("../turn-usage.js");
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "line-note-"));
+    const note = { summary: 'Thread a posted: "secret words"', text: "Thread a posted: secret words", event: { kind: "thread", thread: "a", from: "worker:a" }, screened: "wake" };
+    const wake = { summary: "Worker b is blocked", text: "Worker b is blocked: secret", event: { kind: "wake", thread: "b" } };
+    const line = deliveryLine(program, [note, wake]);
+    const file = parseEnvelopeLine(line)!.file!;
+    const beside = fs.readFileSync(`${file}.json`, "utf8");
+    expect(JSON.parse(beside)).toEqual({ entries: [{ kind: "thread", from: "worker:a", words: "data", screened: "wake" }, { kind: "wake", from: "agents", words: "data", summary: "Worker b is blocked" }] });
+    expect(beside).not.toContain("secret");
+    expect(turnCause(line)).toBe("blocked");
+    expect(turnCause(deliveryLine(program, [note]))).toBe("note-woke");
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+});

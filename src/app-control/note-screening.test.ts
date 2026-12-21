@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RIDER_SUFFIX, enqueueThreadNote, queueNames, readQueued } from "./messages.js";
-import { kiroScreenModel, noteWakes, parseVerdict, screenCommand, screenNotes, screenPrompt } from "./note-screening.js";
+import { kiroScreenModel, noteWakes, parseVerdict, screenCommand, screeningAnswer, screenNotes, screenPrompt, SCREENINGS_FILE } from "./note-screening.js";
 
 const COORDINATOR = "33333333-3333-4333-8333-333333333333";
 
@@ -37,6 +37,16 @@ describe("screening a coordinator's notes", () => {
     expect(screenCommand("kiro", "prompt", "claude-sonnet-4.5", () => "claude-haiku-4.5")?.args).toEqual(expect.arrayContaining(["--model", "claude-sonnet-4.5"]));
     expect(screenCommand("codex", "prompt")).toBeUndefined();
     expect(screenCommand("copilot", "prompt")).toBeUndefined();
+  });
+
+  it("reads what a screening said and used: Claude's JSON result, Kiro's credits line", () => {
+    const json = JSON.stringify({ type: "result", result: "HOLD: progress", total_cost_usd: 0.00065409, usage: { input_tokens: 2, cache_read_input_tokens: 649, cache_creation_input_tokens: 3217, output_tokens: 8, output_tokens_details: { thinking_tokens: 0 } }, modelUsage: { "claude-haiku-x": { costUSD: 0.00065409 } } });
+    expect(screeningAnswer("claude", json)).toEqual({
+      text: "HOLD: progress",
+      usage: { agent: "claude", model: "claude-haiku-x", tokens: { input: 2, cachedRead: 649, cacheWrite: 3217, output: 8, reasoning: 0 }, cost: { amount: 0.000654, currency: "USD" }, source: "claude-json", read: true },
+    });
+    expect(screeningAnswer("claude", "HOLD: plain").usage).toMatchObject({ read: false });
+    expect(screeningAnswer("kiro", "WAKE: two threads\n\n ▸ Credits: 0.03 • Time: 2s")).toEqual({ text: "WAKE: two threads\n\n ▸ Credits: 0.03 • Time: 2s", usage: { agent: "kiro", credits: 0.03, source: "kiro-output", read: true } });
   });
 
   it("picks Kiro's cheapest Haiku", () => {
@@ -86,6 +96,9 @@ describe("screening a coordinator's notes", () => {
     expect(queueNames(held, COORDINATOR, ".txt")).toEqual([]);
     expect(queueNames(held, COORDINATOR, RIDER_SUFFIX)).toHaveLength(1);
     expect(lines.at(-1)).toBe("screened 1 note(s) for the coordinator with kiro: hold: progress");
+    // Each screening leaves a line of what it used, numbers only.
+    const screenings = fs.readFileSync(path.join(held, SCREENINGS_FILE), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    expect(screenings).toEqual([expect.objectContaining({ kind: "screen", notes: 1, verdict: "hold", usage: { agent: "kiro", read: false, why: "no usage came with its answer" } })]);
 
     const woke = newProgram();
     await screenNotes(woke, COORDINATOR, note(woke, "Jag bygger samma sak som menu-copy"), { log, digest, run: async () => ({ verdict: "wake", why: "duplicate work" }) });

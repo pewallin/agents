@@ -26,6 +26,7 @@
 //   "hold"    no model: every note waits for the coordinator's next line (what 71c7deb did);
 //   "always"  the old way: every note goes in once due, two minutes on.
 import { execFile, execFileSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NOTE_WAKES, noteSettings } from "./agent-settings.js";
@@ -70,7 +71,7 @@ function cachedKiroModel() {
  */
 export function screenCommand(agent, prompt, model = undefined, kiro = cachedKiroModel) {
   if (agent === "claude") {
-    return { command: "claude", args: ["-p", "--model", model || "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", prompt] };
+    return { command: "claude", args: ["-p", "--model", model || "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", prompt] };
   }
   if (agent.startsWith("kiro")) {
     const chosen = model || kiro();
@@ -108,18 +109,56 @@ export function parseVerdict(text) {
   return { verdict: match[1] === "WAKE" ? "wake" : "hold", why: oneLine(match[2] || "", 160) };
 }
 
-/** Runs the screening; answers its verdict, or nothing when it could not (the notes then wake). */
+/** What a screening said and used: Claude's JSON result (its text, tokens and cost), or Kiro's text
+ *  with the credits line it ends on. Numbers only in `usage` (turn-usage.ts TurnUsage). */
+export function screeningAnswer(agent, stdout) {
+  const text = String(stdout || "").replace(/\x1b\[[0-9;]*m/g, "");
+  if (agent === "claude") {
+    let json;
+    try { json = JSON.parse(text.trim()); } catch { json = undefined; }
+    if (json && typeof json === "object") {
+      const usage = json.usage ?? {};
+      const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+      const model = Object.keys(json.modelUsage ?? {})[0];
+      return {
+        text: typeof json.result === "string" ? json.result : "",
+        usage: {
+          agent: "claude", ...(model ? { model } : {}),
+          tokens: { input: number(usage.input_tokens), cachedRead: number(usage.cache_read_input_tokens), cacheWrite: number(usage.cache_creation_input_tokens), output: number(usage.output_tokens), reasoning: number(usage.output_tokens_details?.thinking_tokens) },
+          ...(number(json.total_cost_usd) > 0 ? { cost: { amount: Math.round(json.total_cost_usd * 1e6) / 1e6, currency: "USD" } } : {}),
+          source: "claude-json", read: true,
+        },
+      };
+    }
+    return { text, usage: { agent: "claude", read: false, why: "its answer was not JSON" } };
+  }
+  const credits = text.match(/Credits:\s*([\d.]+)/i);
+  return { text, usage: credits ? { agent: "kiro", credits: Number(credits[1]), source: "kiro-output", read: true } : { agent: agent || "unknown", read: false, why: "its answer said no credits" } };
+}
+
+/** Runs the screening; answers its verdict, or nothing when it could not (the notes then wake),
+ *  and what it used. */
 export function runScreening(agent, prompt, { model = undefined, timeout = SCREEN_TIMEOUT_MS, command = screenCommand } = {}) {
   const how = command(agent, prompt, model);
   if (!how) return Promise.resolve({ verdict: undefined, why: `${agent || "its agent"} cannot screen notes` });
   return new Promise((resolve) => {
     execFile(how.command, how.args, { cwd: os.tmpdir(), timeout, encoding: "utf8", maxBuffer: 1024 * 1024, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout) => {
-      const parsed = parseVerdict(String(stdout || "").replace(/\x1b\[[0-9;]*m/g, ""));
-      if (parsed) resolve(parsed);
-      else resolve({ verdict: undefined, why: error ? oneLine(error.message, 160) : "its answer said neither WAKE nor HOLD" });
+      const answer = screeningAnswer(agent, stdout);
+      const parsed = parseVerdict(answer.text);
+      if (parsed) resolve({ ...parsed, usage: answer.usage });
+      else resolve({ verdict: undefined, why: error ? oneLine(error.message, 160) : "its answer said neither WAKE nor HOLD", usage: answer.usage });
     });
   });
 }
+
+/** One screening's line in <program>/screenings.jsonl, for `agents project usage`. */
+export function noteScreening(program, line) {
+  try {
+    fs.appendFileSync(path.join(program, SCREENINGS_FILE), `${JSON.stringify({ at: new Date().toISOString(), kind: "screen", ...line })}\n`);
+  } catch { /* a report only */ }
+}
+
+export const SCREENINGS_FILE = "screenings.jsonl";
 
 // Notes being screened now, by queue and file: a screening runs beside the supervisor's loop, once
 // per note.
@@ -143,8 +182,10 @@ export function screenNotes(program, uuid, names, { run = runScreening, log = (_
   const notes = fresh.map((name) => readQueued(path.join(dir, name))?.summary).filter(Boolean);
   let threads;
   try { threads = digest(program); } catch { threads = undefined; }
+  const began = Date.now();
   return Promise.resolve().then(() => run(agent, screenPrompt(threads, notes), { model })).then((result) => {
     const settled = settleScreened(program, uuid, fresh, result?.verdict);
+    noteScreening(program, { notes: fresh.length, verdict: result?.verdict ?? "none", ms: Date.now() - began, usage: result?.usage ?? { agent, ...(model ? { model } : {}), read: false, why: "no usage came with its answer" } });
     const said = result?.verdict ? `${result.verdict}${result.why ? `: ${result.why}` : ""}` : `not screened, so they go in (${result?.why || "no answer"})`;
     log(`screened ${settled} note(s) for the coordinator with ${agent}${model ? ` (${model})` : ""}: ${said}`);
     return result;
