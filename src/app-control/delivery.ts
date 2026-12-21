@@ -49,6 +49,28 @@ export function screenState(text) {
   return undefined;
 }
 
+// What a TUI draws under its prompt: its footer of keys and context, and rules around the field.
+const SCREEN_FOOTER = /context left|tokens? used|\bsend\b|\bnewline\b|\bshortcuts\b|\besc\b.{0,20}\b(?:interrupt|cancel|back)\b|^[─━╌═-]{3,}$/i;
+
+// The error an agent's TUI ended its turn on, when it is the last thing it drew above its prompt:
+// Codex marks one with "■" ("■ You've hit your usage limit. … try again at 5:42 PM.") and goes
+// back to its prompt without its Stop hook, so its turn looked merely stopped (Peter's Codex
+// threads ran out of usage, 2026-12-21, and their pages said nothing of it). Wrapped lines join.
+export function screenErrorLine(text) {
+  const lines = String(text || "").split(/\r?\n/).map(line => line.replace(/[│┃]/g, "").trim());
+  let at = lines.length - 1;
+  while (at >= 0 && (!lines[at] || SCREEN_PROMPT.test(lines[at]) || SCREEN_FOOTER.test(lines[at]))) at--;
+  const tail = [];
+  for (let seen = 0; at >= 0 && seen < 4; at--, seen++) {
+    if (!lines[at]) break;
+    tail.unshift(lines[at]);
+    if (/^■\s*\S/.test(lines[at])) return oneLine(tail.join(" ").replace(/^■\s*/, ""), 300);
+    // A line of its own (a bullet, a tool's output) is drawn after the error: the error is over.
+    if (/^[•◦⏺✻└├›❯>⚠✔✗]/.test(lines[at])) return undefined;
+  }
+  return undefined;
+}
+
 // The lines of the choice a worker waits on, for its coordinator to pass on.
 export function screenChoiceText(text) {
   const lines = String(text || "").split(/\r?\n/).map(line => line.trim()).filter(line => line && !/^[─╌━-]+$/.test(line));

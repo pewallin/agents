@@ -12,6 +12,7 @@ import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord } from "./record-send.js";
 import { writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
+import { screenErrorLine } from "./delivery.js";
 import { enqueueMessage } from "./messages.js";
 
 /** A time past the grace a just-started run gets before its window counts as gone. */
@@ -473,6 +474,26 @@ describe("the agents' home", () => {
     expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "start" });
     homeTick(program, () => {}, Date.now() + STALE_WORKING_MS + 5000);
     expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end", outcome: "stopped", why: expect.stringMatching(/back at its prompt/) });
+  });
+
+  it("ends a turn seen in a terminal on the error its agent drew last as failed, with that error", () => {
+    // Peter's Codex threads ran out of usage (2026-12-21): Codex drew the error and went back to its
+    // prompt without its Stop hook, and their pages said only that the turn stopped.
+    const codex = "• Ran git status\n\n■ You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try\nagain at 5:42 PM.\n\n› Ask Codex to do anything\n\n  100% context left · ? for shortcuts";
+    expect(screenErrorLine(codex)).toBe("You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 5:42 PM.");
+    // An error further up, with the agent's work after it, is over.
+    expect(screenErrorLine("■ stream disconnected\n• Reconnected and finished\n› ")).toBeUndefined();
+    expect(screenErrorLine("› Ask Codex to do anything")).toBeUndefined();
+    const dir = recordDir(program, "out");
+    fs.mkdirSync(dir, { recursive: true });
+    const started = startSubagent(program, "out", { command: "cat", agent: "codex" });
+    runTMux(["send-keys", "-t", started.pane, "-l", "■ You've hit your usage limit. Try again at 5:42 PM."]);
+    runTMux(["send-keys", "-t", started.pane, "Enter"]);
+    runTMux(["send-keys", "-t", started.pane, "Enter"]);
+    showPrompt(started.pane);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start", terminal: true });
+    homeTick(program, () => {}, Date.now() + STALE_WORKING_MS + 5000);
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end", outcome: "failed", why: "Codex: You've hit your usage limit. Try again at 5:42 PM." });
   });
 
   it("closes a turn seen in a terminal from its page's Stop, and a stale working report opens no new one", () => {

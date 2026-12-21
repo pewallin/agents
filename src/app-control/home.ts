@@ -23,7 +23,7 @@ import { turnUsageFromFiles } from "../turn-usage.js";
 import { promptHosted } from "./spawn-support.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { AT_PROMPT_STATES } from "./processes.js";
-import { screenState } from "./delivery.js";
+import { screenErrorLine, screenState } from "./delivery.js";
 import { effectiveSettings, restCompaction } from "./agent-settings.js";
 import { sameAgent } from "../agent-registry.js";
 
@@ -679,7 +679,7 @@ function clock(ms) {
  * and ends by itself when that stops being so. `activityAt` is its window's last output (ms);
  * `delivery` the supervisor's note of the lines queued for it.
  */
-export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry, handoff, ended = false }, now = Date.now()) {
+export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry, handoff, screenError = undefined, ended = false }, now = Date.now()) {
   let notices = {};
   try { notices = JSON.parse(fs.readFileSync(noticesFile(program), "utf8")); } catch { /* none yet */ }
   const mine = notices[run] || {};
@@ -701,7 +701,8 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
   // in place of the page's Working row (which was only the page's own hope).
   const waits = !turnOpen && !card ? unbegunMessage(entries) : undefined;
   if (waits && now - waits.since >= BEGIN_MS && !BEGUN_STATES.has(messageRecord(program, waits.message)?.state)) {
-    const cause = unbegunCause(program, waits.message, delivery, handoff);
+    // An error its terminal shows last (Codex out of usage takes the line and answers with it).
+    const cause = screenError || unbegunCause(program, waits.message, delivery, handoff);
     wanted.unbegun = { text: `${name} has not begun on the message since ${clock(waits.since)}${cause ? `: ${cause}` : ""}`, since: new Date(waits.since).toISOString() };
   }
   const heldSince = Date.parse(delivery?.waitingSince ?? "");
@@ -836,7 +837,8 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     // A subagent in its TUI (its host gave the session back, or has none) may wait on a question
     // its agent's hooks never report, such as Kiro's workspace trust before it starts: read from
     // its screen by the rules the app reads a pane by.
-    const question = hosted !== "1" ? parseTerminalQuestion(runTMux(["capture-pane", "-p", "-t", pane]) || "") : null;
+    const screenText = hosted !== "1" ? runTMux(["capture-pane", "-p", "-t", pane]) || "" : "";
+    const question = hosted !== "1" ? parseTerminalQuestion(screenText) : null;
     // A pane whose host holds the session asks for permission through its host, which puts the
     // card on the page itself: the agent's state then says nothing about its terminal.
     const asked = question ? { status: "attention", detail: question.kind === "menu" ? menuAsks(question.text) : question.text.join(" ") } : hosted === "1" ? undefined : statuses?.get(pane);
@@ -853,8 +855,13 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       const stateAt = state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined;
       let changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt, deliveredAt: deliveryNote(program, uuid)?.deliveredAt, ownOnly: liveHost(pane) });
       const open = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
-      if (open?.phase === "start" && open.terminal && turnOverOnScreen(open, { stateAt, activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]) }, now)) {
-        appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", terminal: true, why: "its agent was back at its prompt without saying the turn had ended" });
+      if (open?.phase === "start" && open.terminal && turnOverOnScreen(open, { stateAt, activityAt: Number(activity) * 1000 || undefined, screen: screenText }, now)) {
+        // An error it ended on (Codex out of usage) is the turn's failure, said on its page in red
+        // and told to the coordinator once (tellFailures); never a quiet stop that a reminder wakes.
+        const error = screenErrorLine(screenText);
+        appendEntry(dir, error
+          ? { kind: "turn", run, phase: "end", outcome: "failed", terminal: true, why: `${agentName(agent)}: ${error}` }
+          : { kind: "turn", run, phase: "end", outcome: "stopped", terminal: true, why: "its agent was back at its prompt without saying the turn had ended" });
         changed = "ended";
       }
       if (changed) {
@@ -865,7 +872,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     }
     // No output for long in its turn, or a message it cannot be given: said on its page.
     const turnOpen = last?.phase === "start";
-    noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined, handoff: hosted !== "1" ? handoffError(pane) : undefined }, now);
+    noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined, handoff: hosted !== "1" ? handoffError(pane) : undefined, screenError: hosted !== "1" ? screenErrorLine(screenText) : undefined }, now);
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
     // agent the settings name now. One its coordinator closed in a turn rests the same way.
     const afterTurn = readRuns(dir).find((entry) => entry.id === run);
