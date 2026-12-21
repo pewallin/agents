@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment } from "./attachments";
+import { attachedPaths, attachmentBlocks, attachmentsFromURIs, readAttachment, shownAttachments } from "./attachments";
 
 describe("attachments", () => {
   it("reads a pasted image with a picture of it", async () => {
@@ -49,5 +49,39 @@ describe("files a message names as @paths", () => {
 
   it("leaves other @words and paths as they are", () => {
     expect(attachedPaths("ask @peter about /tmp/notes.md and @/tmp/notes.md").attachments).toEqual([]);
+  });
+
+  it("shows a picked element's details file and picture as one entry named after it", () => {
+    const [details, picture, other] = attachmentsFromURIs(
+      "file:///Users/me/.agents/agents-next/attachments/a-pick-3f9c1a2/SaveButton.md\nfile:///Users/me/.agents/agents-next/attachments/a-pick-3f9c1a2/SaveButton.png\nfile:///code/app/README.md",
+    );
+    expect(shownAttachments([details!, picture!, other!])).toEqual([
+      { pick: { name: "SaveButton", details, picture } },
+      { single: other },
+    ]);
+    // In either order, and without its picture.
+    expect(shownAttachments([picture!, details!])).toEqual([{ pick: { name: "SaveButton", details, picture } }]);
+    expect(shownAttachments([details!])).toEqual([{ pick: { name: "SaveButton", details } }]);
+  });
+
+  it("takes a picture the agent's history keeps by its bytes as the pick's", () => {
+    const details = { kind: "file", name: "SaveButton.md", path: "/Users/me/.agents/agents-next/attachments/a-pick-1/SaveButton.md" };
+    const picture = { kind: "image", name: "", data: "AQID" };
+    expect(shownAttachments([picture, details])).toEqual([{ pick: { name: "SaveButton", details, picture } }]);
+  });
+
+  it("knows a pick sent by its bytes by the picture of the same name beside it", () => {
+    const details = { kind: "file", name: "SaveButton.md", data: "IyBT" };
+    const picture = { kind: "image", name: "SaveButton.png", data: "AQID" };
+    const notes = { kind: "file", name: "notes.md", data: "IyBO" };
+    expect(shownAttachments([details, picture, notes])).toEqual([
+      { pick: { name: "SaveButton", details, picture } },
+      { single: notes },
+    ]);
+  });
+
+  it("leaves markdown files and pictures that are no pick as they are", () => {
+    const [readme, shot] = attachmentsFromURIs("file:///code/app/README.md\nfile:///code/app/shot.png");
+    expect(shownAttachments([readme!, shot!])).toEqual([{ single: readme }, { single: shot }]);
   });
 });

@@ -6,7 +6,8 @@
 // keys do first (the ACP view's / commands and @ mentions) and where a message goes.
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { attachmentsFromURIs, fileURI, readAttachment, type Attachment } from "./attachments";
+import { attachmentsFromURIs, fileURI, readAttachment, shownAttachments, type Attachment } from "./attachments";
+import { PickChip } from "./chips";
 import { flushSync } from "react-dom";
 import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, spokenMark, spotAt, useAppDictation, type DictationState, type SpokenMark, type SpokenSpot } from "./dictation";
 
@@ -29,7 +30,6 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
       files?: Array<{ name: string; path: string }>;
       attached?: Array<{ name: string; mimeType: string; data: string }>;
       images?: Array<{ name: string; mimeType: string; data: string }>;
-      withText?: boolean;
     } | undefined;
     const files: Attachment[] = (reply?.files ?? []).flatMap((file) => attachmentsFromURIs(fileURI(file.path)));
     const attached: Attachment[] = (reply?.attached ?? []).map((file, index) => {
@@ -44,9 +44,9 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
       preview: `data:${image.mimeType};base64,${image.data}`,
     }));
     const all = [...files, ...attached, ...images];
-    // The text of a paste with files is mostly their names; an element picked in a web page
-    // (withText) goes as its text with its picture.
-    return { ...(reply?.text && (!all.length || reply.withText) ? { text: reply.text } : {}), attachments: all };
+    // The text of a paste with files is mostly their names (a picked element's, its details
+    // file's path).
+    return { ...(reply?.text && !all.length ? { text: reply.text } : {}), attachments: all };
   } catch {
     return { attachments: [] };
   }
@@ -57,9 +57,7 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
  *  app for the pasteboard (the page got no text and no files: its process could not reach the
  *  pasteboard, which macOS refuses now and then, or WebKit kept a picture's bytes to itself), and
  *  `text` leaves it to the field. A `remote` view asks the app for files named by path, which
- *  hands it their bytes. Files with text but no file addresses (a picture copied with its words,
- *  as Pick Element copies a web page's element) ask the app too, which says whether the text
- *  goes in beside them. */
+ *  hands it their bytes. Files with text but no file addresses ask the app too. */
 export function pasteWay(paste: { files: number; types: string[]; uris: string }, remote = false): "files" | "uris" | "app" | "text" {
   if (paste.files > 0) return paste.types.includes("text/plain") && !paste.uris ? "app" : "files";
   if (attachmentsFromURIs(paste.uris).length > 0) return remote ? "app" : "uris";
@@ -242,19 +240,28 @@ export function FieldAttachments({ attachments, remove }: { attachments: Attachm
   if (attachments.length === 0) return null;
   return (
     <div className="attachments">
-      {attachments.map((attachment) => (
-        // A picture is its thumbnail alone, its name in the tooltip (Peter, 2026-12-05: "Pasted
-        // image.png" says nothing); another file keeps its name.
-        <span key={attachment.id} className={`att ${attachment.kind}${attachment.preview ? " pic" : ""}`} title={attachment.path ?? attachment.name}>
-          {attachment.preview
-            ? <img src={attachment.preview} alt={attachment.name} />
-            : <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 1.8h4l2.5 2.5v7.9H4z M8 1.8v2.5h2.5" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>}
-          {!attachment.preview && <span className="nm">{attachment.name}</span>}
-          <button type="button" className="qx" aria-label={`Remove ${attachment.name}`} onClick={() => remove(attachment.id)}>
-            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
-          </button>
-        </span>
-      ))}
+      {shownAttachments(attachments).map((shown) => {
+        // A picked element's two files are one chip, and go together.
+        if ("pick" in shown) {
+          const { name, details, picture } = shown.pick;
+          return <PickChip key={details.id} name={name} picture={picture} title={details.path ?? details.name}
+            onRemove={() => { remove(details.id); if (picture) remove(picture.id); }} />;
+        }
+        const attachment = shown.single;
+        return (
+          // A picture is its thumbnail alone, its name in the tooltip (Peter, 2026-12-05: "Pasted
+          // image.png" says nothing); another file keeps its name.
+          <span key={attachment.id} className={`att ${attachment.kind}${attachment.preview ? " pic" : ""}`} title={attachment.path ?? attachment.name}>
+            {attachment.preview
+              ? <img src={attachment.preview} alt={attachment.name} />
+              : <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M4 1.8h4l2.5 2.5v7.9H4z M8 1.8v2.5h2.5" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>}
+            {!attachment.preview && <span className="nm">{attachment.name}</span>}
+            <button type="button" className="qx" aria-label={`Remove ${attachment.name}`} onClick={() => remove(attachment.id)}>
+              <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+            </button>
+          </span>
+        );
+      })}
     </div>
   );
 }

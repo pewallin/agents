@@ -38,11 +38,15 @@ describe("what the app hands a paste", () => {
   const app = (reply: unknown) => vi.stubGlobal("window", { webkit: { messageHandlers: { agentsNextPasteboard: { postMessage: async () => reply } } } });
   const image = { name: "a.png", mimeType: "image/png", data: "AAAA" };
 
-  it("leaves a picture's words out, unless it is a picked element's", async () => {
+  it("leaves the words of a paste with files out", async () => {
     app({ text: "https://example.com/a.png", images: [image] });
     expect(await pasteFromApp()).toMatchObject({ attachments: [{ kind: "image" }] });
     expect((await pasteFromApp()).text).toBeUndefined();
-    app({ text: "The element I picked", images: [image], withText: true });
-    expect(await pasteFromApp()).toMatchObject({ text: "The element I picked", attachments: [{ kind: "image" }] });
+    // A picked element: its two files, and its details file's path as text.
+    const folder = "/Users/me/.agents/agents-next/attachments/a-pick-1";
+    app({ text: `${folder}/SaveButton.md`, files: [{ name: "SaveButton.md", path: `${folder}/SaveButton.md` }, { name: "SaveButton.png", path: `${folder}/SaveButton.png` }] });
+    const pasted = await pasteFromApp();
+    expect(pasted.text).toBeUndefined();
+    expect(pasted.attachments).toMatchObject([{ kind: "file", name: "SaveButton.md" }, { kind: "image", name: "SaveButton.png" }]);
   });
 });

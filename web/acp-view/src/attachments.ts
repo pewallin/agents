@@ -106,3 +106,59 @@ export function attachedPaths(text: string): { text: string; attachments: SentAt
   });
   return attachments.length === 0 ? { text, attachments } : { text: rest.replace(/[ \t]+\n/g, "\n").trim(), attachments };
 }
+
+// --- picked elements ---------------------------------------------------------------------------
+
+/** A file of a picked element: Pick Element in Agents Next saves `<name>.md` (its details) and
+ *  `<name>.png` (its picture) in a folder of their own under the attachments folder. */
+const PICK_FOLDER = /\/attachments\/a-pick-[^/]+\/[^/]+$/;
+
+type Listed = { kind: string; name: string; path?: string };
+
+/** One entry of a list of attachments as it shows: a file on its own, or a picked element, its
+ *  details file and its picture (when it has one) shown as one chip. */
+export type Shown<T> = { single: T } | { pick: { name: string; details: T; picture?: T } };
+
+const stem = (name: string) => name.replace(/\.[^.]+$/, "");
+const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
+
+function isDetails(entry: Listed): boolean {
+  return entry.kind === "file" && /\.md$/i.test(entry.name || entry.path || "");
+}
+
+function belongs(details: Listed, picture: Listed): boolean {
+  if (picture.kind !== "image") return false;
+  if (details.path && picture.path) return folderOf(details.path) === folderOf(picture.path);
+  // An image the agent's history keeps by its bytes alone has no name.
+  if (details.path && !picture.name) return true;
+  return Boolean(picture.name) && stem(picture.name) === stem(details.name);
+}
+
+/** The attachments of a field or a message as they show: a picked element's details file and
+ *  its picture, side by side in either order, become one entry named after the element. A
+ *  details file is a pick's when it sits in a pick's folder, or (sent by its bytes, with no path)
+ *  when a picture of the same name is beside it. */
+export function shownAttachments<T extends Listed>(list: T[]): Array<Shown<T>> {
+  // Each details file takes the picture beside it, after it first, then before it.
+  const pictureOf = new Map<number, number>();
+  const taken = new Set<number>();
+  list.forEach((entry, index) => {
+    if (!isDetails(entry)) return;
+    const beside = [index + 1, index - 1].find((at) => at >= 0 && at < list.length && !taken.has(at) && !isDetails(list[at]!) && belongs(entry, list[at]!));
+    if (!(entry.path ? PICK_FOLDER.test(entry.path) : beside !== undefined)) return;
+    pictureOf.set(index, beside ?? -1);
+    taken.add(index);
+    if (beside !== undefined) taken.add(beside);
+  });
+  const shown: Array<Shown<T>> = [];
+  list.forEach((entry, index) => {
+    const picture = pictureOf.get(index);
+    if (picture !== undefined) {
+      const name = stem(entry.name || entry.path!.split("/").pop()!);
+      shown.push({ pick: { name, details: entry, ...(picture >= 0 ? { picture: list[picture]! } : {}) } });
+    } else if (!taken.has(index)) {
+      shown.push({ single: entry });
+    }
+  });
+  return shown;
+}

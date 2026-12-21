@@ -9,6 +9,7 @@ import { threadInPane, threadMark, threadNamed, useCoordination, workerInPane, w
 import { WorkerChip } from "./coordination-view";
 import type { FileChange } from "./turns";
 import type { SentAttachment } from "./session-state";
+import { shownAttachments } from "./attachments";
 import { APP_HANDLERS, appHandler, THUMBNAIL_SCHEME } from "./bridge";
 import { usePageVisible } from "./visibility";
 import { pathTokens } from "./paths";
@@ -732,7 +733,7 @@ function CommitPeek({ sha }: { sha: string }) {
 /** A picture of a file: the app's thumbnail, else the image itself from the page's host
  *  (`fallback`), else the file's icon. An app that makes no thumbnails (Windows) or will not make
  *  this one leaves the picture to the host. */
-function Thumbnail({ src, fallback }: { src?: string; fallback?: string }) {
+export function Thumbnail({ src, fallback }: { src?: string; fallback?: string }) {
   // By address: another picture (the theme changed) may load where this one did not.
   const [failed, setFailed] = useState<string[]>([]);
   const shown = [src, fallback].find((value): value is string => Boolean(value) && !failed.includes(value!));
@@ -748,7 +749,7 @@ const RESULT_EXTENSIONS = /\.(png|jpe?g|gif|webp|svg|bmp|heic|tiff?|pdf|html?|md
 const PAGE_EXTENSIONS = /\.(md|markdown|html?)$/i;
 
 /** The view's scheme (data-theme on <html>, which the app or the system sets), kept current. */
-function useTheme(): string {
+export function useTheme(): string {
   const read = () => document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   const [theme, setTheme] = useState(read);
   useEffect(() => {
@@ -885,6 +886,35 @@ export function FileStrip({ paths, version = "" }: { paths: string[]; version?: 
   );
 }
 
+/** A picked element (Pick Element in Agents Next) as one chip: its picture, small, and its name.
+ *  It stands for two files, its details and its picture; a click opens the details. */
+export function PickChip({ name, picture, title, onOpen, onRemove }: {
+  name: string;
+  picture?: { data?: string; mimeType?: string; path?: string; preview?: string };
+  title?: string;
+  onOpen?: () => void;
+  onRemove?: () => void;
+}) {
+  const host = useContext(ChipHostContext);
+  const theme = useTheme();
+  const src = picture?.preview
+    ?? (picture?.data ? `data:${picture.mimeType || "image/png"};base64,${picture.data}` : undefined)
+    ?? (host && picture?.path ? thumbnailURL(host, picture.path, 64, "", theme) : undefined);
+  const fallback = !picture?.data && host && picture?.path ? rawImageURL(host, picture.path) : undefined;
+  return (
+    <span className={`att pick${onOpen ? " openable" : ""}`} title={title ?? name} role={onOpen ? "button" : undefined} tabIndex={onOpen ? 0 : undefined}
+      onClick={onOpen} onKeyDown={onOpen ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(); } } : undefined}>
+      <Thumbnail src={src} fallback={fallback} />
+      <span className="nm">{name}</span>
+      {onRemove && (
+        <button type="button" className="qx" aria-label={`Remove ${name}`} onClick={(event) => { event.stopPropagation(); onRemove(); }}>
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+        </button>
+      )}
+    </span>
+  );
+}
+
 /** The images and files sent with a message of ours, under its text: a picture of each, opened
  *  on click (Quick Look in Agents Next). An image the view has only as bytes (pasted, or replayed
  *  from the session's history) is saved to a file first. */
@@ -913,7 +943,13 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
   if (attachments.length === 0) return null;
   return (
     <div className="strip you-attachments">
-      {attachments.map((attachment, index) => {
+      {shownAttachments(attachments).map((shown, index) => {
+        if ("pick" in shown) {
+          const { name, details, picture } = shown.pick;
+          const openable = Boolean(host && (details.path || details.data));
+          return <PickChip key={index} name={name} picture={picture} title={details.path ?? details.name} onOpen={openable ? () => open(details) : undefined} />;
+        }
+        const attachment = shown.single;
         const src = attachment.data
           ? `data:${attachment.mimeType || "image/png"};base64,${attachment.data}`
           : host && attachment.path ? thumbnailURL(host, attachment.path, 256, "", theme) : undefined;

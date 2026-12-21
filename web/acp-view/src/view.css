@@ -838,6 +838,13 @@ th, td { overflow-wrap: break-word; }
 .att .qx { flex: none; width: 18px; height: 18px; display: grid; place-items: center; border: 0; background: none; color: var(--faint); border-radius: var(--radius-xs); padding: 0; cursor: pointer; }
 .att .qx:hover { color: var(--fg); background: var(--tint); }
 .att .qx svg { width: 9px; height: 9px; margin: 0; color: inherit; }
+/* A picked element (Pick Element): its picture and its name, one chip for its two files. */
+.att.pick { padding-right: 6px; }
+.att.pick:has(.qx) { padding-right: 4px; }
+.att.pick .nm { color: var(--fg); }
+.att.pick.openable { cursor: pointer; transition: background var(--duration-fast) ease-out; }
+.att.pick.openable:hover { background: var(--tint2); }
+.you-attachments .att.pick { max-width: 100%; }
 /* A picture waiting in the field: its thumbnail alone, × over its corner under the pointer. */
 .att.pic { position: relative; width: 48px; max-width: none; height: 48px; padding: 0; overflow: hidden; }
 .att.pic img { width: 100%; height: 100%; border-radius: 0; }
