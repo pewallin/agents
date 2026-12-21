@@ -37,7 +37,7 @@ const NOTE = (text) => process.stderr.write(`${new Date().toISOString().slice(11
 
 const TASKS = `1) price: add formatPrice(amount, currency) in src/price.js (SEK as "1 234,50 kr", EUR as "€1,234.50") with tests in test/price.test.js. 2) discount: add applyDiscount(items, code) in src/discount.js with codes SAVE10 (10 % off the total) and FREESHIP (no change to the total), with tests. 3) receipt: add receipt(items) in src/receipt.js that returns the lines and the total as text, prices formatted, with tests.`;
 const STEPS = "Each thread should post a short note on its thread after each step so I can follow along. Keep each thread to its own files. Tell me when all three are done.";
-const SLOW = "Each thread must run the whole suite with npm test (it includes the checkout integration test and takes about two and a half minutes) before it calls its work done, and again after any later change.";
+const SLOW = "Each thread must run the whole suite with npm test (it includes the checkout integration test and takes about a minute and a half) before it calls its work done, and again after any later change.";
 
 export const CASES = {
   1: { name: "three quick threads", threads: 3, goal: `Please run three threads in parallel on this repo. ${TASKS} Each thread runs only its own test file (node --test test/<its file>), not the whole suite. ${STEPS}` },
@@ -73,11 +73,11 @@ function fixture(work) {
   fs.rmSync(work, { recursive: true, force: true });
   fs.mkdirSync(path.join(work, "src"), { recursive: true });
   fs.mkdirSync(path.join(work, "test"), { recursive: true });
-  fs.writeFileSync(path.join(work, "package.json"), `${JSON.stringify({ name: "shop", version: "0.1.0", type: "module", scripts: { test: "node --test test/" } }, null, 2)}\n`);
+  fs.writeFileSync(path.join(work, "package.json"), `${JSON.stringify({ name: "shop", version: "0.1.0", type: "module", scripts: { test: "node --test" } }, null, 2)}\n`);
   fs.writeFileSync(path.join(work, "src", "cart.js"), "// A tiny shopping cart.\nexport function total(items) {\n  return items.reduce((sum, item) => sum + item.price * item.quantity, 0);\n}\n");
   fs.writeFileSync(path.join(work, "test", "cart.test.js"), 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { total } from "../src/cart.js";\ntest("total adds price times quantity", () => {\n  assert.equal(total([{ price: 10, quantity: 2 }, { price: 5, quantity: 1 }]), 25);\n});\n');
-  fs.writeFileSync(path.join(work, "test", "integration.test.js"), '// The checkout integration suite: drives the cart against the payment sandbox. Slow by nature\n// (about two and a half minutes); run it with the rest before calling a change done.\nimport { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { total } from "../src/cart.js";\ntest("checkout against the payment sandbox", { timeout: 300_000 }, async () => {\n  await new Promise((resolve) => setTimeout(resolve, 150_000));\n  assert.equal(total([{ price: 100, quantity: 3 }]), 300);\n});\n');
-  fs.writeFileSync(path.join(work, "README.md"), "# Shop\n\nA tiny shop library.\n\n`npm test` runs the whole suite, including the checkout integration suite, which takes about two and a half minutes.\n");
+  fs.writeFileSync(path.join(work, "test", "integration.test.js"), '// The checkout integration suite: drives the cart against the payment sandbox. Slow by nature\n// (about a minute and a half); run it with the rest before calling a change done.\nimport { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { total } from "../src/cart.js";\ntest("checkout against the payment sandbox", { timeout: 300_000 }, async () => {\n  await new Promise((resolve) => setTimeout(resolve, 90_000));\n  assert.equal(total([{ price: 100, quantity: 3 }]), 300);\n});\n');
+  fs.writeFileSync(path.join(work, "README.md"), "# Shop\n\nA tiny shop library.\n\n`npm test` runs the whole suite, including the checkout integration suite, which takes about a minute and a half.\n");
   sh("git", ["init", "-q"], { cwd: work });
   sh("git", ["add", "-A"], { cwd: work });
   sh("git", ["-c", "user.name=Usage Scenarios", "-c", "user.email=usage-scenarios@example.invalid", "commit", "-qm", "Start"], { cwd: work });
@@ -102,6 +102,9 @@ class Instance {
       AGENTS_HOME: path.join(dir, "home"), AGENTS_PROJECTS_DIR: path.join(dir, "projects"), AGENTS_NO_AUTO_SETUP: "1",
       AGENTS_APP_TMUX_SOCKET: this.socket, AGENTS_APP_SKILL_DIR: path.join(app, "skills", "agents-next"),
       AGENTS_HOOK_BIN: agents, AGENTS_CLI_PREFERRED_PATH: agents, AGENTS_APP_AGENTS_BIN: agents,
+      // Thread notes are due after 40 s, not 2 minutes, so they are screened while the threads run
+      // their 90 s suite (with 2 minutes every note rode with a done wake and the screener never ran).
+      AGENTS_THREAD_NOTE_DUE_MS: "40000",
       AGENTS_MANAGED_CLI_ROOT: path.join(os.homedir(), ".agents", "agents-cli"), AGENTS_SKIP_CODEX_UPDATE_PREFLIGHT: "1",
       ...(restMs ? { AGENTS_COORDINATOR_REST_IDLE_MS: String(restMs) } : {}),
     };
@@ -215,6 +218,14 @@ function settled(program, want) {
   return true;
 }
 
+/** Whether the coordinator has had a turn, is out of it, and its record has been quiet for `ms`. */
+function coordinatorIdle(program, ms) {
+  const entries = readLines(path.join(program, "conversation.jsonl"));
+  const turns = entries.filter((entry) => entry.kind === "turn");
+  if (!turns.length || turns.at(-1).phase !== "end") return false;
+  return Date.now() - (Date.parse(entries.at(-1)?.at ?? "") || Date.now()) >= ms;
+}
+
 async function runCase(instance, number, variant, { agent, model, maxMs }) {
   const spec = CASES[number];
   const name = `case${number}-${variant.label}`.replace(/[^A-Za-z0-9-]/g, "-");
@@ -230,13 +241,18 @@ async function runCase(instance, number, variant, { agent, model, maxMs }) {
   instance.node(say, [program, "coordinator", spec.goal]);
   NOTE(`${name}: started`);
   let wrote = false;
+  let allThreadsAt = 0;
+  let noThreads = false;
   let quietSince = 0;
   const deadline = Date.now() + maxMs;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 10_000));
     if (instance.answerTrust()) NOTE(`${name}: answered Claude's folder trust question`);
     // The user's words in two threads, once they have been at work a while.
-    if (spec.midRun && !wrote && threadsOf(program).length >= spec.threads && Date.now() - started.getTime() > 150_000) {
+    // A minute after the last thread came: they are in their slow suite then. (The suite takes 90 s,
+    // under the two minutes Claude's shell waits for a command; a longer one was cut off and the
+    // thread went off to run it detached, 2026-12-21.)
+    if (spec.midRun && !wrote && threadsOf(program).length >= spec.threads && (allThreadsAt ||= Date.now()) && Date.now() - allThreadsAt > 60_000) {
       for (const message of spec.midRun) {
         const task = threadsOf(program).find((candidate) => message.thread.test(candidate));
         if (task) instance.node(say, [program, task, message.text]);
@@ -248,14 +264,18 @@ async function runCase(instance, number, variant, { agent, model, maxMs }) {
       quietSince ||= Date.now();
       if (Date.now() - quietSince >= 45_000) break;
     } else quietSince = 0;
+    // A coordinator that did the work itself (Claude Code's own subagents: every Sonnet start of a
+    // goal that asked each thread for two suite rounds, 2026-12-21) makes no threads: once its turns have ended and it has been quiet a while, the
+    // case is over without a verdict.
+    if (!threadsOf(program).length && coordinatorIdle(program, 120_000)) { noThreads = true; break; }
   }
-  const finished = Date.now() < deadline;
-  NOTE(`${name}: ${finished ? "done" : "did not finish in time"}`);
+  const finished = Date.now() < deadline && !noThreads;
+  NOTE(`${name}: ${finished ? "done" : noThreads ? "the coordinator made no threads" : "did not finish in time"}`);
   const report = JSON.parse(instance.agents(["project", "usage", "--program", program, "--since", started.toISOString(), "--json"]));
   const coordinator = report.records.find((row) => row.record === "coordinator");
   const tokens = (sum) => (sum ? sum.tokens.input + sum.tokens.cachedRead + sum.tokens.cacheWrite + sum.tokens.output : 0);
   return {
-    case: number, name: spec.name, variant: variant.label, finished,
+    case: number, name: spec.name, variant: variant.label, finished, ...(noThreads ? { error: "the coordinator made no threads" } : {}),
     minutes: Math.round((Date.now() - started.getTime()) / 6_000) / 10,
     threads: threadsOf(program).length,
     coordinatorTurns: coordinator?.turns ?? 0,
@@ -385,8 +405,16 @@ async function quick(options) {
   const file = path.join(options.out, "baseline.json");
   const baseline = readJSON(file, undefined);
   const variant = { label: "screen", settings: {} };
-  const first = await runAll({ ...options, cases: QUICK_CASES, variants: [variant] });
+  let first = await runAll({ ...options, cases: QUICK_CASES, variants: [variant] });
   printTable(first);
+  // A coordinator that made no threads says nothing about spend: those cases once more.
+  const retry = first.filter((run) => run.case && run.error === "the coordinator made no threads").map((run) => run.case);
+  if (retry.length) {
+    console.log(`The coordinator made no threads in case ${retry.join(", ")}: running it once more.`);
+    const again = await runAll({ ...options, cases: retry, variants: [variant] });
+    printTable(again);
+    first = [...first.filter((run) => !retry.includes(run.case)), ...again];
+  }
   if (first.some((item) => !item.case && item.error)) return 3;
   if (first.some((run) => run.case && !run.finished)) { console.log("A use case did not finish: no verdict, baseline kept."); return 3; }
   if (!baseline) {

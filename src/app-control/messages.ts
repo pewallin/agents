@@ -65,8 +65,8 @@ export function enqueueRider(program, targetUUID, text, summary, id = newMessage
  *  lie unread while something may need the coordinator). Notes that come meanwhile go in with it,
  *  as one line: one turn for them all. Once due, a cheap model first screens them
  *  (note-screening.ts, Peter 2026-12-20): only those that need the coordinator now go in; the rest
- *  wait for its next line. */
-export const THREAD_NOTE_DUE_MS = 2 * 60 * 1000;
+ *  wait for its next line. AGENTS_THREAD_NOTE_DUE_MS shortens it for scripts/usage-scenarios. */
+export const THREAD_NOTE_DUE_MS = Number(process.env.AGENTS_THREAD_NOTE_DUE_MS) > 0 ? Number(process.env.AGENTS_THREAD_NOTE_DUE_MS) : 2 * 60 * 1000;
 /** A thread's question to the user: sooner, as another thread or the coordinator may have its
  *  answer; it also starts a coordinator that rested (RESTED_NOTE_DELAY_MS), which a note does not. */
 export const QUESTION_NOTE_DUE_MS = 60 * 1000;
