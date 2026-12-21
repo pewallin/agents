@@ -99,7 +99,13 @@ export async function runAgentRespawn(command) {
     if (!params.replace) fail(2, "taskRunning", `Task '${command.task}' has a running subagent. Pass --replace to start another in its place.`);
     restSubagent(program, command.task, why ? `replaced: ${why}` : "replaced");
   }
-  const launch = params["launch-command"] || recordAgent(program, command.task);
+  // An agent or model named here is the thread's own choice from now on (nameThreadAgent): what
+  // starts is what its settings say, as for every other start.
+  const { nameThreadAgent } = await import("./agent-settings.js");
+  const { agentProfile } = await import("./launch.js");
+  const profile = typeof params.profile === "string" && params.profile ? agentProfile(params.profile) : undefined;
+  nameThreadAgent(program, command.task, { agent: profile?.command || params["launch-command"], model: params.model });
+  const launch = recordAgent(program, command.task);
   const started = startSubagent(program, command.task, { command: launch, agent: launch.split(/\s+/)[0], start: "replaced", why: why || "its coordinator started it again" });
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
   if (uuid) enqueueMessage(program, uuid, freshPrompt(program, command.task), "Your start", undefined, { lines: true, event: { kind: "start", thread: command.task } });

@@ -347,6 +347,28 @@ export function workersSettings(program: string): EffectiveSettings {
   return { ...choice, from: workers ? "workers" : "coordinator", command: commandOf(choice) };
 }
 
+/**
+ * A coordinator names an agent or a model for a thread (`agents spawn` or `agents respawn` with
+ * --profile, --launch-command or --model): that is the thread's own choice, which its page shows
+ * and every later start follows. The workers' agent with no model of its own follows the workers
+ * again. A respawn on another agent wrote nothing: Peter's thread ran Kiro while its field said
+ * Claude, the agent it was first started with (2026-12-21), and the next message would have
+ * handed it back to Claude.
+ */
+export function nameThreadAgent(program: string, task: string, { agent: named, model }: { agent?: string; model?: string }): void {
+  if (!named && !model) return;
+  const workersNow = workersSettings(program);
+  const agent = named || threadOwnChoice(program, task)?.agent || workersNow.agent;
+  const workersAgent = agentOf(agent) === agentOf(workersNow.agent);
+  if (workersAgent && !model) {
+    writeSettings(program, { kind: "thread", task }, { follow: true });
+    return;
+  }
+  // The same agent keeps the workers' approval level.
+  const level = workersAgent ? workersNow.approvals ?? approvalsOf(workersNow.agent) : undefined;
+  writeSettings(program, { kind: "thread", task }, { agent, ...(model ? { model } : {}), ...(level ? { approvals: level } : {}) });
+}
+
 export type SettingsTarget = { kind: "coordinator" } | { kind: "workers" } | { kind: "thread"; task: string };
 
 export interface SettingsChange {
