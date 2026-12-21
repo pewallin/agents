@@ -64,19 +64,43 @@ function cachedKiroModel() {
   return kiroModel || undefined;
 }
 
+/** Whether this kiro-cli takes `--workspace-trust`: added in Kiro CLI 3.11.0. An older one refuses
+ *  the whole command for it, and every screening failed (Peter's work Mac, kiro-cli 2.21.4,
+ *  2026-12-21; the mini's 3.8.1 too). `version` is what `kiro-cli --version` printed. */
+export function kiroTakesWorkspaceTrust(version) {
+  const match = String(version || "").match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  return major > 3 || (major === 3 && minor >= 11);
+}
+
+let kiroVersion;
+function cachedKiroVersion() {
+  if (kiroVersion !== undefined) return kiroVersion;
+  try {
+    kiroVersion = execFileSync("kiro-cli", ["--version"], { encoding: "utf8", timeout: 15_000, cwd: os.tmpdir(), stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    kiroVersion = "";
+  }
+  return kiroVersion;
+}
+
 /**
  * How the project's harness answers one prompt with a cheap model and no tools, or nothing when
  * it cannot here. Claude Code's Haiku; Kiro's cheapest Haiku. Codex, Copilot and the others have
  * no screening yet: their notes wake as before.
  */
-export function screenCommand(agent, prompt, model = undefined, kiro = cachedKiroModel) {
+export function screenCommand(agent, prompt, model = undefined, kiro = cachedKiroModel, kiroCLIVersion = cachedKiroVersion) {
   if (agent === "claude") {
     return { command: "claude", args: ["-p", "--model", model || "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", prompt] };
   }
   if (agent.startsWith("kiro")) {
     const chosen = model || kiro();
     if (!chosen) return undefined;
-    return { command: "kiro-cli", args: ["chat", "--no-interactive", "--trust-tools=", "--workspace-trust", "untrusted", "--model", chosen, "--wrap", "never", prompt] };
+    // No tools either way (an empty --trust-tools); a kiro-cli that knows workspace trust is told
+    // the folder is untrusted too.
+    const trust = kiroTakesWorkspaceTrust(kiroCLIVersion()) ? ["--workspace-trust", "untrusted"] : [];
+    return { command: "kiro-cli", args: ["chat", "--no-interactive", "--trust-tools=", ...trust, "--model", chosen, "--wrap", "never", prompt] };
   }
   return undefined;
 }

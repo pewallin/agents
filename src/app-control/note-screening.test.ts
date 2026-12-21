@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RIDER_SUFFIX, enqueueThreadNote, queueNames, readQueued } from "./messages.js";
-import { kiroScreenModel, noteWakes, parseVerdict, runScreening, screenCommand, screeningAnswer, screeningFailure, screenNotes, screenPrompt, SCREENINGS_FILE } from "./note-screening.js";
+import { kiroScreenModel, kiroTakesWorkspaceTrust, noteWakes, parseVerdict, runScreening, screenCommand, screeningAnswer, screeningFailure, screenNotes, screenPrompt, SCREENINGS_FILE } from "./note-screening.js";
 
 const COORDINATOR = "33333333-3333-4333-8333-333333333333";
 
@@ -37,6 +37,17 @@ describe("screening a coordinator's notes", () => {
     expect(screenCommand("kiro", "prompt", "claude-sonnet-4.5", () => "claude-haiku-4.5")?.args).toEqual(expect.arrayContaining(["--model", "claude-sonnet-4.5"]));
     expect(screenCommand("codex", "prompt")).toBeUndefined();
     expect(screenCommand("copilot", "prompt")).toBeUndefined();
+  });
+
+  it("tells Kiro the folder is untrusted only where its kiro-cli takes that, from 3.11.0", () => {
+    // kiro-cli 2.21.4 refused the whole command for it, and every screening failed (2026-12-21).
+    const old = screenCommand("kiro", "prompt", undefined, () => "claude-haiku-5.5", () => "kiro-cli 2.21.4");
+    expect(old?.args).not.toContain("--workspace-trust");
+    expect(old?.args).toEqual(expect.arrayContaining(["--no-interactive", "--trust-tools=", "--model", "claude-haiku-5.5"]));
+    expect(screenCommand("kiro", "prompt", undefined, () => "claude-haiku-5.5", () => "kiro-cli 3.8.1")?.args).not.toContain("--workspace-trust");
+    expect(screenCommand("kiro", "prompt", undefined, () => "claude-haiku-5.5", () => "kiro-cli 3.11.0")?.args).toEqual(expect.arrayContaining(["--workspace-trust", "untrusted"]));
+    expect(kiroTakesWorkspaceTrust("kiro-cli 4.0.2")).toBe(true);
+    expect(kiroTakesWorkspaceTrust("")).toBe(false);
   });
 
   it("reads what a screening said and used: Claude's JSON result, Kiro's credits line", () => {
