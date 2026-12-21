@@ -10,7 +10,7 @@ import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord } from "./record-send.js";
-import { writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { DEFAULT_AGENT, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 import { screenErrorLine } from "./delivery.js";
 import { enqueueMessage, enqueueRider, noteForCoordinator, queueNames, queuedNotes, settleScreened } from "./messages.js";
@@ -23,7 +23,7 @@ const later = () => new Date(Date.now() + GONE_GRACE_MS + 1);
 let root: string;
 let program: string;
 let socket: string;
-const saved = { socket: process.env.AGENTS_APP_TMUX_SOCKET, tmux: process.env.TMUX, state: process.env.AGENTS_STATE_DIR };
+const saved = { socket: process.env.AGENTS_APP_TMUX_SOCKET, tmux: process.env.TMUX, state: process.env.AGENTS_STATE_DIR, path: process.env.PATH };
 const tmux = (...args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" }).trim();
 const runUUID = (pane: string) => tmux("show-options", "-p", "-v", "-t", pane, "@agents_uuid");
 
@@ -38,12 +38,19 @@ beforeEach(() => {
   // The panes' hook states are the test's own: none of the machine's panes of the same number.
   process.env.AGENTS_STATE_DIR = path.join(root, "state");
   fs.mkdirSync(process.env.AGENTS_STATE_DIR, { recursive: true });
+  // A project that chose no agent runs the default one. Here that is a stand-in that only waits:
+  // never the machine's own agent, which would start for real (or be missing, and end at once).
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, DEFAULT_AGENT), "#!/bin/sh\nexec cat\n", { mode: 0o755 });
+  process.env.PATH = `${bin}${path.delimiter}${saved.path}`;
   execFileSync("tmux", ["-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "work", "sh"]);
 });
 afterEach(() => {
   spawnSync("tmux", ["-S", socket, "kill-server"]);
   if (saved.socket === undefined) delete process.env.AGENTS_APP_TMUX_SOCKET; else process.env.AGENTS_APP_TMUX_SOCKET = saved.socket;
   if (saved.tmux !== undefined) process.env.TMUX = saved.tmux;
+  process.env.PATH = saved.path;
   if (saved.state === undefined) delete process.env.AGENTS_STATE_DIR; else process.env.AGENTS_STATE_DIR = saved.state;
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -557,6 +564,8 @@ describe("the agents' home", () => {
     expect(readRecord(recordDir(program, "b")).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "interrupted", why: "Test's window closed" });
     expect(readRuns(recordDir(program, "a"))[0].endedAt).toBeUndefined();
     spawnSync("tmux", ["-S", socket, "kill-server"]);
+    // kill-server answers before the server is gone; until then tmux says neither.
+    while (!/no server running|No such file/.test(spawnSync("tmux", ["-S", socket, "list-sessions"], { encoding: "utf8" }).stderr)) { /* going */ }
     expect(liveRuns()).toEqual(new Set());
     expect(endGoneRuns(program, liveRuns(), later())).toEqual([kept.run]);
     // tmux that cannot be asked ends nothing.
