@@ -32,14 +32,20 @@ import { forwardedMessage, forwardText } from "./forward.js";
 export async function requireUserAct() {
   // On a remote host the app forwards a socket of its own over the command's ssh
   // (AGENTS_USER_ACT_SOCKET), which answers only whether the act is one it gave. The act comes on
-  // stdin there, never in the environment or the command line, which others on the host can read.
+  // stdin there, never in the environment or the command line, which others on the host can read
+  // (or in the request `agents project request` read from stdin: givenAct).
   const forwarded = process.env.AGENTS_USER_ACT_SOCKET;
-  const act = forwarded ? await firstLineOfStdin() : process.env.AGENTS_USER_ACT || "";
+  const act = forwarded ? givenAct ?? await firstLineOfStdin() : process.env.AGENTS_USER_ACT || "";
   const answer = !act ? undefined
     : forwarded ? await verifyOverSocket(forwarded, act).finally(() => { try { fs.unlinkSync(forwarded); } catch { /* sshd's to clean */ } })
       : await appRequestIfRunning("user.act.verify", { act });
   if (answer?.verified !== true) fail(2, "userActRefused", "Only Agents Next sends a message as the user's; nothing was sent.");
 }
+
+let givenAct: string | undefined;
+/** The act a command run in-process was given with its request (record-host/request.ts), which
+ *  read stdin already: requireUserAct checks it over the forwarded socket as it would one read there. */
+export function giveUserAct(act: string) { givenAct = act; }
 
 /** The first line the app wrote on stdin (the act), or "" when none comes within a few seconds. */
 export function firstLineOfStdin(timeoutMs = 5000, input = process.stdin) {

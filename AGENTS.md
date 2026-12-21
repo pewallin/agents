@@ -42,7 +42,8 @@ src/
   record-host/      — the record contract (contract.ts, contracts/record-*.schema.json): a project's
                       pages put together from its records (store.ts), the user's actions as the
                       `agents project …` commands (actions.ts), over ssh stdio (`project watch`) and
-                      loopback (`project host`, `watch --serve`: bundle, POST /api/record, SSE events)
+                      loopback (`project host`, `watch --serve`: bundle, POST /api/record, SSE events),
+                      and one request per command (`project request`, how the app sends actions)
   acp-handoff.ts    — `acp-session --tui`: an agent without a shared session runs its TUI under
                       a supervisor that hands the session to the ACP view and back
   components/

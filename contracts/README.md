@@ -21,6 +21,10 @@ at /). Its version is `hello.contract`; types, ops, actions and fields are only 
 (`ProjectRecordStreams`), and its `RecordHostContractTests` hold its pages and Threads rows to
 the `page` and `threads` of the examples here.
 
+The app sends what the user does on a page as one such request per command: `agents project request
+--program <dir>` takes the request as a line on stdin (the user's act in it) and answers as the
+`--json` command the action maps to answers (src/record-host/request.ts).
+
 Nothing in the contract names a file or a process, so a host over other storage (a hosted hub
 that scales to zero) can speak it too: entries are read from a cursor that is an entry id, a page
 version's counts only compare under its `epoch` (a host that starts again has a new one), and a

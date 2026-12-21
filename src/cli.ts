@@ -118,9 +118,18 @@ if (firstArg === "project" && args[1] === "usage") {
   await (await import("./project-usage.js")).runProjectUsage(args.slice(2));
   process.exit(0);
 }
-if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watch", "host"].includes(args[1])) {
+if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watch", "host", "request"].includes(args[1])) {
   const words = args.slice(2);
   const { outputResponse } = await import("./app-control/output.js");
+  // One record-contract request on stdin, as the app sends what the user does on a page
+  // (src/record-host/request.ts).
+  if (args[1] === "request") {
+    const at = words.indexOf("--program");
+    const program = at >= 0 ? words[at + 1] : undefined;
+    if (!program) { console.error("agents project request needs --program <dir>"); process.exit(64); }
+    const { resolve } = await import("node:path");
+    await (await import("./record-host/request.js")).runProjectRequest(resolve(program));
+  }
   // The record host alone, on loopback (src/record-host): the pages, their records and actions
   // for a client with no app in between.
   if (args[1] === "host") {
