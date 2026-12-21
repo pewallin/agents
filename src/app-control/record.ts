@@ -54,7 +54,9 @@ export type RecordEntry = EntryBase & (
        *  (allow_once, reject_once…): the page draws the chat view's card from them. */
       tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> }; kinds?: string[] }
   | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean; files?: string[] }
-  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean }
+  | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean;
+      /** Why it began (start entries, turn-usage.ts TurnCause). */ cause?: string;
+      /** What it used (end entries): numbers only, turn-usage.ts TurnUsage. */ usage?: import("../turn-usage.js").TurnUsage }
   /** `post`: the entry it changes, a post or a question's card (its entry id, not its card id). */
   | { kind: "edit"; post: string; text: string }
   | { kind: "resolved"; who: string }

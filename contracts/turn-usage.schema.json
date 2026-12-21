@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A turn's cause and usage, and a note screening's usage",
+  "description": "Lines a project's records and its screenings.jsonl carry for `agents project usage` and the diagnostics export (src/turn-usage.ts). A `turn` entry of conversation.jsonl (its other fields are record.ts's RecordEntry): a start says why it began (`cause`), an end what it used (`usage`). A `screen` line of <program>/screenings.jsonl: one screening of the coordinator's notes. Numbers, names and causes only, never words. Fields are only ever added.",
+  "type": "object",
+  "required": ["at", "kind"],
+  "properties": {
+    "id": { "type": "string" },
+    "at": { "type": "string" },
+    "kind": { "enum": ["turn", "screen"] },
+    "run": { "type": "string" },
+    "phase": { "enum": ["start", "end"] },
+    "outcome": { "type": "string" },
+    "cause": { "enum": ["user", "start", "done", "blocked", "question", "answer", "message", "note", "note-woke", "failure", "stall", "compact", "rest-compact", "agents"] },
+    "notes": { "description": "screen: how many notes it screened.", "type": "integer" },
+    "verdict": { "description": "screen: what it said, or none when it failed.", "enum": ["wake", "hold", "none"] },
+    "ms": { "type": "integer" },
+    "usage": { "$ref": "#/$defs/usage" }
+  },
+  "$defs": {
+    "usage": {
+      "type": "object",
+      "required": ["agent", "read"],
+      "additionalProperties": false,
+      "properties": {
+        "agent": { "type": "string" },
+        "model": { "type": "string" },
+        "tokens": {
+          "description": "input is read at full price; cachedRead and cacheWrite apart; output counts reasoning.",
+          "type": "object",
+          "required": ["input", "cachedRead", "cacheWrite", "output", "reasoning"],
+          "additionalProperties": false,
+          "properties": { "input": { "type": "integer" }, "cachedRead": { "type": "integer" }, "cacheWrite": { "type": "integer" }, "output": { "type": "integer" }, "reasoning": { "type": "integer" } }
+        },
+        "cost": { "type": "object", "required": ["amount", "currency"], "additionalProperties": false, "properties": { "amount": { "type": "number" }, "currency": { "type": "string" } } },
+        "credits": { "type": "number" },
+        "spend": { "type": "object", "required": ["amount", "unit"], "additionalProperties": false, "properties": { "amount": { "type": "number" }, "unit": { "type": "string" } } },
+        "limit": { "type": "object", "required": ["window", "usedPct"], "additionalProperties": false, "properties": { "window": { "type": "string" }, "usedPct": { "type": "number" } } },
+        "source": { "enum": ["claude-transcript", "codex-rollout", "copilot-events", "pi-session", "kiro-credits", "acp-token-usage", "claude-json", "kiro-output"] },
+        "read": { "type": "boolean" },
+        "why": { "type": "string" }
+      }
+    }
+  }
+}

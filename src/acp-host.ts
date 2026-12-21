@@ -601,6 +601,36 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  2026-12-07: some thirty old lines queued for it at once when the app started again). */
   let turnOpen = false;
   let compactedInTurn = false;
+  /** What the turn under way began from, to say what it used when it ends (turn-usage.ts): the
+   *  agent's running cost, Kiro's credits so far, and the ACP token_usage updates it sent. The
+   *  module loads beside the host (it reads the agents' files), so the host's start waits on none
+   *  of it. */
+  let usageAtStart: { cost?: number; kiroTurns?: number } = {};
+  let acpTurnTokens: { tokens: import("./turn-usage.js").TurnTokens; model?: string } | undefined;
+  let usageReaders: typeof import("./turn-usage.js") | undefined;
+  void import("./turn-usage.js").then((module) => { usageReaders = module; }).catch(() => undefined);
+  const usageAgent = () => options.historyAgent ?? options.agent.id;
+  /** What the turn of `sessionId` used, read when it ends; nothing when the host cannot say. */
+  const turnUsageNow = (dir: string, sessionId: string): import("./turn-usage.js").TurnUsage | undefined => {
+    if (!usageReaders || !sessionId || !turnStartedAt) return undefined;
+    try {
+      const agent = usageReaders.agentKind(usageAgent());
+      const run = runOf(sessionId);
+      const kept = keptCost(dir, run);
+      // The agent's cost is its session's running total: the turn's is the change.
+      const before = usageAtStart.cost ?? 0;
+      const cost = kept && kept.amount > before ? { amount: Math.round((kept.amount - before) * 10_000) / 10_000, currency: kept.currency } : undefined;
+      let credits: number | undefined;
+      if (agent === "kiro" && usageAtStart.kiroTurns !== undefined) {
+        const turns = usageReaders.readKiroTurnCredits(sessionId);
+        if (turns.length > usageAtStart.kiroTurns) credits = turns.slice(usageAtStart.kiroTurns).reduce((sum, value) => sum + value, 0);
+      }
+      return usageReaders.turnUsage({ agent, session: sessionId, from: turnStartedAt, to: Date.now(), ...(acpTurnTokens ? { acpTokens: acpTurnTokens.tokens, acpModel: acpTurnTokens.model } : {}), ...(cost ? { cost } : {}), ...(credits !== undefined ? { credits } : {}) });
+    } catch (error) {
+      log(`reading the turn's usage: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  };
   /** A line the host prompts its own session with, while it may ask again (hostedPrompt): an
    *  attempt its agent refused for want of the session is no turn, and Stop ends the waiting. */
   let promptRetry: { cancelled: boolean } | undefined;
@@ -674,7 +704,16 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // give it the one that waits (that one's turn is still to come).
     const opened = parseEnvelopeLine(prompt);
     const woke = opened?.from === "agents" && (opened.kind === "note" || opened.kind === "wake");
-    appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start", ...(woke ? { woke: true } : {}) });
+    // Why it began, and where its usage starts from (turn-usage.ts).
+    let compacting: { by?: string } | undefined;
+    try { compacting = JSON.parse(readFileSync(join(dir, COMPACTING_FILE), "utf8")) as { by?: string }; } catch { compacting = undefined; }
+    const cause = usageReaders?.turnCause(prompt, { compacting });
+    acpTurnTokens = undefined;
+    usageAtStart = { cost: keptCost(dir, runOf(sessionId))?.amount };
+    if (usageReaders && usageReaders.agentKind(usageAgent()) === "kiro") {
+      try { usageAtStart.kiroTurns = usageReaders.readKiroTurnCredits(sessionId).length; } catch { /* unread */ }
+    }
+    appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start", ...(woke ? { woke: true } : {}), ...(cause ? { cause } : {}) });
     workSteps.reset();
   };
   const recordTurnEnd = (turn: SessionLogTurn, quiet: boolean) => {
@@ -723,7 +762,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         const usage = JSON.parse(readFileSync(join(dir, "usage.json"), "utf8")) as { at?: string };
         if (!failed && (!usage.at || !compacting.at || usage.at <= compacting.at)) rmSync(join(dir, "usage.json"), { force: true });
       } catch { /* none */ }
-      appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome: failed ? "compact-failed" : "compacted", ...(failed && (turn.error ?? turn.stopReason) ? { why: String(turn.error ?? turn.stopReason).slice(0, 300) } : {}) });
+      const compactUsage = turnUsageNow(dir, turn.sessionId);
+      appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome: failed ? "compact-failed" : "compacted", ...(failed && (turn.error ?? turn.stopReason) ? { why: String(turn.error ?? turn.stopReason).slice(0, 300) } : {}), ...(compactUsage ? { usage: compactUsage } : {}) });
       compactedInTurn = false;
       if (!failed) reseedThreads();
       return;
@@ -747,7 +787,8 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const error = quietError ? undefined : turn.error ?? (replied ? `${options.agent.name}: ${replied}` : undefined);
     const outcome = error || turn.stopReason === "refusal" || refused ? "failed" : turn.stopReason === "cancelled" ? "stopped" : quiet ? "quiet" : "ok";
     const why = login ? `${options.agent.name} is not logged in (${turn.error})` : error ?? (refused ? `a ${options.agent.name} hook errored and refused its tools: ${refused}` : outcome === "failed" ? turn.stopReason : undefined);
-    appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}) });
+    const usage = turnUsageNow(dir, turn.sessionId);
+    appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}), ...(usage ? { usage } : {}) });
     // A question the agent has had the user's answer to in words is answered: it no longer waits.
     const answered = answeredInWords(readRecord(dir));
     if (answered) appendEntry(dir, { kind: "answer", card: answered.card });
@@ -804,7 +845,8 @@ ${ENVELOPE_CLOSE}`);
     const run = runOf(sessionId);
     const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
     if (last?.kind !== "turn" || last.phase !== "start") return;
-    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why: `${options.agent.name} exited in its turn (${how})` });
+    const usage = turnUsageNow(dir, sessionId);
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why: `${options.agent.name} exited in its turn (${how})`, ...(usage ? { usage } : {}) });
   };
   /** What a subagent in the agents' home does right now, for its page's work line (variant B,
    *  Peter 2026-12-03): the tool it runs, or that it thinks or writes, in <record>/now.json. The
@@ -833,11 +875,33 @@ ${ENVELOPE_CLOSE}`);
   const noteNow = (line: string) => {
     // Known from the first line on: a session says which commands it has before its first turn.
     if (homeRun === null) runOf("");
-    if (!homeRun) return;
+    // A record's turns say what they used wherever the agent runs (a coordinator in a pane of the
+    // user's too); the rest is for subagents in the agents' home.
+    if (!homeRun && !line.includes('"token_usage"')) return;
     const message = parseJson(line) as { method?: unknown; params?: { sessionId?: unknown; update?: Record<string, unknown> } } | undefined;
     const update = message?.method === "session/update" ? message.params?.update : undefined;
     if (!update) return;
     const kind = update.sessionUpdate;
+    // Per call usage, where the agent sends it (ACP token_usage, a draft RFD of 2026-12): summed for
+    // the turn under way, and used before the agent's files when it ends.
+    if (kind === "token_usage") {
+      if (!turnOpen) return;
+      const value = (key: string) => (typeof update[key] === "number" && Number.isFinite(update[key] as number) ? update[key] as number : 0);
+      const cachedRead = value("cachedReadTokens");
+      const cacheWrite = value("cachedWriteTokens");
+      acpTurnTokens ??= { tokens: { input: 0, cachedRead: 0, cacheWrite: 0, output: 0, reasoning: 0 } };
+      // Input counts the cached part when the total does not add it again.
+      const total = value("totalTokens");
+      const inclusive = total > 0 && Math.abs(total - (value("inputTokens") + value("outputTokens") + value("thoughtTokens"))) < Math.abs(total - (value("inputTokens") + cachedRead + cacheWrite + value("outputTokens") + value("thoughtTokens")));
+      acpTurnTokens.tokens.input += inclusive ? Math.max(0, value("inputTokens") - cachedRead - cacheWrite) : value("inputTokens");
+      acpTurnTokens.tokens.cachedRead += cachedRead;
+      acpTurnTokens.tokens.cacheWrite += cacheWrite;
+      acpTurnTokens.tokens.output += value("outputTokens");
+      acpTurnTokens.tokens.reasoning += value("thoughtTokens");
+      if (typeof update.model === "string") acpTurnTokens.model = update.model;
+      return;
+    }
+    if (!homeRun) return;
     // Whether its session can be asked to compact (Compact when resting): `compact` among the
     // commands it offers (the host adds it for Kiro and OpenCode). Noted once per change.
     if (kind === "available_commands_update" && Array.isArray(update.availableCommands)) {

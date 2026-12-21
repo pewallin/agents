@@ -19,6 +19,7 @@ import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js
 import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
+import { turnUsageFromFiles } from "../turn-usage.js";
 import { promptHosted } from "./spawn-support.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { AT_PROMPT_STATES } from "./processes.js";
@@ -494,6 +495,17 @@ export function menuAsks(text) {
   return first > 0 ? text[first - 1] : text[0];
 }
 
+/** What a turn its agent ran in its terminal used, from the agent's own files (turn-usage.ts). */
+function terminalTurnUsage(dir, run, from) {
+  const known = readRuns(dir).find((entry) => entry.id === run);
+  if (!known?.agent || !known.session || !from) return undefined;
+  try {
+    return turnUsageFromFiles(known.agent, known.session, from, Date.now());
+  } catch {
+    return undefined;
+  }
+}
+
 /** Hook states in which an agent works on a turn. */
 const TURN_STATES = new Set(["working", "compacting", "attention", "approval"]);
 
@@ -519,18 +531,20 @@ export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt, ownO
   // handover) while its hooks still said working would open again at once.
   if (!open && TURN_STATES.has(status) && !(stateAt && last?.phase === "end" && stateAt < lastAt - 1_000)) {
     // No line of ours went in since the last turn: someone wrote in its terminal, and reads its answer there.
-    appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true, ...(typedAt > lastAt ? {} : { typedThere: true }) });
+    appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true, ...(typedAt > lastAt ? {} : { typedThere: true, cause: "user" }) });
     return "started";
   }
   if (!AT_PROMPT_STATES.has(status)) return undefined;
   // Back at its prompt since the turn began (a report from before it says nothing of it).
   if (open && (!stateAt || stateAt >= lastAt - 1_000)) {
-    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true });
+    const usage = terminalTurnUsage(dir, run, lastAt);
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true, ...(usage ? { usage } : {}) });
     return "ended";
   }
   if (!open && stateAt && typedAt > lastAt && stateAt > typedAt) {
     appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true });
-    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true });
+    const usage = terminalTurnUsage(dir, run, typedAt);
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok", terminal: true, ...(usage ? { usage } : {}) });
     return "both";
   }
   return undefined;
@@ -887,7 +901,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       try { compacting = JSON.parse(fs.readFileSync(mark, "utf8")); } catch { compacting = undefined; }
       if (!resolved && compacting?.run === run && now - (Date.parse(compacting.at) || 0) < COMPACT_WAIT_MS) continue;
       if (!resolved && compactsBeforeRest(dir, run, hosted, program, task)) {
-        fs.writeFileSync(mark, `${JSON.stringify({ run, at: new Date(now).toISOString() })}\n`);
+        fs.writeFileSync(mark, `${JSON.stringify({ run, at: new Date(now).toISOString(), by: "rest" })}\n`);
         if (compact(pane)) continue;
         fs.rmSync(mark, { force: true });
       }

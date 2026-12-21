@@ -310,6 +310,16 @@ export function deliveryLine(program, entries, reminder) {
     ...(reminder ? [envelopeBlock({ kind: "note", from: "agents" }, reminder)] : []),
   ].join("\n\n");
   writeFileAtomic(file, `${body}\n`);
+  // What the line carries, for its turn's cause (turn-usage.ts turnCause): each message's kind and
+  // sender, a wake's summary ("Worker x is done"), and whether the screener woke the coordinator
+  // for a thread's note. No one's words.
+  writeFileAtomic(`${file}.json`, `${JSON.stringify({ entries: entries.map((entry, index) => ({
+    kind: events[index].kind,
+    ...(events[index].from ? { from: events[index].from } : {}),
+    ...(events[index].words ? { words: events[index].words } : {}),
+    ...(events[index].kind === "wake" ? { summary: oneLine(entry.summary || "", 120) } : {}),
+    ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}),
+  })) })}\n`);
   pruneMessages(dir);
   // A coordinator's start goes in with the user's first words (New Project's goal): the turn is
   // theirs, and the start is what the agent reads on the way.

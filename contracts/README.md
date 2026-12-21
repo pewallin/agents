@@ -26,6 +26,11 @@ that scales to zero) can speak it too: entries are read from a cursor that is an
 version's counts only compare under its `epoch` (a host that starts again has a new one), and a
 send carries the client's `cid`, kept on its entry.
 
+`turn-usage.schema.json` is what a turn's entry in a record says of why it began and what it
+used, and what each screening of a coordinator's notes used (`<program>/screenings.jsonl`):
+`agents project usage` and the diagnostics export read them (src/turn-usage.ts). Numbers, names
+and causes only. The app does not read them yet; a usage view on the coordinator's page would.
+
 The other way round, `commands.json` (schema `commands.schema.json`) is the command catalog: every
 command the app runs for the user and for agents (docs/agent-control-build-spec.md in the app).
 The app writes its Swift from it with `scripts/commands.py` (`CommandCatalogTests`); the CLI keeps

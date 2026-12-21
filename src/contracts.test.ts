@@ -134,8 +134,8 @@ const contracts = readdirSync(contractsDir)
   .map((entry) => entry.replace(/\.schema\.json$/, ""));
 
 describe("contracts", () => {
-  it("has the five the app reads, the command catalog and the record contract", () => {
-    expect(contracts.sort()).toEqual(["commands", "done", "history", "history-folders", "ls", "record-host", "record-request", "runtime-state-event"]);
+  it("has the five the app reads, the command catalog, the record contract and the turn usage lines", () => {
+    expect(contracts.sort()).toEqual(["commands", "done", "history", "history-folders", "ls", "record-host", "record-request", "runtime-state-event", "turn-usage"]);
   });
 
   for (const name of contracts) {

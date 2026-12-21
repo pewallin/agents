@@ -193,7 +193,7 @@ export function purgeDeliveries(program, ids) {
     let text = "";
     try { text = fs.readFileSync(file, "utf8"); } catch { continue; }
     const named = [...text.matchAll(/<agents-event [^>]*\bid="([^"]+)"/g)].map((match) => match[1]);
-    if (named.length && named.every((id) => ids.has(id))) fs.rmSync(file, { force: true });
+    if (named.length && named.every((id) => ids.has(id))) { fs.rmSync(file, { force: true }); fs.rmSync(`${file}.json`, { force: true }); }
   }
 }
 
