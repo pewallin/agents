@@ -95,7 +95,7 @@ The copilot extension (`extensions/copilot/extension.mjs`) uses the `@github/cop
 
 ```bash
 npm run build        # tsc → dist/
-npm run test         # vitest run (58 tests)
+npm run test         # tsc, then vitest run (the hook tests run the built dist/)
 npm run dev          # tsc --watch
 npm run build:binary # single executable via Bun → dist-bin/<platform>/ (--target all for every platform)
 npm run build:web    # the ACP web view → dist-web/acp-view (build:binary runs it and ships acp-view/)
