@@ -621,19 +621,37 @@ export async function runProjectStop(args) {
   return { id: requestID("cli"), ok: true, result: stopped };
 }
 
-/** Stops the running turn of a record's subagent through its host. */
-export function stopRecord(program, task, { host = undefined } = {}) {
+/**
+ * Stops the running turn of a record's subagent: through its host when the host holds the turn,
+ * else in its terminal (Esc, as a person would) for a turn seen there. Either way a turn its
+ * record has open is closed, stopped: a turn its hooks opened and never closed (Codex after Esc
+ * or an internal error) kept Peter's pages on "working" with a Stop that answered "not in a turn
+ * it can stop from here" (2026-12-21), and nothing on the page could end it.
+ */
+export function stopRecord(program, task, { host = undefined, keys = (pane) => runTMux(["send-keys", "-t", pane, "Escape"]) } = {}) {
   const running = runningSubagent(program, task);
   if (!running) return { stopped: false, why: "Nothing runs here to stop." };
+  const dir = recordDir(program, task || undefined);
+  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
+  const open = last?.phase === "start";
   const view = host ?? acpViewHost(String(running.pane));
+  let code;
+  if (view) {
+    const result = spawnSync("curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "5", "-K", "-", "-X", "POST", `${view.url}/api/cancel`], {
+      input: `header = "Authorization: Bearer ${view.token}"\n`,
+      encoding: "utf8",
+      timeout: 8000,
+    });
+    code = String(result.stdout || "").trim();
+    if (code === "200") return { stopped: true, run: running.run };
+  }
+  if (open) {
+    // The host holds no turn (or there is none): the turn is its terminal's, or one nothing runs.
+    if (last.terminal) keys(String(running.pane));
+    appendEntry(dir, { kind: "turn", run: running.run, phase: "end", outcome: "stopped", ...(last.terminal ? { terminal: true } : {}), why: "stopped from its page" });
+    return { stopped: true, run: running.run };
+  }
   if (!view) return { stopped: false, why: "Its agent could not be reached to stop it. Open Terminal and stop it there." };
-  const result = spawnSync("curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "5", "-K", "-", "-X", "POST", `${view.url}/api/cancel`], {
-    input: `header = "Authorization: Bearer ${view.token}"\n`,
-    encoding: "utf8",
-    timeout: 8000,
-  });
-  const code = String(result.stdout || "").trim();
-  if (code === "200") return { stopped: true, run: running.run };
   if (code === "409") return { stopped: false, why: "Its agent is not in a turn it can stop from here. Open Terminal and stop it there." };
   return { stopped: false, why: "Its agent did not answer. Open Terminal and stop it there." };
 }

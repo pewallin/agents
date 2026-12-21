@@ -1,10 +1,11 @@
 // The agents' home on a private tmux server (never the user's): TMUX unset, its own socket.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { runTMux } from "./panes.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
@@ -397,6 +398,80 @@ describe("the agents' home", () => {
     writeSettings(program, { kind: "thread", task: "s" }, { agent: "kiro-cli chat" });
     expect(followSettings(program, "s")).toBeUndefined();
     expect(handsOver(program, runUUID(again.pane))).toBe(false);
+  });
+
+  it("does not wait for a turn in a terminal that shows no life before another agent takes over", () => {
+    const dir = recordDir(program, "sl");
+    fs.mkdirSync(dir, { recursive: true });
+    writeSettings(program, { kind: "thread", task: "sl" }, { agent: "kiro-cli chat" });
+    // A turn its hooks opened and never closed (Codex after Esc or an internal error): gone at once.
+    const stale = startSubagent(program, "sl", { command: "cat", agent: "codex" });
+    appendEntry(dir, { kind: "turn", run: stale.run, phase: "start", terminal: true });
+    expect(followSettings(program, "sl", undefined, Date.now() + HANDOVER_SILENT_MS + 5000)).toBe("now");
+    expect(runningSubagent(program, "sl")).toBeUndefined();
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end", outcome: "stopped", why: expect.stringMatching(/no sign of life/) });
+    // One that just began is waited on, and goes once its window has printed nothing for a while.
+    const busy = startSubagent(program, "sl", { command: "cat", agent: "codex" });
+    appendEntry(dir, { kind: "turn", run: busy.run, phase: "start", terminal: true });
+    expect(followSettings(program, "sl")).toBe("afterTurn");
+    expect(homeTick(program, () => {})).toBe(1);
+    expect(homeTick(program, () => {}, Date.now() + HANDOVER_SILENT_MS + 5000)).toBe(0);
+    expect(readRuns(dir).find((run) => run.id === busy.run)).toMatchObject({ endedAt: expect.any(String), why: "switched to another agent" });
+    // One whose screen is back at its prompt is over, however recently its window printed.
+    const prompt = startSubagent(program, "sl", { command: "cat", agent: "codex" });
+    showPrompt(prompt.pane);
+    appendEntry(dir, { kind: "turn", run: prompt.run, phase: "start", terminal: true });
+    expect(followSettings(program, "sl")).toBe("afterTurn");
+    expect(followSettings(program, "sl", undefined, Date.now() + 11_000)).toBe("now");
+    // A turn its host holds ends through the host: waited on however quiet its window is.
+    const hosted = startSubagent(program, "sl", { command: "cat", agent: "codex" });
+    appendEntry(dir, { kind: "turn", run: hosted.run, phase: "start" });
+    expect(followSettings(program, "sl", undefined, Date.now() + HANDOVER_SILENT_MS + 5000)).toBe("afterTurn");
+  });
+
+  /** A TUI's input prompt on a `cat` window's screen (its terminal echoes what is typed). */
+  function showPrompt(pane) {
+    for (let tries = 0; tries < 50 && !(runTMux(["capture-pane", "-p", "-t", pane]) || "").includes("›"); tries++) {
+      runTMux(["send-keys", "-t", pane, "-l", "› "]);
+      spawnSync("sleep", ["0.1"]);
+    }
+  }
+
+  it("ends a turn seen in a terminal whose hooks went quiet while its screen is back at its prompt", () => {
+    const at = Date.now();
+    const last = { kind: "turn", phase: "start", terminal: true, at: new Date(at).toISOString() };
+    const later = at + STALE_WORKING_MS + 1000;
+    expect(turnOverOnScreen(last, { screen: "• Working (70s • esc to interrupt)\n› Ask Codex to do anything" }, later)).toBe(false);
+    expect(turnOverOnScreen(last, { screen: "› Ask Codex to do anything" }, at + 5000)).toBe(false);
+    expect(turnOverOnScreen(last, { screen: "› Ask Codex to do anything", stateAt: later - 1000 }, later)).toBe(false);
+    expect(turnOverOnScreen(last, { screen: "› Ask Codex to do anything", activityAt: later - 1000 }, later)).toBe(false);
+    expect(turnOverOnScreen(last, { screen: "› Ask Codex to do anything", activityAt: at }, later)).toBe(true);
+    expect(turnOverOnScreen({ ...last, terminal: undefined }, { screen: "› Ask Codex to do anything" }, later)).toBe(false);
+    const dir = recordDir(program, "so");
+    fs.mkdirSync(dir, { recursive: true });
+    const started = startSubagent(program, "so", { command: "cat", agent: "codex" });
+    showPrompt(started.pane);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start", terminal: true });
+    homeTick(program, () => {});
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "start" });
+    homeTick(program, () => {}, Date.now() + STALE_WORKING_MS + 5000);
+    expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end", outcome: "stopped", why: expect.stringMatching(/back at its prompt/) });
+  });
+
+  it("closes a turn seen in a terminal from its page's Stop, and a stale working report opens no new one", () => {
+    const dir = recordDir(program, "st");
+    fs.mkdirSync(dir, { recursive: true });
+    const started = startSubagent(program, "st", { command: "cat", agent: "codex" });
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start", terminal: true });
+    const pressed = [];
+    expect(stopRecord(program, "st", { keys: (pane) => pressed.push(pane) })).toEqual({ stopped: true, run: started.run });
+    expect(pressed).toEqual([started.pane]);
+    const last = readRecord(dir).filter((entry) => entry.kind === "turn").at(-1);
+    expect(last).toMatchObject({ phase: "end", outcome: "stopped", terminal: true });
+    // Its hooks still say working, from before: no turn opens again.
+    expect(noteTerminalTurns(dir, started.run, "working", { stateAt: Date.parse(last.at) - 60_000 })).toBeUndefined();
+    // A new report of work does open one.
+    expect(noteTerminalTurns(dir, started.run, "working", { stateAt: Date.parse(last.at) + 2000 })).toBe("started");
   });
 
   it("stops a running turn and sets a model through the subagent's host, and says why when it cannot", async () => {

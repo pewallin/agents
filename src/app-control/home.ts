@@ -22,6 +22,7 @@ import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, readRecord
 import { promptHosted } from "./spawn-support.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { AT_PROMPT_STATES } from "./processes.js";
+import { screenState } from "./delivery.js";
 import { effectiveSettings, restCompaction } from "./agent-settings.js";
 import { sameAgent } from "../agent-registry.js";
 
@@ -89,12 +90,62 @@ export function followSettings(program, task, running = runningSubagent(program,
   }
   const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
   if (last?.phase === "start") {
-    if (!run.switchAfterTurn) updateRun(dir, running.run, { switchAfterTurn: true });
-    return "afterTurn";
+    const activityAt = Number(runTMux(["display-message", "-p", "-t", running.pane, "#{window_activity}"])) * 1000 || undefined;
+    if (turnShowsLife(last, { activityAt, screen: () => runTMux(["capture-pane", "-p", "-t", running.pane]) }, now)) {
+      if (!run.switchAfterTurn) updateRun(dir, running.run, { switchAfterTurn: true });
+      return "afterTurn";
+    }
+    endSilentTurn(dir, running.run, activityAt);
   }
   runTMux(["kill-window", "-t", running.window]);
   updateRun(dir, running.run, { endedAt: new Date(now).toISOString(), why: "switched to another agent" });
   return "now";
+}
+
+/** How long a turn in a subagent's terminal whose screen says nothing (no spinner, no prompt) may
+ *  print nothing and still be waited on for a handover. */
+export const HANDOVER_SILENT_MS = 30_000;
+/** A turn that began this recently is waited on whatever its screen shows: its spinner may not be up. */
+const TURN_GRACE_MS = 10_000;
+/** How long the hooks' last "working" may be old before a screen at its prompt ends the turn. */
+export const STALE_WORKING_MS = 60_000;
+
+/**
+ * Whether a subagent's open turn is one to wait on before another agent takes over: a turn its
+ * host holds (not `terminal`) ends through the host; one seen in its terminal is alive while its
+ * screen shows work or a choice, gone when it shows the prompt, and else alive while its window
+ * printed something in the last HANDOVER_SILENT_MS. Peter's Codex coordinator and thread
+ * (2026-12-21) had turns their hooks opened and never closed (no Stop hook after Esc or an
+ * internal error), and his switch to Kiro waited on them for good, his messages held behind it.
+ */
+export function turnShowsLife(last, { activityAt = undefined, screen = undefined } = {}, now = Date.now()) {
+  if (!last?.terminal) return true;
+  const turnAt = Date.parse(last.at ?? "") || 0;
+  if (now - turnAt < TURN_GRACE_MS) return true;
+  const shown = screenState(typeof screen === "function" ? screen() : screen);
+  if (shown === "working" || shown === "choice") return true;
+  if (shown === "prompt") return false;
+  return now - Math.max(activityAt || 0, turnAt) < HANDOVER_SILENT_MS;
+}
+
+/**
+ * Whether a turn seen in a terminal is over though its hooks never said so: their last report
+ * ("working") is STALE_WORKING_MS old, and the screen is at its prompt and has stood still for a
+ * few seconds. Codex reports no end after Esc or a failed turn; its page then said "working" for
+ * an hour, with a Stop that could not stop it (Peter, 2026-12-21).
+ */
+export function turnOverOnScreen(last, { stateAt = undefined, activityAt = undefined, screen = undefined } = {}, now = Date.now()) {
+  if (last?.phase !== "start" || !last.terminal) return false;
+  const turnAt = Date.parse(last.at ?? "") || 0;
+  if (now - Math.max(turnAt, stateAt || 0) < STALE_WORKING_MS) return false;
+  if (activityAt && now - activityAt < 5_000) return false;
+  return screenState(typeof screen === "function" ? screen() : screen) === "prompt";
+}
+
+/** Closes a turn that shows no life, saying so on its page. */
+function endSilentTurn(dir, run, activityAt) {
+  const since = activityAt ? ` since ${clock(activityAt)}` : "";
+  appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", terminal: true, why: `its agent had shown no sign of life${since} when another agent was chosen` });
 }
 
 /** The home's session name: "_agents_<project> · agents". The "_agents_" start is what the app
@@ -464,7 +515,9 @@ export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt, ownO
   if (open && ownOnly && !last.terminal) return undefined;
   const lastAt = Date.parse(last?.at ?? "") || 0;
   const typedAt = Date.parse(deliveredAt ?? "") || 0;
-  if (!open && TURN_STATES.has(status)) {
+  // A report from before the last turn ended opens none: a turn closed on its page (Stop, a
+  // handover) while its hooks still said working would open again at once.
+  if (!open && TURN_STATES.has(status) && !(stateAt && last?.phase === "end" && stateAt < lastAt - 1_000)) {
     // No line of ours went in since the last turn: someone wrote in its terminal, and reads its answer there.
     appendEntry(dir, { kind: "turn", run, phase: "start", terminal: true, ...(typedAt > lastAt ? {} : { typedThere: true }) });
     return "started";
@@ -780,7 +833,13 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // Codex threads, 2026-12-21). A /new there moves it on to the new session.
       const session = typeof state?.externalSessionId === "string" ? state.externalSessionId : undefined;
       if (session && sameAgent(state.agent, agent) && runLine.session !== session) updateRun(dir, run, { session });
-      const changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt: state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined, deliveredAt: deliveryNote(program, uuid)?.deliveredAt, ownOnly: liveHost(pane) });
+      const stateAt = state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined;
+      let changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt, deliveredAt: deliveryNote(program, uuid)?.deliveredAt, ownOnly: liveHost(pane) });
+      const open = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+      if (open?.phase === "start" && open.terminal && turnOverOnScreen(open, { stateAt, activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]) }, now)) {
+        appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", terminal: true, why: "its agent was back at its prompt without saying the turn had ended" });
+        changed = "ended";
+      }
       if (changed) {
         entries = readRecord(dir);
         turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
@@ -793,6 +852,11 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
     // agent the settings name now. One its coordinator closed in a turn rests the same way.
     const afterTurn = readRuns(dir).find((entry) => entry.id === run);
+    // A turn that shows no life is not waited on for a handover (turnShowsLife).
+    if (afterTurn?.switchAfterTurn && last?.phase === "start" && !turnShowsLife(last, { activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]) }, now)) {
+      endSilentTurn(dir, run, Number(activity) * 1000 || undefined);
+      last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+    }
     if (last?.phase !== "start" && (afterTurn?.switchAfterTurn || afterTurn?.restAfterTurn)) {
       runTMux(["kill-window", "-t", window]);
       updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: afterTurn.switchAfterTurn ? "switched to another agent" : afterTurn.restAfterTurn });
