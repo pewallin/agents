@@ -653,6 +653,9 @@ class CodexRPCClient {
 
     const lines = createInterface({ input: this.child.stdout });
     lines.on("line", (line) => this.handleLine(line));
+    // A Codex that ends before it reads its input breaks the pipe. Its exit, below, answers what
+    // waits and says why; unheard, the pipe's error would end the whole usage command.
+    this.child.stdin.on("error", () => {});
     this.child.on("error", (error) => this.rejectAll(error));
     this.child.on("exit", (code, signal) => {
       if (this.pending.size === 0) return;
