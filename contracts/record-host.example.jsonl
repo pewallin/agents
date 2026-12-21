@@ -1,4 +1,4 @@
-{"type":"hello","record":"","contract":1,"program":"/Users/me/.agents/projects/docs-site","project":"Docs site","ops":["page","threads","read","earlier","action"],"actions":["send","settings","switch","stop","compact","fresh","delete","undelete","purge","resolve","reopen"]}
+{"type":"hello","record":"","contract":1,"program":"/Users/me/.agents/projects/docs-site","project":"Docs site","ops":["page","threads","read","earlier","action"],"actions":["send","settings","stop","compact","fresh","delete","undelete","purge","resolve","reopen"]}
 {"type":"host","record":"","url":"http://127.0.0.1:52811","token":"9f1c0e5b7a2d4c6e8f0a1b3c5d7e9f11","cwd":"/Users/me/code/docs-site"}
 {"type":"state","record":"coordinator","state":"working"}
 {"type":"meta","record":"fix-export","title":"Fix export quoting","brief":"Quoted fields split on commas inside quotes.","createdAt":"2026-12-20T10:00:00.000Z"}

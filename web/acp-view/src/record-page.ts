@@ -127,7 +127,7 @@ export interface RecordSettings extends AgentSetting {
   /** A thread's page: whether it follows the workers. */
   follows?: boolean;
   workers: AgentSetting & { follows: boolean };
-  /** Another agent runs now (it keeps working until it rests), or it ends after its turn. */
+  /** Another agent than the chosen one ends the turn it is in, then hands over (switching). */
   running?: { name: string; switching?: boolean };
   /** Each agent's models and efforts, by its name ("claude", "kiro"), as it last offered them. */
   choices: Record<string, { model?: Choice[]; effort?: Choice[] }>;
@@ -225,12 +225,11 @@ export function agentTitle(agents: Array<{ title: string; command: string }> | u
   return agentProfile(agents, setting)?.title ?? setting.name;
 }
 
-/** The line above the field while another agent than the chosen one runs. */
+/** The line above the field while another agent than the chosen one ends the turn it is in. */
 export function switchLine(settings: RecordSettings, title: string): string | undefined {
   const running = settings.running;
-  if (!running) return undefined;
-  if (running.switching) return `${running.name} stops after this turn. ${title} takes your next message.`;
-  return `${running.name} keeps working until it rests. ${title} takes over at the next start.`;
+  if (!running?.switching) return undefined;
+  return `${running.name} stops after this turn. ${title} takes your next message.`;
 }
 
 export const useRecordPage = create<{ data: RecordPageData | null }>(() => ({ data: null }));

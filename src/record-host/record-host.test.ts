@@ -151,7 +151,8 @@ describe("what the user does on a page, as the app's commands", () => {
     expect(actionArguments(program, { action: "settings", record: "coordinator", target: "coordinator", noteWakes: "hold", screenerModel: "haiku" }))
       .toEqual(["project", "set", "--program", program, "--notes", "hold", "--screener-model", "haiku", "--json"]);
     expect(actionArguments(program, request("stop"))).toEqual(["project", "stop", "--program", program, "--thread", "a", "--json"]);
-    expect(actionArguments(program, { action: "switch", record: "coordinator" })).toEqual(["project", "switch", "--program", program, "--json"]);
+    // A new agent takes over when it is chosen: no Switch Now to send.
+    expect(() => actionArguments(program, { action: "switch" as never, record: "coordinator" })).toThrow(/No action 'switch'/);
     expect(actionArguments(program, request("delete", { entry: "m1" }))).toEqual(["project", "delete", "a", "--program", program, "--entry", "m1", "--json"]);
     expect(actionArguments(program, request("undelete", { deleted: "d1" }))).toEqual(["project", "delete", "a", "--program", program, "--undo", "d1", "--json"]);
     expect(actionArguments(program, request("purge", { deleted: "d1" }))).toEqual(["project", "delete", "a", "--program", program, "--purge", "d1", "--json"]);

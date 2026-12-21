@@ -42,7 +42,7 @@
   },
   "$defs": {
     "state": { "enum": ["needs-you", "working", "failed", "idle", "resolved", "done", "blocked"] },
-    "action": { "enum": ["send", "settings", "switch", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] },
+    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] },
     "entry": {
       "description": "An entry of conversation.jsonl; its kind's own fields are record.ts's (RecordEntry).",
       "type": "object",

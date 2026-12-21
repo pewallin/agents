@@ -35,7 +35,7 @@ export type RecordOp = (typeof RECORD_OPS)[number];
 
 /** What the user does on a page, as the page names it (the app's RecordPages has the same). Opening
  *  other pages, agents and terminals is the app's own (an extra), never the host's. */
-export const RECORD_ACTIONS = ["send", "settings", "switch", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] as const;
+export const RECORD_ACTIONS = ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] as const;
 export type RecordAction = (typeof RECORD_ACTIONS)[number];
 
 /** The record lines a host streams (record-watch.ts), each with `record`. */

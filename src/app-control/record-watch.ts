@@ -98,9 +98,8 @@ export function recordSettings(program: string, record: string, dir: string): Re
     if (offered.model || effort) choices[agent] = { ...offered, ...(effort ? { effort } : {}) };
   }
   const run = readRuns(dir).find((entry) => !entry.endedAt);
-  const running = run && normalizeAgentName(run.agent) !== agentOf(effective.agent)
-    ? { name: agentName(run.agent), ...(run.switchAfterTurn ? { switching: true } : {}) }
-    : run?.switchAfterTurn ? { name: agentName(run.agent), switching: true } : undefined;
+  // Another agent than the chosen one runs only while it ends the turn it is in (followSettings).
+  const running = run?.switchAfterTurn ? { name: agentName(run.agent), switching: true } : undefined;
   // Compact when resting: the record's own or the workers' default, and why its agent cannot
   // (the one running now, as its session said; else the one it would start).
   const rest = restCompaction(program, task);

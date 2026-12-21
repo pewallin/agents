@@ -69,7 +69,6 @@ export function actionArguments(program: string, request: ActionRequest, savedIn
       if (text("approvals") !== undefined) args.push("--approvals", text("approvals")!);
       return [...args, "--json"];
     }
-    case "switch":
     case "stop":
       return ["project", request.action, "--program", program, ...(task ? ["--thread", task] : []), "--json"];
     case "delete":

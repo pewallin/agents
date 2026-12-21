@@ -1081,14 +1081,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
       {data.task && data.state === "resolved" && <ResolvedBar task={data.task} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
-        : switching && (
-          <div className="note-line switch-line" role="status">
-            {switching}
-            {!settings?.running?.switching && (
-              <> <button type="button" className="link-button" onClick={() => act({ action: "switch", task: data.task })}>Switch Now</button></>
-            )}
-          </div>
-        )}
+        : switching && <div className="note-line switch-line" role="status">{switching}</div>}
       {/* What the keys do while the agent works, above the box as in the ACP view: in the field's
           row it stood on the chips (Peter, 2026-12-16). Its room stays when the turn ends, so the
           conversation does not drop by a line under the reader as the reply lands. */}

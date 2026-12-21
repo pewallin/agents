@@ -27,10 +27,10 @@ import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBea
 import { processWatches, readWatches } from "./watch.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
-import { homeTick, inHome, isCoordinatorAddress } from "./home.js";
+import { handsOver, homeTick, inHome, recordOfAddress } from "./home.js";
 import { paneRetry } from "./rate-limit.js";
 import { readRecord, recordDir } from "./record.js";
-import { coordinatorFor } from "./record-send.js";
+import { subagentFor } from "./record-send.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
 import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState } from "./taken.js";
@@ -545,7 +545,9 @@ export async function runSupervisor(command) {
       if (!sent || !Array.isArray(sent.queued)) { dropSent(file); continue; }
       const mark = (state, detail) => { for (const item of sent.queued) updateMessageRecord(program, item.entry?.id, state, detail); };
       if (!record || record.dead) {
-        mark("undelivered", "its agent's pane went away before it was taken");
+        // A record's line goes back to its queue, and from there to the subagent that runs it next.
+        if (recordOfAddress(program, uuid) && requeue(program, uuid, sent)) mark("queued", "its agent went before it took it; the next one gets it");
+        else mark("undelivered", "its agent's pane went away before it was taken");
         dropSent(file);
         continue;
       }
@@ -608,29 +610,45 @@ export async function runSupervisor(command) {
       } catch {
         messages = [];
       }
-      // For the project's coordinator, whichever runs: its address, or a subagent of it that rested
-      // or ended. Moved to the one that runs; one starts for anything but lines it only takes note of.
-      if ((!record || record.dead) && fs.existsSync(path.join(program, "conversation.jsonl")) && isCoordinatorAddress(program, uuid)) {
+      // For a record, whichever of its subagents runs: the coordinator's address, or a subagent of
+      // the coordinator or a thread that rested, ended, went, or hands over to another agent (its
+      // record's settings name another, followSettings). Moved to the one that runs; one starts for
+      // the user's or the coordinator's words (the coordinator's, for anything but lines it only
+      // takes note of). Before, a thread's were dropped as undelivered: the user's answer to a card
+      // was lost when its agent went (Peter's switch from Kiro to Codex, 2026-12-21).
+      const owner = !record || record.dead || handsOver(program, uuid) ? recordOfAddress(program, uuid) : undefined;
+      if (owner && fs.existsSync(path.join(recordDir(program, owner.task), "conversation.jsonl"))) {
         const all = [...messages, ...queueNames(program, uuid, RIDER_SUFFIX)];
         const entries = all.map(name => ({ name, entry: readQueued(path.join(dir, name)) }));
         // Its old start and the reminders of its old turns are that subagent's own.
-        // Its threads' digest is that one's too: the one that runs gets its own when it starts.
+        // The coordinator's threads' digest is that one's too: the one that runs gets its own when it starts.
         const stale = ({ entry }) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
         for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
         const moving = entries.filter(item => !stale(item));
         if (moving.length > 0) {
-          const starts = ({ entry }) => startsRestedCoordinator(entry, now);
-          const target = coordinatorFor(program, { start: moving.some(starts) });
+          const starts = owner.task ? ({ entry }) => entry.event?.kind === "message" : ({ entry }) => startsRestedCoordinator(entry, now);
+          const target = subagentFor(program, owner.task, { start: moving.some(starts) });
           if (target && target !== uuid) {
             fs.mkdirSync(path.join(queueDir, target), { recursive: true });
             // Another supervisor (one starting while this one ends) may have moved a line first.
             for (const { name } of moving) {
               try { fs.renameSync(path.join(dir, name), path.join(queueDir, target, name)); } catch (error) { if (error?.code !== "ENOENT") throw error; }
             }
-            supervisorLog(`moved ${moving.length} line(s) for the coordinator to ${target}`);
-          } else if (!target) {
+            supervisorLog(`moved ${moving.length} line(s) for ${owner.task || "the coordinator"} to ${target}`);
+          } else if (target) {
+            // It hands over once its turn ends: what waits goes to the one after it.
+            pending += moving.length;
+            noteDelivery(program, uuid, record?.paneID, { queued: moving.length, waiting: "its agent hands over to another once its turn ends" }, now);
+          } else if (!owner.task) {
             // Threads' notes wait for a coordinator to start for them: this supervisor waits too.
             pending += moving.filter(({ entry }) => entry.due && !entry.held).length;
+          } else {
+            const undelivered = path.join(program, ".queue", ".undelivered");
+            fs.mkdirSync(undelivered, { recursive: true });
+            for (const { name } of moving) {
+              updateMessageRecord(program, readQueued(path.join(dir, name))?.id, "undelivered", "nothing runs its thread to take it");
+              try { fs.renameSync(path.join(dir, name), path.join(undelivered, `${uuid}-${name}`)); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+            }
           }
         }
         continue;

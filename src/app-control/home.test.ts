@@ -4,19 +4,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
-import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, switchRecord } from "./record-send.js";
+import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord } from "./record-send.js";
 import { writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
+import { enqueueMessage } from "./messages.js";
+
+/** A time past the grace a just-started run gets before its window counts as gone. */
+const later = () => new Date(Date.now() + GONE_GRACE_MS + 1);
 
 let root: string;
 let program: string;
 let socket: string;
 const saved = { socket: process.env.AGENTS_APP_TMUX_SOCKET, tmux: process.env.TMUX, state: process.env.AGENTS_STATE_DIR };
 const tmux = (...args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf8" }).trim();
+const runUUID = (pane: string) => tmux("show-options", "-p", "-v", "-t", pane, "@agents_uuid");
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join("/tmp", "home-"));
@@ -217,6 +222,46 @@ describe("the agents' home", () => {
     expect(freshPrompt(program, "ph-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
   });
 
+  it("keeps the session of a subagent in its terminal on its run, as its hooks name it, so its next start goes on there", () => {
+    const dir = recordDir(program);
+    const lead = startSubagent(program, undefined, { command: "cat", agent: "codex" });
+    expect(readRuns(dir)[0].session).toBeUndefined();
+    const state = (agent: string, session: string) => fs.writeFileSync(path.join(process.env.AGENTS_STATE_DIR!, `${agent}-${lead.pane}.json`), JSON.stringify({ state: "idle", ts: Math.floor(Date.now() / 1000), agent, externalSessionId: session }));
+    // Another agent's state in the pane names no session of this run.
+    state("claude", "c-1");
+    homeTick(program, () => {});
+    expect(readRuns(dir)[0].session).toBeUndefined();
+    state("codex", "019b-thread-1");
+    homeTick(program, () => {});
+    expect(readRuns(dir)[0]).toMatchObject({ id: lead.run, session: "019b-thread-1" });
+    // A /new there: the newest is the one to go on in.
+    state("codex", "019b-thread-2");
+    homeTick(program, () => {});
+    expect(readRuns(dir)[0].session).toBe("019b-thread-2");
+  });
+
+  it("gives the user's answer to the agent chosen now, with what waited for the one before, after its start", async () => {
+    const dir = recordDir(program, "sw");
+    fs.mkdirSync(dir, { recursive: true });
+    writeSettings(program, { kind: "thread", task: "sw" }, { agent: "cat" });
+    const old = startSubagent(program, "sw", { command: "cat", agent: "cat" });
+    appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Ett test också?" });
+    // Its agent was given something it never took; then another agent is chosen while it waits.
+    enqueueMessage(program, runUUID(old.pane), "From the user:\nglöm inte README", "glöm inte README", undefined, { event: { kind: "message", from: "user", thread: "sw" } });
+    writeSettings(program, { kind: "thread", task: "sw" }, { agent: "tee" });
+    const answered = await deliverToRecord(program, "sw", "ja", { supervise: () => {} });
+    expect(answered).toMatchObject({ delivered: true, started: true });
+    expect(readRuns(dir).find((run) => run.id === old.run)).toMatchObject({ endedAt: expect.any(String), why: "switched to another agent" });
+    const now = runningSubagent(program, "sw")!;
+    expect(readRuns(dir).find((run) => run.id === now.run)).toMatchObject({ agent: "tee", start: "fresh" });
+    const queue = path.join(program, ".queue", runUUID(now.pane));
+    const lines = fs.readdirSync(queue).filter((name) => name.endsWith(".txt")).sort().map((name) => JSON.parse(fs.readFileSync(path.join(queue, name), "utf8")));
+    // Its start first, so the new agent knows the thread before the words that waited.
+    expect(lines.map((line) => line.event.kind)).toEqual(["start", "message", "message"]);
+    expect(lines[0].text).toMatch(/you asked the user[^\n]*Ett test också\?/);
+    expect(lines[2].text).toBe('From the user, answering your question "Ett test också?":\nja');
+  });
+
   it("tells a carried-over coordinator where its earlier conversation and the project's context are", () => {
     fs.writeFileSync(path.join(program, "thread.jsonl"), `${JSON.stringify({ kind: "message", from: "user", text: "hur går det?" })}\n`);
     fs.writeFileSync(path.join(program, "CONTEXT.md"), "# Context\n");
@@ -322,15 +367,22 @@ describe("the agents' home", () => {
     expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ phase: "end", outcome: "stopped", why: "its thread was resolved" });
   });
 
-  it("switches a subagent now when it is idle, and after its turn when it is in one", () => {
+  it("hands a running subagent over when another agent is chosen: at once when idle, after the turn it is in", () => {
     const dir = recordDir(program, "s");
     fs.mkdirSync(dir, { recursive: true });
     const idle = startSubagent(program, "s", { command: "cat", agent: "kiro-cli" });
-    expect(switchRecord(program, "s")).toEqual({ switched: true, running: false });
+    expect(recordOfAddress(program, runUUID(idle.pane))).toEqual({ task: "s" });
+    // The agent the settings name runs: it stays.
+    writeSettings(program, { kind: "thread", task: "s" }, { agent: "kiro-cli chat" });
+    expect(followSettings(program, "s")).toBeUndefined();
+    writeSettings(program, { kind: "thread", task: "s" }, { agent: "codex" });
+    expect(followSettings(program, "s")).toBe("now");
+    expect(runningSubagent(program, "s")).toBeUndefined();
     expect(readRuns(dir).find((run) => run.id === idle.run)).toMatchObject({ endedAt: expect.any(String), why: "switched to another agent" });
     const busy = startSubagent(program, "s", { command: "cat", agent: "kiro-cli" });
     appendEntry(dir, { kind: "turn", run: busy.run, phase: "start" });
-    expect(switchRecord(program, "s")).toEqual({ switched: false, running: true, afterTurn: true });
+    expect(followSettings(program, "s")).toBe("afterTurn");
+    expect(handsOver(program, runUUID(busy.pane))).toBe(true);
     const remind = () => {};
     expect(homeTick(program, remind)).toBe(1);
     appendEntry(dir, { kind: "turn", run: busy.run, phase: "end", outcome: "ok" });
@@ -338,7 +390,13 @@ describe("the agents' home", () => {
     expect(homeTick(program, remind)).toBe(0);
     expect(runningSubagent(program, "s")).toBeUndefined();
     expect(readRuns(dir).find((run) => run.id === busy.run)).toMatchObject({ endedAt: expect.any(String), why: "switched to another agent" });
-    expect(switchRecord(program, "s")).toEqual({ switched: false, running: false });
+    // Chosen again before its turn ended, it stays.
+    const again = startSubagent(program, "s", { command: "cat", agent: "kiro-cli" });
+    appendEntry(dir, { kind: "turn", run: again.run, phase: "start" });
+    expect(followSettings(program, "s")).toBe("afterTurn");
+    writeSettings(program, { kind: "thread", task: "s" }, { agent: "kiro-cli chat" });
+    expect(followSettings(program, "s")).toBeUndefined();
+    expect(handsOver(program, runUUID(again.pane))).toBe(false);
   });
 
   it("stops a running turn and sets a model through the subagent's host, and says why when it cannot", async () => {
@@ -378,14 +436,14 @@ describe("the agents' home", () => {
     appendEntry(recordDir(program, "b"), { kind: "turn", run: gone.run, phase: "start" });
     tmux("kill-window", "-t", gone.window);
     expect(liveRuns()?.has(kept.run)).toBe(true);
-    expect(endGoneRuns(program)).toEqual([gone.run]);
+    expect(endGoneRuns(program, liveRuns(), later())).toEqual([gone.run]);
     expect(readRuns(recordDir(program, "b"))[0]).toMatchObject({ endedAt: expect.any(String), why: "its window is gone" });
     // The turn it was in ends with it: its page no longer says it works.
     expect(readRecord(recordDir(program, "b")).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "interrupted", why: "Test's window closed" });
     expect(readRuns(recordDir(program, "a"))[0].endedAt).toBeUndefined();
     spawnSync("tmux", ["-S", socket, "kill-server"]);
     expect(liveRuns()).toEqual(new Set());
-    expect(endGoneRuns(program)).toEqual([kept.run]);
+    expect(endGoneRuns(program, liveRuns(), later())).toEqual([kept.run]);
     // tmux that cannot be asked ends nothing.
     expect(endGoneRuns(program, undefined)).toEqual([]);
   });
@@ -404,7 +462,7 @@ describe("the agents' home", () => {
     await runAgentResolve({ tasks: ["k"], params: { program } });
     expect(runningSubagent(program, "k")).toMatchObject({ run: k.run });
     expect(homeTick(program, () => undefined)).toBe(1);
-    expect(endGoneRuns(program)).toEqual([]);
+    expect(endGoneRuns(program, liveRuns(), later())).toEqual([]);
     // Its last post and the end of its turn reach its page; then it rests.
     appendEntry(dir, { kind: "post", run: k.run, text: "All done." });
     appendEntry(dir, { kind: "turn", run: k.run, phase: "end", outcome: "ok" });
@@ -421,7 +479,7 @@ describe("the agents' home", () => {
     appendEntry(dir, { kind: "turn", run: k.run, phase: "start" });
     appendEntry(dir, { kind: "resolved", who: "coordinator" });
     tmux("kill-window", "-t", k.window);
-    expect(endGoneRuns(program)).toEqual([k.run]);
+    expect(endGoneRuns(program, liveRuns(), later())).toEqual([k.run]);
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "stopped", why: "its thread was resolved" });
   });
 
@@ -751,7 +809,7 @@ describe("the agents' home", () => {
       { id: "r0", agent: "kiro-cli", start: "fresh", startedAt: new Date(Date.now() - 60_000).toISOString(), endedAt: new Date(Date.now() - 30_000).toISOString() },
       { id: "r1", agent: "kiro-cli", start: "continued", startedAt: new Date().toISOString() },
     ].map((run) => `${JSON.stringify(run)}\n`).join(""));
-    expect(endGoneRuns(program, new Set())).toEqual(["r1"]);
+    expect(endGoneRuns(program, new Set(), later())).toEqual(["r1"]);
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: "r1", outcome: "failed", why: "its window closed before it began" });
   });
 

@@ -257,7 +257,7 @@ describe("the row of a project page's agent settings", () => {
   it("says when another agent runs than the one chosen", () => {
     const settings = { ...kiro, agent: "claude", name: "Claude", from: "coordinator" as const, workers: { ...kiro, follows: true }, choices: {} };
     expect(switchLine(settings, "Claude")).toBeUndefined();
-    expect(switchLine({ ...settings, running: { name: "Kiro" } }, "Claude")).toBe("Kiro keeps working until it rests. Claude takes over at the next start.");
+    expect(switchLine({ ...settings, running: { name: "Kiro" } }, "Claude")).toBeUndefined();
     expect(switchLine({ ...settings, running: { name: "Kiro", switching: true } }, "Claude")).toBe("Kiro stops after this turn. Claude takes your next message.");
   });
 });

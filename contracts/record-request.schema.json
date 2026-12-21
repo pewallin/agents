@@ -13,7 +13,7 @@
     "before": { "description": "read: entries before this entry id.", "type": "string" },
     "after": { "description": "read: entries after this entry id.", "type": "string" },
     "limit": { "description": "read: at most this many (120 when left out, 1000 at most).", "type": "integer" },
-    "action": { "enum": ["send", "settings", "switch", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] },
+    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] },
     "act": { "description": "action: the app's act for the user's own action (AGENTS_USER_ACT); without one the command refuses what only the user may do.", "type": "string" },
     "task": { "description": "action: the page's own name for the record, as the page sends it; record wins.", "type": "string" },
     "text": { "description": "send: the words.", "type": "string" },

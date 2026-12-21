@@ -10,11 +10,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow } from "./messages.js";
+import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow, queueNames } from "./messages.js";
 import { fail } from "./output.js";
 import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
-import { COORDINATOR_ADDRESS, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
 import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
@@ -119,27 +119,45 @@ export async function answerCard(program, task, card, choice) {
 }
 
 /**
- * The project's coordinator to tell something (a thread's report, question, failure): the agent
- * address of the one that runs in the home, or, with `start`, of one it starts for it (in its last
- * session, else fresh from the record and the memory, as a message to it would). Undefined when none runs and none starts.
+ * A fresh subagent's start (its brief, its record's end, the memory): queued before whatever already
+ * waits for it, which a start moved over from the subagent before it (startSubagent). Queued after
+ * those, the user's message went in alone, without the start that says what it is for.
  */
-export function coordinatorFor(program, { start = false, starter = startSubagent, resume = resumeLaunch } = {}) {
-  const running = runningSubagent(program, undefined);
-  if (running) return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
+export function enqueueStart(program, uuid, task) {
+  const waiting = queueNames(program, uuid, ".txt").map((name) => Number(name.split("-")[0])).filter((at) => Number.isFinite(at) && at > 0);
+  enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined }, ...(waiting.length ? { at: Math.min(...waiting) - 1 } : {}) });
+}
+
+/**
+ * The subagent of a record to give something (the coordinator: a thread's report, question,
+ * failure; a thread: what waited for one that went): the agent address of the one that runs in the
+ * home, as long as it runs the agent the settings name (followSettings), or, with `start`, of one it
+ * starts for it (in its last session, else fresh from the record and the memory, as a message to it
+ * would). Undefined when none runs and none starts.
+ */
+export function subagentFor(program, task, { start = false, starter = startSubagent, resume = resumeLaunch, why = undefined } = {}) {
+  const running = runningSubagent(program, task);
+  if (running && followSettings(program, task, running) !== "now") return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
   if (!start) return undefined;
   try {
-    const command = recordAgent(program, undefined);
+    const command = recordAgent(program, task);
     // It goes on in its last session when it can, as a message to it would start it.
-    const resumed = resume(program, undefined, command);
-    const started = starter(program, undefined, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: "a thread had something for it" });
+    const resumed = resume(program, task, command);
+    const started = starter(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: why ?? (task ? "a message waited for it" : "a thread had something for it") });
     const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
-    if (uuid && !resumed) enqueueMessage(program, uuid, freshPrompt(program, undefined), "Your start", undefined, { lines: true, event: { kind: "start" } });
-    if (uuid && resumed) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
+    if (uuid && !resumed) enqueueStart(program, uuid, task);
+    if (uuid && resumed && !task) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
+    if (uuid && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
     return uuid || undefined;
   } catch (error) {
-    recordStartFailure(program, undefined, undefined, error instanceof Error ? error.message : String(error));
+    recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
     return undefined;
   }
+}
+
+/** The project's coordinator to tell something: subagentFor its record. */
+export function coordinatorFor(program, options = {}) {
+  return subagentFor(program, undefined, options);
 }
 
 /** Steers the user's words into the turn of a running subagent: through its ACP host when that
@@ -218,6 +236,10 @@ export async function deliverToRecord(program, task, text, { via = "app", from =
   // next turn on the page like any message, so that turn has its opener and its Working row
   // (Peter, 2026-12-04: a turn with no opener showed no Working row until it posted).
   let running = runningSubagent(program, task);
+  // The agent the settings name answers: one of another agent that runs hands over first, at once
+  // when it is in no turn (its message then starts the one named), else once its turn ends, and
+  // what is queued for it waits for that one (the supervisor holds it, then moves it over).
+  if (running && followSettings(program, task, running) === "now") running = undefined;
   const question = card && card.ask !== "permission" ? card : undefined;
   const attached = attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
   const kept = attached.length ? { files: attached } : {};
@@ -253,7 +275,7 @@ export async function deliverToRecord(program, task, text, { via = "app", from =
   // A resumed session knows its thread: only a fresh one is told where it stands. A worker's guide
   // is written again either way (how workers work here may have changed since).
   if (started && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
-  if (started && !resumed) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
+  if (started && !resumed) enqueueStart(program, uuid, task);
   // A coordinator going on in its last session knows its threads as they were when it rested.
   if (started && resumed && !task) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
@@ -398,7 +420,7 @@ export function startAfresh(program, task, { start = startSubagent, supervise = 
   const command = recordAgent(program, task);
   const started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: AFRESH });
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
-  if (uuid) enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined } });
+  if (uuid) enqueueStart(program, uuid, task);
   supervise(program);
   return { started: started.run };
 }
@@ -485,9 +507,10 @@ function threadTasks(program) {
  * Settings), or `--rest-compact on|off|follow` alone (Compact when resting, agent-settings.ts), or
  * `--notes screen|hold|always`, `--screener-agent`, `--screener-model` alone (how the coordinator
  * takes its threads' notes, note-screening.ts): the user's choice of the agent, model, effort and approval level the coordinator, the
- * workers or one thread runs. Saved at once; a new
- * agent takes over at the record's next start (nothing restarts by itself), while a model or effort
- * is also set on a subagent running the same agent now, from its next turn. From the app only.
+ * workers or one thread runs. Saved at once; a new agent takes over at once: a subagent of the old
+ * one that runs hands over now, or once the turn it is in ends (followSettings), and the user's next
+ * message goes to the new one. A model or effort is also set on a subagent running the same agent
+ * now, from its next turn. From the app only.
  */
 export async function runProjectSet(args) {
   const words = [...args];
@@ -557,10 +580,17 @@ export async function runProjectSet(args) {
     fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
   }
   const live = [];
+  const switched = [];
   for (const task of affected) {
     const was = before.get(task ?? "coordinator");
     const now = effectiveSettings(dir, task);
-    if (!was || was.agent !== now.agent) continue;
+    // A new agent takes over now: the one running hands over, at once or once its turn ends.
+    if (was && was.agent !== now.agent) {
+      const handed = followSettings(dir, task);
+      if (handed) switched.push({ record: task ?? "coordinator", when: handed });
+      continue;
+    }
+    if (!was) continue;
     const change = {};
     if (was.model !== now.model && now.model) change.model = now.model;
     if (was.effort !== now.effort && now.effort) change.effort = now.effort;
@@ -571,37 +601,7 @@ export async function runProjectSet(args) {
     if (!running) continue;
     live.push({ record: task ?? "coordinator", ...setRunningSetting(running.pane, change) });
   }
-  return { id: requestID("cli"), ok: true, result: { program: dir, target: thread ?? (workers ? "workers" : "coordinator"), choice: choice ?? null, live } };
-}
-
-/**
- * `agents project switch --program <dir> [--thread <task>]` (Switch Now): the coordinator's or a
- * thread's running subagent ends, after its turn if it is in one, so the next message starts the
- * agent its settings now name. From the app only.
- */
-export async function runProjectSwitch(args) {
-  const words = [...args];
-  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
-  const program = flag("program");
-  const thread = flag("thread");
-  if (!program) fail(64, "usage", "agents project switch --program <dir> [--thread <task>]");
-  await requireUserAct();
-  const dir = path.resolve(program);
-  return { id: requestID("cli"), ok: true, result: switchRecord(dir, thread) };
-}
-
-/** Ends a record's running subagent now, or marks it to end once its turn does. */
-export function switchRecord(program, task) {
-  const running = runningSubagent(program, task);
-  if (!running) return { switched: false, running: false };
-  const dir = recordDir(program, task || undefined);
-  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
-  if (last?.phase === "start") {
-    updateRun(dir, running.run, { switchAfterTurn: true });
-    return { switched: false, running: true, afterTurn: true };
-  }
-  restSubagent(program, task, "switched to another agent");
-  return { switched: true, running: false };
+  return { id: requestID("cli"), ok: true, result: { program: dir, target: thread ?? (workers ? "workers" : "coordinator"), choice: choice ?? null, live, switched } };
 }
 
 /**

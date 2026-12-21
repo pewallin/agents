@@ -22,7 +22,8 @@ import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, readRecord
 import { promptHosted } from "./spawn-support.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { AT_PROMPT_STATES } from "./processes.js";
-import { restCompaction } from "./agent-settings.js";
+import { effectiveSettings, restCompaction } from "./agent-settings.js";
+import { sameAgent } from "../agent-registry.js";
 
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
@@ -46,6 +47,54 @@ export function isCoordinatorAddress(program, uuid) {
       } catch { return false; }
     });
   } catch { return false; }
+}
+
+/** The record an agent address belongs to: `{ task: undefined }` for the coordinator's, `{ task }`
+ *  for a thread whose record has a run with that address, undefined for none. What was sent to a
+ *  subagent that is gone or hands over is its record's, for whichever subagent runs it next. */
+export function recordOfAddress(program, uuid) {
+  if (!uuid) return undefined;
+  if (isCoordinatorAddress(program, uuid)) return { task: undefined };
+  let tasks = [];
+  try { tasks = fs.readdirSync(path.join(program, "tasks")); } catch { return undefined; }
+  const task = tasks.find((name) => readRuns(recordDir(program, name)).some((run) => run.uuid === uuid));
+  return task ? { task } : undefined;
+}
+
+/** Whether the subagent at `uuid` hands its record over to another agent once its turn ends. */
+export function handsOver(program, uuid) {
+  const owner = recordOfAddress(program, uuid);
+  if (!owner) return false;
+  const run = readRuns(recordDir(program, owner.task)).find((entry) => entry.uuid === uuid);
+  return Boolean(run?.switchAfterTurn && !run.endedAt);
+}
+
+/**
+ * The agent a record's settings name is the one that answers it (Peter, 2026-12-21: he switched a
+ * project from Kiro to Codex, and his answer went to the Kiro that still ran, and was lost with it).
+ * A running subagent of another agent hands over: at once when it is in no turn ("now": its window
+ * goes and its run ends), else once its turn ends ("afterTurn", homeTick). Its queued lines go to the
+ * one that starts next (startSubagent, the supervisor). Undefined when it runs the agent named.
+ */
+export function followSettings(program, task, running = runningSubagent(program, task), now = Date.now()) {
+  if (!running) return undefined;
+  const dir = recordDir(program, task || undefined);
+  const run = readRuns(dir).find((entry) => entry.id === running.run);
+  const wanted = String(effectiveSettings(program, task || undefined).agent || "").trim().split(/\s+/)[0];
+  if (!run || !wanted) return undefined;
+  if (sameAgent(wanted, run.agent)) {
+    // Chosen again before its turn ended: it stays.
+    if (run.switchAfterTurn) updateRun(dir, running.run, { switchAfterTurn: false });
+    return undefined;
+  }
+  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
+  if (last?.phase === "start") {
+    if (!run.switchAfterTurn) updateRun(dir, running.run, { switchAfterTurn: true });
+    return "afterTurn";
+  }
+  runTMux(["kill-window", "-t", running.window]);
+  updateRun(dir, running.run, { endedAt: new Date(now).toISOString(), why: "switched to another agent" });
+  return "now";
 }
 
 /** The home's session name: "_agents_<project> · agents". The "_agents_" start is what the app
@@ -265,6 +314,9 @@ export function liveRuns(): Set<string> | undefined {
  * they end, so no page shows one running that is not and Open Terminal never links a window that
  * is no longer its. A run is matched by its own id in tmux, never by a window id tmux may reuse.
  */
+/** How long a run may stand without its window in tmux before it counts as gone. */
+export const GONE_GRACE_MS = 15_000;
+
 export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
   if (!live) return [];
   const ended = [];
@@ -275,6 +327,8 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
   for (const dir of dirs) {
     for (const run of readRuns(dir)) {
       if (run.endedAt || live.has(run.id)) continue;
+      // One just started may not carry its run in tmux yet (startSubagent records it first).
+      if (now.getTime() - (Date.parse(run.startedAt ?? "") || 0) < GONE_GRACE_MS) continue;
       // A turn it was in ends with it, said on its page, so the page never shows it working on.
       const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run.id).at(-1);
       // A resolved thread's agent that went is no failure: its thread is over (a closed tab of
@@ -664,7 +718,10 @@ function retryOf(panePid, now) {
 
 export function homeTick(program, remind, now = Date.now(), statuses = undefined, wake = undefined, compact = (pane) => promptHosted(pane, "/compact", false)) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`);
-  if (!listing) return 0;
+  if (!listing) {
+    try { endGoneRuns(program, liveRuns(), new Date(now)); } catch { /* tmux could not say */ }
+    return 0;
+  }
   let reminded = {};
   try { reminded = JSON.parse(fs.readFileSync(remindedFile(program), "utf8")); } catch { /* none yet */ }
   let running = 0;
@@ -718,6 +775,11 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // Its state and when it was said, read now from the same report: the tick's statuses were
       // read before it typed a line in, and took that line's turn for one already over.
       const state = readAgentStateForPane(pane);
+      // Its session, as its hooks name it: no host records one for a subagent in its terminal
+      // (Codex on its app-server), and a run without one started afresh at each wake (Peter's
+      // Codex threads, 2026-12-21). A /new there moves it on to the new session.
+      const session = typeof state?.externalSessionId === "string" ? state.externalSessionId : undefined;
+      if (session && sameAgent(state.agent, agent) && runLine.session !== session) updateRun(dir, run, { session });
       const changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt: state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined, deliveredAt: deliveryNote(program, uuid)?.deliveredAt, ownOnly: liveHost(pane) });
       if (changed) {
         entries = readRecord(dir);
@@ -808,6 +870,10 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       fs.writeFileSync(remindedFile(program), `${JSON.stringify(keptReminded(reminded))}\n`);
     }
   }
+  // Subagents gone without a word (a window closed, a tmux restart) end here too, while no page
+  // watches: the supervisor gives what waited for them to the next one (recordOfAddress). After
+  // the windows above, whose own end (an exit status, its last words) they say themselves.
+  try { endGoneRuns(program, liveRuns(), new Date(now)); } catch { /* tmux could not say */ }
   closeEndedWindows(program);
   return running;
 }

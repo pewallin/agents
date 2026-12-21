@@ -115,7 +115,7 @@ export interface RunLine {
   uuid?: string;
   /** The ACP view host build it runs on, for Restart on an older one. */
   host?: string;
-  /** Switch Now while it was in a turn: it ends once the turn does (Project Agent Settings). */
+  /** Another agent was chosen while it was in a turn: it ends once the turn does (followSettings). */
   switchAfterTurn?: boolean;
   /** Closed by its coordinator while it was in a turn (`agents close`): it rests once the turn ends,
    *  with this why, so the turn's last words reach its page. */
