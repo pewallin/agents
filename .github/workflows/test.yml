@@ -1,0 +1,39 @@
+# The type check and the unit tests, on every push. This repository is public, so standard
+# runners cost nothing here, on Linux and macOS alike. No agent is installed on them: a test that
+# would start a real one fails here instead of using somebody's quota.
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    env:
+      # tmux writes anything but ASCII as "_" without a UTF-8 locale.
+      LANG: ${{ matrix.os == 'ubuntu-latest' && 'C.UTF-8' || 'en_US.UTF-8' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install tmux
+        run: if [ "$RUNNER_OS" = macOS ]; then brew install tmux jq; else sudo apt-get update && sudo apt-get install -y tmux jq sqlite3; fi
+      - run: npm ci
+      - run: npm test
