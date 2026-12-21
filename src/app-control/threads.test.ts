@@ -360,7 +360,7 @@ test("a folder lists only the programs made for it, never one whose workers ran 
       return program;
     };
     const agents = made("agents", "/code/agents");
-    const product = made("product-master", "/code/product");
+    const product = made("product-hub", "/code/product");
     // A worker of the product's coordinator ran in the agents repository.
     newTask(product, "touch-agents", { cwd: "/code/agents" });
     // A program from before programs had folders, whose workers ran in the agents repository.

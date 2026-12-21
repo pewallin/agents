@@ -360,7 +360,7 @@ describe("tmux-resurrect metadata restore", () => {
         {
           tmuxPaneId: "%62",
           agent: "pi",
-          cwd: "/repo/belgium-scripts",
+          cwd: "/repo/beryl-scripts",
           commandLaunch: "pi --yolo --session /tmp/pi-session.jsonl",
         },
         {
@@ -391,7 +391,7 @@ describe("tmux-resurrect metadata restore", () => {
         {
           paneID: "%62",
           agent: "pi",
-          cwd: "/repo/belgium-scripts",
+          cwd: "/repo/beryl-scripts",
           launchCommand: "pi --yolo --session /tmp/pi-session.jsonl",
         },
       ]);
@@ -407,13 +407,13 @@ describe("tmux-resurrect metadata restore", () => {
         ],
       });
       const resurrectContent = [
-        "pane\tproduct-master\t6\t1\t:* \t0\tpi\t:/wrong\t1\tzsh\t:",
-        "pane\tproduct-master\t10\t1\t:* \t0\tgit\t:/repo\t1\tzsh\t:",
+        "pane\tproduct-hub\t6\t1\t:* \t0\tpi\t:/wrong\t1\tzsh\t:",
+        "pane\tproduct-hub\t10\t1\t:* \t0\tgit\t:/repo\t1\tzsh\t:",
         "",
       ].join("\n");
       const metadataContent = [
-        "product-master|6|0|uuid|pi|pi|command|/repo/curated||||||||||",
-        "product-master|10|0|uuid|lazygit|LazyGit|command|/repo/docs||||||||||",
+        "product-hub|6|0|uuid|pi|pi|command|/repo/curated||||||||||",
+        "product-hub|10|0|uuid|lazygit|LazyGit|command|/repo/docs||||||||||",
         "",
       ].join("\n");
 
@@ -445,11 +445,11 @@ describe("tmux-resurrect metadata restore", () => {
 
   it("lets explicit pane metadata correct stale normalized agent session commands", () => {
     const resurrectContent = [
-      "pane\tproduct-master\t4\t0\t: \t0\tpi\t:/repo\t1\tzsh\t:pi --yolo --session stale-belgium-session",
+      "pane\tproduct-hub\t4\t0\t: \t0\tpi\t:/repo\t1\tzsh\t:pi --yolo --session stale-beryl-session",
       "",
     ].join("\n");
     const metadataContent = [
-      "product-master|4|0|uuid|pi|Pi|agent|/repo||||||||||pi --yolo --session product-session",
+      "product-hub|4|0|uuid|pi|Pi|agent|/repo||||||||||pi --yolo --session product-session",
       "",
     ].join("\n");
 
@@ -457,7 +457,7 @@ describe("tmux-resurrect metadata restore", () => {
 
     expect(result.changed).toBe(1);
     expect(result.content).toContain(":pi --yolo --session product-session");
-    expect(result.content).not.toContain("stale-belgium-session");
+    expect(result.content).not.toContain("stale-beryl-session");
   });
 
   it("prints config-driven agent and command restore processes", () => {
