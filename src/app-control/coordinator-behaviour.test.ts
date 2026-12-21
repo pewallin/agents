@@ -283,6 +283,31 @@ describe("a design task follows the design steps (2026-12-19)", () => {
       expect(text).toContain("## Design tasks");
       expect(text).toContain(path.join(skills, "agents-coordinator", "design.md"));
       expect(text).toMatch(/Build nothing until they pick/);
+      expect(text).not.toContain("design-page.html");
+    } finally {
+      if (saved === undefined) delete process.env.AGENTS_APP_SKILL_DIR;
+      else process.env.AGENTS_APP_SKILL_DIR = saved;
+      fs.rmSync(skills, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a design ask that comes as a message follows the design steps too (Peter, 2026-12-21)", () => {
+  it("covers asks later in a task, names the starter page, and says options in Markdown are no proposal", () => {
+    const skills = fs.mkdtempSync(path.join(os.tmpdir(), "design-skills-"));
+    const saved = process.env.AGENTS_APP_SKILL_DIR;
+    try {
+      fs.mkdirSync(path.join(skills, "agents-next"));
+      fs.writeFileSync(path.join(skills, "agents-next", "SKILL.md"), "# Agents Next\n");
+      fs.mkdirSync(path.join(skills, "agents-coordinator"));
+      fs.writeFileSync(path.join(skills, "agents-coordinator", "design.md"), "# Design first\n");
+      fs.writeFileSync(path.join(skills, "agents-coordinator", "design-page.html"), "<!doctype html>\n");
+      process.env.AGENTS_APP_SKILL_DIR = path.join(skills, "agents-next");
+      const text = workerGuideLines(program, "agents-app-control").join("\n");
+      expect(text).toMatch(/a message later in your task/);
+      expect(text).toMatch(/read them again each time/);
+      expect(text).toContain(`start from ${path.join(skills, "agents-coordinator", "design-page.html")}`);
+      expect(text).toMatch(/Options in a post or a\nMarkdown file are not a proposal/);
     } finally {
       if (saved === undefined) delete process.env.AGENTS_APP_SKILL_DIR;
       else process.env.AGENTS_APP_SKILL_DIR = saved;

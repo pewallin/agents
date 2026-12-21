@@ -319,18 +319,25 @@ export function workerGuideLines(program, cli) {
   return lines;
 }
 
-// A design task (the brief asks for a design, not a build) follows the design steps in the
-// agents-coordinator skill, wherever the app linked it from.
+// A design ask follows the design steps in the agents-coordinator skill, wherever the app linked
+// it from, whether it came in the brief or later in a message to a thread that builds: a thread
+// read this guide when it started, so the rule names both.
 function workerDesignLines() {
   const file = designFile();
   if (!file) return [];
+  const page = path.join(path.dirname(file), "design-page.html");
+  const start = fs.existsSync(page) ? ` (start from ${page})` : "";
   return [
     "## Design tasks",
     "",
-    "When your brief asks you to design a feature, a view or a change to how something works or",
-    `looks, rather than build it, follow ${file}: ground it in the project's design system and the`,
-    "user's rules, write a proposal page with variants and numbered decisions and a build spec beside",
-    "it, and ask the user once with both attached. Build nothing until they pick.",
+    "When you are asked to design a feature, a view or a change to how something works or looks,",
+    "rather than build it, follow the design steps, and read them again each time:",
+    file,
+    "That holds whether the ask is your brief or a message later in your task (propose variants, a",
+    "reworked flow, a prototype for the user to pick from). Ground it in the project's design system",
+    `and the user's rules, write a proposal page with variants drawn as mockups and numbered decisions${start}`,
+    "and a build spec beside it, and ask the user once with both attached. Options in a post or a",
+    "Markdown file are not a proposal. Build nothing until they pick.",
     "",
   ];
 }
