@@ -112,8 +112,9 @@ export function placedSections(sections: Array<{ name: string; rows: ThreadRow[]
 
 /** The sections while the pointer is over the list (Peter's rule: nothing moves under the
  *  pointer): every row keeps the place it was drawn in, with its new mark, line and age, until the
- *  pointer leaves and the rows glide to their new places. A row that went leaves its place; a new
- *  one comes last in its own section. */
+ *  pointer leaves and the rows glide to their new places. So does one that was resolved meanwhile
+ *  (`threads` are all of them); only a deleted one leaves its place. A new one comes last in its
+ *  own section. */
 export function heldSections(held: readonly PlacedSection[], threads: ThreadRow[]): Array<{ name: string; rows: ThreadRow[] }> {
   const byTask = new Map(threads.map((row) => [row.task, row]));
   const placed = new Set<string>();

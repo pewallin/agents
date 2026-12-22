@@ -3110,11 +3110,16 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   }, [named, folder]);
   // A tab New Project made names its project's folder: the rows name its program.
   const program = list?.program || named;
-  const { open, resolved } = useMemo(() => splitRows(list?.threads ?? []), [list]);
+  const { open, resolved: allResolved } = useMemo(() => splitRows(list?.threads ?? []), [list]);
   // While the pointer is over the list, rows stay where they were drawn; they move when it leaves.
   const [pointerOver, setPointerOver] = useState(false);
   const drawnSections = useRef<PlacedSection[]>([]);
-  const sections = useMemo(() => (pointerOver ? heldSections(drawnSections.current, open) : threadSections(open)), [open, pointerOver]);
+  const sections = useMemo(() => (pointerOver ? heldSections(drawnSections.current, list?.threads ?? []) : threadSections(open)), [list, open, pointerOver]);
+  // One resolved under the pointer stands where it stood until then, and only there.
+  const resolved = useMemo(() => {
+    const placed = new Set(sections.flatMap((section) => section.rows.map((row) => row.task)));
+    return allResolved.filter((row) => !placed.has(row.task));
+  }, [sections, allResolved]);
   useLayoutEffect(() => { drawnSections.current = placedSections(sections); }, [sections]);
   // Idle shows its newest rows; the rest fold under them, at the foot of the section.
   const drawnFold = useRef<DrawnFold | undefined>(undefined);
@@ -3183,7 +3188,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
         </nav>
       </div>
       <div className="scroll"><div className="col">
-      {open.length === 0 && resolved.length === 0 && <p className="threads-empty">Threads your coordinator starts show here.</p>}
+      {open.length === 0 && allResolved.length === 0 && <p className="threads-empty">Threads your coordinator starts show here.</p>}
       {/* The rows' own box: the pointer holds them only while it is over them, not the page's margins. */}
       <div className="thread-list" ref={listBox} onPointerEnter={() => setPointerOver(true)} onPointerLeave={() => setPointerOver(false)}>
       {sections.map((section) => (

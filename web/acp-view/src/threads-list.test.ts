@@ -106,6 +106,14 @@ describe("Threads held under the pointer", () => {
     expect(names(threadSections(now))).toEqual([["Needs you", ["a"]], ["Working", ["b"]], ["Idle", ["c"]]]);
   });
 
+  it("keeps a thread resolved under the pointer where it stood until the pointer leaves", () => {
+    const now = [row("a", "idle"), row("b", "resolved"), row("c", "idle"), row("z", "resolved")];
+    const held = heldSections([{ name: "Idle", tasks: ["a", "b", "c"] }], now);
+    expect(names(held)).toEqual([["Idle", ["a", "b", "c"]]]);
+    expect(held[0].rows[1].mark).toBe("resolved");
+    expect(names(threadSections(now))).toEqual([["Idle", ["a", "c"]]]);
+  });
+
   it("drops a row that went and puts a new one last in its own section, sections in their order", () => {
     const held = heldSections([{ name: "Working", tasks: ["a", "b"] }, { name: "Idle", tasks: ["c"] }], [row("b", "working"), row("c", "idle"), row("d", "waits"), row("e", "idle")]);
     expect(names(held)).toEqual([["Needs you", ["d"]], ["Working", ["b"]], ["Idle", ["c", "e"]]]);
@@ -134,7 +142,7 @@ describe("Idle folds all but its newest", () => {
     const before = drawn(foldIdle(list));
     const fresh: ThreadRow = { task: "new", title: "New", mark: "idle" };
     expect(names(foldIdle([fresh, ...list], before))).toEqual([["t0", "t1", "t2", "t3", "t4"], ["new", "t5", "t6", "t7", "t8"]]);
-    // Resolved above the fold: nothing under it moves up until the pointer leaves.
+    // Deleted above the fold: nothing under it moves up until the pointer leaves.
     expect(foldIdle(list.slice(1), before).shown.map((row) => row.task)).toEqual(["t1", "t2", "t3", "t4"]);
     expect(foldIdle([...rows(7), fresh], drawn(foldIdle(rows(7)))).rest).toEqual([]);
   });
