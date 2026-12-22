@@ -240,6 +240,21 @@ export function withMessageText(line: string) {
   return `${line}\n\nThe file's text, so you need not open it:\n\n${text}`;
 }
 
+// Claims a queue file for typing. The claim's age counts from now, not from when the line was queued
+// (a rename keeps the file's time): one that had waited a minute looked at once like a claim its
+// process died on, and was set aside by whoever looked while it was typed.
+function claim(dir: string, name: string) {
+  const sending = path.join(dir, `${name}.sending`);
+  const now = new Date();
+  try {
+    fs.utimesSync(path.join(dir, name), now, now);
+    fs.renameSync(path.join(dir, name), sending);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Types queued lines (file names in the pane's queue directory) into the agent's prompt as one
 // line. Each is claimed first by renaming it to .sending, so a supervisor and a promote that run
 // at once never type the same line, and its record says `typing` before a key is sent: a CLI that
@@ -253,11 +268,7 @@ export function typeQueuedLines(program: string, uuid: string, record: PaneRecor
   const claimed = [];
   // The user's words take a turn of their own (usersTurn); the rest wait for the next.
   for (const name of usersTurn(names.map(name => ({ name, entry: readQueued(path.join(dir, name)) })))) {
-    try {
-      fs.renameSync(path.join(dir, name), path.join(dir, `${name}.sending`));
-    } catch {
-      continue; // Another process took it.
-    }
+    if (!claim(dir, name)) continue; // Another process took it.
     const entry = readQueued(path.join(dir, `${name}.sending`));
     if (!entry) {
       fs.rmSync(path.join(dir, `${name}.sending`), { force: true });
@@ -272,11 +283,7 @@ export function typeQueuedLines(program: string, uuid: string, record: PaneRecor
   const lines = claimed.length;
   // Riders go with the first line that wakes the agent, after the lines themselves.
   for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
-    try {
-      fs.renameSync(path.join(dir, name), path.join(dir, `${name}.sending`));
-    } catch {
-      continue; // Cancelled, or taken by another process.
-    }
+    if (!claim(dir, name)) continue; // Cancelled, or taken by another process.
     const entry = readQueued(path.join(dir, `${name}.sending`));
     if (entry) claimed.push({ name, entry });
     else fs.rmSync(path.join(dir, `${name}.sending`), { force: true });
@@ -306,7 +313,8 @@ export function typeQueuedLines(program: string, uuid: string, record: PaneRecor
       promptId: prompted ? prompted.promptId : undefined,
       mark: lineMark(line),
       ...(fresh ? { fresh } : {}),
-      queued: claimed.filter(item => !item.name.endsWith(RIDER_SUFFIX)).map(({ name, entry }) => ({ name, entry, tries: entry.tries })),
+      // The notes that rode with them too: refused, they wait again with their line.
+      queued: claimed.map(({ name, entry }) => ({ name, entry, tries: entry.tries })),
     });
   }
   for (const { name, entry } of claimed) {
