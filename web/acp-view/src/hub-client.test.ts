@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { eventLines, FollowedRecord, followHub, hubBase, hubName, retryDelay, SAY_AWAY_MS, type Connection, type Line } from "./hub-client";
+import { connectHub, eventLines, FollowedRecord, followHub, hubBase, hubInvitation, hubKey, hubName, retryDelay, SAY_AWAY_MS, type Connection, type Line } from "./hub-client";
 
 const entry = (id: string, more: Record<string, unknown> = {}): Line => ({ type: "entry", record: "a", entry: { id, at: "2026-12-22T10:00:00.000Z", kind: "message", from: "user", text: id, ...more } });
 const hello = (resumed: boolean): Line => ({ type: "hello", record: "", contract: 4, project: "Shop", resumed });
@@ -165,5 +165,50 @@ describe("following a hub", () => {
     expect(retryDelay(0, 0.5)).toBe(400);
     expect(retryDelay(3, 0.5)).toBe(3200);
     for (const tries of [5, 50]) expect(retryDelay(tries, 1)).toBeLessThanOrEqual(12_500);
+  });
+});
+
+describe("a link opened in a browser", () => {
+  const kept = new Map<string, string>();
+  beforeEach(() => {
+    kept.clear();
+    vi.stubGlobal("localStorage", { getItem: (name: string) => kept.get(name) ?? null, setItem: (name: string, value: string) => { kept.set(name, value); } });
+    vi.stubGlobal("location", { hostname: "mini.example.ts.net", hash: "#pair=a.b" });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const answering = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+  it("gives the browser a key of its own, which no address carries", async () => {
+    const fetcher = answering(200, { key: "id.secret", name: "Phone" });
+    expect(hubInvitation()).toBe("a.b");
+    expect(await connectHub(hubInvitation()!, fetcher)).toBeUndefined();
+    expect(vi.mocked(fetcher).mock.calls[0]).toMatchObject(["/api/pair", { body: '{"invitation":"a.b"}' }]);
+    expect(hubKey()).toBe("id.secret");
+  });
+
+  it("says why it does not work, and offers another try only when one can help", async () => {
+    expect(await connectHub("a.b", answering(403, { message: "This link has been used." }))).toEqual({ text: "This link has been used. Make a new one on the hub's computer: agents hub link", again: false });
+    expect(await connectHub("a.b", vi.fn(async () => { throw new TypeError("Load failed"); }) as unknown as typeof fetch)).toEqual({ text: "mini does not answer.", again: true });
+    expect(hubKey()).toBeNull();
+  });
+});
+
+describe("a page the hub does not have", () => {
+  it("says so with the hub's words, and comes when the hub has it", async () => {
+    vi.useFakeTimers();
+    try {
+      let has = false;
+      const states: Array<[Connection, string | undefined]> = [];
+      const fetcher = vi.fn(async () => (has
+        ? new Response(new ReadableStream({ start: (stream) => { stream.enqueue(new TextEncoder().encode('data: {"type":"ready"}\n\n')); } }))
+        : new Response(JSON.stringify({ ok: false, error: { code: "unknownRecord", message: "The project has no such thread." } }), { status: 404 }))) as unknown as typeof fetch;
+      const following = followHub({ address: () => "/x", key: () => "k", take: () => {}, state: (state, why) => states.push([state, why]), fetcher });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(states).toEqual([["gone", "The project has no such thread."]]);
+      has = true;
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(states.at(-1)![0]).toBe("on");
+      following.stop();
+    } finally { vi.useRealTimers(); }
   });
 });

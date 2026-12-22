@@ -13,42 +13,71 @@ On the computer with the projects:
 
 ```bash
 agents hub serve --project Shop          # this computer alone, http://127.0.0.1:7717
-agents hub link --name Phone             # in another terminal: the link to open, shown once
+agents hub link --name Phone             # in another terminal: a link to open there, once, within ten minutes
 ```
 
 To reach it from a phone, both devices on the same [Tailscale](https://tailscale.com) network, one of:
 
 ```bash
 # HTTPS, and the hub itself listens on this computer alone (recommended)
-tailscale serve --bg 7717
+tailscale serve --bg 7717                # an address with nothing else under it: see below
 agents hub serve --project Shop --address https://<computer>.<tailnet>.ts.net
 
 # or listen on the tailnet address itself (plain HTTP inside the tailnet's own encryption)
 agents hub serve --project Shop --listen tailnet
 ```
 
-`agents hub clients` lists who has a key, `agents hub unlink Phone` takes one back at once, Ctrl-C
+`agents hub clients` lists who has a key and when each was last here, `agents hub unlink Phone` takes one back at once, Ctrl-C
 stops the hub (`tailscale serve --https=443 off` takes down the first form's address). Never put a hub
 behind `tailscale funnel` or a public proxy.
 
 In the browser: the projects, each project's coordinator, Threads and thread pages, with
-writing, answering questions, Resolve and the agent's settings. A file or a picture opens as a peek. A
-picture can be pasted into a message; there is no button to pick a file yet.
+writing, answering questions, Resolve and the agent's settings. A file or a picture opens as a peek. The +
+in the field attaches files and, on a phone, photos (20 MB each); they can be pasted and dropped too.
 
 ## Who may do what
 
+**A key is as strong as the agents it reaches.** Its client can do to the served projects what you can,
+and an agent can do on that computer whatever its approvals allow: with Allow all, anything you can. The
+limits below keep a client to what a page needs. They do not make a key safe to give away.
+
+Getting in:
+
 - Everything under `/api/` needs a client's key. The page bundle does not: it holds nothing of a
   project.
-- A key is one client's, 192 random bits, made by hand. The hub keeps its hash
-  (`<agents home>/hub/clients.json`, readable by you alone).
-- **A client can do to the served projects what you can, their agents' work included, which is work on
-  that computer.** What it does counts as yours: the hub vouches for each request once
-  (AGENTS_USER_ACT_SOCKET), so an agent on the computer still cannot act as you without a key.
-- Projects not named to `serve` are not listed and not reached.
+- A link carries no key but an invitation, good once and for ten minutes. The page asks before it uses
+  it (a chat that looks at a link for its preview does not press Connect), and gets a key of its own: 192
+  random bits. So a link in a chat, a history or a terminal's scrollback is worth nothing afterwards.
+- The hub keeps hashes alone (`<agents home>/hub/`, readable by you alone). A key taken back
+  (`agents hub unlink`) counts from the next request and the next line of an open page.
 - `--listen` takes loopback and tailnet addresses, nothing else.
-- No cookies: a browser sends a computer's cookies to all its ports, so a page an agent serves there
-  would get the key. The key is in the link's hash (browsers do not send it), then in the browser's local
-  storage and each request's header. A picture's address carries it as a query, as on loopback.
+- An agent of a project makes no link: whoever opens one acts as you. This holds an agent that follows its
+  tools. One that may write any of your files could write itself a key; its approvals are what hold it.
+
+Other web pages:
+
+- The key goes in a request's header, which a page of another site cannot send here, and there are no cookies: a
+  browser sends a computer's cookies to all its ports, so a page an agent serves there would get the key.
+- It is in the browser's local storage, which belongs to the hub's address. Serve nothing else under the same
+  address (another path of the same `tailscale serve`): a page there could read it.
+- It is in no address either. A picture's address, which can send no header, carries a token that shows
+  pictures of that project to that client, until the hub stops.
+
+What a client reaches:
+
+- The projects named to `serve`. Others are not listed and not reached.
+- Of a project: its records, its commits and beads, and the files in its working folder and its record's folder
+  (links followed first), and files sent from a page. Not another project's, not the rest of the computer's,
+  and a name of one is answered as unknown. A project whose working folder is your home folder has all of that in it.
+- The hub fetches no web page for a client (a link's title is not shown), so a client cannot use it to reach servers
+  on the computer or its network.
+- What a client asks becomes a command's words here, so options, agents by a command of its own making, files
+  by a path outside the project and threads that do not exist are refused. An agent is chosen by its name,
+  or by a command the project runs already.
+- What it does counts as yours: the hub vouches for each request once (AGENTS_USER_ACT_SOCKET), so an
+  agent on the computer still cannot act as you.
+- At a time, for each client: 24 open pages, 12 requests, 40 things done a minute; 48 MB a request. Someone with a key can
+  still spend your agents' tokens at that pace.
 
 ## How a client keeps up
 
@@ -84,4 +113,5 @@ The design is "Shared project server"; this is the first part of its step E1. Th
 - An agent's own chat or terminal is not shown, and a link to a server an agent runs on
   `localhost` does not open on the other device.
 - No notifications to a browser that is closed.
+- A picture sent with an answer to a question reaches the agent but is not shown on the page.
 - The hub remembers sent ids of answers to questions only while it runs; the record holds the others.

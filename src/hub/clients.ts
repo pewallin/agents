@@ -1,16 +1,28 @@
 // Who may read and write a hub's projects (docs/hub.md): one key per client (a phone, a browser),
-// made by hand (`agents hub link`) and taken back by hand (`agents hub unlink`). The hub keeps a
-// key's hash alone, so the file gives nobody in; the key itself is shown once, in the link.
+// asked for by hand (`agents hub link`) and taken back by hand (`agents hub unlink`). The hub keeps a
+// key's hash alone, so the file gives nobody in.
 //
-// A key is the user's own: what its client does on a page counts as the user's act (server.ts), as
+// A link carries no key. It carries an invitation, good once and for ten minutes, which the page
+// changes for a key of its own (POST /api/pair): a link left in a chat, a browser's history or a
+// terminal's scrollback, where an agent could read it, lets nobody in afterwards.
+//
+// A key is the user's own: what its client does on a page counts as the user's act (project.ts), as
 // the app's does. So a client can do to these projects what the user can, their agents' work
-// included, and nothing else on the computer.
+// included.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { withRecordLock } from "../app-control/record.js";
 import { getAgentsHome } from "../paths.js";
 
 export interface Client { id: string; name: string; hash: string; createdAt: string }
+/** A link not opened yet. */
+export interface Invitation { id: string; name: string; hash: string; until: string }
+
+/** How long a link can be opened. */
+export const INVITED_MS = 10 * 60_000;
+/** How often a client that is here is written down as seen. */
+const SEEN_MS = 60_000;
 
 export function hubFolder(): string {
   return path.join(getAgentsHome(), "hub");
@@ -18,11 +30,30 @@ export function hubFolder(): string {
 
 const hashOf = (secret: string) => createHash("sha256").update(secret).digest("hex");
 
+/** The one of `kept` a key or an invitation (`id.secret`) is of. */
+function named<T extends { id: string; hash: string }>(kept: T[], key: string | null | undefined): T | undefined {
+  const at = key?.indexOf(".") ?? -1;
+  if (!key || at < 1) return undefined;
+  const found = kept.find((each) => each.id === key.slice(0, at));
+  if (!found) return undefined;
+  const given = Buffer.from(hashOf(key.slice(at + 1)));
+  const own = Buffer.from(found.hash);
+  return given.length === own.length && timingSafeEqual(given, own) ? found : undefined;
+}
+
+function fresh(): { id: string; secret: string } {
+  return { id: randomBytes(4).toString("hex"), secret: randomBytes(24).toString("base64url") };
+}
+
 export class Clients {
   private known: Client[] = [];
   private readAt = "";
+  private readonly folder: string;
+  private readonly seenAt = new Map<string, number>();
 
-  constructor(private readonly file = path.join(hubFolder(), "clients.json")) {}
+  constructor(private readonly file = path.join(hubFolder(), "clients.json")) {
+    this.folder = path.dirname(file);
+  }
 
   /** The clients there are, read again when the file changed (a key taken back counts at once). */
   list(): Client[] {
@@ -30,45 +61,97 @@ export class Clients {
     try { const stat = fs.statSync(this.file); stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}`; } catch { /* none yet */ }
     if (stamp === this.readAt) return this.known;
     this.readAt = stamp;
-    try {
-      const value: unknown = stamp ? JSON.parse(fs.readFileSync(this.file, "utf8")) : [];
-      this.known = Array.isArray(value) ? value.filter((client): client is Client => typeof client?.id === "string" && typeof client?.hash === "string") : [];
-    } catch { this.known = []; }
+    this.known = this.read<Client>("clients.json");
     return this.known;
+  }
+
+  /** The links that can still be opened. */
+  invited(now = Date.now()): Invitation[] {
+    return this.read<Invitation>("invited.json").filter((invitation) => Date.parse(invitation.until) > now);
+  }
+
+  /** When each client was last here, by its id. */
+  seen(): Record<string, string> {
+    try { return JSON.parse(fs.readFileSync(path.join(this.folder, "seen.json"), "utf8")) as Record<string, string>; } catch { return {}; }
+  }
+
+  /** Notes that a client is here, at most once a minute. */
+  saw(client: Client, now = Date.now()): void {
+    if (now - (this.seenAt.get(client.id) ?? 0) < SEEN_MS) return;
+    this.seenAt.set(client.id, now);
+    const before = this.seen();
+    const kept = Object.fromEntries(this.list().flatMap(({ id }) => (before[id] ? [[id, before[id]]] : [])));
+    try { this.write("seen.json", { ...kept, [client.id]: new Date(now).toISOString() }); } catch { /* told the next time */ }
+  }
+
+  /** Invites a client: what its link carries, said here and nowhere else. A name has one link at a time. */
+  invite(name: string, now = Date.now()): string {
+    const { id, secret } = fresh();
+    this.change(() => this.write("invited.json", [...this.invited(now).filter((other) => other.name !== name), { id, name, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]));
+    return `${id}.${secret}`;
+  }
+
+  /** Lets in the client an invitation is of, once; undefined when it is used, too old or none. */
+  accept(invitation: unknown, now = Date.now()): { client: Client; key: string } | undefined {
+    if (typeof invitation !== "string" || invitation.length > 200 || !named(this.invited(now), invitation)) return undefined;
+    return this.change(() => {
+      const open = this.invited(now);
+      const taken = named(open, invitation);
+      if (!taken) return undefined;
+      this.write("invited.json", open.filter((other) => other !== taken));
+      return this.make(taken.name, now);
+    });
   }
 
   /** Makes a client; its key is answered here and nowhere else. */
   add(name: string): { client: Client; key: string } {
-    const id = randomBytes(4).toString("hex");
-    const secret = randomBytes(24).toString("base64url");
-    const client = { id, name, hash: hashOf(secret), createdAt: new Date().toISOString() };
-    this.write([...this.list(), client]);
-    return { client, key: `${id}.${secret}` };
+    return this.change(() => this.make(name));
   }
 
-  /** Takes back the keys a name or an id names; answers the clients that lost theirs. */
-  remove(nameOrID: string): Client[] {
-    const gone = this.list().filter((client) => client.id === nameOrID || client.name === nameOrID);
-    if (gone.length) this.write(this.list().filter((client) => !gone.includes(client)));
-    return gone;
+  /** Takes back the keys (and the unopened links) a name or an id names; answers whose. */
+  remove(nameOrID: string): Array<Client | Invitation> {
+    const is = (each: { id: string; name: string }) => each.id === nameOrID || each.name === nameOrID;
+    return this.change(() => {
+      const clients = this.read<Client>("clients.json");
+      const links = this.invited();
+      const gone = [...clients.filter(is), ...links.filter(is)];
+      if (clients.some(is)) { this.write("clients.json", clients.filter((client) => !is(client))); this.readAt = ""; }
+      if (links.some(is)) this.write("invited.json", links.filter((link) => !is(link)));
+      return gone;
+    });
   }
 
   /** The client a key is of. */
   find(key: string | null | undefined): Client | undefined {
-    const at = key?.indexOf(".") ?? -1;
-    if (!key || at < 1) return undefined;
-    const client = this.list().find((candidate) => candidate.id === key.slice(0, at));
-    if (!client) return undefined;
-    const given = Buffer.from(hashOf(key.slice(at + 1)));
-    const kept = Buffer.from(client.hash);
-    return given.length === kept.length && timingSafeEqual(given, kept) ? client : undefined;
+    return named(this.list(), key);
   }
 
-  private write(clients: Client[]): void {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const temporary = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, `${JSON.stringify(clients, null, 2)}\n`, { mode: 0o600 });
-    fs.renameSync(temporary, this.file);
+  private make(name: string, now = Date.now()): { client: Client; key: string } {
+    const { id, secret } = fresh();
+    const client = { id, name, hash: hashOf(secret), createdAt: new Date(now).toISOString() };
+    this.write("clients.json", [...this.read<Client>("clients.json"), client]);
     this.readAt = "";
+    return { client, key: `${id}.${secret}` };
+  }
+
+  /** One change at a time, whoever makes it (the hub, or a command beside it): a key taken back
+   *  never comes back with another's change. */
+  private change<T>(work: () => T): T {
+    fs.mkdirSync(this.folder, { recursive: true, mode: 0o700 });
+    return withRecordLock(this.folder, work);
+  }
+
+  private read<T extends { id: string; hash: string }>(file: string): T[] {
+    try {
+      const value: unknown = JSON.parse(fs.readFileSync(path.join(this.folder, file), "utf8"));
+      return Array.isArray(value) ? value.filter((each): each is T => typeof each?.id === "string" && typeof each?.hash === "string") : [];
+    } catch { return []; }
+  }
+
+  private write(file: string, value: unknown): void {
+    const target = path.join(this.folder, file);
+    const temporary = `${target}.${process.pid}.tmp`;
+    fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+    fs.renameSync(temporary, target);
   }
 }

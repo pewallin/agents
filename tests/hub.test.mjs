@@ -189,10 +189,32 @@ test("nothing listens until the user starts a hub, and it serves only the projec
   assert.equal(linked.status, 0, linked.stderr);
   link = new URL(linked.stdout.match(/http\S+/)[0]);
   assert.equal(link.origin, hubURL);
-  key = new URLSearchParams(link.hash.slice(1)).get("token");
+  const invitation = new URLSearchParams(link.hash.slice(1)).get("pair");
+  const pair = () => fetch(`${wire.url}/api/pair`, { method: "POST", headers: { Connection: "close" }, body: JSON.stringify({ invitation }) });
+  assert.equal((await request("/api/record", { op: "projects" }, invitation)).status, 401);
+  assert.match(hubCommand("clients").stdout, /Phone {2}has a link not opened yet/);
+  key = (await (await pair()).json()).key;
+  assert.equal((await pair()).status, 403);
   const { projects } = await (await request("/api/record", { op: "projects" })).json();
   assert.deepEqual(projects.map((project) => [project.program, project.name]), [[path.basename(program), "Shop"]]);
   assert.equal((await request("/p/diary/api/record", { op: "threads" })).status, 404);
+});
+
+test("a project's agent makes no link, and a client reads no other project's files", async () => {
+  const said = path.join(root, "link.txt");
+  const pane = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "work", "-c", folder, "sh");
+  tmux("set-option", "-p", "-t", pane, "@agents_task", "another");
+  tmux("send-keys", "-t", pane, `HOME=${home} TMUX_TMPDIR=${tmuxDir} AGENTS_PRODUCT_DIRNAME=agents-hub-test ${cli} hub link --name Agent > ${said} 2>&1; echo over >> ${said}`, "Enter");
+  const text = await eventually(() => { const now = fs.existsSync(said) ? fs.readFileSync(said, "utf8") : ""; return now.includes("over") && now; });
+  assert.match(text, /agent makes no links/);
+  assert.doesNotMatch(hubCommand("clients").stdout, /Agent/);
+  tmux("kill-pane", "-t", pane);
+
+  const at = `/p/${path.basename(program)}`;
+  const read = async (file) => (await fetch(`${wire.url}${at}/api/text?path=${encodeURIComponent(file)}`, { headers: { Authorization: `Bearer ${key}`, Connection: "close" } })).status;
+  assert.equal(await read(path.join(program, "program.json")), 200);
+  assert.equal(await read(path.join(path.dirname(program), "diary", "program.json")), 404);
+  assert.equal(await read(path.join(home, ".agents", "agents-hub-test", "hub", "clients.json")), 404);
 });
 
 test("a client reads a thread's page and answers its question, and the words reach the agent", async () => {

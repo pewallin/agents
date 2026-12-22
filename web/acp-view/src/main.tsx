@@ -3720,7 +3720,7 @@ function RecordWithLive() {
       cwd: host.cwd,
       inApp: !isHub,
       hostJson: pageJson,
-      rawURL: (path) => `${host.url}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(host.token)}`,
+      rawURL: (path) => `${host.url}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(host.pictures ?? host.token)}`,
       open: (target, options) => {
         // A web page or ticket opens by the app's link rule, as a link in a terminal does.
         if (target.kind === "url" || target.kind === "ticket") {
@@ -3731,7 +3731,7 @@ function RecordWithLive() {
         openChip(target, options, () => {});
       },
     };
-  }, [host?.url, host?.token, host?.cwd]);
+  }, [host?.url, host?.token, host?.cwd, host?.pictures]);
   const page = <LiveContext.Provider value={parts}><RecordApp /></LiveContext.Provider>;
   return chipHost ? <ChipHostContext.Provider value={chipHost}><PeekLayer>{page}</PeekLayer></ChipHostContext.Provider> : page;
 }

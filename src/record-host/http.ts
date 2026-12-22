@@ -32,14 +32,24 @@ export function givenToken(request: IncomingMessage, url: URL): string | null {
 export interface HostParts {
   handle: (request: RecordRequest) => Promise<RecordReply>;
   follow: (which: Follow, send: (line: Line) => void) => () => void;
-  /** Asked at every beat of a stream; false ends it (a client whose key was taken back). */
+  /** Asked before a stream says anything, and at every beat; false ends it (a client whose key was
+   *  taken back). */
   still?: () => boolean;
-  peek: { cwd: string; token: string; origin: string; log: (message: string) => void };
+  /** Answers what else a page asks (the files, commits and beads it names); false for none of its. */
+  lookup: (request: IncomingMessage, response: ServerResponse, url: URL) => boolean;
+}
+
+/** The lookups as the app's pane host answers them, for a page on this computer. */
+export function peekLookup(peek: { cwd: string; token: string; origin: string; log: (message: string) => void }): HostParts["lookup"] {
+  return (request, response, url) => handlePeek(request, response, url, {
+    ...peek, paneId: "", events: new Set(),
+    // A record page has no pane of its own to open things in: those stay the app's.
+    appControl: undefined as never, reviews: { put: () => "", get: () => undefined } as never,
+  }, (status) => (error) => sendJson(response, status, { message: error instanceof Error ? error.message : String(error) }));
 }
 
 /** Answers a request under /api/ for one project; whoever asks has been let in already. */
 export function answerHostRequest(request: IncomingMessage, response: ServerResponse, url: URL, parts: HostParts): void {
-  const fail = (status: number) => (error: unknown) => sendJson(response, status, { message: error instanceof Error ? error.message : String(error) });
   try {
     if (url.pathname === "/api/record" && request.method === "POST") { answerRecord(request, response, parts.handle); return; }
     if (url.pathname === "/api/record/events" && request.method === "GET") {
@@ -49,14 +59,9 @@ export function answerHostRequest(request: IncomingMessage, response: ServerResp
       streamLines(request, response, (send) => parts.follow({ ...(record ? { record } : {}), ...(after ? { after } : {}), ...(url.searchParams.has("rows") ? { rows: true } : {}) }, send), parts.still);
       return;
     }
-    const handled = handlePeek(request, response, url, {
-      ...parts.peek, paneId: "", events: new Set(),
-      // A record page has no pane of its own to open things in: those stay the app's.
-      appControl: undefined as never, reviews: { put: () => "", get: () => undefined } as never,
-    }, fail);
-    if (!handled) sendJson(response, 404, { message: "not served here" });
+    if (!parts.lookup(request, response, url)) sendJson(response, 404, { message: "not served here" });
   } catch (error) {
-    fail(500)(error);
+    sendJson(response, 500, { message: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -75,6 +80,7 @@ export function answerRecord(request: IncomingMessage, response: ServerResponse,
 export function streamLines(request: IncomingMessage, response: ServerResponse, follow: (send: (line: Line) => void) => () => void, still: () => boolean = () => true): void {
   response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
   const end = follow((line) => {
+    if (!still()) { response.end(); return; }
     response.write(`data: ${JSON.stringify(line)}\n\n`);
     // A client that stopped reading (a phone gone out of reach) is let go, not kept for: it goes
     // on from its last entry when it is back.
@@ -84,13 +90,14 @@ export function streamLines(request: IncomingMessage, response: ServerResponse, 
   response.on("close", () => { clearInterval(beat); end(); });
 }
 
-function readBody(request: IncomingMessage): Promise<string> {
+/** A request's whole body, as text; refused when it is bigger than `largest`. */
+export function readBody(request: IncomingMessage, largest = LARGEST_BODY): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     request.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > LARGEST_BODY) { reject(new Error("The request is too big.")); request.destroy(); return; }
+      if (size > largest) { reject(new Error("The request is too big.")); request.destroy(); return; }
       chunks.push(chunk);
     });
     request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
@@ -120,7 +127,7 @@ export function serveBundle(webRoot: string, url: URL, request: IncomingMessage,
     "Cache-Control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    ...(isAsset ? {} : { "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'" }),
+    ...(isAsset ? {} : { "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }),
   });
   if (request.method === "HEAD") { response.end(); return; }
   if (small && !packed.has(file)) packed.set(file, gzipSync(fs.readFileSync(file)));

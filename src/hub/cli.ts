@@ -3,6 +3,8 @@
 // command (no daemon).
 import fs from "node:fs";
 import path from "node:path";
+import { paneOfProcessTree } from "../app-control/panes.js";
+import { coordinationPaneRecords } from "../app-control/program.js";
 import { listProjects } from "../app-control/project-list.js";
 import { getProgramsDir } from "../paths.js";
 import { HUB_PORT, listenAddress } from "./address.js";
@@ -17,22 +19,39 @@ const USAGE = `Usage: agents hub <command>   (experimental)
       --all             every project of this computer
       --listen tailnet  also reached from your tailnet; without it only from this computer
       --address <url>   where clients reach it when something stands in front of it (tailscale serve)
-  agents hub link [--name <client>]   makes a client's key; answers the link to open there, once
-  agents hub clients                  the clients that have a key
+  agents hub link [--name <client>]   a link to open on another device, once, within ten minutes: it gets a key
+  agents hub clients                  the clients that have a key, and when each was last here
   agents hub unlink <name|id>         takes a client's key back
 
-A client can do to these projects what you can, their agents' work included. Treat its link as a password.`;
+A client can do to these projects what you can, and have their agents do anything they can do on this
+computer. Give no key to a device or a person you would not let sit at it.`;
 
 /** Where the hub that runs can be reached: written by serve for link. */
 const servingFile = () => path.join(hubFolder(), "serving.json");
+
+/** A time as the user's clock has it: 2026-12-23 08:15. */
+function localTime(at: string): string {
+  const time = new Date(at);
+  return new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace("T", " ");
+}
 
 function stop(message: string): never {
   console.error(message);
   process.exit(64);
 }
 
-export function linkTo(url: string, key: string): string {
-  return `${url.replace(/\/+$/, "")}/?page=projects#token=${key}`;
+/** The invitation goes after the #, which a browser sends to no server. */
+export function linkTo(url: string, invitation: string): string {
+  return `${url.replace(/\/+$/, "")}/?page=projects#pair=${invitation}`;
+}
+
+/** The project agent this command runs under, if one does. A link lets whoever opens it act as the
+ *  user, which an agent may not (requireUserAct). It holds for an agent that follows its tools; one
+ *  that may write any file of the user's is held by its own approvals alone. */
+function runningAgent(): string | undefined {
+  const { paneID } = paneOfProcessTree();
+  const pane = paneID ? coordinationPaneRecords().find((record) => record.paneID === paneID) : undefined;
+  return pane && (pane.task || pane.role || pane.program) ? pane.title || pane.task || pane.role : undefined;
 }
 
 /** The projects `--project` names, by name or folder; an error names what there is. */
@@ -85,7 +104,7 @@ async function serve(words: string[]): Promise<never> {
   fs.mkdirSync(hubFolder(), { recursive: true, mode: 0o700 });
   fs.writeFileSync(servingFile(), `${JSON.stringify({ url, pid: process.pid })}\n`, { mode: 0o600 });
   console.log(`Serving ${projects.map((project) => project.listing()?.name ?? project.id).join(", ")} at ${url} until you stop it (Ctrl-C).`);
-  console.log(clients.list().length ? `Clients with a key: ${clients.list().map((client) => client.name).join(", ")}.` : "No client has a key yet: `agents hub link --name Phone` makes one.");
+  console.log(clients.list().length ? `Clients with a key: ${clients.list().map((client) => client.name).join(", ")}.` : "No client has a key yet: `agents hub link --name Phone` makes a link for one.");
   const end = () => {
     try { if (JSON.parse(fs.readFileSync(servingFile(), "utf8")).pid === process.pid) fs.rmSync(servingFile()); } catch { /* another's, or gone */ }
     hub.close();
@@ -107,14 +126,20 @@ export async function runHub(words: string[]): Promise<void> {
     let url: string | undefined;
     try { url = JSON.parse(fs.readFileSync(servingFile(), "utf8")).url; } catch { /* none runs */ }
     if (!url) stop("No hub runs here: start one first (agents hub serve --project <name>).");
+    if (runningAgent()) stop("A project's agent makes no links to a hub: whoever opens one acts as the user. Ask the user to run it.");
     const clients = new Clients();
     if (clients.list().some((client) => client.name === name)) stop(`${name} has a key already. Give this one another name, or take that one back: agents hub unlink ${JSON.stringify(name)}.`);
-    console.log(`Open this on ${name}. It is shown once, and whoever has it can do to these projects what you can:\n\n  ${linkTo(url, clients.add(name).key)}\n`);
+    console.log(`Open this on ${name} within ten minutes. It works once:\n\n  ${linkTo(url, clients.invite(name))}\n`);
     return;
   }
   if (command === "clients") {
-    const clients = new Clients().list();
-    console.log(clients.length ? clients.map((client) => `${client.id}  ${client.name}  since ${client.createdAt.slice(0, 10)}`).join("\n") : "No client has a key.");
+    const clients = new Clients();
+    const seen = clients.seen();
+    const lines = [
+      ...clients.list().map((client) => `${client.id}  ${client.name}  since ${client.createdAt.slice(0, 10)}, ${seen[client.id] ? `last here ${localTime(seen[client.id])}` : "not here yet"}`),
+      ...clients.invited().map((link) => `${link.id}  ${link.name}  has a link not opened yet, good until ${localTime(link.until)}`),
+    ];
+    console.log(lines.join("\n") || "No client has a key.");
     return;
   }
   if (command === "unlink") {

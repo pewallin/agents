@@ -50,3 +50,14 @@ describe("what the app hands a paste", () => {
     expect(pasted.attachments).toMatchObject([{ kind: "file", name: "SaveButton.md" }, { kind: "image", name: "SaveButton.png" }]);
   });
 });
+
+describe("files for a hub", () => {
+  it("are refused before they are sent when they are too big", async () => {
+    const { tooBigToSend } = await import("./composer");
+    const file = (name: string, megabytes: number) => ({ name, size: megabytes * 1024 * 1024 });
+    expect(tooBigToSend([file("till.png", 20)])).toBeUndefined();
+    expect(tooBigToSend([file("till.png", 1), file("film.mov", 21)])).toBe("Not attached: film.mov is bigger than 20 MB.");
+    expect(tooBigToSend([file("a.png", 18), file("b.png", 18)])).toMatch(/more than one message can carry/);
+    expect(tooBigToSend([file("a.png", 18)], [{ data: "x".repeat(24 * 1024 * 1024) }])).toMatch(/more than one message can carry/);
+  });
+});

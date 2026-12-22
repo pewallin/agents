@@ -4,6 +4,7 @@
 // computer, with the same files and commands as without a hub, and the agents it runs here.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { listedProject } from "../app-control/project-list.js";
 import { wellFormedJSON } from "../app-control/record.js";
@@ -14,6 +15,8 @@ import { failed, RECORD_OPS, type RecordReply, type RecordRequest } from "../rec
 import { RecordSession } from "../record-host/session.js";
 import { PAGE_ENTRIES, RecordStore } from "../record-host/store.js";
 import { RecordStreams, type Follow, type Line } from "../record-host/streams.js";
+import { hasRecord, refusal } from "./asked.js";
+import { answerLookup, ProjectFiles } from "./lookups.js";
 
 /** A project as a hub's list names it. Its folder is the host's own business and is not said. */
 export interface HubListing {
@@ -28,11 +31,13 @@ export interface HubListing {
 export interface HubProject {
   /** Its name in addresses: the project's folder under the projects folder. */
   readonly id: string;
-  /** What the chips' lookups read in. */
-  readonly cwd: string;
   listing(): HubListing | undefined;
+  /** Whether it has a record of this name (a thread deleted meanwhile has none). */
+  has(record: string): boolean;
   follow(which: Follow, send: (line: Line) => void): () => void;
   handle(request: RecordRequest): Promise<RecordReply>;
+  /** Answers what a page asks beside its record: the project's files, commits and beads. */
+  lookup(request: IncomingMessage, response: ServerResponse, url: URL): boolean;
   close(): void;
 }
 
@@ -58,7 +63,7 @@ export interface FolderOptions { /** The project's place among this computer's, 
 
 export class FolderProject implements HubProject {
   readonly id: string;
-  readonly cwd: string;
+  private readonly files: ProjectFiles;
   private readonly store: RecordStore;
   private readonly session: RecordSession;
   private readonly streams: RecordStreams;
@@ -74,9 +79,10 @@ export class FolderProject implements HubProject {
     this.id = path.basename(program);
     let folder: unknown;
     try { folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder; } catch { /* none said */ }
-    this.cwd = typeof folder === "string" && folder ? folder : program;
+    this.files = new ProjectFiles(typeof folder === "string" && folder ? folder : program, program);
     this.store = new RecordStore(program);
-    const want = wantRecord(this.seen, this.asked, () => this.step());
+    const ask = wantRecord(this.seen, this.asked, () => this.step());
+    const want = (record: string) => { if (hasRecord(program, record)) ask(record); };
     this.session = new RecordSession(program, this.store, {
       want,
       ...(options.run ? { run: options.run } : {}),
@@ -86,7 +92,7 @@ export class FolderProject implements HubProject {
     this.streams = new RecordStreams({
       program, project: () => this.session.project(), store: this.store, want,
       // The client reaches the lookups where it reached this, with the key it has.
-      host: () => ({ type: "host", record: "", url: "", token: "", cwd: this.cwd }),
+      host: () => ({ type: "host", record: "", url: "", token: "", cwd: this.files.cwd }),
     });
     this.step();
     this.tick();
@@ -97,6 +103,10 @@ export class FolderProject implements HubProject {
     if (!listed) return undefined;
     const { name, color, icon, state, needsYou } = listed;
     return { program: this.id, name, color: color ?? PALETTE[(this.options.position ?? 0) % PALETTE.length], ...(icon ? { icon } : {}), state, needsYou };
+  }
+
+  has(record: string): boolean {
+    return hasRecord(this.program, record);
   }
 
   follow(which: Follow, send: (line: Line) => void): () => void {
@@ -111,6 +121,8 @@ export class FolderProject implements HubProject {
     // Clients of a hub keep their own pages: older entries are read from a cursor (`read`), never by
     // making the page of every client longer.
     if (request.op === "earlier") return failed(request, "usage", "A hub reads older entries from a cursor: op \"read\" with before.");
+    const refused = refusal(request, this.files);
+    if (refused) return failed(request, "refused", refused);
     if (request.op !== "action") return this.told(await this.session.handle(request)) as RecordReply;
     // The same message again (its first answer never reached the client) is the same send. The record
     // knows a message by its cid; an answer to a question has none there, so the hub remembers it.
@@ -123,11 +135,15 @@ export class FolderProject implements HubProject {
     const answer = this.act(request);
     if (!sent) return answer;
     this.sends.set(sent, answer);
-    const refused = () => { this.sends.delete(sent); };
+    const forget = () => { this.sends.delete(sent); };
     // What was refused may be tried again.
-    answer.then((reply) => { if (!reply.ok) refused(); }, refused);
+    answer.then((reply) => { if (!reply.ok) forget(); }, forget);
     for (const oldest of this.sends.keys()) { if (this.sends.size <= SENDS_KEPT) break; this.sends.delete(oldest); }
     return answer;
+  }
+
+  lookup(request: IncomingMessage, response: ServerResponse, url: URL): boolean {
+    return answerLookup(request, response, url, this.files);
   }
 
   /** Runs what a client's user does, vouched for by an act of the hub's own, good for this once. */
@@ -170,7 +186,12 @@ export class FolderProject implements HubProject {
     // What the user purged is gone here too, not only from the file: the record is read again.
     if (!purged.size) return;
     for (const record of purged) { this.seen.delete(record); this.store.records.delete(record); }
-    for (const line of look()) this.store.take(JSON.parse(wellFormedJSON(line)) as Line);
+    // Another record may have changed since the first look: that is told, as ever.
+    for (const line of look()) {
+      const change = JSON.parse(wellFormedJSON(line)) as Line;
+      this.store.take(change);
+      if (!purged.has(line.record)) this.streams.publish(change);
+    }
   }
 
   private tick(): void {
