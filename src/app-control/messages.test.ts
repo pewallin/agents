@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseEnvelopeLine } from "../agent-envelope.js";
-import { RIDING_GIST_LIMIT, RIDING_TEXT_LIMIT, THREADS_NOW, deliveryLine, readQueued, ridingEntries, threadEvent, usersTurn, wakeLine, wakeSummary } from "./messages.js";
+import { RIDING_GIST_LIMIT, RIDING_TEXT_LIMIT, THREADS_NOW, deliveryLine, messageEvent, readQueued, ridingEntries, threadEvent, usersTurn, wakeLine, wakeSummary } from "./messages.js";
 import { userWordsIn } from "../../web/acp-view/src/coordination.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -29,6 +29,20 @@ describe("a message in a coordinator's thread", () => {
   });
 });
 
+describe("the CLI's own reminder", () => {
+  it("is protocol text, not data, from its queue to its line", () => {
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "own-"));
+    expect(messageEvent({ kind: "note", own: true })).toEqual({ kind: "note", from: "agents", own: true });
+    expect(messageEvent({ kind: "note" })).toMatchObject({ words: "data" });
+    expect(messageEvent({ kind: "note", from: "worker:ui", own: true })).toMatchObject({ words: "data" });
+    const queued = { summary: "Reminder", text: "Post your answer.", event: messageEvent({ kind: "note", own: true }) };
+    const line = parseEnvelopeLine(deliveryLine(program, [queued]))!;
+    expect(line).toMatchObject({ kind: "note", from: "agents" });
+    expect(line.words).toBeUndefined();
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+});
+
 describe("a coordinator's start with the user's first words", () => {
   const start = { summary: "Coordinator of “Shop”", text: "Read the protocol.", event: { kind: "start" } };
   const goal = { summary: "Fix the cart", text: "From the user: Fix the cart\n\nand the search", event: { kind: "message", from: "user" } };
@@ -41,6 +55,20 @@ describe("a coordinator's start with the user's first words", () => {
     const file = fs.readFileSync(line.file!, "utf8");
     expect(file).toContain("Read the protocol.");
     expect(file).toContain("From the user: Fix the cart\n\nand the search");
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+
+  it("leads with the start's ROLE sentence, which readers keep apart from the user's words", () => {
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "goal-"));
+    const role = { ...start, text: "ROLE: coordinator of the project in /p. Your protocol: /c.md; read it first.\n\nThe thread so far: nothing." };
+    const typed = deliveryLine(program, [role, goal]);
+    expect(typed).toContain('role="coordinator"');
+    expect(typed).toContain("ROLE: coordinator of the project in /p. Your protocol: /c.md; read it first. The rest of your start is in the file this line names");
+    expect(typed).not.toContain("The thread so far");
+    expect(parseEnvelopeLine(typed)).toMatchObject({ kind: "message", from: "user", words: "verbatim", role: "coordinator", summary: "Fix the cart" });
+    expect(parseEnvelopeLine(typed)!.lead).toMatch(/^ROLE: coordinator/);
+    const worker = { ...start, text: "ROLE: worker. You work on thread \"ui\".", event: { kind: "start", thread: "ui" } };
+    expect(parseEnvelopeLine(deliveryLine(program, [worker, goal]))).toMatchObject({ role: "worker", summary: "Fix the cart" });
     fs.rmSync(program, { recursive: true, force: true });
   });
 

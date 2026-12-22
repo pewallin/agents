@@ -722,7 +722,7 @@ export async function runSupervisor(command) {
     }
     const offered = followOffers(program, records);
     // The agents' home (threads rework, step 2): rest, reminders, a subagent that died mid-turn.
-    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note" } }), now, statuses,
+    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note", own: true } }), now, statuses,
       (uuid, text, summary, task) => enqueueMessage(program, uuid, text, summary, undefined, { event: { kind: "wake", thread: task } }));
     // Those whose agent stopped on something that passes go on by themselves once it has.
     const resuming = resumeTick(program, {
@@ -731,7 +731,7 @@ export async function runSupervisor(command) {
       log: supervisorLog,
       resume: (task, line) => {
         const uuid = subagentFor(program, task, { start: true, why: "it went on by itself" });
-        if (uuid) enqueueMessage(program, uuid, line, RESUME_SUMMARY, undefined, { event: { kind: "note" } });
+        if (uuid) enqueueMessage(program, uuid, line, RESUME_SUMMARY, undefined, { event: { kind: "note", own: true } });
         return Boolean(uuid);
       },
     });

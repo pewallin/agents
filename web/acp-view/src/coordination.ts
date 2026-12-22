@@ -145,10 +145,12 @@ const OPEN = "<agents-event ";
 const EARLIER_MARKER = "⟢ agents · ";
 const CLOSE = "</agents-event>";
 const READ = " · read ";
+/** Where a line that carries an agent's start (`role`) turns from its ROLE lead to the user's words. */
+const USER_WROTE = " · the user wrote: ";
 
 /** A wake-up or message line in its envelope (the agents CLI's agent-envelope.ts): its summary,
  *  the file with the whole of it, who it is from and whether it holds the user's own words. */
-export function parseDelivery(text: string): { summary: string; file?: string; kind?: string; from?: string; words?: string; thread?: string } | null {
+export function parseDelivery(text: string): { summary: string; file?: string; kind?: string; from?: string; words?: string; thread?: string; lead?: string } | null {
   const trimmed = text.trim();
   // The line before the envelope (until 2026-11-26), as conversations from before keep it: shown
   // as what it is, a quiet row, never as the user's words.
@@ -168,8 +170,13 @@ export function parseDelivery(text: string): { summary: string; file?: string; k
   const body = trimmed.slice(opening + 1, end < 0 ? undefined : end).split("\n")[0];
   const at = body.lastIndexOf(READ);
   const said = { kind: attributes.kind, ...(attributes.from ? { from: attributes.from } : {}), ...(attributes.words ? { words: attributes.words } : {}), ...(attributes.thread ? { thread: attributes.thread } : {}) };
-  if (at < 0) return { summary: body.trim(), ...said };
-  return { summary: body.slice(0, at).trim(), file: body.slice(at + READ.length).split(/\s/)[0], ...said };
+  // A line that carries the agent's start leads with its ROLE sentence: the user's bubble shows
+  // only their words.
+  const summary = (at < 0 ? body : body.slice(0, at)).trim();
+  const split = attributes.role ? summary.indexOf(USER_WROTE) : -1;
+  const words = split < 0 ? { summary } : { summary: summary.slice(split + USER_WROTE.length).trim(), lead: summary.slice(0, split).trim() };
+  if (at < 0) return { ...words, ...said };
+  return { ...words, file: body.slice(at + READ.length).split(/\s/)[0], ...said };
 }
 
 /** A wake that only says a thread ended a turn without a report ("Worker ui stopped without a

@@ -10,6 +10,9 @@ describe("coordination lines", () => {
     expect(tasksIn("Worker ios-tests is done; Worker ui's pane closed")).toEqual(["ios-tests", "ui"]);
     expect(threadsIn("Thread ui has been quiet for 3 days")).toEqual([{ words: "Thread ui", task: "ui" }]);
     expect(parseDelivery("hello")).toBeNull();
+    // A line that carries the agent's start: the user's bubble shows only their words.
+    expect(parseDelivery('<agents-event kind="message" from="user" words="verbatim" count="2" role="coordinator">ROLE: coordinator of the project in /p. Read the file first. · the user wrote: Fix the cart · read /p/messages/20261222T010101-ab12.md</agents-event>'))
+      .toEqual({ kind: "message", from: "user", words: "verbatim", summary: "Fix the cart", lead: "ROLE: coordinator of the project in /p. Read the file first.", file: "/p/messages/20261222T010101-ab12.md" });
     // A line from before the envelope, kept in an older conversation, is a quiet row too.
     expect(parseDelivery("⟢ agents · Worker ui is done · read /p/messages/20261125T101010-ab12.md")).toEqual({ kind: "wake", from: "agents", words: "data", summary: "Worker ui is done", file: "/p/messages/20261125T101010-ab12.md" });
   });

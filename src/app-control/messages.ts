@@ -15,7 +15,7 @@ import { programLanguage, readJSON, taskPaths, writeFileAtomic } from "./program
 import { appInputState, deliveredAt, userDeliveredAt } from "./supervisor.js";
 import { readFileOr } from "./supervisor-control.js";
 import { clockText } from "./watch.js";
-import { envelopeBlock, envelopeLine } from "../agent-envelope.js";
+import { envelopeBlock, envelopeLine, USER_WROTE } from "../agent-envelope.js";
 
 // A queued line carries its message and a few words on what it is about: the agent's prompt gets
 // only those words and the file the message waits in (deliveryLine).
@@ -163,14 +163,17 @@ export function readQueued(file) {
 export function messageEvent(event = {}) {
   const from = typeof event.from === "string" && event.from ? event.from : "agents";
   const kind = typeof event.kind === "string" && event.kind ? event.kind : "wake";
-  // The CLI's own protocol text (a role and how to work) is neither the user's nor another agent's.
-  const words = from === "user" ? "verbatim" : kind === "start" && from === "agents" ? undefined : "data";
+  // The CLI's own protocol text (a role and how to work, or its own reminder of them: `own`) is
+  // neither the user's nor another agent's. A reminder marked data read as another agent's text, and
+  // a coordinator that did not know its role refused it as an injection (2026-12-21).
+  const words = from === "user" ? "verbatim" : from === "agents" && (kind === "start" || event.own === true) ? undefined : "data";
   return {
     kind,
     from,
     ...(words ? { words } : {}),
     ...(typeof event.thread === "string" && event.thread ? { thread: event.thread } : {}),
     ...(typeof event.replyTo === "string" && event.replyTo ? { replyTo: event.replyTo } : {}),
+    ...(event.own === true && from === "agents" ? { own: true } : {}),
   };
 }
 
@@ -328,9 +331,15 @@ export function deliveryLine(program, entries, reminder) {
   if (theirs.length > 0 && events.every((event, index) => event.words === "verbatim" || event.kind === "start" || entries[index].riding)
     && theirs.length < entries.length) {
     const said = theirs.map(entry => entry.summary).join("; ");
+    const words = theirs.length === 1 || said.length <= SUMMARY_LIMIT ? said : firstOf(theirs);
+    // A start that rides with them leads the line with its ROLE sentence: an agent that has all
+    // the user's words in the line may never open the file (agent-envelope.ts `role`).
+    const start = entries.find((_, index) => events[index].kind === "start");
+    const role = start ? (/^ROLE:\s*worker\b/i.test(start.text) ? "worker" : /^ROLE:\s*coordinator\b/i.test(start.text) ? "coordinator" : undefined) : undefined;
+    const lead = role ? `${oneLine(start.text.split(/\n\s*\n/)[0], 600)} The rest of your start is in the file this line names: read it before you act.` : undefined;
     return envelopeLine(
-      { kind: "message", from: "user", words: "verbatim", count: entries.length },
-      theirs.length === 1 || said.length <= SUMMARY_LIMIT ? said : firstOf(theirs),
+      { kind: "message", from: "user", words: "verbatim", count: entries.length, ...(role ? { role } : {}) },
+      lead ? `${lead}${USER_WROTE}${words}` : words,
       file,
     );
   }
@@ -423,7 +432,7 @@ export const WAKE_DETAIL_LIMIT = 200;
 export function coordinatorReminder(program) {
   const protocol = protocolFile();
   const memory = memoryReminder(program);
-  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, short but never clipped, a short paragraph per thing with blank lines between and your question last, name each thread by its whole title (the page links it) instead of retelling its details, give a status of several threads as lists (done, in progress, waiting on you) from \`agents status --overview\`, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} quiet\` and no text, never both, and never a line saying that you stay quiet. A turn that acts (starts a thread, takes over a handover, holds something back) is never quiet: it posts one line at once. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
+  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, short but never clipped, a short paragraph per thing with blank lines between and your question last, name each thread by its whole title (the page links it) instead of retelling its details, give a status of several threads as lists (done, in progress, waiting on you) from \`agents status --overview\`, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} quiet\` and then only "·" (hidden), never both, and never a line saying that you stay quiet. A turn that acts (starts a thread, takes over a handover, holds something back) is never quiet: it posts one line at once. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
 }
 
 // The project's language as every reminder says it; while the project has none, how to set it.
