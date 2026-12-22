@@ -1103,6 +1103,9 @@ ${ENVELOPE_CLOSE}`);
   if (options.agentStateFile) {
     agentState = readAgentState();
     watchFile(options.agentStateFile, { interval: 500 }, agentStateChanged);
+    // The watch compares with its own first look, which comes a moment from now: a change before
+    // that is no change to it, so the file is read once more after it.
+    setTimeout(agentStateChanged, 1000).unref();
   }
   let nextClient = 1;
   let spare: ChildProcess | undefined;
