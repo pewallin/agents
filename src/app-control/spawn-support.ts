@@ -6,19 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { agentsCLI } from "./agent-state.js";
-import { requestAppControl, runtimeDirectory } from "./app-socket.js";
+import { runtimeDirectory } from "./app-socket.js";
 import { sharedCLIPath } from "./briefs.js";
-import { newMessageID } from "./delivery.js";
 import { acpViewAgentOf, acpViewAgents, promptArgsForAgent, shellCommand, shellQuote } from "./launch.js";
-import { enqueueRider } from "./messages.js";
 import { fail, setFailureContext } from "./output.js";
 import { paneExit, paneIDFromRef, runTMux, tmuxPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
-import { oneLine, processTable } from "./processes.js";
-import { readJSON, taskPaths, writeFileAtomic } from "./program.js";
-import { respawnMarker } from "./promote.js";
+import { processTable } from "./processes.js";
+import { readJSON, taskPaths } from "./program.js";
 import { getRuntimeTempDir } from "../paths.js";
-import { titleWarning } from "./threads.js";
 
 // A hand-off agent that starts in its ACP view: `acp-session` starts it with no TUI and gives the
 // brief to its host, which prompts the agent with it over ACP. The TUI command keeps the brief
@@ -178,9 +174,9 @@ export async function watchAgentStartup(paneRef, waitMs, before) {
   }
 }
 
-// A worker that did not start leaves its error where it can be read again, and its pane goes:
-// a dead pane is no worker. The spawn is run again with the same task, harness and model.
-export function failStartup(newPane, startup, { planned, task, program, command, launchCommand, cwd }) {
+// An agent that did not start leaves its error where it can be read again, and its pane goes. The
+// spawn is run again with the same harness and model.
+export function failStartup(newPane, startup, { planned, command, launchCommand, cwd }) {
   const paneID = paneIDFromRef(newPane);
   const lines = [
     `# ${planned.harness.agent || "agent"} did not start in ${paneID}`,
@@ -196,24 +192,15 @@ export function failStartup(newPane, startup, { planned, task, program, command,
     startup.output || "(none)",
     "",
   ];
-  let log;
-  if (task) {
-    log = path.join(taskPaths(program, task).dir, "startup-failure.log");
-    // The supervisor does not report the closed pane: this failure does.
-    writeFileAtomic(respawnMarker(program, task), `${Date.now()}\n`);
-  } else {
-    log = path.join(runtimeDirectory(), "startup-failures", `${paneID.replace(/^%/, "pane-")}-${Date.now()}.log`);
-  }
+  const log = path.join(runtimeDirectory(), "startup-failures", `${paneID.replace(/^%/, "pane-")}-${Date.now()}.log`);
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.writeFileSync(log, lines.join("\n"));
   if (!startup.reason?.startsWith("the pane closed")) runTMux(["kill-pane", "-t", paneID]);
   const harness = planned.harness;
-  const again = task
-    ? ["agents", "respawn", task, "--program", program, ...(harness.model ? ["--model", harness.model] : []), "--json"]
-    : [
-      "agents", "spawn", command.prompt, "--no-parent", "--launch-command", launchCommand,
-      ...(cwd ? ["--cwd", cwd] : []), ...(harness.model ? ["--model", harness.model] : []), "--json",
-    ];
+  const again = [
+    "agents", "spawn", command.prompt, "--no-parent", "--launch-command", launchCommand,
+    ...(cwd ? ["--cwd", cwd] : []), ...(harness.model ? ["--model", harness.model] : []), "--json",
+  ];
   const status = startup.exitStatus !== undefined ? ` with status ${startup.exitStatus}` : "";
   const tail = (startup.output || "").split("\n").filter(line => line.trim()).slice(-3).join(" / ");
   setFailureContext({ newPane, recovery: shellCommand(again) });
@@ -225,17 +212,13 @@ export function failStartup(newPane, startup, { planned, task, program, command,
   );
 }
 
-
 // How to finish a spawn whose pane exists but whose agent did not start: the same spawn, run into
-// that pane instead of a new one. A worker is respawned by task name, so its brief is kept.
-export function spawnRecovery(newPane, command, task, program, launchCommand, cwd) {
-  const argv = task
-    ? ["agents", "respawn", task, "--into", newPane, "--program", program, "--json"]
-    : [
-      "agents", "spawn", command.prompt, "--no-parent", "--into", newPane,
-      "--launch-command", launchCommand, ...(cwd ? ["--cwd", cwd] : []), "--json",
-    ];
-  return shellCommand(argv);
+// that pane instead of a new one.
+export function spawnRecovery(newPane, command, launchCommand, cwd) {
+  return shellCommand([
+    "agents", "spawn", command.prompt, "--no-parent", "--into", newPane,
+    "--launch-command", launchCommand, ...(cwd ? ["--cwd", cwd] : []), "--json",
+  ]);
 }
 
 export async function acquireSpawnLock(paneID) {
@@ -262,14 +245,6 @@ export async function acquireSpawnLock(paneID) {
   fail(1, "spawnBusy", `Another agent spawn from ${paneID} did not finish within two and a half minutes.`);
 }
 
-// A worker's result leaves out the launch command: it repeats the prompt, and the coordinator
-// reading it pays for every token. --dry-run still shows it.
-export function spawnSummary(planned, task) {
-  if (!task) return planned;
-  const { launch, ...summary } = planned;
-  return { ...summary, ...titleWarning(planned.title), harness: { agent: planned.harness.agent, profile: planned.harness.profile, model: planned.harness.model }, cwd: launch.cwd };
-}
-
 // Coordinators and workers. tmux carries the structure (who is whose parent, roles, task names,
 // the program directory) as pane options; files in the program directory carry the content
 // (briefs, reports, STATUS.md, queued messages). A small supervisor process per program watches
@@ -284,24 +259,17 @@ export function isWorkerRecord(record) {
 // they report to it, and it reports the task as a whole to its coordinator. It starts them only
 // once the user agreed (`--approved`); a sub-worker starts none. Returns undefined for a
 // coordinator, else { parentTask, coordinator }: the worker's task and its own coordinator's uuid.
-// `check: false` (a respawn) asks for no approval again.
-export function subWorkerLead(leader, params, records, verb, check = true) {
+export function subWorkerLead(leader, params, records, verb) {
   if (!leader || leader.role !== "worker" || !leader.task) return undefined;
   const meta = leader.program ? readJSON(taskPaths(leader.program, leader.task).meta, {}) : {};
   const lead = leader.parent ? records.find(record => record.uuid === leader.parent) : undefined;
   const above = meta.parentTask || (lead?.role === "worker" ? lead.task : undefined);
-  if (check && above) {
+  if (above) {
     fail(2, "depthLimit", `You are a sub-worker of task ${above}, and sub-workers start no workers of their own. Do the work yourself; if it is too big for one agent, say so to task ${above} with agents ask.`);
   }
-  if (check && !params.approved) {
+  if (!params.approved) {
     const cli = shellQuote(sharedCLIPath());
     fail(2, "needsApproval", `You are a worker (task ${leader.task}): ${verb} sub-workers only once the user agreed. Ask them first with ${cli} ask --user "<how many sub-workers, what each does and which files it touches>", then end your turn. When they say yes, run this again with --approved.`);
   }
   return { parentTask: leader.task, coordinator: leader.parent };
-}
-
-// Tells a worker's coordinator, without waking it, that the worker started a sub-worker.
-export function noteSubWorker(program, sub, task, about) {
-  if (!sub?.coordinator) return;
-  enqueueRider(program, sub.coordinator, `Worker ${sub.parentTask} started sub-worker ${task}, with the user's approval${about ? `: ${oneLine(about, 200)}` : ""}. It reports to ${sub.parentTask}, not to you; ${sub.parentTask} reports the task as a whole.`, `Worker ${sub.parentTask} started sub-worker ${task}`, newMessageID());
 }

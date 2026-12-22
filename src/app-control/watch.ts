@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { requestID } from "./app-socket.js";
 import { shellQuote } from "./launch.js";
 import { enqueueMessage } from "./messages.js";
-import { fail, usage } from "./output.js";
+import { fail } from "./output.js";
 import { runTMux } from "./panes.js";
 import { oneLine } from "./processes.js";
 import { coordinatorProgram, ensurePaneUUID, ownCoordinationRecord, readJSON, writeFileAtomic } from "./program.js";

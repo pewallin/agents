@@ -5,8 +5,7 @@ import { appControlCommandText } from "./self.js";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { typeQueuedLines } from "./ask.js";
-import { sharedCLIPath, writeStatusFile } from "./briefs.js";
+import { sharedCLIPath } from "./briefs.js";
 import { protocolFile } from "./coordinator.js";
 import { newMessageID } from "./delivery.js";
 import { shellQuote } from "./launch.js";
@@ -575,29 +574,4 @@ export async function turnDriver(program, record, report) {
   const input = await appInputState(record.paneID);
   const typed = typeof input?.secondsSinceInput === "number" ? Date.now() - input.secondsSinceInput * 1000 : 0;
   return typed > since ? "user" : "coordinator";
-}
-
-// Notes wait beside a coordinator's queued lines, one file per task, and go out only with the
-// next line that wakes it (typeQueuedLines); STATUS.md lists them meanwhile.
-export const NOTE_SUFFIX = ".note";
-
-export function noteForCoordinator(program, targetUUID, task, text) {
-  const dir = path.join(program, ".queue", targetUUID);
-  fs.mkdirSync(dir, { recursive: true });
-  const entry = { task, at: new Date().toISOString(), summary: `Worker ${task} worked with the user`, text: oneLine(text, 2000), event: messageEvent({ kind: "note", thread: task }) };
-  writeFileAtomic(path.join(dir, `${task}${NOTE_SUFFIX}`), `${JSON.stringify(entry)}\n`);
-  writeStatusFile(program);
-}
-
-export function queuedNotes(program, targetUUID) {
-  const dir = path.join(program, ".queue", targetUUID);
-  let names = [];
-  try {
-    names = fs.readdirSync(dir).filter(name => name.endsWith(NOTE_SUFFIX)).sort();
-  } catch {
-    return [];
-  }
-  return names
-    .map(name => ({ file: path.join(dir, name), entry: readJSON(path.join(dir, name), undefined) }))
-    .filter(note => note.entry && typeof note.entry.text === "string");
 }

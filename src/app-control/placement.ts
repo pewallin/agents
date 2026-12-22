@@ -6,7 +6,7 @@ import path from "node:path";
 import { readPaneLook, readTtyMode, shellState } from "../shell-prompt.js";
 import { readToken, requestAppControl, requestID } from "./app-socket.js";
 import { assertOK, controlHasArgument, shellQuote } from "./launch.js";
-import { fail, usage } from "./output.js";
+import { fail } from "./output.js";
 import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, tmuxArgs, TMUX_TIMEOUT_MS } from "./panes.js";
 
 export function sleep(ms) {

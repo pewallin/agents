@@ -1,7 +1,6 @@
 // @ts-nocheck
 // The command line an agent is started with.
 
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { agentsCLI } from "./agent-state.js";

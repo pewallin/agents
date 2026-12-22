@@ -16,7 +16,7 @@ import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun } from "./record.js";
+import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";

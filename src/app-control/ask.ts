@@ -5,10 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { requestID } from "./app-socket.js";
-import { writeStatusFile } from "./briefs.js";
 import { deliveryState, paneContent, readMessageRecord, screenState, updateMessageRecord, writeMessageRecord } from "./delivery.js";
-import { RIDER_SUFFIX, deliveryLine, queueNames, queuedNotes, readQueued, ridingEntries, usersTurn } from "./messages.js";
-import { fail, usage } from "./output.js";
+import { RIDER_SUFFIX, deliveryLine, queueNames, readQueued, ridingEntries, usersTurn } from "./messages.js";
+import { fail } from "./output.js";
 import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
 import { oneLine } from "./processes.js";
@@ -274,8 +273,7 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
     else fs.rmSync(path.join(dir, `${name}.sending`), { force: true });
   }
   for (const { entry } of claimed) updateMessageRecord(program, entry.id, "typing", `into pane ${record.paneID}`);
-  const notes = queuedNotes(program, uuid);
-  const riding = ridingEntries([...claimed.slice(lines).map(item => item.entry), ...notes.map(note => note.entry)], { users });
+  const riding = ridingEntries(claimed.slice(lines).map(item => item.entry), { users });
   const line = deliveryLine(program, [...claimed.slice(0, lines).map(item => item.entry), ...riding], reminder);
   const hosted = hostsSession(record.paneID);
   // Whether it has shown itself: what is typed before that may go to a TUI that only starts.
@@ -318,10 +316,6 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
         // Gone with its directory.
       }
     }
-  }
-  if (typed && notes.length > 0) {
-    for (const note of notes) fs.rmSync(note.file, { force: true });
-    writeStatusFile(program);
   }
   return typed;
 }

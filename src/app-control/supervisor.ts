@@ -8,12 +8,11 @@ import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
 import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeLine, wakeSummary } from "./messages.js";
-import { fail, usage } from "./output.js";
+import { fail } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
 import { AT_PROMPT_STATES, COORDINATOR_ANSWER_PATIENCE_MS, SETTLED_REPORTS, oneLine, paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";
-import { isRespawning } from "./promote.js";
 import { answerUserQuestions, closeOpenQuestions, isUserQuestion, questionsByTask } from "./questions.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { acpHostMetadataPath, acpHostPromptPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
@@ -136,11 +135,6 @@ export async function userAnswerAt(record, status) {
   if (!userAt) return 0;
   const reportedAt = (Number(readAgentStateForPane(record.paneID)?.ts) || 0) * 1000;
   return status === "working" || reportedAt >= userAt - 1000 ? userAt : 0;
-}
-
-// The latest input to a worker: a line typed in for it, or the user's own input (userInputAt).
-export async function lastInputAt(program, record) {
-  return Math.max(deliveredAt(program, record.uuid), await userInputAt(record));
 }
 
 export async function runSupervisor(command) {
@@ -483,8 +477,8 @@ export async function runSupervisor(command) {
       // What waits to be told of it as it was (its silence, its permission) says nothing now: a
       // respawned thread's coordinator would take it for the new worker's.
       for (const id of [tracked.stalledMessage, tracked.waitsMessage]) if (id && tracked.parent) dropQueued(program, tracked.parent, id);
-      // A respawned task already runs in a new pane, or is about to.
-      if (programWorkers.some(record => record.task === tracked.task) || isRespawning(program, tracked.task)) continue;
+      // A respawned task already runs in a new pane.
+      if (programWorkers.some(record => record.task === tracked.task)) continue;
       // A thread's subagent in the agents' home that went (it rested, was replaced, its thread was
       // resolved) leaves its thread as it is: the next message starts another, and a subagent that
       // ended in a turn is told by the home (tellFailures). No "closed" for its coordinator.

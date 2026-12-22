@@ -13,7 +13,7 @@ import { deliveryState, messageRecordFile, newMessageID, noteDelivery, pruneMess
 import { shellQuote } from "./launch.js";
 import { deliveryReminder, enqueueMessage, enqueueRider, enqueueThreadEvent, queueNames, readQueued } from "./messages.js";
 import { appInputState, appRequestIfRunning, userIsWriting } from "./supervisor.js";
-import { fail, usage } from "./output.js";
+import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef } from "./panes.js";
 import { oneLine, paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, ensurePaneUUID, ownCoordinationRecord, readJSON, slug, taskPaths, writeFileAtomic } from "./program.js";

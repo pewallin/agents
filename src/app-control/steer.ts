@@ -3,17 +3,15 @@
 
 import { appControlCommandText } from "./self.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { typeQueuedLines } from "./ask.js";
-import { HOOK_STATES, paneContent, readMessageRecord, screenState, writeMessageRecord } from "./delivery.js";
+import { readMessageRecord, writeMessageRecord } from "./delivery.js";
 import { shellQuote } from "./launch.js";
-import { coordinatorReminder, enqueueMessage } from "./messages.js";
+import { enqueueMessage } from "./messages.js";
 import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
 import { AT_PROMPT_STATES, SHELL_COMMANDS, paneRunsAgent, processTable } from "./processes.js";
 import { coordinationPaneRecords, readJSON, writeFileAtomic } from "./program.js";
-import { appInputState, supervisorLog, userIsWriting } from "./supervisor.js";
+import { supervisorLog } from "./supervisor.js";
 import { agentStatuses, processAlive } from "./supervisor-control.js";
 import { getRuntimeTempDir } from "../paths.js";
 
@@ -315,44 +313,4 @@ export function followOffers(program, records) {
 export function paneAgentName(record) {
   const front = paneRunsAgent(record);
   return front.agent || (SHELL_COMMANDS.has(record.currentCommand) ? undefined : record.currentCommand);
-}
-
-// Types the pane's queued lines in at once when its agent waits at its prompt and its screen
-// stands still, as the supervisor would on its next ticks. Lines are claimed by renaming them,
-// so a supervisor that runs meanwhile never types them twice. False leaves them queued.
-export async function deliverQueuedNow(program, uuid, record) {
-  if (record.inMode || !paneRunsAgent(record).ok) return false;
-  // Its hooks say so, or its screen shows the prompt and stands still for a moment (a few
-  // tries: a TUI may still settle after starting or answering).
-  const hook = agentStatuses([record.paneID]).get(record.paneID)?.status;
-  let status = HOOK_STATES.has(hook) ? hook : undefined;
-  if (!status) {
-    let previous = paneContent(record.paneID);
-    for (let attempt = 0; attempt < 8 && !status; attempt += 1) {
-      await sleep(400);
-      const current = paneContent(record.paneID);
-      const state = screenState(current.text);
-      if (state !== "prompt") return false;
-      if (current.hash && current.hash === previous.hash) status = "idle";
-      previous = current;
-    }
-  }
-  if (!AT_PROMPT_STATES.has(status)) return false;
-  if (userIsWriting(await appInputState(record.paneID))) return false;
-  let names = [];
-  try {
-    names = fs.readdirSync(path.join(program, ".queue", uuid)).filter(name => name.endsWith(".txt")).sort();
-  } catch {
-    return false;
-  }
-  const typed = typeQueuedLines(program, uuid, record, names, coordinatorReminder(program));
-  if (typed) {
-    try {
-      fs.mkdirSync(path.join(program, ".run"), { recursive: true });
-      fs.appendFileSync(path.join(program, ".run", "supervisor.log"), `${new Date().toISOString()} promote typed ${names.length} queued message(s) into ${record.paneID}\n`);
-    } catch {
-      // Only a log line.
-    }
-  }
-  return typed;
 }

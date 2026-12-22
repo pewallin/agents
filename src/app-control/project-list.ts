@@ -79,11 +79,6 @@ function signature(program: string): string {
 
 type ProjectState = { state: ListedProject["state"]; needsYou: number; titles?: string; agents?: ListedAgent[] };
 
-/** Where the project stands from its records: the coordinator's and every thread's. */
-export function projectState(program: string, now = Date.now()): ProjectState {
-  return projectStateUntil(program, now).state;
-}
-
 /** projectState, and when it changes with time alone (recordWork's until), if it does. */
 function projectStateUntil(program: string, now = Date.now()): { state: ProjectState; until?: number } {
   let needsYou = 0;

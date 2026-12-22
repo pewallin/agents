@@ -13,7 +13,7 @@ import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, r
 import { DEFAULT_AGENT, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 import { screenErrorLine } from "./delivery.js";
-import { enqueueMessage, enqueueRider, noteForCoordinator, queueNames, queuedNotes, settleScreened } from "./messages.js";
+import { enqueueMessage, enqueueRider, queueNames, settleScreened } from "./messages.js";
 import { typeQueuedLines } from "./ask.js";
 import { parseEnvelopeLine } from "../agent-envelope.js";
 
@@ -1248,21 +1248,18 @@ describe("the user's message to a coordinator", () => {
     const uuid = "c-1";
     const held = enqueueRider(program, uuid, "Thread pay posted: the refund flow is done", "Thread pay posted", undefined, { kind: "thread", thread: "pay", from: "worker:pay" }, { due: Date.now() - 1, held: true });
     settleScreened(program, uuid, queueNames(program, uuid, ".info"), "hold");
-    noteForCoordinator(program, uuid, "cart", "the user asked cart for a smaller button");
     enqueueMessage(program, uuid, "From the user: how are the threads?", "how are the threads?", "m-1", { event: { kind: "message", from: "user" } });
     expect(held).toBeTruthy();
     const names = queueNames(program, uuid, ".txt");
     expect(typeQueuedLines(program, uuid, { paneID: pane }, names, undefined)).toBe(true);
     // Taken with the user's turn, not left for a turn of agents' that may be hours off.
     expect(queueNames(program, uuid, ".info")).toEqual([]);
-    expect(queuedNotes(program, uuid)).toEqual([]);
     const file = fs.readdirSync(path.join(program, "messages")).filter((name) => name.endsWith(".md")).map((name) => path.join(program, "messages", name))[0];
     const text = fs.readFileSync(file, "utf8");
     const at = (words: string) => text.indexOf(words);
     expect(at("how are the threads?")).toBeGreaterThanOrEqual(0);
     expect(at("for knowing only")).toBeGreaterThan(at("how are the threads?"));
     expect(at("the refund flow is done")).toBeGreaterThan(at("for knowing only"));
-    expect(at("smaller button")).toBeGreaterThan(at("for knowing only"));
     const typedLine = () => tmux("capture-pane", "-p", "-J", "-t", pane).split("\n").find((row) => row.includes("<agents-event")) ?? "";
     for (let tries = 0; tries < 50 && !parseEnvelopeLine(typedLine()); tries++) execFileSync("sleep", ["0.1"]);
     const line = typedLine();

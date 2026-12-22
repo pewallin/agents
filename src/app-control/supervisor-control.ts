@@ -4,11 +4,10 @@
 import { appControlArgv, appControlVersion } from "./self.js";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { agentSessionFile, agentsCLI, readAgentStateForPane } from "./agent-state.js";
 import { writeStatusFile, writeTaskReport } from "./briefs.js";
-import { fail, usage } from "./output.js";
+import { fail } from "./output.js";
 import { TMUX_TIMEOUT_MS, localPaneRef, setPaneOption } from "./panes.js";
 
 import { notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";

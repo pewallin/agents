@@ -10,7 +10,7 @@ import { sharedCLIPath, taskRows, writeStatusFile, writeTaskReport } from "./bri
 import { deliveryState } from "./delivery.js";
 import { shellQuote } from "./launch.js";
 import { coordinatorReminder, enqueueMessage, memoryBytes, wakeLine, wakeSummary, whenText } from "./messages.js";
-import { fail, usage } from "./output.js";
+import { fail } from "./output.js";
 import { localPaneRef, runTMuxRequired, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
 import { PARENT_WAKING_STATES, oneLine } from "./processes.js";

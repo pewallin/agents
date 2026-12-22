@@ -45,8 +45,8 @@ export function silenceText(ms) {
  *   not-begun  it was started and never began, or did not begin on a message
  * `state` is threadState's. `record` is its pane, `tracked` what the supervisor keeps of it.
  */
-export function deadState({ state, record, report, resolved, respawning = false, tracked, now = Date.now(), ended = hostEnded, hosted = hostsSession, runsAgent = paneRunsAgent }) {
-  if (resolved || respawning || state === "done" || state === "resolved" || state === "needs-you") return undefined;
+export function deadState({ state, record, report, resolved, tracked, now = Date.now(), ended = hostEnded, hosted = hostsSession, runsAgent = paneRunsAgent }) {
+  if (resolved || state === "done" || state === "resolved" || state === "needs-you") return undefined;
   const iso = ms => Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined;
   if (!record) {
     const last = (report?.history || [])[(report?.history || []).length - 1];

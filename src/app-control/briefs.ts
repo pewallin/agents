@@ -3,19 +3,14 @@
 
 import { designFile, envelopeFile } from "./coordinator.js";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { skillFile, userInstructions } from "./coordinator.js";
 import { shellQuote } from "./launch.js";
 import { isThreadDir } from "./record.js";
-import { queuedNotes } from "./messages.js";
-import { fail, usage } from "./output.js";
-import { resolveLocalSourcePane } from "./panes.js";
-import { sleep } from "./placement.js";
+import { fail } from "./output.js";
 import { oneLine } from "./processes.js";
 import { programLanguage, readJSON, recordedCoordinatorProgram, setProgramLanguage, taskPaths, writeFileAtomic } from "./program.js";
-import { subWorkerLead } from "./spawn-support.js";
 import { readFileOr } from "./supervisor-control.js";
 import { threadsEpoch } from "./threads.js";
 import { getSharedCLIPath } from "../paths.js";
@@ -57,11 +52,8 @@ export function languageSentence(language) {
     : "Talk to the user in the language they write to you in.";
 }
 
-export function workerPrompt(task, files, parentRecord, isRespawn, language, previousSession) {
-  const transcript = previousSession ? ` Its ${previousSession.agent} transcript is ${previousSession.file}: read the parts the report leaves open.` : "";
-  const lead = isRespawn
-    ? `ROLE: worker. You take over task "${task}" from an earlier worker. Read your brief at ${files.brief} and the earlier worker's report at ${files.report}, then continue from there.${transcript} Check what the report${previousSession ? " and the transcript" : ""} say was done against the repository before you build on it.`
-    : `ROLE: worker. You were started by a coordinator for task "${task}". Read your brief at ${files.brief} and do the task.`;
+export function workerPrompt(task, files, parentRecord, language) {
+  const lead = `ROLE: worker. You were started by a coordinator for task "${task}". Read your brief at ${files.brief} and do the task.`;
   return `${lead} Read ${workerGuidePath(path.dirname(path.dirname(files.dir)))} once: how workers work here. ${languageSentence(language)} Report with: ${shellQuote(files.cli)} report "<one-line status>" --done (or --blocked); ask your coordinator with ${shellQuote(files.cli)} ask "<question>", the user with agents ask --user "<question>".`;
 }
 
@@ -349,16 +341,6 @@ export function writeWorkerGuide(program, cli) {
   return file;
 }
 
-// The words of a coordinator's brief; above BRIEF_WORDS the spawn warns (`briefLong`) and goes on.
-export const BRIEF_WORDS = 500;
-
-export function briefWarning(text) {
-  const words = String(text || "").trim().split(/\s+/).filter(Boolean).length;
-  return words > BRIEF_WORDS
-    ? { briefLong: true, briefHint: `The brief has ${words} words. Keep a brief to Goal, Context, Done when and Report, under ${BRIEF_WORDS} words; background every worker needs goes once into CONTEXT.md, the rest into files the brief points at.` }
-    : {};
-}
-
 export function writeBrief(program, task, text, parentRecord, language) {
   const files = taskPaths(program, task);
   ensureSharedCLI();
@@ -492,22 +474,5 @@ export function writeStatusFile(program) {
     "| --- | --- | --- | --- |",
     ...rows.map(row => `| ${row.task}${row.meta.parentTask ? ` (under ${row.meta.parentTask})` : ""} | ${row.report?.state || "started"} | ${(row.report?.line || "").replace(/\|/g, "\\|")} | ${row.report?.updatedAt || row.meta.createdAt || ""} |`),
   ];
-  let targets = [];
-  try {
-    targets = fs.readdirSync(path.join(program, ".queue")).filter(name => !name.startsWith("."));
-  } catch {
-    targets = [];
-  }
-  const notes = targets.flatMap(uuid => queuedNotes(program, uuid).map(note => note.entry));
-  if (notes.length > 0) {
-    lines.push(
-      "",
-      "## Not yet told to the coordinator",
-      "",
-      "Turns the user drove in a worker's pane; the coordinator gets these with its next line.",
-      "",
-      ...notes.map(note => `- ${note.at} ${note.text}`),
-    );
-  }
   writeFileAtomic(path.join(program, "STATUS.md"), `${lines.join("\n")}\n`);
 }

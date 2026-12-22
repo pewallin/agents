@@ -23,7 +23,6 @@ test("an unfinished thread without a pane is dead, unless its coordinator closed
   assert.equal(gone({ state: "done", report: { state: "done" } }), undefined);
   assert.equal(gone({ resolved: "2026-12-01T08:00:00.000Z" }), undefined);
   assert.equal(gone({ state: "needs-you" }), undefined);
-  assert.equal(gone({ respawning: true }), undefined);
 });
 
 test("an agent that ended by itself: its host says so, its pane is dead, or a shell is in front", () => {

@@ -17,7 +17,6 @@ import { taskRows } from "./briefs.js";
 import { deliveryState, paneContent, permissionSummary } from "./delivery.js";
 import { readQueued } from "./messages.js";
 import { deadState, trackedWorker } from "./alive.js";
-import { isRespawning } from "./promote.js";
 import { oneLine } from "./processes.js";
 import { readWatches } from "./watch.js";
 import { acpHostMetadataPath, acpHostPlanPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
@@ -491,7 +490,7 @@ export function threadEntry(program, row, record, status, transcriptOf, question
   const state = threadState({ live: Boolean(record), agent: status?.status, reportState, resolved: meta.resolved, askingUser: Boolean(question) });
   const title = threadTitleOf(program, row);
   const tracked = record ? trackedWorker(program, record.uuid) : undefined;
-  const dead = known ? deadState({ state, record, report, resolved: meta.resolved, respawning: isRespawning(program, row.task), tracked }) : undefined;
+  const dead = known ? deadState({ state, record, report, resolved: meta.resolved, tracked }) : undefined;
   const waitingOn = state === "needs-you"
     ? threadWaitingOn(reportState, report, status, record ? paneContent(record.paneID).text : "", question, record ? readAgentStateForPane(record.paneID) : undefined)
     : undefined;

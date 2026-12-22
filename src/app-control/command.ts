@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { helpTopics } from "./app-commands.js";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
-import { agentUsage, fail, usage } from "./output.js";
+import { fail, usage } from "./output.js";
 import { AGENT_VERBS, appCommandIDs, appNouns, CLI_COMMANDS, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
 
 // Flags that never take a value, wherever they stand: `--approved "<brief>"` keeps its brief, `--user

@@ -4,21 +4,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { readToken, requestAppControl, requestID } from "./app-socket.js";
+import { requestID } from "./app-socket.js";
 import { threadTitle, writeStatusFile, writeTaskReport } from "./briefs.js";
-import { paneApprovals, withApprovals } from "./approvals.js";
-import { agentNameFromLaunchCommand, normalizeAgentName, shellQuote, splitShellWords } from "./launch.js";
 import { fail } from "./output.js";
-import { localPaneRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
+import { localPaneRef, runTMuxRequired, setPaneOption } from "./panes.js";
 import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths, writeFileAtomic } from "./program.js";
 import { requireUserAct } from "./send.js";
-import { runAgentRespawn } from "./promote.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
-import { runAgentSpawn } from "./spawn.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { coordinatorsFile, isFinished, markResolved, notDoneReason, markUnresolved, readSessionLines, programDeleteRefusal, removeProgram, removeThread, reopenStep, resumeTarget, sessionsFile, threadRows, titleWarning, transcriptLookup, updateTaskMeta } from "./threads.js";
-import { agentResumeInvocation } from "../resume.js";
+import { isFinished, markResolved, notDoneReason, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta } from "./threads.js";
 import { oneLine } from "./processes.js";
 import { lookUpPane } from "./pane-lookup.js";
 
@@ -225,29 +220,6 @@ export async function runAgentName(command) {
   return { id: requestID("cli"), ok: true, result: { program, name, ...(words > 4 ? { nameLong: true, nameHint: `The name has ${words} words; a program's name is 2-4 words from the user's goal.` } : {}) } };
 }
 
-/** The agent a launch command starts, if it names one. */
-function agentOfLaunch(line) {
-  try {
-    return normalizeAgentName(agentNameFromLaunchCommand(line));
-  } catch {
-    return undefined;
-  }
-}
-
-/** What a coordinator's page says of a conversation that could not be gone on with. */
-const NEW_CONVERSATION_NOTICE = "The earlier conversation could not be resumed; this is a new one";
-
-// The pane a reopened thread's new tab opens beside: the coordinator that leads the program, else
-// the agent (or the app's active pane, --pane) that runs the command.
-function reopenParent(program, params, records) {
-  const lead = records.find(record => record.program === program && coordinatorLeads(record));
-  if (lead) return lead;
-  const pane = resolveLocalSourcePane(params, "agents reopen");
-  const own = records.find(record => localPaneRef(record.paneID) === pane);
-  if (!own) fail(2, "paneUnavailable", `Could not find pane '${pane}' in local tmux.`);
-  return own;
-}
-
 // Reopens a thread without a pane, by the step `agents threads` shows for it: resume its latest
 // session whose transcript is on disk, else start a worker again on its brief and report (agent
 // respawn), else nothing to start: the brief and report are there to read. Every step makes the
@@ -260,8 +232,6 @@ export async function runAgentReopen(command, currentSocketPath) {
   // --title names the thread as it opens again.
   if (params.title !== undefined && !params["dry-run"]) setThreadTitle(program, command.task, threadTitle(params.title));
   const meta = readJSON(files.meta, {});
-  const records = coordinationPaneRecords();
-  const live = records.find(record => record.program === program && record.task === command.task && isWorkerRecord(record));
   // A done thread taken up again says so, with who and why; its done stays as an earlier round.
   if (!params["dry-run"] && (meta.resolved || isFinished(readJSON(files.reportJSON, undefined)))) {
     const who = closerOf(own);
@@ -273,4 +243,3 @@ export async function runAgentReopen(command, currentSocketPath) {
   // (threads rework): reopening starts nothing by itself.
   return { id: requestID("cli"), ok: true, result: { program, task: command.task, step: "reopened", dryRun: params["dry-run"] || undefined, next: `It starts when you send it the work: agent send --to ${command.task} "<what to do>".` } };
 }
-

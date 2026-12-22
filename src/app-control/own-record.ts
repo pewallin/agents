@@ -12,8 +12,3 @@ export function ownRecordDir(record) {
   if (record.task && record.program) return recordDir(record.program, record.task);
   return undefined;
 }
-
-// A thread's record by its program and task, or the coordinator's without a task.
-export function threadRecordDir(program, task) {
-  return recordDir(program, task || undefined);
-}

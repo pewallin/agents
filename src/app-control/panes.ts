@@ -217,7 +217,3 @@ export function setPaneOption(pane, option, value) {
   if (value === undefined || value === null || value === "") return;
   runTMuxRequired(["set-option", "-p", "-q", "-t", paneIDFromRef(pane), option, String(value)], `tmux set-option ${option}`);
 }
-
-export function unsetPaneOption(pane, option) {
-  runTMux(["set-option", "-p", "-q", "-u", "-t", paneIDFromRef(pane), option]);
-}

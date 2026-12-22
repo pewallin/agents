@@ -8,7 +8,6 @@ import { spawn } from "node:child_process";
 import { agentStateDirectory } from "./agent-state.js";
 import { ASK_TIMEOUT_STATUS } from "./ask.js";
 import { feedbackEnabled, recordFailure } from "./feedback.js";
-import { usage } from "./output.js";
 import { localPaneRef, runTMux, runsUnderDetachedCodex } from "./panes.js";
 import { processTable } from "./processes.js";
 import { readJSON } from "./program.js";

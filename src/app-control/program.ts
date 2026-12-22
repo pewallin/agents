@@ -2,15 +2,13 @@
 // Programs (a coordinator's folder), tasks and the panes that coordinate.
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { runtimeDirectory } from "./app-socket.js";
 import { sharedCLIPath } from "./briefs.js";
-import { fail, usage } from "./output.js";
+import { fail } from "./output.js";
 import { failIfTMuxUnreachable, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
-import { sleep } from "./placement.js";
 import { paneRunsAgent } from "./processes.js";
 import { TMUX_EVENT_LOG, getProgramsDir } from "../paths.js";
 
@@ -89,15 +87,6 @@ export function ownCoordinationRecord(params, commandName) {
   if (!record) failIfTMuxUnreachable(commandName);
   if (!record) fail(2, "paneUnavailable", `Could not find pane '${pane}' in local tmux.`);
   return record;
-}
-
-export async function waitForPaneUUID(pane) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const uuid = tmuxPaneOption(pane, "@agents_uuid");
-    if (uuid) return uuid;
-    await sleep(100);
-  }
-  return ensurePaneUUID({ paneID: paneIDFromRef(pane) });
 }
 
 // The app reads pane options when tmux reports a change in its event log; tmux has no event
@@ -236,16 +225,6 @@ export function recordCoordinatorFolders(records, folderOf = paneFolder) {
 // shell and the pane's options: it leads nothing any more.
 export function coordinatorLeads(candidate) {
   return candidate.role === "coordinator" && !candidate.dead && paneRunsAgent(candidate).ok;
-}
-
-// A coordinator that still leads earlier work in the folder of `program`, a program of its own:
-// the new coordinator is told it can take that work over instead.
-export function folderCoordinator(program, record, records) {
-  const folder = programMeta(program)?.folder;
-  if (!folder) return undefined;
-  return records.find(candidate => candidate.paneID !== record.paneID && candidate.program
-    && candidate.program !== program && programMeta(candidate.program)?.folder === folder
-    && coordinatorLeads(candidate));
 }
 
 // A new program for a folder, named after it. Never one the folder already has: a folder may have
