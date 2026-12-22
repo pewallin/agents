@@ -10,6 +10,13 @@ describe("a resting pointer", () => {
     expect(moves.note({ x: 10, y: 11 })).toBe(true);
     expect(moves.count).toBe(1);
   });
+
+  it("is a finger's each time it comes down, also in the same place", () => {
+    const moves = new PointerMoves();
+    expect(moves.note({ x: 10, y: 10 }, true)).toBe(true);
+    expect(moves.note({ x: 10, y: 10 }, true)).toBe(true);
+    expect(moves.count).toBe(2);
+  });
 });
 
 describe("a permission card's place", () => {

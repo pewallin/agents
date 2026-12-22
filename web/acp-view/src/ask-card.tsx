@@ -12,7 +12,7 @@ import { shortPath } from "./turns";
 export const POINTER = new PointerMoves();
 if (typeof window !== "undefined") {
   for (const type of ["pointermove", "pointerdown"] as const) {
-    window.addEventListener(type, (event) => { POINTER.note({ x: event.clientX, y: event.clientY }); }, true);
+    window.addEventListener(type, (event) => { POINTER.note({ x: event.clientX, y: event.clientY }, type === "pointerdown" && event.pointerType === "touch"); }, true);
   }
 }
 

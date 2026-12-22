@@ -1361,7 +1361,9 @@ samp,
 :root[data-phone] .keys-line { height: 0; margin-bottom: -6px; padding: 0; }
 :root[data-phone] .keys-line > :not(.works-on) { display: none; }
 :root[data-phone] .keys-line .works-on { top: -22px; }
-:root[data-phone] .box { padding: 11px 8px 8px 14px; gap: 8px; border-radius: 20px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 38%, var(--edge)); }
+:root[data-phone] .box { padding: 11px 8px 8px 14px; gap: 8px; border-radius: 20px; }
+/* The page ends right under the field, so a shadow would be cut off there. */
+:root[data-phone] .record-page .box { --shadow: 0 0 0 0 transparent; }
 :root[data-phone] .box .input, :root[data-phone] .box .spoken-mirror { font-size: 16px; line-height: 22px; min-height: 22px; }
 :root[data-phone] .box .row { min-height: 32px; gap: 8px; margin-left: -6px; font-size: var(--prose-small); }
 :root[data-phone] .box .row .settings-chips { flex: 0 1 auto; }
@@ -1390,3 +1392,10 @@ samp,
 :root[data-phone] .thread-agent { pointer-events: none; }
 :root[data-phone] :is(.pbtn, .record-card-options button, .post-foot button) { min-height: 36px; }
 :root[data-phone] .subagent-row { min-height: 44px; }
+/* A card's choices for a finger: none looks chosen before it is, and no key is named. */
+:root[data-phone] .choices { gap: 8px; margin: 2px 0 0; }
+:root[data-phone] .choice { min-height: 44px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--tint2); color: var(--fg); }
+:root[data-phone] .choice.sel { background: var(--tint2); }
+:root[data-phone] .choice:active { background: color-mix(in srgb, var(--hue) 22%, var(--tint2)); }
+:root[data-phone] .choice kbd { display: none; }
+:root[data-phone] .record-question-dot { position: static; display: inline-block; flex: none; margin: 0 6px 1px 0; vertical-align: middle; }

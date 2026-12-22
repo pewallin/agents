@@ -11,9 +11,10 @@ export class PointerMoves {
   count = 0;
   private last: PointerAt | null = null;
 
-  /** Whether the pointer is somewhere else than it was. */
-  note(at: PointerAt): boolean {
-    const moved = this.last !== null && (this.last.x !== at.x || this.last.y !== at.y);
+  /** Whether the pointer is somewhere else than it was. A finger that comes down (`landed`) came
+   *  from nowhere: it always moved. */
+  note(at: PointerAt, landed = false): boolean {
+    const moved = landed || (this.last !== null && (this.last.x !== at.x || this.last.y !== at.y));
     this.last = at;
     if (moved) this.count += 1;
     return moved;
