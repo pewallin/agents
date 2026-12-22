@@ -223,14 +223,14 @@ describe("agents serve", () => {
     tmux("set-option", "-p", "-t", page, "@agents_view", view(`agents-page://local/index.html?page=threads&program=${encodeURIComponent(program)}`));
     const { result } = await run(cart, "serve", server(), "--name", "api");
     expect(asked).toMatchObject([{ pane: `local:${page}` }]);
-    expect(result.hidden).toBeUndefined();
+    expect(result.where).toBe("in a tab the user can open");
     expect(result.link).toMatch(new RegExp(`^\\[api :${port}\\]\\(agents-server:[0-9a-f]{10}\\)$`));
   }, 60_000);
 
   it("runs a thread's server out of sight with its page closed or no app, for its post to link", async () => {
     const cart = thread("cart");
     const { result, ...rest } = await run(cart, "serve", server(), "--name", "api");
-    expect(result, JSON.stringify(rest)).toMatchObject({ url: `http://localhost:${port}`, hidden: expect.stringContaining("link") });
+    expect(result, JSON.stringify(rest)).toMatchObject({ url: `http://localhost:${port}`, where: expect.stringContaining("in no tab") });
     const pane = result.pane.replace("local:", "");
     expect(tmux("display-message", "-p", "-t", pane, "#{session_name}")).toBe("_agents_Shop · agents");
     const id = /agents-server:(\w+)/.exec(result.link)![1];
@@ -238,7 +238,7 @@ describe("agents serve", () => {
     // Linked in as a tab, it is out of sight no more.
     tmux("link-window", "-d", "-s", pane, "-t", "work:");
     expect((await run(cart, "serve", "--list")).result.servers).toMatchObject([{ name: "api", running: true, yours: true }]);
-    expect((await run(cart, "serve", "--list")).result.servers[0].hidden).toBeUndefined();
+    expect((await run(cart, "serve", "--list")).result.servers[0].where).toBe("in a tab the user can open");
     tmux("unlink-window", "-t", `work:${tmux("display-message", "-p", "-t", pane, "#{window_id}")}`);
 
     // The user was told its address: it stays when the thread is done with it, and when its

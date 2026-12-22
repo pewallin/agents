@@ -277,7 +277,7 @@ function describe(server: Server, caller: Caller, more: Record<string, unknown> 
     pane: localPaneRef(server.pane),
     // A thread names its server in its post: the link shows it wherever it runs.
     ...(caller.home ? { link: `[${serverTitle(server)}](${SERVER_LINK}${server.id})` } : {}),
-    ...(server.hidden ? { hidden: "The user's page is closed, so no tab shows it: put `link` in your post." } : {}),
+    where: server.hidden ? "in no tab, as the user's page is closed: `link` opens one" : "in a tab the user can open",
     ...more,
   };
 }
