@@ -3,9 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
-import { settleStaleClaims, typeQueuedLines } from "./ask.js";
-import { deliveryFile, deliveryHold, effectiveStatus, noteDelivery, paneContent, updateMessageRecord, type DeliveryNote, type WatchedScreen } from "./delivery.js";
-import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, enqueueMessage, queueNames, readQueued, usersTurn, type WaitingLine } from "./messages.js";
+import { deliveryFile, effectiveStatus, paneContent, type DeliveryNote, type WatchedScreen } from "./delivery.js";
+import { enqueueMessage } from "./messages.js";
 import { fail } from "./output.js";
 import { localPaneRef, runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -15,25 +14,24 @@ import { readAgentStateForPane } from "./agent-state.js";
 import { acpHostMetadataPath, acpHostPromptPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
-import { screenNotes } from "./note-screening.js";
 import { recordCoordinatorSession } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
+import { emptyQueues, queuedAddresses } from "./supervisor-queue.js";
 import { followSentLines } from "./supervisor-sent.js";
 import { followWorkers } from "./supervisor-workers.js";
 import type { SupervisorTick } from "./supervisor-tick.js";
 import { processWatches } from "./watch.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
-import { handsOver, homeTick, recordOfAddress } from "./home.js";
-import { recordDir } from "./record.js";
+import { homeTick } from "./home.js";
 import { subagentFor } from "./record-send.js";
-import { holdsForLimit, resumeTick } from "./resume.js";
+import { resumeTick } from "./resume.js";
 import { effectiveSettings } from "./agent-settings.js";
 import { RESUME_SUMMARY } from "../turn-usage.js";
 import { savedWorkerField } from "./stalled.js";
 import { pendingTurnNotify } from "./conversation.js";
 import { giveGoalAgain, keptGoal, sentLines } from "./taken.js";
-import type { CodedError, CommandOf, CommandParams, PaneRecord, TrackedWorker } from "./types.js";
+import type { CommandOf, CommandParams, PaneRecord, TrackedWorker } from "./types.js";
 
 // How often the supervisor looks for quiet threads (P8): they are quiet for days, so seldom.
 export const QUIET_CHECK_MS = 10 * 60 * 1000;
@@ -181,15 +179,7 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
       panes.clear();
     }
     const programWorkers = records.filter(record => record.program === program && isWorkerRecord(record));
-    const queueDir = path.join(program, ".queue");
-    let queued: string[] = [];
-    try {
-      queued = fs.readdirSync(queueDir).filter(name => !name.startsWith("."));
-    } catch {
-      queued = [];
-    }
-    const targets = queued
-      .map(uuid => ({ uuid, record: records.find(record => record.uuid === uuid) }));
+    const targets = queuedAddresses(program).map(uuid => ({ uuid, record: records.find(record => record.uuid === uuid) }));
     const watched = [...new Set([
       ...programWorkers.map(record => record.paneID),
       ...targets.map(target => target.record?.paneID),
@@ -253,120 +243,8 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
     // What was given to agents: taken once they work on it, put back where refused, told of otherwise.
     const given = await followSentLines(tick);
 
-    // Deliver queued lines into idle agents whose screen has been still for a few seconds.
-    let pending = 0;
-    for (const { uuid, record } of targets) {
-      const dir = path.join(queueDir, uuid);
-      settleStaleClaims(program, uuid);
-      // Notes whose time came go in by themselves; one waiting for its time keeps this supervisor.
-      const riders = promoteDueRiders(program, uuid, now);
-      pending += riders.waiting;
-      if (riders.screen.length > 0) screenNotes(program, uuid, riders.screen, { log: supervisorLog });
-      let messages: string[] = [];
-      try {
-        messages = fs.readdirSync(dir).filter(name => name.endsWith(".txt")).sort();
-      } catch {
-        messages = [];
-      }
-      // For a record, whichever of its subagents runs: the coordinator's address, or a subagent of
-      // the coordinator or a thread that rested, ended, went, or hands over to another agent (its
-      // record's settings name another, followSettings). Moved to the one that runs; one starts for
-      // the user's or the coordinator's words (the coordinator's, for anything but lines it only
-      // takes note of). Before, a thread's were dropped as undelivered: the user's answer to a card
-      // was lost when its agent went (Peter's switch from Kiro to Codex, 2026-12-21).
-      const owner = !record || record.dead || handsOver(program, uuid) ? recordOfAddress(program, uuid) : undefined;
-      if (owner && fs.existsSync(path.join(recordDir(program, owner.task), "conversation.jsonl"))) {
-        const all = [...messages, ...queueNames(program, uuid, RIDER_SUFFIX)];
-        const entries = all.map(name => ({ name, entry: readQueued(path.join(dir, name)) }));
-        // Its old start and the reminders of its old turns are that subagent's own.
-        // The coordinator's threads' digest is that one's too: the one that runs gets its own when it starts.
-        const stale = ({ entry }: WaitingLine) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
-        for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
-        const moving = entries.filter(item => !stale(item));
-        // Its agent is out of usage: what agents sent it waits in its queue until it goes on by itself.
-        if (moving.length > 0 && !moving.some(({ entry }) => entry!.event?.from === "user") && holdsForLimit(program, owner.task, agentOf(owner.task), now)) continue;
-        if (moving.length > 0) {
-          const starts = owner.task ? ({ entry }: WaitingLine) => entry!.event?.kind === "message" : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
-          const target = subagentFor(program, owner.task, { start: moving.some(starts) });
-          if (target && target !== uuid) {
-            fs.mkdirSync(path.join(queueDir, target), { recursive: true });
-            // Another supervisor (one starting while this one ends) may have moved a line first.
-            for (const { name } of moving) {
-              try { fs.renameSync(path.join(dir, name), path.join(queueDir, target, name)); } catch (error) { if ((error as CodedError)?.code !== "ENOENT") throw error; }
-            }
-            supervisorLog(`moved ${moving.length} line(s) for ${owner.task || "the coordinator"} to ${target}`);
-          } else if (target) {
-            // It hands over once its turn ends: what waits goes to the one after it.
-            pending += moving.length;
-            noteDelivery(program, uuid, record?.paneID as string, { queued: moving.length, waiting: "its agent hands over to another once its turn ends" }, now);
-          } else if (!owner.task) {
-            // Threads' notes wait for a coordinator to start for them: this supervisor waits too.
-            pending += moving.filter(({ entry }) => entry!.due && !entry!.held).length;
-          } else {
-            const undelivered = path.join(program, ".queue", ".undelivered");
-            fs.mkdirSync(undelivered, { recursive: true });
-            for (const { name } of moving) {
-              updateMessageRecord(program, readQueued(path.join(dir, name))?.id, "undelivered", "nothing runs its thread to take it");
-              try { fs.renameSync(path.join(dir, name), path.join(undelivered, `${uuid}-${name}`)); } catch (error) { if ((error as CodedError)?.code !== "ENOENT") throw error; }
-            }
-          }
-        }
-        continue;
-      }
-      if (messages.length === 0 && (!record || record.dead)) {
-        for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
-          updateMessageRecord(program, readQueued(path.join(dir, name))?.id, "undelivered", "its agent's pane is gone");
-          fs.mkdirSync(path.join(program, ".queue", ".undelivered"), { recursive: true });
-          fs.renameSync(path.join(dir, name), path.join(program, ".queue", ".undelivered", `${uuid}-${name}`));
-        }
-      }
-      if (messages.length === 0) {
-        // Only an empty directory: a promote may be typing claimed lines from it.
-        try {
-          fs.rmdirSync(dir);
-        } catch {
-          // Not empty, or gone.
-        }
-        continue;
-      }
-      if (!record || record.dead) {
-        const undelivered = path.join(program, ".queue", ".undelivered");
-        fs.mkdirSync(undelivered, { recursive: true });
-        for (const name of messages) {
-          updateMessageRecord(program, readQueued(path.join(dir, name))?.id, "undelivered", "its agent's pane is gone");
-          fs.renameSync(path.join(dir, name), path.join(undelivered, `${uuid}-${name}`));
-        }
-        supervisorLog(`dropped ${messages.length} message(s) for missing pane ${uuid}`);
-        continue;
-      }
-      pending += messages.length;
-      const pane = panes.get(record.paneID) || {};
-      const home = recordOfAddress(program, uuid);
-      if (home && !messages.some(name => readQueued(path.join(dir, name))?.event?.from === "user") && holdsForLimit(program, home.task, agentOf(home.task), now)) {
-        pending -= messages.length;
-        noteDelivery(program, uuid, record.paneID, { queued: messages.length, waiting: "its agent is out of usage: it waits until the limit opens again" }, now);
-        continue;
-      }
-      let waiting = deliveryHold(record, statusOf(record.paneID), pane, now, { hosted: hostsSession(record.paneID) });
-      if (!waiting) {
-        const input = await appInputState(record.paneID);
-        if (userIsWriting(input)) waiting = `the user ${input.mayHaveDraft ? "has an unsent draft" : "is typing"} in pane ${record.paneID}`;
-      }
-      if (waiting) {
-        noteDelivery(program, uuid, record.paneID, { queued: messages.length, waiting }, now);
-        continue;
-      }
-      // The user's words take a turn of their own: what waits from agents goes in once it ends.
-      const turn = usersTurn(messages.map(name => ({ name, entry: readQueued(path.join(dir, name)) })));
-      // Whether only the user's own words go in (a thread's reply field): the turn they start is
-      // the user's, and the worker's answer goes to its coordinator as a line of the thread.
-      const byUser = turn.every(name => readQueued(path.join(dir, name))?.event?.from === "user");
-      // Claimed one by one: a promote typing them in itself may have taken some.
-      if (!typeQueuedLines(program, uuid, record, turn, deliveryReminder(record))) continue;
-      pane.deliveredAt = now;
-      pending -= turn.length;
-      noteDelivery(program, uuid, record.paneID, { queued: messages.length - turn.length, delivered: turn.length, byUser }, now);
-    }
+    // Queued lines go into idle agents whose screen has been still for a few seconds.
+    const pending = await emptyQueues(tick, targets, agentOf);
 
     // New Project's goal, while no agent has begun on it and the coordinator's pane is there.
     const lead = records.find(record => record.program === program && record.role === "coordinator" && !record.task);
