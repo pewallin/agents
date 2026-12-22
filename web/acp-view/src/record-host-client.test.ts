@@ -132,7 +132,6 @@ describe("a hosted page that follows its host", () => {
   let asked: Array<(page: Record<string, unknown>) => void> = [];
 
   async function open(search: string): Promise<{ page: () => unknown }> {
-    await settled(80); // what the pages before still had to read
     vi.resetModules();
     addresses.length = 0;
     asked = [];

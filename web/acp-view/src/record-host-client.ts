@@ -172,7 +172,7 @@ function refresh(): void {
   if (pending || isHub) return;
   pending = setTimeout(() => {
     pending = undefined;
-    void load();
+    load();
   }, 60);
 }
 
@@ -181,7 +181,11 @@ let shown = 0;
 
 /** Reads what the page shows. Two readings may be under way over a slow network: an answer that
  *  comes after a later one's is older, and is left. */
-async function load(): Promise<void> {
+function load(): void {
+  read().catch(() => { /* no answer: read again as the stream comes back */ });
+}
+
+async function read(): Promise<void> {
   reads += 1;
   const own = reads;
   const isLate = () => {
@@ -221,7 +225,7 @@ export function concernsPage(line: { type?: unknown; record?: unknown }, record:
 function follow(): void {
   const threads = pageKind() === "threads";
   const record = ownRecord();
-  if (!isHub) void load();
+  if (!isHub) load();
   // Links between a project's pages go to the same host's pages.
   document.addEventListener("click", (event) => {
     const link = (event.target as Element | null)?.closest?.("a[href]");
