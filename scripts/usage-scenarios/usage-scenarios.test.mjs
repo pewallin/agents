@@ -1,7 +1,7 @@
 // node --test scripts/usage-scenarios/usage-scenarios.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { globMatches, hits, jumps, watchedPaths } from "./usage-scenarios.mjs";
+import { globMatches, hits, jumps, meanOf, missingRuns, newestMacRelease, watchedPaths } from "./usage-scenarios.mjs";
 
 test("a watched glob matches within a folder with * and across with **", () => {
   assert.ok(globMatches("src/acp-host*.ts", "src/acp-host-cli.ts"));
@@ -33,4 +33,25 @@ test("a jump is more coordinator turns, or tokens up by more than 30 %, in a fin
   assert.deepEqual(jumps(baseline, [{ case: 4, finished: true, coordinatorTurns: 6, tokens: 500_000 }]), [{ case: 4, what: "coordinator turns 3 → 6" }]);
   assert.deepEqual(jumps(baseline, [{ case: 2, finished: false, coordinatorTurns: 9, tokens: 9e6 }]), []);
   assert.deepEqual(jumps(undefined, [{ case: 2, finished: true, coordinatorTurns: 9, tokens: 9e6 }]), []);
+});
+
+test("a build is judged by the mean of its finished runs", () => {
+  assert.deepEqual(meanOf([
+    { case: 2, finished: true, coordinatorTurns: 4, tokens: 1_000_000, usd: 0.8 },
+    { case: 2, finished: true, coordinatorTurns: 5, tokens: 2_000_000, usd: 1 },
+    { case: 2, finished: false, coordinatorTurns: 90, tokens: 9e9, usd: 90 },
+    { error: "settings changed" },
+  ]), { 2: { runs: 2, coordinatorTurns: 4.5, tokens: 1_500_000, usd: 0.9 } });
+});
+
+test("runs that finished count, and only the missing ones are run", () => {
+  const runs = [{ case: 2, finished: true }, { case: 4, finished: false }];
+  assert.deepEqual(missingRuns(runs, 1), [4]);
+  assert.deepEqual(missingRuns(runs, 2), [2, 4, 4]);
+  assert.deepEqual(missingRuns([], 1), [2, 4]);
+});
+
+test("the baseline is the newest release of the Mac app", () => {
+  assert.equal(newestMacRelease(["windows-20261222-aaaaaaa", "build-20261222-ace17f39", "build-20261222-c5b53bd0"]), "build-20261222-ace17f39");
+  assert.equal(newestMacRelease(["windows-20261222-aaaaaaa"]), undefined);
 });

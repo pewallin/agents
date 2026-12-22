@@ -3,12 +3,15 @@
 // change does to token spend (Peter, 2026-12-21: "a local test of typical use cases", run "when
 // development touched something that can affect token spend").
 //
-//   usage-scenarios run [--cases 1,2,3,4,5] [--agent claude] [--model sonnet] [--write-baseline]
+//   usage-scenarios run [--cases 1,2,3,4,5] [--agent claude] [--model sonnet]
 //                       [--compare key=a,b | --cli <dirA>,<dirB>] [--app <dir>] [--out <dir>]
-//   usage-scenarios quick [--app <dir>] [--out <dir>] [--cli <dir>]
-//       use cases 2 and 4 with Claude Sonnet, against <out>/baseline.json: exit 2 on a clear jump a
-//       second run confirms (coordinator turns up by more than two or half, tokens by more than 30 %), 3 when a
-//       run did not finish, 0 otherwise (a first run only writes the baseline).
+//   usage-scenarios quick [--app <dir>] [--out <dir>] [--cli <dir>] [--runs <n>] [--release <tag>] [--fresh]
+//       use cases 2 and 4 with Claude Sonnet, against the newest published Mac release (its CLI and
+//       its app's skills), never against an earlier check: small rises would add up unseen. Exit 2 on
+//       a clear jump (coordinator turns up by more than two or half, tokens by more than 30 %) that
+//       stands with two runs of each, 3 without a verdict, 0 otherwise. A run of a clean checkout is
+//       kept in <out>/measured.json and counts again for the same CLI, skills, Claude Code and
+//       version of this file, so a release is measured once; --fresh runs all of them again.
 //   usage-scenarios changed <from> <to> [--app <dir> --app-from <ref> --app-to <ref>]
 //       the watched paths (watched-paths beside this file) a range of commits touches; exit 1 on
 //       a hit.
@@ -242,7 +245,7 @@ function coordinatorIdle(program, ms) {
 
 async function runCase(instance, number, variant, { agent, model, maxMs }) {
   const spec = CASES[number];
-  const name = `case${number}-${variant.label}`.replace(/[^A-Za-z0-9-]/g, "-");
+  const name = `case${number}-${variant.name ?? variant.label}`.replace(/[^A-Za-z0-9-]/g, "-");
   const work = path.join(instance.work, name);
   fixture(work);
   const made = JSON.parse(instance.agents(["project", "new", "--name", name, "--folder", work, "--agent", agent, "--json"], work));
@@ -318,21 +321,25 @@ async function runAll({ cases, variants, agent, model, cli, app, out, maxMs }) {
     // all in parallel, the cases of each in parallel too.
     const groups = [];
     for (const [cliDir, group] of groupBy(variants, (variant) => variant.cli ?? cli)) {
-      for (const [restMs, numbers] of groupBy(cases, (number) => CASES[number].restMs ?? 0)) groups.push({ cliDir, group, restMs, numbers });
+      for (const [restMs, numbers] of groupBy(cases, (number) => CASES[number].restMs ?? 0)) {
+        const runs = numbers.flatMap((number) => group.filter((variant) => !variant.cases || variant.cases.includes(number)).map((variant) => ({ number, variant })));
+        if (runs.length) groups.push({ cliDir, runs, restMs });
+      }
     }
     const before = hashes();
     const instances = [];
-    const ran = await Promise.all(groups.map(async ({ cliDir, group, restMs, numbers }) => {
-      const dir = path.join(out, `${stamp}-${path.basename(cliDir)}${restMs ? "-rest" : ""}`);
+    const ran = await Promise.all(groups.map(async ({ cliDir, runs: planned, restMs }) => {
+      const own = planned[0].variant;
+      const dir = path.join(out, `${stamp}-${own.cli ? own.label.replace(/[^A-Za-z0-9-]/g, "-") : path.basename(cliDir)}${restMs ? "-rest" : ""}`);
       fs.mkdirSync(dir, { recursive: true });
-      const instance = new Instance(dir, { cli: cliDir, app, restMs, work: path.join(out, "work") });
+      const instance = new Instance(dir, { cli: cliDir, app: own.app ?? app, restMs, work: path.join(out, "work") });
       instances.push(instance);
       fs.writeFileSync(path.join(dir, "say.mjs"), SAY);
-      NOTE(`instance ${dir} (CLI ${commitOf(cliDir)})`);
+      NOTE(`instance ${dir} (CLI ${own.commit ?? commitOf(cliDir)})`);
       let runs = [];
       try {
-        runs = await Promise.all(numbers.flatMap((number) => group.map((variant) => runCase(instance, number, variant, { agent, model, maxMs }).catch((error) => ({ case: number, variant: variant.label, finished: false, error: String(error?.message ?? error).slice(0, 300) })))));
-        runs = runs.map((run) => ({ ...run, cli: commitOf(cliDir) }));
+        runs = await Promise.all(planned.map(({ number, variant }) => runCase(instance, number, variant, { agent, model, maxMs }).catch((error) => ({ case: number, variant: variant.label, finished: false, error: String(error?.message ?? error).slice(0, 300) }))));
+        runs = runs.map((run) => ({ ...run, cli: own.commit ?? commitOf(cliDir) }));
       } finally {
         NOTE(`${path.basename(dir)}: stopped ${instance.stop()} process(es)`);
       }
@@ -352,7 +359,7 @@ async function runAll({ cases, variants, agent, model, cli, app, out, maxMs }) {
     for (const name of fs.readdirSync(work)) {
       for (const entry of fs.readdirSync(path.join(work, name))) fs.rmSync(path.join(work, name, entry), { recursive: true, force: true });
     }
-    pruneRuns(out, 6);
+    pruneRuns(out, 10);
   } finally {
     fs.rmSync(lock, { force: true });
   }
@@ -390,7 +397,7 @@ function printTable(results) {
   for (const item of results.filter((entry) => !entry.case && entry.error)) console.log(`! ${item.error}`);
 }
 
-// --- quick, against the baseline -------------------------------------------------------------
+// --- quick, against the newest release ---------------------------------------------------------
 
 export const QUICK_CASES = [2, 4];
 export const TOKEN_JUMP = 0.3;
@@ -399,8 +406,8 @@ export const TOKEN_JUMP = 0.3;
  *  Unchanged code gave case 2 three to five turns and case 4 three to six (2026-12-21). */
 export const TURN_SLACK = (base) => Math.max(2, Math.round(base * 0.5));
 
-/** What jumped in a run against the baseline: coordinator turns up by more than TURN_SLACK, or
- *  tokens up by more than TOKEN_JUMP (a second run confirms either). */
+/** What jumped against the baseline: coordinator turns up by more than TURN_SLACK, or tokens up by
+ *  more than TOKEN_JUMP. */
 export function jumps(baseline, results) {
   const found = [];
   for (const run of results.filter((item) => item.case && item.finished)) {
@@ -412,49 +419,140 @@ export function jumps(baseline, results) {
   return found;
 }
 
-function baselineOf(results, cli) {
-  return {
-    cli, at: new Date().toISOString(),
-    cases: Object.fromEntries(results.filter((run) => run.case && run.finished).map((run) => [run.case, { coordinatorTurns: run.coordinatorTurns, tokens: run.tokens, usd: run.usd, screenings: run.screenings }])),
-  };
+/** The mean of each case's finished runs, as `jumps` takes it (a baseline and a build alike). */
+export function meanOf(runs) {
+  const mean = (list, key) => list.reduce((sum, run) => sum + (run[key] ?? 0), 0) / list.length;
+  return Object.fromEntries([...groupBy(runs.filter((run) => run.case && run.finished), (run) => run.case)].map(([number, list]) => [number, {
+    runs: list.length, coordinatorTurns: Math.round(mean(list, "coordinatorTurns") * 10) / 10, tokens: Math.round(mean(list, "tokens")), usd: Math.round(mean(list, "usd") * 1000) / 1000,
+  }]));
+}
+
+/** The cases a build lacks runs for, each as often as it lacks them. */
+export function missingRuns(runs, wanted) {
+  return QUICK_CASES.flatMap((number) => Array(Math.max(0, wanted - runs.filter((run) => run.case === number && run.finished).length)).fill(number));
+}
+
+/** The newest published Mac release: `windows-` tags are the Windows app's, in the same repository. */
+export function newestMacRelease(tags) {
+  return tags.find((tag) => /^build-\d{8}-[0-9a-f]+$/.test(tag));
+}
+
+/** What makes two runs comparable besides the build: what a case does, the agent and its version. */
+function rigOf({ agent, model }) {
+  let version = "unknown";
+  try { version = sh(agent, ["--version"]); } catch { /* the run says it */ }
+  return crypto.createHash("sha256").update([JSON.stringify(CASES), fixture, Instance, SAY, settled, runCase].map(String).join("\n")).update(`${agent} ${model} ${version}`).digest("hex").slice(0, 12);
+}
+
+const CLI_SOURCES = ["src", "extensions", "web", "package-lock.json"];
+
+/** What of two commits can change a project's spend: the CLI's sources and the app's skills. */
+function buildKey(cli, cliRef, app, appRef) {
+  const trees = [...CLI_SOURCES.map((name) => [cli, `${cliRef}:${name}`]), [app, `${appRef}:skills`]].map(([dir, tree]) => sh("git", ["-C", dir, "rev-parse", tree]));
+  return crypto.createHash("sha256").update(trees.join(" ")).digest("hex").slice(0, 16);
+}
+
+/** Builds the CLI. Without its web client (dist-web) no Chat starts: the agents then run in their
+ *  terminal interface, whose first turn read 22,000 tokens more (2026-12-22). */
+function buildCli(cli) {
+  sh("npm", ["run", "-s", "build"], { cwd: cli });
+  if (!fs.existsSync(path.join(cli, "dist-web", "acp-view"))) sh("npm", ["run", "-s", "build:web"], { cwd: cli });
+}
+
+/** `key` is empty for a checkout with changes of its own: its runs say nothing about a commit, so
+ *  they are not kept. */
+function buildOf(cli, app) {
+  buildCli(cli);
+  const status = (dir, ...paths) => sh("git", ["-C", dir, "status", "--porcelain", "--", ...paths]);
+  return { label: commitOf(cli), cli, app, key: status(cli, ...CLI_SOURCES) || status(app, "skills") ? "" : buildKey(cli, "HEAD", app, "HEAD") };
+}
+
+/** The release's CLI, built, and its app's skills, in <out>/releases/<tag> (only the newest stays). */
+function releaseBuild(tag, { cli, app, out }) {
+  const git = (dir, ...args) => sh("git", ["-C", dir, ...args]);
+  try { git(app, "rev-parse", "-q", "--verify", `refs/tags/${tag}`); } catch { git(app, "fetch", "-q", "origin", `refs/tags/${tag}:refs/tags/${tag}`); }
+  const commit = git(app, "show", `refs/tags/${tag}:agents-cli.lock`).split("\n").filter((line) => /^[0-9a-f]{40}$/.test(line.trim())).at(-1)?.trim();
+  if (!commit) throw new Error(`${tag} pins no agents CLI`);
+  try { git(cli, "cat-file", "-e", `${commit}^{commit}`); } catch { git(cli, "fetch", "-q", "origin"); }
+  const root = path.join(out, "releases");
+  const dir = path.join(root, tag);
+  const build = { label: tag, commit: commit.slice(0, 7), cli: path.join(dir, "cli"), app: path.join(dir, "app"), key: buildKey(cli, commit, app, `refs/tags/${tag}`) };
+  if (fs.existsSync(path.join(dir, "ready"))) return build;
+  fs.rmSync(root, { recursive: true, force: true });
+  for (const [repo, ref, target, paths] of [[cli, commit, build.cli, []], [app, `refs/tags/${tag}`, build.app, ["skills"]]]) {
+    fs.mkdirSync(target, { recursive: true });
+    const tar = path.join(dir, "source.tar");
+    git(repo, "archive", "-o", tar, ref, ...paths);
+    sh("tar", ["-xf", tar, "-C", target]);
+    fs.rmSync(tar);
+  }
+  NOTE(`building ${tag}'s CLI ${build.commit}`);
+  sh("npm", ["ci", "--silent", "--no-audit", "--no-fund"], { cwd: build.cli });
+  buildCli(build.cli);
+  fs.writeFileSync(path.join(dir, "ready"), "");
+  return build;
+}
+
+function publishedRelease(app) {
+  const tag = newestMacRelease(sh("gh", ["release", "list", "--exclude-drafts", "--limit", "50", "--json", "tagName", "-q", ".[].tagName"], { cwd: app }).split("\n"));
+  if (!tag) throw new Error("no published Mac release found");
+  return tag;
 }
 
 async function quick(options) {
-  const file = path.join(options.out, "baseline.json");
-  const baseline = readJSON(file, undefined);
-  const variant = { label: "as-is", settings: {} };
-  let first = await runAll({ ...options, cases: QUICK_CASES, variants: [variant] });
-  printTable(first);
-  // A coordinator that made no threads says nothing about spend: those cases once more.
-  const retry = first.filter((run) => run.case && run.error === "the coordinator made no threads").map((run) => run.case);
-  if (retry.length) {
-    console.log(`The coordinator made no threads in case ${retry.join(", ")}: running it once more.`);
-    const again = await runAll({ ...options, cases: retry, variants: [variant] });
-    printTable(again);
-    first = [...first.filter((run) => !retry.includes(run.case)), ...again];
+  let release;
+  try { release = releaseBuild(options.release || publishedRelease(options.app), options); } catch (error) {
+    console.log(`No release to compare with, so no verdict: ${String(error?.message ?? error).slice(0, 300)}`);
+    return 3;
   }
-  if (first.some((item) => !item.case && item.error)) return 3;
-  if (first.some((run) => run.case && !run.finished)) { console.log("A use case did not finish: no verdict, baseline kept."); return 3; }
-  if (!baseline) {
-    fs.writeFileSync(file, `${JSON.stringify(baselineOf(first, commitOf(options.cli)), null, 2)}\n`);
-    console.log(`No baseline yet: wrote ${file}.`);
-    return 0;
-  }
-  let found = jumps(baseline, first);
-  if (found.length) {
-    console.log(`Against the baseline (CLI ${baseline.cli}): ${found.map((jump) => `case ${jump.case}: ${jump.what}`).join("; ")}. Running those again.`);
-    const again = await runAll({ ...options, cases: [...new Set(found.map((jump) => jump.case))], variants: [variant] });
-    printTable(again);
-    found = jumps(baseline, again).filter((jump) => found.some((before) => before.case === jump.case));
-    if (found.length) {
-      console.log(`Clear jump, confirmed: ${found.map((jump) => `case ${jump.case}: ${jump.what}`).join("; ")}.`);
-      return 2;
+  const file = path.join(options.out, "measured.json");
+  const rig = rigOf(options);
+  const now = buildOf(options.cli, options.app);
+  const kept = readJSON(file, []).filter((run) => run.rig === rig);
+  const have = new Map([release, now].map((build) => [build, options.fresh || !build.key ? [] : kept.filter((run) => run.build === build.key)]));
+  /** Runs what either build lacks to have `wanted` of each case, side by side. */
+  const measure = async (wanted) => {
+    // A case that made no threads or did not finish says nothing: once more, then no verdict.
+    for (let attempt = 0; attempt < wanted + 1; attempt += 1) {
+      const lacking = [release, now].map((build) => [build, [...new Set(missingRuns(have.get(build), wanted))]]).filter(([, cases]) => cases.length);
+      if (!lacking.length) return true;
+      const cases = [...new Set(lacking.flatMap(([, numbers]) => numbers))];
+      const variants = lacking.map(([build, numbers]) => ({ name: build === release ? "release" : "as-is", label: build.label, commit: build.commit, settings: {}, cli: build.cli, app: build.app, cases: numbers }));
+      const runs = await runAll({ ...options, cases, variants });
+      printTable(runs);
+      if (runs.some((run) => !run.case && run.error)) return false;
+      const fresh = [];
+      for (const [build] of lacking) {
+        const own = runs.filter((run) => run.variant === build.label && run.finished);
+        have.get(build).push(...own);
+        if (build.key) fresh.push(...own.map((run) => ({ rig, build: build.key, label: build.label, at: new Date().toISOString(), case: run.case, finished: true, coordinatorTurns: run.coordinatorTurns, tokens: run.tokens, usd: run.usd, estimated: run.estimated })));
+      }
+      fs.writeFileSync(file, `${JSON.stringify([...readJSON(file, []), ...fresh].slice(-200), null, 2)}\n`);
     }
-    console.log("The second run did not jump: noise. Baseline kept.");
-    return 0;
+    return [release, now].every((build) => !missingRuns(have.get(build), wanted).length);
+  };
+  const compared = () => {
+    const [before, after] = [release, now].map((build) => meanOf(have.get(build)));
+    for (const number of QUICK_CASES) {
+      const text = (mean) => `${mean.coordinatorTurns} coordinator turns, ${(mean.tokens / 1e6).toFixed(2)}M, $${mean.usd.toFixed(2)} (${mean.runs} run${mean.runs > 1 ? "s" : ""})`;
+      console.log(`case ${number}: ${release.label} ${text(before[number])} → ${now.label} ${text(after[number])}`);
+    }
+    return jumps({ cases: before }, Object.entries(after).map(([number, mean]) => ({ case: Number(number), finished: true, ...mean })));
+  };
+  const words = (found) => found.map((jump) => `case ${jump.case}: ${jump.what}`).join("; ");
+  if (!(await measure(options.runs))) { console.log("A use case did not finish: no verdict."); return 3; }
+  // Exact figures come from the agents' Chat, estimates from their terminals: one of each is a
+  // difference in how they ran, not in what the build spends.
+  const estimated = [release, now].map((build) => have.get(build).some((run) => run.estimated));
+  if (estimated[0] !== estimated[1]) { console.log(`Only ${estimated[0] ? release.label : now.label}'s figures are estimates: its agents did not run as the other's did, so no verdict.`); return 3; }
+  let found = compared();
+  if (found.length && options.runs < 2) {
+    console.log(`Over the limit once (${words(found)}): two runs of each decide.`);
+    if (!(await measure(2))) { console.log("A use case did not finish: no verdict."); return 3; }
+    found = compared();
   }
-  fs.writeFileSync(file, `${JSON.stringify(baselineOf(first, commitOf(options.cli)), null, 2)}\n`);
-  console.log(`No clear jump against CLI ${baseline.cli}; baseline now this run.`);
+  if (found.length) { console.log(`Clear jump against ${release.label}: ${words(found)}.`); return 2; }
+  console.log(`No clear jump against ${release.label} (CLI ${release.commit}).`);
   return 0;
 }
 
@@ -515,7 +613,7 @@ async function main(words) {
   const maxMs = Number(option(words, "--max-minutes", "25")) * 60_000;
   fs.mkdirSync(out, { recursive: true });
   const options = { cli, app, out, agent, model, maxMs };
-  if (command === "quick") return quick(options);
+  if (command === "quick") return quick({ ...options, runs: Math.max(1, Number(option(words, "--runs", "1")) || 1), release: option(words, "--release"), fresh: words.includes("--fresh") });
   const cases = option(words, "--cases", "1,2,3,4,5").split(",").map(Number).filter((number) => CASES[number]);
   let variants = [{ label: "as-is", settings: {} }];
   const compare = option(words, "--compare");
@@ -527,14 +625,6 @@ async function main(words) {
   if (clis.length > 1) variants = clis.map((dir) => ({ label: commitOf(path.resolve(dir)), settings: {}, cli: path.resolve(dir) }));
   const results = await runAll({ ...options, cases, variants });
   printTable(results);
-  // A run of the quick cases with the defaults can stand as the baseline quick compares with.
-  if (words.includes("--write-baseline")) {
-    const quickRuns = results.filter((run) => QUICK_CASES.includes(run.case) && run.finished);
-    if (quickRuns.length === QUICK_CASES.length) {
-      fs.writeFileSync(path.join(out, "baseline.json"), `${JSON.stringify(baselineOf(quickRuns, commitOf(cli)), null, 2)}\n`);
-      console.log(`Baseline: ${path.join(out, "baseline.json")}`);
-    } else console.log("Not every quick case finished: no baseline written.");
-  }
   return results.some((run) => run.case && !run.finished) ? 3 : 0;
 }
 
