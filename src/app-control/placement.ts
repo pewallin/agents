@@ -1,4 +1,3 @@
-// @ts-nocheck
 // New panes through the app: splits, tabs and waiting for their shell.
 
 import { spawnSync } from "node:child_process";
@@ -8,8 +7,9 @@ import { readToken, requestAppControl, requestID } from "./app-socket.js";
 import { assertOK, controlHasArgument, shellQuote } from "./launch.js";
 import { fail } from "./output.js";
 import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, tmuxArgs, TMUX_TIMEOUT_MS } from "./panes.js";
+import type { CommandOf, CommandParams, ControlDescriptor } from "./types.js";
 
-export function sleep(ms) {
+export function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
@@ -23,7 +23,7 @@ export const SPAWN_ID_OPTION = "@agents_spawn_id";
 
 // The app sets the caller's spawn id on the pane it creates. That pane is found by the id alone,
 // in whichever window and session the app put it, however many other panes appear meanwhile.
-export async function createPaneThroughApp(currentSocketPath, token, descriptors, controlID, invokeParams) {
+export async function createPaneThroughApp(currentSocketPath: string, token: string, descriptors: ControlDescriptor[], controlID: string, invokeParams: CommandParams) {
   if (!controlHasArgument(descriptors, controlID, "spawnID")) {
     fail(
       2,
@@ -59,7 +59,7 @@ export async function createPaneThroughApp(currentSocketPath, token, descriptors
   );
 }
 
-export async function waitForPaneAddressable(currentSocketPath, token, paneRef) {
+export async function waitForPaneAddressable(currentSocketPath: string, token: string, paneRef: string | undefined) {
   const deadline = Date.now() + spawnTimeoutMs();
   while (Date.now() < deadline) {
     const response = await requestAppControl(
@@ -81,7 +81,7 @@ export async function waitForPaneAddressable(currentSocketPath, token, paneRef) 
   fail(1, "spawnTimedOut", `Timed out waiting for spawned pane '${paneRef}' to become addressable.`);
 }
 
-export function octalEscape(value) {
+export function octalEscape(value: string) {
   return [...Buffer.from(value, "utf8")]
     .map(byte => `\\${byte.toString(8).padStart(3, "0")}`)
     .join("");
@@ -92,12 +92,12 @@ export const SHELL_QUESTION_WAIT_MS = 10 * 60 * 1000;
 
 // Where the new pane's shell is (shell-prompt.ts): at its prompt, asking a question, or busy.
 // tmux's output is kept as it is: the cursor's row counts the screen's leading blank lines.
-export function paneShellState(paneID, stillMs) {
-  const tmux = args => {
+export function paneShellState(paneID: string | undefined, stillMs: number) {
+  const tmux = (args: string[]) => {
     const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
     return result.status === 0 ? result.stdout.replace(/\n$/, "") : undefined;
   };
-  const look = readPaneLook(paneID, tmux);
+  const look = readPaneLook(paneID as string, tmux);
   if (!look) return { state: "busy", screen: "" };
   return { state: shellState(look, readTtyMode(look.tty), stillMs), screen: look.screen };
 }
@@ -110,7 +110,7 @@ export function paneShellState(paneID, stillMs) {
 // at the next prompt after a while.
 // The marker also says whether that shell finds the agent's executable: `exec` of a missing one
 // ends the shell and closes the pane, leaving nothing to read the error from.
-export async function waitForExecutableShell(currentSocketPath, token, paneRef, executable, cwd, shellAt = paneShellState) {
+export async function waitForExecutableShell(currentSocketPath: string, token: string, paneRef: string | undefined, executable: string, cwd: string | undefined, shellAt = paneShellState) {
   const marker = `agents-shell-ready-${requestID("probe")}`;
   const found = `${marker}-found`;
   const missing = `${marker}-missing`;
@@ -184,12 +184,12 @@ export async function waitForExecutableShell(currentSocketPath, token, paneRef, 
   }
 }
 
-function lastLines(screen) {
+function lastLines(screen: string | undefined) {
   const lines = (screen || "").split("\n").map(line => line.trimEnd()).filter(Boolean).slice(-3);
   return lines.length > 0 ? lines.join(" / ") : "(empty)";
 }
 
-export async function runWorkspacePlacement(command, currentSocketPath) {
+export async function runWorkspacePlacement(command: CommandOf<"workspace-placement">, currentSocketPath: string) {
   const params = command.params;
   const placement = command.placement;
   const axis = (params.axis || "horizontal").toLowerCase();

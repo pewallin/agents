@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The shared CLI, worker prompts, briefs, task files and status files.
 
 import { designFile, envelopeFile } from "./coordinator.js";
@@ -21,22 +20,23 @@ export function sharedCLIPath() {
   return getSharedCLIPath();
 }
 
-export function coordinatorCLIName(uuid) {
+export function coordinatorCLIName(uuid: string) {
   return `coordinator-${String(uuid).slice(0, 8)}`;
 }
 
 import { ensureSharedCLI, PINNED_ENVIRONMENT } from "./self.js";
+import type { CommandParams, PaneRecord, TaskMeta, TaskPaths, TaskReport, TaskRow } from "./types.js";
 export { ensureSharedCLI, PINNED_ENVIRONMENT };
 
 // What an agent adds to a command when the CLI cannot see its pane (Codex on the shared daemon).
-export function asHint(name) {
+export function asHint(name: string) {
   return `It finds your pane by itself; should it ever say it cannot tell which agent you are, add --as ${name}.`;
 }
 
 // The language the user talks in, which a coordinator's workers talk to them in too: the
 // project's (program.json `language`). `--language` names it for one spawn and, when the project
 // has none yet, for the project.
-export function coordinatorLanguage(params, coordinatorRecord) {
+export function coordinatorLanguage(params: CommandParams, coordinatorRecord: PaneRecord | undefined) {
   const given = params.language === undefined ? "" : oneLine(params.language, 40);
   if (params.language !== undefined && !given) fail(64, "usage", "--language needs a language, e.g. --language Swedish.");
   const program = coordinatorRecord ? recordedCoordinatorProgram(coordinatorRecord) : undefined;
@@ -45,19 +45,19 @@ export function coordinatorLanguage(params, coordinatorRecord) {
   return given || stored || undefined;
 }
 
-export function languageSentence(language) {
+export function languageSentence(language: string | undefined) {
   return language
     ? `Talk to the user in ${language}.`
     : "Talk to the user in the language they write to you in.";
 }
 
-export function workerPrompt(task, files, parentRecord, language) {
+export function workerPrompt(task: string, files: TaskPaths, parentRecord: Pick<PaneRecord, "paneID" | "role" | "task">, language: string | undefined) {
   const lead = `ROLE: worker. You were started by a coordinator for task "${task}". Read your brief at ${files.brief} and do the task.`;
   return `${lead} Read ${workerGuidePath(path.dirname(path.dirname(files.dir)))} once: how workers work here. ${languageSentence(language)} Report with: ${shellQuote(files.cli)} report "<one-line status>" --done (or --blocked); ask your coordinator with ${shellQuote(files.cli)} ask "<question>", the user with agents ask --user "<question>".`;
 }
 
 // When a worker may lead sub-workers of its own, and how (subWorkerLead enforces the rules).
-export function workerSubWorkerLines(cli) {
+export function workerSubWorkerLines(cli: string) {
   return [
     "## Sub-workers",
     "",
@@ -89,7 +89,7 @@ export function workerSubWorkerLines(cli) {
   ];
 }
 
-export function subWorkerBriefLines(parentTask) {
+export function subWorkerBriefLines(parentTask: string) {
   return [
     "## Sub-worker",
     "",
@@ -105,11 +105,11 @@ export function subWorkerBriefLines(parentTask) {
 // again at each spawn, because its guardrails and the CLI path are the program's and the
 // instance's; the program directory is where a worker already looks (CONTEXT.md). A brief keeps
 // only the standing text a worker needs before it has read the guide (writeBrief).
-export function workerGuidePath(program) {
+export function workerGuidePath(program: string) {
   return path.join(program, "WORKER.md");
 }
 
-export function workerGuideLines(program, cli) {
+export function workerGuideLines(program: string, cli: string) {
   const guardrailsPath = path.join(program, "guardrails.md");
   const guardrails = fs.existsSync(guardrailsPath) ? fs.readFileSync(guardrailsPath, "utf8").trim() : "";
   const lines = [
@@ -333,14 +333,14 @@ function workerDesignLines() {
   ];
 }
 
-export function writeWorkerGuide(program, cli) {
+export function writeWorkerGuide(program: string, cli: string) {
   const file = workerGuidePath(program);
   const contents = `${workerGuideLines(program, cli).join("\n")}\n`;
   if (readFileOr(file, undefined) !== contents) writeFileAtomic(file, contents);
   return file;
 }
 
-export function writeBrief(program, task, text, parentRecord, language) {
+export function writeBrief(program: string, task: string, text: string, parentRecord: Pick<PaneRecord, "paneID" | "role" | "task">, language: string | undefined) {
   const files = taskPaths(program, task);
   ensureSharedCLI();
   const cli = shellQuote(files.cli);
@@ -388,10 +388,10 @@ export function writeBrief(program, task, text, parentRecord, language) {
 
 // task.json on each spawn of a task. Fields it does not set stay as they were (the thread's title
 // among them); a thread that starts again is no longer resolved.
-export function writeTaskMeta(program, task, meta) {
+export function writeTaskMeta(program: string, task: string, meta: TaskMeta) {
   const files = taskPaths(program, task);
-  const existing = readJSON(files.meta, {});
-  const next = {
+  const existing = readJSON<TaskMeta>(files.meta, {});
+  const next: TaskMeta = {
     ...existing,
     task,
     createdAt: existing.createdAt || new Date().toISOString(),
@@ -403,14 +403,14 @@ export function writeTaskMeta(program, task, meta) {
 }
 
 // A thread's title, in the user's words: one line, short.
-export function threadTitle(text) {
+export function threadTitle(text: unknown) {
   if (text === undefined) return undefined;
   const title = oneLine(text, 80);
   if (!title || text === true) fail(64, "usage", "--title needs a title, e.g. --title \"Fix Safari export button\".");
   return title;
 }
 
-export function renderReport(report) {
+export function renderReport(report: TaskReport) {
   const lines = [
     `# ${report.task}: ${report.state}`,
     "",
@@ -424,8 +424,8 @@ export function renderReport(report) {
   if (report.details) {
     lines.push("", "## Details", "", report.details.trim());
   }
-  if (report.history?.length > 1) {
-    lines.push("", "## History", "", ...report.history.map(entry => `- ${entry.at} ${entry.state}: ${entry.line}`));
+  if ((report.history?.length as number) > 1) {
+    lines.push("", "## History", "", ...report.history!.map(entry => `- ${entry.at} ${entry.state}: ${entry.line}`));
   }
   return `${lines.join("\n")}\n`;
 }
@@ -433,9 +433,9 @@ export function renderReport(report) {
 // report.md is the rendering of report.json until the worker writes a report.md of its own, as a
 // brief may ask: that one is kept, and the rendering goes to summary.md instead. Returns the file
 // the rendering went to.
-export function writeTaskReport(files, report) {
-  const hash = text => crypto.createHash("sha1").update(text).digest("hex");
-  const previous = readJSON(files.reportJSON, {});
+export function writeTaskReport(files: TaskPaths, report: TaskReport) {
+  const hash = (text: string) => crypto.createHash("sha1").update(text).digest("hex");
+  const previous = readJSON<TaskReport>(files.reportJSON, {});
   const current = readFileOr(files.report, undefined);
   const rendered = renderReport(report);
   const workersOwn = current !== undefined && hash(current) !== previous.renderedHash;
@@ -446,9 +446,9 @@ export function writeTaskReport(files, report) {
   return target;
 }
 
-export function taskRows(program) {
+export function taskRows(program: string): TaskRow[] {
   const tasksDir = path.join(program, "tasks");
-  let names = [];
+  let names: string[] = [];
   try {
     names = fs.readdirSync(tasksDir).filter(name => isThreadDir(path.join(tasksDir, name)));
   } catch {
@@ -456,11 +456,11 @@ export function taskRows(program) {
   }
   return names.map(name => {
     const files = taskPaths(program, name);
-    return { task: name, files, meta: readJSON(files.meta, {}), report: readJSON(files.reportJSON, undefined) };
+    return { task: name, files, meta: readJSON<TaskMeta>(files.meta, {}), report: readJSON<TaskReport | undefined>(files.reportJSON, undefined) };
   });
 }
 
-export function writeStatusFile(program) {
+export function writeStatusFile(program: string) {
   const rows = taskRows(program)
     .sort((a, b) => String(b.report?.updatedAt || b.meta.createdAt || "").localeCompare(String(a.report?.updatedAt || a.meta.createdAt || "")));
   const lines = [

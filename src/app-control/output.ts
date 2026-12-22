@@ -1,7 +1,7 @@
-// @ts-nocheck
 // Usage text and the JSON result every command prints.
 
 import { recordFailure } from "./feedback.js";
+import type { CommandError, CommandResponse } from "./types.js";
 
 // `agents app help`: driving the app.
 export function usage() {
@@ -83,14 +83,14 @@ export function agentUsage(verb = "") {
 }
 
 // The command line being run (after `app`), for the failure an agent may give feedback on.
-let commandArgv = [];
-export function setCommandArgv(argv) {
+let commandArgv: string[] = [];
+export function setCommandArgv(argv: string[]) {
   commandArgv = argv;
 }
 
 // A failed call of an agent, while the development setting collects feedback: kept for its
 // feedback, and its answer invites some. Nothing about it may keep the failure from its answer.
-function withFeedbackInvitation(error) {
+function withFeedbackInvitation(error: CommandError) {
   try {
     const invitation = recordFailure(error, commandArgv);
     return invitation ? { ...error, feedback: invitation } : error;
@@ -100,18 +100,18 @@ function withFeedbackInvitation(error) {
 }
 
 // Set once a spawn has a pane: every later failure names that pane and how to finish the spawn in it.
-export let failureContext;
-export function setFailureContext(value) {
+export let failureContext: Record<string, unknown> | undefined;
+export function setFailureContext(value: Record<string, unknown> | undefined) {
   failureContext = value;
 }
 
 // Every result, success or failure, is one JSON line on stdout; the exit status tells them apart.
-export function fail(status, code, message, details) {
+export function fail(status: number, code: string, message: string, details?: Record<string, unknown>): never {
   const payload = { ok: false, error: withFeedbackInvitation({ code, message, ...failureContext, ...details }) };
   process.stdout.write(`${JSON.stringify(payload)}\n`);
   process.exit(status);
 }
-export function outputResponse(response) {
+export function outputResponse(response: CommandResponse): never {
   if (response.ok === false && response.error) response = { ...response, error: withFeedbackInvitation(response.error) };
   process.stdout.write(`${JSON.stringify(response)}\n`);
   process.exit(response.ok === false ? 1 : 0);

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // agents remind and agents watch.
 
 import fs from "node:fs";
@@ -13,8 +12,9 @@ import { oneLine } from "./processes.js";
 import { coordinatorProgram, ensurePaneUUID, ownCoordinationRecord, readJSON, writeFileAtomic } from "./program.js";
 import { supervisorLog } from "./supervisor.js";
 import { ensureSupervisor, readFileOr } from "./supervisor-control.js";
+import type { CommandOf, CommandParams, Watch, WatchProcess } from "./types.js";
 
-export function parseDuration(text, flag) {
+export function parseDuration(text: string, flag: string) {
   const value = String(text || "").trim();
   if (/^\d+$/.test(value)) return Number(value) * 1000;
   const match = value.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
@@ -22,7 +22,7 @@ export function parseDuration(text, flag) {
   return ((Number(match[1] || 0) * 60 + Number(match[2] || 0)) * 60 + Number(match[3] || 0)) * 1000;
 }
 
-export function parseClockTime(text) {
+export function parseClockTime(text: string) {
   const value = String(text || "").trim();
   const clock = value.match(/^(\d{1,2}):(\d{2})$/);
   if (clock) {
@@ -36,26 +36,26 @@ export function parseClockTime(text) {
   return parsed;
 }
 
-export function watchesDirectory(program) {
+export function watchesDirectory(program: string) {
   return path.join(program, ".watches");
 }
 
-export function readWatches(program) {
+export function readWatches(program: string): Watch[] {
   const dir = watchesDirectory(program);
-  let names = [];
+  let names: string[] = [];
   try {
     names = fs.readdirSync(dir).filter(name => name.endsWith(".json"));
   } catch {
     return [];
   }
-  return names.map(name => readJSON(path.join(dir, name), undefined)).filter(Boolean);
+  return names.map(name => readJSON<Watch | undefined>(path.join(dir, name), undefined)).filter((watch): watch is Watch => Boolean(watch));
 }
 
-export function saveWatch(program, watch) {
+export function saveWatch(program: string, watch: Watch) {
   writeFileAtomic(path.join(watchesDirectory(program), `${watch.id}.json`), `${JSON.stringify(watch, null, 2)}\n`);
 }
 
-export function removeWatch(program, id) {
+export function removeWatch(program: string, id: string) {
   for (const suffix of [".json", ".out", ".exit"]) {
     fs.rmSync(path.join(watchesDirectory(program), `${id}${suffix}`), { force: true });
   }
@@ -63,7 +63,7 @@ export function removeWatch(program, id) {
 
 // The process a cmd watch started, as `ps` sees it: its group, its start time and its command
 // line. A pid alone may by now belong to another process, the tmux server among them.
-export function processIdentity(pid) {
+export function processIdentity(pid: number | undefined) {
   if (!pid) return undefined;
   const result = spawnSync("ps", ["-o", "pgid=,lstart=,command=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
   if (result.status !== 0) return undefined;
@@ -74,7 +74,7 @@ export function processIdentity(pid) {
 
 // True only while the watch's own shell still runs: same pid, group, start time and command, and
 // not the tmux server. Anything else is left alone.
-export function watchProcessIsOurs(watch) {
+export function watchProcessIsOurs(watch: WatchProcess) {
   if (!watch.pid || !watch.pgid || !watch.lstart) return false;
   const now = processIdentity(watch.pid);
   if (!now || now.pgid !== watch.pgid || now.lstart !== watch.lstart || !now.command.includes(watch.id)) return false;
@@ -82,27 +82,27 @@ export function watchProcessIsOurs(watch) {
   return watch.pid !== serverPid && watch.pgid !== serverPid && watch.pgid > 1 && watch.pgid !== process.pid;
 }
 
-export function stopWatchProcess(watch) {
+export function stopWatchProcess(watch: WatchProcess) {
   if (!watchProcessIsOurs(watch)) return false;
   try {
-    process.kill(-watch.pgid, "SIGTERM");
+    process.kill(-watch.pgid!, "SIGTERM");
     return true;
   } catch {
     return false;
   }
 }
 
-export function ownProgramForWatch(params, commandName) {
+export function ownProgramForWatch(params: CommandParams, commandName: string) {
   const own = ownCoordinationRecord(params, commandName);
   const uuid = ensurePaneUUID(own);
   return { own, uuid, program: params.program ? path.resolve(params.program) : coordinatorProgram(own) };
 }
 
-export function clockText(ms) {
+export function clockText(ms: number) {
   return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-export async function runAgentRemind(command) {
+export async function runAgentRemind(command: CommandOf<"agent-remind">) {
   const params = command.params;
   const dueAt = params.at ? parseClockTime(params.at) : Date.now() + parseDuration(params.in, "--in");
   const { uuid, program } = ownProgramForWatch(params, "agents remind");
@@ -112,7 +112,7 @@ export async function runAgentRemind(command) {
   return { id: requestID("cli"), ok: true, result: { watch: id, dueAt: new Date(dueAt).toISOString() } };
 }
 
-export async function runAgentWatch(command) {
+export async function runAgentWatch(command: CommandOf<"agent-watch">) {
   const params = command.params;
   const { uuid, program } = ownProgramForWatch(params, "agents watch");
   if (params.list) {
@@ -141,12 +141,12 @@ export async function runAgentWatch(command) {
     deadline: Date.now() + (params.timeout ? parseDuration(params.timeout, "--timeout") : 24 * 3600 * 1000),
     ...(params.poll ? { every, until, nextAt: Date.now() } : {}),
   };
-  saveWatch(program, watch);
+  saveWatch(program, watch as Watch);
   ensureSupervisor(program);
-  return { id: requestID("cli"), ok: true, result: watchSummary(watch) };
+  return { id: requestID("cli"), ok: true, result: watchSummary(watch as Watch) };
 }
 
-export function watchSummary(watch) {
+export function watchSummary(watch: Watch) {
   return {
     watch: watch.id,
     kind: watch.kind,
@@ -157,22 +157,22 @@ export function watchSummary(watch) {
   };
 }
 
-export function outputTail(text) {
+export function outputTail(text: string) {
   const lines = String(text || "").trim().split(/\r?\n/).filter(Boolean);
   return oneLine(lines.slice(-5).join(" | "), 300);
 }
 
-export function elapsedText(ms) {
+export function elapsedText(ms: number) {
   const minutes = Math.round(ms / 60000);
   return minutes < 1 ? `${Math.round(ms / 1000)}s` : minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 }
 
 // One supervisor tick for the program's reminders and watches.
-export function processWatches(program) {
+export function processWatches(program: string) {
   const now = Date.now();
   const watches = readWatches(program);
   for (const watch of watches) {
-    const finish = (line, summary) => {
+    const finish = (line: string, summary: string) => {
       enqueueMessage(program, watch.target, line, summary, undefined, { event: { kind: "note" } });
       removeWatch(program, watch.id);
       supervisorLog(`${watch.id} done`);
@@ -201,14 +201,14 @@ export function processWatches(program) {
       const exit = readFileOr(exitFile, "").trim();
       if (exit !== "") {
         const tail = outputTail(readFileOr(outFile, ""));
-        finish(`Watch "${watch.label}" ended: \`${oneLine(watch.cmd, 200)}\` exited with ${exit} after ${elapsedText(now - watch.startedAt)}.${tail ? ` Last output: ${tail}` : ""}`, `Watch "${watch.label}" ended (exit ${exit})`);
+        finish(`Watch "${watch.label}" ended: \`${oneLine(watch.cmd, 200)}\` exited with ${exit} after ${elapsedText(now - watch.startedAt!)}.${tail ? ` Last output: ${tail}` : ""}`, `Watch "${watch.label}" ended (exit ${exit})`);
       } else if (!watchProcessIsOurs(watch)) {
         // It may have ended between the two looks; then the next tick has its exit status.
         if (readFileOr(exitFile, "").trim() !== "") continue;
         finish(`Watch "${watch.label}" was lost: \`${oneLine(watch.cmd, 200)}\` stopped without an exit status.`, `Watch "${watch.label}" was lost`);
       } else if (now > watch.deadline) {
         stopWatchProcess(watch);
-        finish(`Watch "${watch.label}" timed out after ${elapsedText(now - watch.startedAt)}; \`${oneLine(watch.cmd, 200)}\` was stopped.`, `Watch "${watch.label}" timed out`);
+        finish(`Watch "${watch.label}" timed out after ${elapsedText(now - watch.startedAt!)}; \`${oneLine(watch.cmd, 200)}\` was stopped.`, `Watch "${watch.label}" timed out`);
       }
       continue;
     }

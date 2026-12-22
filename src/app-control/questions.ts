@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { appendEntry, recordDir } from "./record.js";
 import { attachFiles } from "./post.js";
 // Questions a worker asks and their answers.
@@ -11,6 +10,7 @@ import { ensurePaneUUID, readJSON, writeFileAtomic } from "./program.js";
 import { setWorkerReportState } from "./report.js";
 import { processAlive } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS } from "./home.js";
+import type { PaneRecord, Question, QuestionAnswer } from "./types.js";
 
 // Questions. A worker's question for its coordinator (`agents ask`) keeps a record under the id of
 // the line that asks it, so an answer is threaded to it: `agents send --reply-to <id>`, or by
@@ -26,42 +26,42 @@ import { COORDINATOR_ADDRESS } from "./home.js";
 // A blocking `agents ask` leaves <id>.wait beside the record while it waits. The answering send
 // claims it by renaming it, and the ask gives up by renaming it too, so only one of them wins: an
 // answer either reaches the waiting ask or goes the usual way, never both and never neither.
-export function questionsDirectory(program) {
+export function questionsDirectory(program: string) {
   return path.join(program, ".run", "questions");
 }
 
-export function questionFile(program, id) {
+export function questionFile(program: string, id: string) {
   return path.join(questionsDirectory(program), `${id}.json`);
 }
 
-export function readQuestion(program, id) {
-  return readJSON(questionFile(program, id), undefined);
+export function readQuestion(program: string, id: string) {
+  return readJSON<Question | undefined>(questionFile(program, id), undefined);
 }
 
-export function writeQuestion(program, question) {
+export function writeQuestion(program: string, question: Question) {
   fs.mkdirSync(questionsDirectory(program), { recursive: true });
   writeFileAtomic(questionFile(program, question.id), `${JSON.stringify(question, null, 2)}\n`);
   return question;
 }
 
 // A worker's questions, oldest first.
-export function questionsOf(program, workerUUID) {
-  let names = [];
+export function questionsOf(program: string, workerUUID: string) {
+  let names: string[] = [];
   try {
     names = fs.readdirSync(questionsDirectory(program)).filter(name => name.endsWith(".json"));
   } catch {
     return [];
   }
   return names
-    .map(name => readJSON(path.join(questionsDirectory(program), name), undefined))
-    .filter(question => question && question.from === workerUUID)
+    .map(name => readJSON<Question | undefined>(path.join(questionsDirectory(program), name), undefined))
+    .filter((question): question is Question => Boolean(question && question.from === workerUUID))
     .sort((a, b) => String(a.askedAt).localeCompare(String(b.askedAt)));
 }
 
 // The worker's open questions that a sender answers without naming one: asked of it, or of the
 // coordinator it took over from. A question for the user is answered by a coordinator only with
 // --reply-to: a message on something else must not take it off the user's list.
-export function openQuestionsFor(program, target, own) {
+export function openQuestionsFor(program: string, target: Pick<PaneRecord, "uuid" | "parent">, own: Pick<PaneRecord, "uuid">) {
   return questionsOf(program, target.uuid)
     .filter(question => question.state === "open" && !isUserQuestion(question) && (question.to === own.uuid || target.parent === own.uuid));
 }
@@ -71,7 +71,7 @@ export function openQuestionsFor(program, target, own) {
 // A worker's question to its coordinator, kept and delivered whole: line breaks and all, however
 // long (it reached the coordinator, its status and its question file cut at 300 characters, Peter's
 // work Mac, 2026-12-10).
-export function recordQuestion(program, record, text, blocking) {
+export function recordQuestion(program: string, record: PaneRecord, text: string, blocking: boolean) {
   const id = newMessageID();
   const askedAt = new Date().toISOString();
   const question = String(text || "").trim();
@@ -84,7 +84,7 @@ export function recordQuestion(program, record, text, blocking) {
 
 // A question for the user: the worker's report says `ask-user` (writeOwnReport), and the record
 // keeps the question until they answer. Nobody is woken: the app shows it to the user.
-export function recordUserQuestion(program, record, line, text = line, attach = undefined) {
+export function recordUserQuestion(program: string, record: PaneRecord, line: string, text = line, attach: unknown = undefined) {
   // Files it carries, shown under it as a post's are; a file that cannot go fails the question
   // before anything of it is written, so the agent never says "attached" over nothing.
   const files = record.task && attach !== undefined ? attachFiles(recordDir(program, record.task), attach) : [];
@@ -104,13 +104,13 @@ export function recordUserQuestion(program, record, line, text = line, attach = 
   return id;
 }
 
-export function isUserQuestion(question) {
+export function isUserQuestion(question: Question | undefined) {
   return question?.to === "user";
 }
 
 // A thread's open questions for the user, from whichever pane asked them: closed when its worker
 // reports on past them, or the thread is resolved.
-export function closeUserQuestions(program, task, reason) {
+export function closeUserQuestions(program: string, task: string, reason: string) {
   if (!task) return;
   for (const question of (questionsByTask(program).get(task) || []).filter(item => item.state === "open" && isUserQuestion(item))) {
     writeQuestion(program, { ...question, state: "closed", closedAt: new Date().toISOString(), closedReason: reason });
@@ -119,24 +119,24 @@ export function closeUserQuestions(program, task, reason) {
 }
 
 // `keepUser`: a pane that closes leaves the user's questions open; the thread still waits on them.
-export function closeOpenQuestions(program, workerUUID, reason, { keepUser = false } = {}) {
+export function closeOpenQuestions(program: string, workerUUID: string, reason: string, { keepUser = false } = {}) {
   if (!workerUUID) return;
-  const closes = item => item.state === "open" && !(keepUser && isUserQuestion(item));
+  const closes = (item: Question) => item.state === "open" && !(keepUser && isUserQuestion(item));
   for (const question of questionsOf(program, workerUUID).filter(closes)) {
     writeQuestion(program, { ...question, state: "closed", closedAt: new Date().toISOString(), closedReason: reason });
   }
 }
 
 // Every question of a program, read once for a listing: by task, oldest first.
-export function questionsByTask(program) {
-  let names = [];
+export function questionsByTask(program: string): Map<string, Question[]> {
+  let names: string[] = [];
   try {
     names = fs.readdirSync(questionsDirectory(program)).filter(name => name.endsWith(".json"));
   } catch {
     return new Map();
   }
-  const byTask = new Map();
-  for (const question of names.map(name => readJSON(path.join(questionsDirectory(program), name), undefined))) {
+  const byTask = new Map<string, Question[]>();
+  for (const question of names.map(name => readJSON<Question | undefined>(path.join(questionsDirectory(program), name), undefined))) {
     if (!question?.task) continue;
     byTask.set(question.task, [...(byTask.get(question.task) || []), question]);
   }
@@ -149,7 +149,7 @@ export function questionsByTask(program) {
 const ANSWERABLE_REPORTS = new Set(["ask-coordinator", "ask-user", "closed"]);
 
 // An answer went to the worker: its row stops showing the question once none is open.
-export function answerQuestion(program, question, target, answer) {
+export function answerQuestion(program: string, question: Question, target: PaneRecord, answer: QuestionAnswer) {
   writeQuestion(program, { ...question, state: "answered", answer: { ...answer, at: new Date().toISOString() } });
   const open = questionsOf(program, target.uuid).some(item => item.state === "open");
   if (ANSWERABLE_REPORTS.has(target.reportState) && !open) {
@@ -161,7 +161,7 @@ export function answerQuestion(program, question, target, answer) {
 // before that is answered, and once none is open the worker's report says progress again. The
 // questions answered; none when there was nothing to answer.
 // By task, not pane: a thread reopened in a new pane answers what was asked in its old one.
-export function answerUserQuestions(program, record, userAt, text) {
+export function answerUserQuestions(program: string, record: PaneRecord, userAt: number, text?: string) {
   if (!record?.task || !userAt) return [];
   const at = new Date().toISOString();
   const answered = (questionsByTask(program).get(record.task) || [])
@@ -179,7 +179,7 @@ export function answerUserQuestions(program, record, userAt, text) {
   return answered;
 }
 
-export function questionView(question) {
+export function questionView(question: Question | undefined) {
   if (!question) return undefined;
   return {
     id: question.id,
@@ -193,12 +193,12 @@ export function questionView(question) {
   };
 }
 
-export function waitFile(program, id) {
+export function waitFile(program: string, id: string) {
   return path.join(questionsDirectory(program), `${id}.wait`);
 }
 
 // For an answering send: true when it took the claim of a blocking ask that still waits.
-export function claimWaitingAsk(program, id) {
+export function claimWaitingAsk(program: string, id: string) {
   const file = waitFile(program, id);
   const taken = `${file}.taken`;
   try {
@@ -206,7 +206,7 @@ export function claimWaitingAsk(program, id) {
   } catch {
     return false;
   }
-  const wait = readJSON(taken, {});
+  const wait = readJSON<{ pid?: number; until?: number }>(taken, {});
   fs.rmSync(taken, { force: true });
-  return processAlive(wait.pid) && Number(wait.until) > Date.now();
+  return processAlive(wait.pid as number) && Number(wait.until) > Date.now();
 }

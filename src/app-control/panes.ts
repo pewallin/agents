@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Pane refs and finding an agent's tmux pane.
 
 import { spawnSync } from "node:child_process";
@@ -6,15 +5,17 @@ import { isSharedCodexDaemon } from "./mcp.js";
 import { fail } from "./output.js";
 import { processTable } from "./processes.js";
 import { coordinationPaneRecords } from "./program.js";
+import type { ProcessEntry } from "./processes.js";
+import type { CommandParams, PaneRef } from "./types.js";
 
-export function paneRefString(paneRef) {
+export function paneRefString(paneRef: PaneRef) {
   if (!paneRef) return undefined;
   if (typeof paneRef === "string") return paneRef;
   if (paneRef.hostID && paneRef.paneID) return `${paneRef.hostID}:${paneRef.paneID}`;
   return undefined;
 }
 
-export function paneIDFromRef(paneRef) {
+export function paneIDFromRef(paneRef: PaneRef) {
   if (!paneRef) return undefined;
   const value = paneRefString(paneRef);
   if (!value) return undefined;
@@ -22,7 +23,7 @@ export function paneIDFromRef(paneRef) {
   return colon >= 0 ? value.slice(colon + 1) : value;
 }
 
-export function hostIDFromRef(paneRef) {
+export function hostIDFromRef(paneRef: PaneRef) {
   if (!paneRef) return undefined;
   const value = paneRefString(paneRef);
   if (!value) return undefined;
@@ -30,7 +31,7 @@ export function hostIDFromRef(paneRef) {
   return colon >= 0 ? value.slice(0, colon) : undefined;
 }
 
-export function localPaneRef(paneRef) {
+export function localPaneRef(paneRef: PaneRef) {
   const value = paneRefString(paneRef);
   if (!value) return undefined;
   return value.includes(":") ? value : `local:${value}`;
@@ -39,7 +40,7 @@ export function localPaneRef(paneRef) {
 // AGENTS_APP_TMUX_SOCKET names the tmux server (the per-agent scripts of earlier versions set it):
 // some harnesses run an agent's commands with another environment than its pane's. `-u`: without a UTF-8 locale in that
 // environment tmux prints the tabs between format fields as `_`.
-export function tmuxArgs(args) {
+export function tmuxArgs(args: string[]) {
   const socket = process.env.AGENTS_APP_TMUX_SOCKET ? ["-S", process.env.AGENTS_APP_TMUX_SOCKET] : [];
   return ["-u", ...socket, ...args];
 }
@@ -47,13 +48,13 @@ export function tmuxArgs(args) {
 // A tmux server that stops answering must not hold a command, or the supervisor, forever.
 export const TMUX_TIMEOUT_MS = 20000;
 
-export function runTMux(args) {
+export function runTMux(args: string[]) {
   const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
   if (result.status !== 0) return undefined;
   return result.stdout.trim();
 }
 
-export function runTMuxRequired(args, action) {
+export function runTMuxRequired(args: string[], action: string) {
   const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
   if (result.status === 0) return result.stdout.trim();
   const detail = (result.stderr || result.stdout || "unknown error").trim();
@@ -62,7 +63,7 @@ export function runTMuxRequired(args, action) {
 
 // Inside a sandbox (Codex's, for one) tmux's socket refuses the connection, and every lookup in
 // tmux comes back empty: say so, rather than that the agent's pane or name does not exist.
-export function failIfTMuxUnreachable(commandName) {
+export function failIfTMuxUnreachable(commandName: string) {
   const result = spawnSync("tmux", tmuxArgs(["list-sessions", "-F", "#{session_name}"]), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
   if (result.status === 0) return;
   const detail = (result.stderr || result.error?.message || "no answer").trim();
@@ -77,7 +78,7 @@ export function currentTMuxPaneID() {
 // The pane that carries an agent's @agents_uuid now. An agent is named by that identity (or its
 // task), not by pane number: tmux numbers panes anew after a restart or restore, and the old
 // number may by then belong to another agent.
-export function paneOfAgent(uuid, commandName) {
+export function paneOfAgent(uuid: string, commandName: string) {
   const output = runTMux(["list-panes", "-a", "-F", "#{pane_id}\t#{@agents_uuid}"]);
   if (output === undefined) fail(2, "tmuxUnavailable", `'${commandName}' could not reach tmux to find the pane of agent ${uuid}.`);
   const panes = [...new Set(output.split(/\r?\n/).map(line => line.split("\t")).filter(([, id]) => id === uuid).map(([paneID]) => paneID))];
@@ -91,10 +92,10 @@ export function paneOfAgent(uuid, commandName) {
 // The pane whose process the CLI runs under: { paneID }, { paneID: undefined, ancestors } when
 // none is, or { unknown: true } when tmux or ps cannot tell. Every agent the app starts runs its
 // commands beneath its pane's process, so this names the agent without a script of its own.
-export function paneOfProcessTree() {
+export function paneOfProcessTree(): { paneID?: string; ancestors?: ProcessEntry[]; unknown?: boolean } {
   const output = runTMux(["list-panes", "-a", "-F", "#{pane_id}\t#{pane_pid}"]);
   if (!output) return { unknown: true };
-  const panes = new Map(output.split(/\r?\n/).map(line => line.split("\t")).map(([paneID, pid]) => [Number(pid), paneID]));
+  const panes = new Map(output.split(/\r?\n/).map(line => line.split("\t")).map(([paneID, pid]): [number, string] => [Number(pid), paneID]));
   const table = processTable();
   if (!table.byPid.has(process.pid)) return { unknown: true };
   const ancestors = [];
@@ -111,13 +112,13 @@ export function paneOfProcessTree() {
 
 // A Codex on the shared app-server daemon runs commands outside every pane, with the environment
 // of the Codex that started the daemon: its TMUX_PANE names another agent's pane.
-export function runsUnderDetachedCodex(ancestors) {
+export function runsUnderDetachedCodex(ancestors: ProcessEntry[] | undefined) {
   return (ancestors || []).some(entry => entry.comm === "codex" || /(^|\/)codex(\s|$)/.test(entry.args));
 }
 
 // `--as <name>`: the agent's task, `coordinator-<first 8 of its uuid>`, or its uuid. For an agent
 // whose commands run outside its pane; one that runs inside it cannot name another agent.
-export function paneOfNamedAgent(name, commandName) {
+export function paneOfNamedAgent(name: string, commandName: string) {
   const wanted = String(name).trim().toLowerCase();
   const prefix = wanted.replace(/^coordinator-/, "");
   const records = coordinationPaneRecords();
@@ -136,7 +137,7 @@ export function paneOfNamedAgent(name, commandName) {
   fail(2, "identityAmbiguous", `Panes ${named.map(record => record.paneID).join(", ")} are all '${name}'; nothing was done. Pass --pane to choose one.`);
 }
 
-export function resolveLocalSourcePane(params, commandName) {
+export function resolveLocalSourcePane(params: CommandParams, commandName: string) {
   if (!params.pane && params.as) {
     return localPaneRef(paneOfNamedAgent(params.as, commandName));
   }
@@ -165,7 +166,7 @@ export function resolveLocalSourcePane(params, commandName) {
   return localPaneRef(sourcePaneHint);
 }
 
-export function tmuxPaneOption(pane, option) {
+export function tmuxPaneOption(pane: PaneRef, option: string) {
   const paneID = paneIDFromRef(pane);
   if (!paneID) return undefined;
   return runTMux(["show-options", "-p", "-q", "-t", paneID, "-v", option]) || undefined;
@@ -195,14 +196,14 @@ export function tmuxPaneRecords() {
     .filter(record => record.paneID);
 }
 
-export function canonicalSourcePaneRecord(sourcePane) {
+export function canonicalSourcePaneRecord(sourcePane: PaneRef) {
   const paneID = paneIDFromRef(sourcePane);
   if (!paneID) return undefined;
   const records = tmuxPaneRecords().filter(record => record.paneID === paneID);
   return records.find(record => !record.sessionName.startsWith("_agents_next_")) || records[0];
 }
 
-export function setPaneOption(pane, option, value) {
+export function setPaneOption(pane: PaneRef, option: string, value: unknown) {
   if (value === undefined || value === null || value === "") return;
-  runTMuxRequired(["set-option", "-p", "-q", "-t", paneIDFromRef(pane), option, String(value)], `tmux set-option ${option}`);
+  runTMuxRequired(["set-option", "-p", "-q", "-t", paneIDFromRef(pane) as string, option, String(value)], `tmux set-option ${option}`);
 }

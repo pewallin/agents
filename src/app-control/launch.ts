@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The command line an agent is started with.
 
 import path from "node:path";
@@ -7,8 +6,9 @@ import { agentsCLI } from "./agent-state.js";
 import { fail } from "./output.js";
 import { readJSON } from "./program.js";
 import { getProductHome } from "../paths.js";
+import type { CommandResponse, ControlDescriptor } from "./types.js";
 
-export function splitShellWords(input) {
+export function splitShellWords(input: string) {
   const words = [];
   let current = "";
   let quote = null;
@@ -68,20 +68,20 @@ export function splitShellWords(input) {
   return words;
 }
 
-export function shellQuote(value) {
+export function shellQuote(value: string) {
   if (/^[A-Za-z0-9_/:=.,%+@-]+$/.test(value)) return value;
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-export function shellCommand(argv) {
+export function shellCommand(argv: string[]) {
   return argv.map(shellQuote).join(" ");
 }
 
-export function hasOption(argv, shortName, longName) {
-  return argv.some(arg => arg === shortName || arg === longName || arg.startsWith(`${longName}=`));
+export function hasOption(argv: string[], shortName: string, longName: string) {
+  return argv.some((arg: string) => arg === shortName || arg === longName || arg.startsWith(`${longName}=`));
 }
 
-export function preserveCodexResumeOption(args, index, output) {
+export function preserveCodexResumeOption(args: string[], index: number, output: string[]) {
   const token = args[index];
   const valueOptions = new Set([
     "-c", "--config",
@@ -112,18 +112,18 @@ export function preserveCodexResumeOption(args, index, output) {
   return index + 1;
 }
 
-export function normalizeAgentName(agent) {
+export function normalizeAgentName(agent: string) {
   const normalized = path.basename(agent || "").toLowerCase();
   if (normalized === "kiro-cli" || normalized === "kiro-cli-chat") return "kiro";
   return normalized;
 }
 
-export function findAgentArgvIndex(argv) {
+export function findAgentArgvIndex(argv: string[]) {
   const known = new Set(["codex", "claude", "copilot", "pi", "opencode", "kiro", "kiro-cli", "kiro-cli-chat", "hermes"]);
-  return argv.findIndex(arg => known.has(path.basename(arg)));
+  return argv.findIndex((arg: string) => known.has(path.basename(arg)));
 }
 
-export function agentNameFromLaunchCommand(launchCommand) {
+export function agentNameFromLaunchCommand(launchCommand: string) {
   const argv = splitShellWords(launchCommand);
   const agentIndex = findAgentArgvIndex(argv);
   if (agentIndex < 0) {
@@ -132,7 +132,7 @@ export function agentNameFromLaunchCommand(launchCommand) {
   return normalizeAgentName(argv[agentIndex]);
 }
 
-export function stripFlagAndValue(argv, flags) {
+export function stripFlagAndValue(argv: string[], flags: Set<string>) {
   const output = [];
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -149,7 +149,7 @@ export function stripFlagAndValue(argv, flags) {
 }
 
 // A new agent starts a new session: the options that continue one go, with their values.
-export function stripSessionOptions(argv, { flags = [], withValue = [], optionalValue = [] }) {
+export function stripSessionOptions(argv: string[], { flags = [], withValue = [], optionalValue = [] }: { flags?: string[]; withValue?: string[]; optionalValue?: string[] }) {
   const output = [];
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -165,7 +165,7 @@ export function stripSessionOptions(argv, { flags = [], withValue = [], optional
   return output;
 }
 
-export function promptArgsForAgent(agentName, prompt) {
+export function promptArgsForAgent(agentName: string, prompt: string) {
   switch (normalizeAgentName(agentName)) {
   case "copilot":
     return ["-i", prompt];
@@ -181,7 +181,7 @@ export function promptArgsForAgent(agentName, prompt) {
   }
 }
 
-export function buildNewAgentArgv(launchCommand, prompt, metadata) {
+export function buildNewAgentArgv(launchCommand: string, prompt: string, metadata: { model?: string; explicitModel?: string }) {
   const originalArgv = splitShellWords(launchCommand);
   const agentIndex = findAgentArgvIndex(originalArgv);
   if (agentIndex < 0) {
@@ -197,7 +197,7 @@ export function buildNewAgentArgv(launchCommand, prompt, metadata) {
   if (normalizedAgentName === "codex") {
     const resumeIndex = agentArgv.indexOf("resume");
     const baseArgv = resumeIndex >= 0 ? agentArgv.slice(0, resumeIndex) : agentArgv.slice();
-    const preserved = [];
+    const preserved: string[] = [];
     if (resumeIndex >= 0) {
       const resumeArgs = agentArgv.slice(resumeIndex + 1);
       for (let index = 0; index < resumeArgs.length;) {
@@ -247,17 +247,17 @@ export function buildNewAgentArgv(launchCommand, prompt, metadata) {
 // Codex's TUI otherwise runs on the shared app-server daemon that the first Codex started, which
 // runs every Codex's hooks with that first Codex's environment: a worker's status and replies then
 // land on that Codex's pane. So a new Codex gets its own app-server, never another pane's --remote.
-export function withOwnCodexAppServer(agentArgv) {
+export function withOwnCodexAppServer(agentArgv: string[]) {
   const argv = stripFlagAndValue(
-    agentArgv.filter(arg => arg !== "--no-daemon"),
+    agentArgv.filter((arg: string) => arg !== "--no-daemon"),
     new Set(["--remote", "--remote-auth-token-env"])
   );
   return codexSupportsNoDaemon(argv[0]) ? [argv[0], "--no-daemon", ...argv.slice(1)] : argv;
 }
 
 // A Codex from before the shared daemon has no --no-daemon and would refuse it.
-export const noDaemonSupport = new Map();
-export function codexSupportsNoDaemon(executable) {
+export const noDaemonSupport = new Map<string, boolean>();
+export function codexSupportsNoDaemon(executable: string) {
   if (!noDaemonSupport.has(executable)) {
     const help = spawnSync(executable, ["--help"], { encoding: "utf8", timeout: 5000 });
     noDaemonSupport.set(executable, help.status === 0 && /--no-daemon\b/.test(help.stdout || ""));
@@ -265,19 +265,22 @@ export function codexSupportsNoDaemon(executable) {
   return noDaemonSupport.get(executable);
 }
 
+/** What an agent is started with, by its profile. */
+interface AgentProfile { command: string }
+
 // The agent profiles the app's menu offers: config.json of the app's suite, plus the built-in
 // agents it offers without one.
 export function agentProfiles() {
   const file = process.env.AGENTS_APP_CONFIG_PATH || path.join(getProductHome(), "config.json");
-  const configured = readJSON(file, {}).profiles || {};
-  const profiles = { claude: { command: "claude" }, codex: { command: "codex" }, pi: { command: "pi" } };
+  const configured = readJSON<{ profiles?: Record<string, AgentProfile> }>(file, {}).profiles || {};
+  const profiles: Record<string, AgentProfile> = { claude: { command: "claude" }, codex: { command: "codex" }, pi: { command: "pi" } };
   for (const [id, record] of Object.entries(configured)) {
     if (record && typeof record.command === "string" && record.command.trim()) profiles[id.toLowerCase()] = record;
   }
   return profiles;
 }
 
-export function agentProfile(id) {
+export function agentProfile(id: string) {
   const profiles = agentProfiles();
   const record = profiles[String(id).toLowerCase()];
   if (!record) {
@@ -286,7 +289,10 @@ export function agentProfile(id) {
   return { id: String(id).toLowerCase(), command: record.command.trim() };
 }
 
-export function renderLaunchCommand(launch, cwd) {
+/** An agent's command line, what wraps it for its ACP view, and the whole as a shell runs it. */
+export interface AgentLaunch { argv: string[]; via?: string; shell: string }
+
+export function renderLaunchCommand(launch: AgentLaunch, cwd: string | undefined) {
   const command = `exec ${launch.shell}`;
   return cwd ? `cd ${shellQuote(cwd)} && ${command}` : command;
 }
@@ -299,7 +305,7 @@ export function renderLaunchCommand(launch, cwd) {
 // --no-daemon on its own when that server does not start. It gets the command without
 // --no-daemon, which Codex refuses beside --remote: a worker started with both exited as it
 // started (2026-10-28). Started directly, the Codex keeps --no-daemon.
-export function agentLaunch(argv) {
+export function agentLaunch(argv: string[]): AgentLaunch {
   // Every other agent with an ACP view runs under `agents acp-session --tui`, as the app runs the
   // agents it starts: it hands its session to the pane's ACP view and back. Without it the
   // worker's pane has no ACP view. Which agents have one is the agents CLI's to say.
@@ -312,7 +318,7 @@ export function agentLaunch(argv) {
       shell: shellCommand([agentsCLI(), "acp-session", "--agent", view.registryId, "--tui", shellCommand(argv)]),
     };
   }
-  const agentArgv = argv.filter(arg => arg !== "--no-daemon");
+  const agentArgv = argv.filter((arg: string) => arg !== "--no-daemon");
   return {
     argv: agentArgv,
     via: "codex-session",
@@ -322,8 +328,11 @@ export function agentLaunch(argv) {
 
 // The agents with an ACP view and how each gets it, as the agents CLI lists them (`agents
 // acp-agents`): { agent, executable, registryId, live }. None when the CLI cannot say.
-export let acpViewAgentsCache;
-export function acpViewAgents() {
+/** An agent with an ACP view, as `agents acp-agents` lists it. */
+export interface AcpViewAgentEntry { agent: string; executable: string; registryId: string; live: boolean }
+
+export let acpViewAgentsCache: AcpViewAgentEntry[] | undefined;
+export function acpViewAgents(): AcpViewAgentEntry[] {
   if (acpViewAgentsCache !== undefined) return acpViewAgentsCache;
   acpViewAgentsCache = [];
   const result = spawnSync(agentsCLI(), ["acp-agents"], { encoding: "utf8", timeout: 5000 });
@@ -336,17 +345,17 @@ export function acpViewAgents() {
   return acpViewAgentsCache;
 }
 
-export function acpViewAgentOf(executable) {
+export function acpViewAgentOf(executable: string) {
   const name = path.basename(String(executable || "")).toLowerCase();
   return acpViewAgents().find(entry => entry.executable === name || entry.agent === name);
 }
 
-export function controlHasArgument(descriptors, controlID, argumentName) {
+export function controlHasArgument(descriptors: ControlDescriptor[], controlID: string, argumentName: string) {
   const descriptor = descriptors.find(control => control.id === controlID);
   return descriptor?.arguments?.some(argument => argument.name === argumentName) === true;
 }
 
-export function assertOK(response, action) {
+export function assertOK(response: CommandResponse, action: string) {
   if (response.ok === false) {
     const error = response.error || {};
     fail(1, error.code || "appControlFailed", `${action} failed: ${error.message || "unknown error"}`);

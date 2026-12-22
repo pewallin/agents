@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Agent hook state and session transcripts of a pane, and the agents CLI.
 
 import fs from "node:fs";
@@ -7,13 +6,14 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { paneIDFromRef } from "./panes.js";
 import { getStateDir } from "../paths.js";
+import type { PaneRef } from "./types.js";
 
 // Where the agents CLI keeps each pane's state, as it resolves it (src/paths.ts in pewallin/agents).
 export function agentStateDirectory() {
   return getStateDir();
 }
 
-export function readAgentStateForPane(pane) {
+export function readAgentStateForPane(pane: PaneRef) {
   const paneID = paneIDFromRef(pane);
   if (!paneID) return undefined;
   const stateDir = agentStateDirectory();
@@ -45,7 +45,7 @@ export function readAgentStateForPane(pane) {
 // sessions/cli/<id>.jsonl), as `agents session-file` finds it. { agent, sessionId, file }, or nothing where the hooks name no session
 // or the file is not there. `since`: a file last written before then belongs to an earlier agent
 // of that pane number.
-export function agentSessionFile(paneID, since = 0) {
+export function agentSessionFile(paneID: string, since = 0) {
   const state = readAgentStateForPane(paneID);
   const id = String(state?.externalSessionId || "");
   if (!/^[A-Za-z0-9._-]{4,128}$/.test(id)) return undefined;
@@ -61,7 +61,7 @@ export function agentSessionFile(paneID, since = 0) {
 }
 
 // The agents CLI knows where each harness keeps its transcripts (`agents session-file`).
-export function findSessionFile(agent, id) {
+export function findSessionFile(agent: string, id: string) {
   const result = spawnSync(agentsCLI(), ["session-file", "--agent", agent, "--session", id, "--json"], { encoding: "utf8", timeout: 5000 });
   if (result.status !== 0) return undefined;
   try {
@@ -86,7 +86,7 @@ export function agentsCLI() {
   return candidates.find(candidate => candidate && isExecutable(candidate)) || "agents";
 }
 
-function isExecutable(file) {
+function isExecutable(file: string) {
   try {
     fs.accessSync(file, fs.constants.X_OK);
     return fs.statSync(file).isFile();

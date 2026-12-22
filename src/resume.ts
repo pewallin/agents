@@ -63,7 +63,7 @@ export interface ResumeAgentSessionOptions {
   openIn?: ResumeOpenIn;
 }
 
-interface ResolvedResumeTarget {
+export interface ResolvedResumeTarget {
   target: string;
   targetKind: AgentSessionResumeTargetKind;
 }

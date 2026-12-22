@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The app's control socket: where it is, its token, one request.
 
 import fs from "node:fs";
@@ -7,6 +6,7 @@ import path from "node:path";
 import { controlEndpoint, pipeIsAway } from "./control-endpoint.js";
 import { fail } from "./output.js";
 import { getAppRuntimeDir } from "../paths.js";
+import type { CodedError, CommandParams, CommandResponse } from "./types.js";
 
 export function runtimeDirectory() {
   if (process.env.AGENTS_APP_RUNTIME_DIR) {
@@ -46,12 +46,12 @@ export function answerWaitMs() {
 
 // A connection the socket refused (or, once it refused, a socket that is gone while the app comes
 // back): nothing of the request reached the app, so it can be sent again.
-export function appIsAway(error, refusedBefore = false) {
+export function appIsAway(error: CodedError | undefined, refusedBefore = false) {
   if (error?.connected) return false;
   return error?.code === "ECONNREFUSED" || (refusedBefore && error?.code === "ENOENT");
 }
 
-export function readToken(currentSocketPath) {
+export function readToken(currentSocketPath: string) {
   if (process.env.AGENTS_APP_TOKEN) {
     return process.env.AGENTS_APP_TOKEN;
   }
@@ -86,16 +86,19 @@ export async function invocationActor() {
   return { ...(pane ? { actor: pane } : {}), ...(act ? { act } : {}), ...(asUser ? { as: "you" } : {}) };
 }
 
-export function requestID(prefix) {
+export function requestID(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function sendRequest(currentSocketPath, request, waitMs = answerWaitMs()) {
+/** One line to the app. */
+export interface AppRequest { id: string; method: string; params: CommandParams }
+
+export function sendRequest(currentSocketPath: string, request: AppRequest, waitMs = answerWaitMs()): Promise<string> {
   return new Promise((resolve, reject) => {
     const client = net.createConnection({ path: controlEndpoint(currentSocketPath) });
     let data = "";
     let connected = false;
-    let timer;
+    let timer: NodeJS.Timeout | undefined;
 
     client.setEncoding("utf8");
     client.on("connect", () => {
@@ -117,7 +120,7 @@ export function sendRequest(currentSocketPath, request, waitMs = answerWaitMs())
         resolve(line);
       }
     });
-    client.on("error", error => {
+    client.on("error", (error: CodedError) => {
       clearTimeout(timer);
       error.connected = connected;
       // Windows: the app's pipe is gone while its socket file stays, as a socket refuses.
@@ -136,21 +139,22 @@ export function sendRequest(currentSocketPath, request, waitMs = answerWaitMs())
 // The methods that act for someone: the app holds an agent's to its consent tier (M5).
 const ACTED_METHODS = new Set(["control.invoke", "settings.set"]);
 
-export async function requestAppControl(currentSocketPath, token, method, params, prefix = "cli") {
-  const request = {
+export async function requestAppControl(currentSocketPath: string, token: string, method: string, params: CommandParams, prefix = "cli"): Promise<CommandResponse> {
+  const request: AppRequest = {
     id: requestID(prefix),
     method,
     params: { ...params, ...(ACTED_METHODS.has(method) ? await invocationActor() : {}), token },
   };
 
-  let line;
+  let line: string;
   const deadline = Date.now() + socketWaitMs();
   let refused = false;
   for (;;) {
     try {
       line = await sendRequest(currentSocketPath, request);
       break;
-    } catch (error) {
+    } catch (caught) {
+      const error = caught as CodedError;
       if (appIsAway(error, refused) && Date.now() < deadline) {
         refused = true;
         await new Promise(resolve => setTimeout(resolve, SOCKET_RETRY_MS));
@@ -186,6 +190,6 @@ export async function requestAppControl(currentSocketPath, token, method, params
   try {
     return JSON.parse(line);
   } catch (error) {
-    fail(1, "invalidResponse", `App control socket returned invalid JSON: ${error.message}`);
+    fail(1, "invalidResponse", `App control socket returned invalid JSON: ${(error as Error).message}`);
   }
 }

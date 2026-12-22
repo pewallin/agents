@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Quiet threads (P8): an open thread with no activity for two days gets its coordinator woken
 // once: it resolves the thread when nothing is left for it or the user (`agents resolve <task>`),
 // asks the user about one it thinks is no longer wanted, and leaves it open when it waits on
@@ -11,6 +10,7 @@ import { coordinatorLeads } from "./program.js";
 import { sharedCLIPath } from "./briefs.js";
 import { isFinished, notDoneReason } from "./thread-state.js";
 import { readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./threads.js";
+import type { PaneRecord, TaskRow, ThreadReport } from "./types.js";
 
 export const QUIET_THREAD_DAYS = 2;
 
@@ -21,13 +21,25 @@ export function quietThreadMs() {
   return Number.isFinite(ms) && ms > 0 ? ms : QUIET_THREAD_DAYS * 24 * 60 * 60 * 1000;
 }
 
+/** When lines last reached an agent (ms). */
+type DeliveredAt = (program: string, uuid: string) => number;
+
+interface QuietLook {
+  now?: number;
+  notified?: Record<string, unknown>;
+  statusOf?: (paneID: string) => string | undefined;
+  deliveredAt?: DeliveredAt;
+  isWorker?: (record: PaneRecord) => boolean;
+  leads?: (record: PaneRecord) => boolean;
+}
+
 // When anything last happened in a thread: it started, its worker reported or was reported on,
 // a line reached it, it started a session, it was reopened. `deliveredAt` is when lines last
 // reached its worker (supervisor.ts), `live` its pane's record, if it has one.
-export function threadActivityAt(program, row, { live, deliveredAt = () => 0 } = {}) {
+export function threadActivityAt(program: string, row: TaskRow, { live, deliveredAt = () => 0 }: { live?: PaneRecord; deliveredAt?: DeliveredAt } = {}) {
   const times = [
     row.meta.createdAt,
-    row.meta.reopenedAt,
+    row.meta.reopenedAt as string | undefined,
     row.report?.updatedAt,
     ...(row.report?.history || []).slice(-1).map(entry => entry.at),
     ...readSessionLines(sessionsFile(program, row.task)).slice(-1).map(entry => entry.at),
@@ -42,7 +54,7 @@ export function threadActivityAt(program, row, { live, deliveredAt = () => 0 } =
 // A thread its worker reported done resolves as done; one it did not (or that was reopened since)
 // is not done, and the line says so, so the way it gives is one that works (agents resolve refused
 // the done the line had offered, Peter's work Mac, 2026-12-07).
-export function quietThreadLine(program, task, title, days, line, report = undefined) {
+export function quietThreadLine(program: string, task: string, title: string, days: number, line: string | undefined, report: ThreadReport | undefined = undefined) {
   const cli = shellQuote(sharedCLIPath());
   const last = line ? ` Its last report: "${oneLine(line, 200)}".` : "";
   const ends = isFinished(report)
@@ -57,7 +69,7 @@ export function quietThreadLine(program, task, title, days, line, report = undef
  * spell it was told of: a thread that comes alive and goes quiet again is told of again. Returns
  * the tasks it told of; nothing when no coordinator leads the program (it is told once one does).
  */
-export function wakeForQuietThreads(program, records, { now = Date.now(), notified = {}, statusOf = () => undefined, deliveredAt = () => 0, isWorker = () => false, leads = coordinatorLeads } = {}) {
+export function wakeForQuietThreads(program: string, records: PaneRecord[], { now = Date.now(), notified = {}, statusOf = () => undefined, deliveredAt = () => 0, isWorker = () => false, leads = coordinatorLeads }: QuietLook = {}) {
   const coordinator = records.find(record => record.program === program && record.uuid && leads(record));
   if (!coordinator) return [];
   const told = [];

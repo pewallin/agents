@@ -1,4 +1,3 @@
-// @ts-nocheck
 // An agent its provider rate-limits waits, sometimes for minutes, and shows nothing while it does:
 // its page would say only "Working" and its coordinator would take it for hung. Kiro says so only
 // in its own log (~/.kiro/logs/<start>-<pid>/kiro.log): an HTTP error on its model call, then the
@@ -15,8 +14,11 @@ export function kiroLogDir() {
   return path.join(os.homedir(), ".kiro", "logs");
 }
 
+/** A wait its provider imposes on an agent: when it tries again (ms), and the HTTP status that made it. */
+export interface AgentRetry { until: number; status?: number; agent?: string }
+
 /** The processes that run under a pane: its own and every descendant. */
-export function paneProcesses(panePid, table = processTable()) {
+export function paneProcesses(panePid: number | string, table = processTable()) {
   const pids = new Set();
   const stack = [Number(panePid)];
   while (stack.length) {
@@ -28,7 +30,7 @@ export function paneProcesses(panePid, table = processTable()) {
   return pids;
 }
 
-function tail(file) {
+function tail(file: string) {
   let handle;
   try {
     handle = fs.openSync(file, "r");
@@ -48,7 +50,7 @@ function tail(file) {
  * Whether a Kiro log's end says its agent waits out a retry delay now: the last applied delay with
  * no model call after it. Answers when it tries again (ms) and the HTTP status that made it wait.
  */
-export function kiroRetryFromLog(text, now = Date.now()) {
+export function kiroRetryFromLog(text: string, now = Date.now()) {
   let retry;
   let status;
   for (const line of String(text).split("\n")) {
@@ -72,7 +74,7 @@ export function kiroRetryFromLog(text, now = Date.now()) {
 
 /** The retry a pane's Kiro waits out now, if it does: its log is the one named after one of the
  *  pane's processes. */
-export function paneRetry(panePid, { now = Date.now(), table = undefined, logs = kiroLogDir() } = {}) {
+export function paneRetry(panePid: number, { now = Date.now(), table = undefined, logs = kiroLogDir() } = {}) {
   if (!panePid) return undefined;
   let names;
   try { names = fs.readdirSync(logs); } catch { return undefined; }
@@ -86,7 +88,7 @@ export function paneRetry(panePid, { now = Date.now(), table = undefined, logs =
 }
 
 /** What the page and the coordinator are told: "Kiro is rate limited (HTTP 429) and tries again at 09:12". */
-export function retryText(retry, name = "Kiro") {
+export function retryText(retry: AgentRetry, name = "Kiro") {
   const clock = new Date(retry.until).toTimeString().slice(0, 5);
   return `${name} is rate limited${retry.status ? ` (HTTP ${retry.status})` : ""} and tries again at ${clock}`;
 }

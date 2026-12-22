@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Agent feedback on Agents Next's own tools, for its development: what was clumsy or failed with
 // the agents CLI, its MCP tools and the skills, one JSON line per entry in a local log.
 //
@@ -13,7 +12,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getSharedAgentsHome } from "../paths.js";
-import { agentExecutable, processTable } from "./processes.js";
+import { agentExecutable, processTable, type ProcessTable } from "./processes.js";
+import type { CommandError } from "./types.js";
 
 export const FEEDBACK_FAILURE_WINDOW_MS = 30 * 60 * 1000;
 const MAX_ATTACHED_FAILURES = 5;
@@ -31,7 +31,7 @@ export function feedbackLogPath(env = process.env) {
   return path.join(feedbackDirectory(env), "feedback.jsonl");
 }
 
-function failuresPath(env) {
+function failuresPath(env: NodeJS.ProcessEnv) {
   return path.join(feedbackDirectory(env), "failures.jsonl");
 }
 
@@ -41,10 +41,13 @@ export function feedbackEnabled(env = process.env) {
 
 export const FEEDBACK_INVITATION = "Agents Next is collecting feedback on its own tools. If this failure, or what led to it, was clumsy (an unclear message, a missing option, instructions that misled you), say so once with the report_feedback tool or `agents feedback <what happened> --command <the command or tool>`; leave it if the failure was expected.";
 
+/** What a call reads of the process it runs in; tests give their own. */
+interface FeedbackContext { env?: NodeJS.ProcessEnv; table?: ProcessTable; pid?: number; now?: number }
+
 // The agent whose command this is: the nearest agent executable above `pid`.
-export function callingAgent(table, pid = process.pid) {
+export function callingAgent(table: ProcessTable, pid = process.pid) {
   const seen = new Set();
-  for (let current = table.byPid.get(table.byPid.get(pid)?.ppid); current && !seen.has(current.pid); current = table.byPid.get(current.ppid)) {
+  for (let current = table.byPid.get(table.byPid.get(pid)?.ppid as number); current && !seen.has(current.pid); current = table.byPid.get(current.ppid)) {
     seen.add(current.pid);
     const agent = agentExecutable(current);
     if (agent) return { agent, agentPid: current.pid };
@@ -52,7 +55,7 @@ export function callingAgent(table, pid = process.pid) {
   return undefined;
 }
 
-function readLines(file) {
+function readLines(file: string) {
   try {
     return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap(line => {
       try {
@@ -66,13 +69,13 @@ function readLines(file) {
   }
 }
 
-function appendLine(file, value) {
+function appendLine(file: string, value: unknown) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${JSON.stringify(value)}\n`);
 }
 
 // The command line as the agent typed it, without --json, each argument cut to a readable length.
-export function commandLine(argv) {
+export function commandLine(argv: string[]) {
   return argv
     .filter(token => token !== "--json")
     .map(token => (token.length > MAX_ARGUMENT_LENGTH ? `${token.slice(0, MAX_ARGUMENT_LENGTH)}…` : token))
@@ -81,7 +84,7 @@ export function commandLine(argv) {
 
 // Keeps a failed call of an agent for its feedback and returns the invitation to give, or nothing
 // when feedback is off, no agent made the call, or the call was itself feedback or help.
-export function recordFailure(error, argv, { env = process.env, table, pid = process.pid, now = Date.now() } = {}) {
+export function recordFailure(error: CommandError | undefined, argv: string[], { env = process.env, table, pid = process.pid, now = Date.now() }: FeedbackContext = {}) {
   if (!feedbackEnabled(env)) return undefined;
   if (["feedback", "help", "mcp", "report_feedback (MCP tool)"].includes(argv[0]) || argv.includes("--help")) return undefined;
   const caller = callingAgent(table || processTable(), pid);
@@ -101,7 +104,7 @@ export function recordFailure(error, argv, { env = process.env, table, pid = pro
   return FEEDBACK_INVITATION;
 }
 
-export function recentFailures(agentPid, { env = process.env, now = Date.now() } = {}) {
+export function recentFailures(agentPid: number, { env = process.env, now = Date.now() } = {}) {
   return readLines(failuresPath(env))
     .filter(entry => entry.agentPid === agentPid && now - Date.parse(entry.ts) <= FEEDBACK_FAILURE_WINDOW_MS)
     .slice(-MAX_ATTACHED_FAILURES)
@@ -109,7 +112,7 @@ export function recentFailures(agentPid, { env = process.env, now = Date.now() }
 }
 
 // Keeps the log to the last FEEDBACK_KEPT_DAYS; an entry without a readable time stays.
-function dropOldFeedback(file, now) {
+function dropOldFeedback(file: string, now: number) {
   if (!fs.existsSync(file)) return;
   const oldest = now - FEEDBACK_KEPT_DAYS * 24 * 60 * 60 * 1000;
   const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
@@ -125,7 +128,7 @@ function dropOldFeedback(file, now) {
 }
 
 // One entry: the command or tool and what happened are required, so an entry says what to fix.
-export function writeFeedback({ happened, command, suggestion }, { env = process.env, table, pid = process.pid, now = Date.now(), cwd = process.cwd() } = {}) {
+export function writeFeedback({ happened, command, suggestion }: { happened?: unknown; command?: unknown; suggestion?: unknown }, { env = process.env, table, pid = process.pid, now = Date.now(), cwd = process.cwd() }: FeedbackContext & { cwd?: string } = {}) {
   if (!feedbackEnabled(env)) {
     return { error: { code: "feedbackOff", message: "Agent feedback is off; Agents Next turns it on in Settings › Agents › Development. Nothing was written." } };
   }

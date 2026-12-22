@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Starting a program's supervisor, and agent statuses and reports.
 
 import { appControlArgv, appControlVersion } from "./self.js";
@@ -13,16 +12,20 @@ import { TMUX_TIMEOUT_MS, localPaneRef, setPaneOption } from "./panes.js";
 import { notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";
 import { markUnresolved, recordTaskSession } from "./threads.js";
 import { processIdentity } from "./watch.js";
+import type { CodedError, CommandParams, PaneRecord, TaskReport } from "./types.js";
 
-export function processAlive(pid) {
+export function processAlive(pid: number) {
   if (!pid) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return error.code === "EPERM";
+    return (error as CodedError).code === "EPERM";
   }
 }
+
+/** What a supervisor says of itself every tick. */
+interface SupervisorBeat { pid?: number; version?: string; beatAt?: number }
 
 // This CLI's code, so a supervisor started by an older one (the app updated while its workers
 // stayed open) gives way to the current code.
@@ -31,7 +34,7 @@ export function cliVersion() {
 }
 
 // A supervisor writes this every tick: a stale one is stuck, a missing one is older code.
-export function supervisorBeatFile(program) {
+export function supervisorBeatFile(program: string) {
   return path.join(program, ".run", "supervisor.json");
 }
 
@@ -39,16 +42,16 @@ export const SUPERVISOR_STUCK_MS = 60000;
 
 // The program's supervisor, when the pid in its file is one: a pid left behind by a supervisor that
 // died (a restart, a logout) may by now belong to any other process.
-export function runningSupervisor(program) {
+export function runningSupervisor(program: string) {
   const pid = Number(readFileOr(path.join(program, ".run", "supervisor.pid"), "").trim());
   if (!pid || pid === process.pid) return undefined;
   const identity = processIdentity(pid);
   if (!identity || !identity.command.includes(" supervise --program") || !identity.command.includes(program)) return undefined;
-  const beat = readJSON(supervisorBeatFile(program), {});
+  const beat = readJSON<SupervisorBeat>(supervisorBeatFile(program), {});
   return beat.pid === pid ? { pid, version: beat.version, beatAt: beat.beatAt || 0 } : { pid };
 }
 
-export function ensureSupervisor(program) {
+export function ensureSupervisor(program: string) {
   const runDir = path.join(program, ".run");
   fs.mkdirSync(runDir, { recursive: true });
   const running = runningSupervisor(program);
@@ -81,10 +84,10 @@ export function ensureSupervisor(program) {
 // queue, the silences and the watches of its program wait on nobody. Started again by whoever sees
 // it; one of another version that runs is left alone, so hosts of two versions do not take turns.
 // True when it was started.
-export function reviveSupervisor(program) {
+export function reviveSupervisor(program: string) {
   const pidFile = path.join(program, ".run", "supervisor.pid");
   if (!fs.existsSync(pidFile)) return false;
-  const beat = readJSON(supervisorBeatFile(program), {});
+  const beat = readJSON<SupervisorBeat>(supervisorBeatFile(program), {});
   // A live one beats every two seconds; no process is looked up for it.
   if (Date.now() - (beat.beatAt || 0) < SUPERVISOR_STUCK_MS) return false;
   const running = runningSupervisor(program);
@@ -110,7 +113,7 @@ export function supervisorEnvironment() {
   return env;
 }
 
-export function readFileOr(file, fallback) {
+export function readFileOr<Fallback extends string | undefined>(file: string, fallback: Fallback): string | Fallback {
   try {
     return fs.readFileSync(file, "utf8");
   } catch {
@@ -118,9 +121,12 @@ export function readFileOr(file, fallback) {
   }
 }
 
+/** What an agent's harness says of it now. */
+export interface AgentStatus { status?: string; responsePreview?: string; detail?: string; contextUsed?: number; agent?: string; sessionId?: string }
+
 // Per pane: the agent's state (working, idle, ...) and the beginning of its latest reply.
-export function agentStatuses(paneIDs) {
-  const statuses = new Map();
+export function agentStatuses(paneIDs: string[]): Map<string, AgentStatus> {
+  const statuses = new Map<string, AgentStatus>();
   if (paneIDs.length === 0) return statuses;
   // The agents CLI finds tmux through $TMUX; AGENTS_APP_TMUX_SOCKET names another server.
   const socket = process.env.AGENTS_APP_TMUX_SOCKET;
@@ -176,7 +182,7 @@ export function agentStatuses(paneIDs) {
   return statuses;
 }
 
-export function reportStateFromParams(params) {
+export function reportStateFromParams(params: CommandParams) {
   const chosen = ["done", "blocked"].filter(flag => params[flag]);
   if (params.ask) {
     if (!["coordinator", "user"].includes(params.ask)) {
@@ -190,9 +196,9 @@ export function reportStateFromParams(params) {
 
 // Writes the worker's own report: report.json and its rendering, STATUS.md and the pane options
 // the app shows. `outputs` adds to the earlier ones; `details` replaces them when given.
-export function writeOwnReport(record, state, line, { outputs = [], details } = {}) {
+export function writeOwnReport(record: PaneRecord, state: string, line: string, { outputs = [], details }: { outputs?: string[]; details?: string } = {}) {
   const files = taskPaths(record.program, record.task);
-  const previous = readJSON(files.reportJSON, {});
+  const previous = readJSON<TaskReport>(files.reportJSON, {});
   const updatedAt = new Date().toISOString();
   // Where the worker's own transcript is, for a worker that takes the task over from it.
   const session = agentSessionFile(record.paneID, Date.now() - 6 * 60 * 60 * 1000);

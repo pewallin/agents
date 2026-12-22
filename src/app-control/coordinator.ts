@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Coordinators: backgrounds, the protocol, starter files and taking over.
 
 import { appControlSkillDirectory } from "./self.js";
@@ -42,7 +41,7 @@ export function designFile() {
   return fs.existsSync(file) ? file : undefined;
 }
 
-export function protocolText(file, program, cli) {
+export function protocolText(file: string, program: string, cli: string) {
   const text = readFileOr(file, "")
     .replace(/`agents /g, `\`${shellQuote(cli)} `)
     .replace(/<program>/g, program);
@@ -71,7 +70,7 @@ export function programDirectories() {
 }
 
 // What a coordinator left for the next one, whatever agent it ran on: the notes in the program.
-export function programNotes(program) {
+export function programNotes(program: string) {
   const memory = path.join(program, "MEMORY.md");
   // OVERVIEW.md is no longer read or written; a program's earlier one is left untouched.
   const notes = [memory, path.join(program, "CONTEXT.md"), path.join(program, "STATUS.md")]

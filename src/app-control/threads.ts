@@ -1,5 +1,4 @@
-// @ts-nocheck
-import { appendEntry, failure as recordFailure, latestTurnAgent, liveEntries, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine } from "./record.js";
+import { appendEntry, failure as recordFailure, latestTurnAgent, liveEntries, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 import { isFinished, reopenedAfterDone, threadRounds, threadStateOf } from "./thread-state.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
@@ -23,23 +22,24 @@ import { getSharedCLIPath as sharedCLIPath } from "../paths.js";
 import { fail } from "./output.js";
 import { coordinationPaneRecords, coordinatorLeads, programMeta, programName, programsRoot, readJSON, recordCoordinatorFolders, runGit, taskPaths, writeFileAtomic } from "./program.js";
 import { briefSummary, isRoleLine } from "./report.js";
-import { agentStatuses } from "./supervisor-control.js";
+import { agentStatuses, type AgentStatus } from "./supervisor-control.js";
 import { questionsByTask } from "./questions.js";
-import { agentResumeInvocation } from "../resume.js";
+import { agentResumeInvocation, type ResolvedResumeTarget } from "../resume.js";
 import { sessionTranscriptPath } from "../scanner-history.js";
+import type { CommandParams, PaneRecord, SessionLine, TaskMeta, TaskRow, ThreadOutcome, ThreadReport, ThreadState } from "./types.js";
 
 // Harness session ids: uuids, Codex's thread ids, Kiro 3's cli_<uuid>_02 copies.
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9._:-]{4,160}$/;
 
-export function sessionsFile(program, task) {
+export function sessionsFile(program: string, task: string) {
   return path.join(taskPaths(program, task).dir, "sessions.jsonl");
 }
 
-export function coordinatorsFile(program) {
+export function coordinatorsFile(program: string) {
   return path.join(program, "coordinators.jsonl");
 }
 
-export function readSessionLines(file) {
+export function readSessionLines(file: string): SessionLine[] {
   let text;
   try {
     text = fs.readFileSync(file, "utf8");
@@ -57,8 +57,11 @@ export function readSessionLines(file) {
   });
 }
 
-function sessionLine(entry) {
-  const line = { at: entry.at || new Date().toISOString(), via: entry.via, agent: entry.agent, session: entry.session };
+/** A session to record: its time is now, unless it says another. */
+type SessionToRecord = Omit<SessionLine, "at"> & { at?: string };
+
+function sessionLine(entry: SessionToRecord) {
+  const line: SessionLine = { at: entry.at || new Date().toISOString(), via: entry.via, agent: entry.agent, session: entry.session };
   if (entry.cwd) line.cwd = entry.cwd;
   if (entry.uuid) line.uuid = entry.uuid;
   return line;
@@ -67,7 +70,7 @@ function sessionLine(entry) {
 // One line per session. "last": unless it is the session of the file's last line (a task's
 // sessions follow one another, and one can come back: a resume after another); "any": unless a
 // line has it (coordinators, the repair pass).
-export function appendSessionLine(file, entry, dedupe = "last") {
+export function appendSessionLine(file: string, entry: SessionToRecord, dedupe = "last") {
   if (!entry?.agent || !entry?.session || !SESSION_ID_PATTERN.test(entry.session)) return false;
   const lines = readSessionLines(file);
   const known = dedupe === "last"
@@ -82,7 +85,7 @@ export function appendSessionLine(file, entry, dedupe = "last") {
 // A worker's session, as the supervisor or its report finds it. The first session of a task came
 // with its spawn (or adopt); a new session in the same pane (@agents_uuid) is a /clear, a switch of
 // agent or a resumed copy; one in another pane is a respawn.
-export function recordTaskSession(program, task, { agent, session, uuid, cwd }) {
+export function recordTaskSession(program: string, task: string, { agent, session, uuid, cwd }: SessionToRecord) {
   if (!program || !task) return false;
   const files = taskPaths(program, task);
   if (!fs.existsSync(files.dir)) return false;
@@ -92,20 +95,20 @@ export function recordTaskSession(program, task, { agent, session, uuid, cwd }) 
   if (session && readSessionLines(coordinatorsFile(program)).some(line => line.session === session)) return false;
   const file = sessionsFile(program, task);
   const last = readSessionLines(file).at(-1);
-  const meta = readJSON(files.meta, {});
+  const meta = readJSON<TaskMeta>(files.meta, {});
   const via = !last ? (meta.adopted ? "adopt" : "spawn") : (uuid && last.uuid === uuid ? "changed" : "respawn");
   return appendSessionLine(file, { via, agent, session, uuid, cwd: cwd || meta.cwd }, "last");
 }
 
-export function recordCoordinatorSession(program, { agent, session, uuid, cwd, via }) {
+export function recordCoordinatorSession(program: string, { agent, session, uuid, cwd, via }: SessionToRecord) {
   if (!program) return false;
   return appendSessionLine(coordinatorsFile(program), { via, agent, session, uuid, cwd }, "any");
 }
 
 // task.json, changed in place: every field another writer added stays.
-export function updateTaskMeta(program, task, change) {
+export function updateTaskMeta(program: string, task: string, change: (meta: TaskMeta) => TaskMeta) {
   const files = taskPaths(program, task);
-  const meta = readJSON(files.meta, undefined);
+  const meta = readJSON<TaskMeta | undefined>(files.meta, undefined);
   if (!meta) return undefined;
   const next = change({ ...meta });
   if (JSON.stringify(next) !== JSON.stringify(meta)) writeFileAtomic(files.meta, `${JSON.stringify(next, null, 2)}\n`);
@@ -116,7 +119,7 @@ export function updateTaskMeta(program, task, change) {
 // `outcome` says how it ended, beside `resolved`: { kind: done | dropped | replaced, why?, by?
 // (the task that replaces it), at, who (user, coordinator, worker) }. A thread resolved before
 // outcomes has none: the app shows it as closed.
-export function markResolved(program, task, at = new Date().toISOString(), outcome) {
+export function markResolved(program: string, task: string, at = new Date().toISOString(), outcome?: NewOutcome): TaskMeta | undefined {
   return updateTaskMeta(program, task, meta => {
     if (meta.resolved) return meta;
     appendEntry(recordDir(program, task), { kind: "resolved", who: outcome?.by || outcome?.who || "user", at });
@@ -126,11 +129,14 @@ export function markResolved(program, task, at = new Date().toISOString(), outco
   });
 }
 
+/** An outcome as a command gives it: who says so, and the task that replaces it. */
+export interface NewOutcome { kind: string; why?: unknown; by?: string; who?: string }
+
 export const OUTCOME_KINDS = new Set(["done", "dropped", "replaced"]);
 
-export function threadOutcome({ kind, why, by, who }, at = new Date().toISOString()) {
+export function threadOutcome({ kind, why, by, who }: NewOutcome, at = new Date().toISOString()): ThreadOutcome {
   if (!OUTCOME_KINDS.has(kind)) throw new Error(`unknown outcome ${kind}`);
-  const outcome = { kind, at };
+  const outcome: ThreadOutcome = { kind, at };
   const line = typeof why === "string" ? why.replace(/\s+/g, " ").trim().slice(0, 300) : "";
   if (line) outcome.why = line;
   if (kind === "replaced" && by) outcome.by = by;
@@ -140,7 +146,7 @@ export function threadOutcome({ kind, why, by, who }, at = new Date().toISOStrin
 
 // Open again: its outcome goes with `resolved`. `who` reopened it: the user, or what came for it
 // (a message, an event: a resolved thread that gets one is open again by itself).
-export function markUnresolved(program, task, who = "user") {
+export function markUnresolved(program: string, task: string, who = "user") {
   return updateTaskMeta(program, task, meta => {
     if (meta.resolved) appendEntry(recordDir(program, task), { kind: "reopened", who });
     delete meta.resolved;
@@ -152,7 +158,7 @@ export function markUnresolved(program, task, who = "user") {
 // Removed: a program with its coordinator's notes and every thread, or one thread (its brief,
 // report and sessions list), deleted for good; the caller checks nothing of it is live. The agents'
 // own sessions are not touched: they stay in each agent's history.
-export function removeProgram(program) {
+export function removeProgram(program: string) {
   fs.rmSync(program, { recursive: true, force: true });
 }
 
@@ -160,11 +166,11 @@ export function removeProgram(program) {
 // 2026-12-08): only an archived project, only its own folder strictly inside the projects folder,
 // and never a folder that is or holds the project's working folder or its repo. Paths are compared
 // resolved, so a link or ".." cannot point the delete elsewhere.
-export function programDeleteRefusal(program, root = programsRoot()) {
-  const resolved = (file) => {
+export function programDeleteRefusal(program: string, root = programsRoot()) {
+  const resolved = (file: string) => {
     try { return fs.realpathSync(file); } catch { return undefined; }
   };
-  const inside = (child, parent) => {
+  const inside = (child: string, parent: string) => {
     const relative = path.relative(parent, child);
     return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
   };
@@ -182,23 +188,26 @@ export function programDeleteRefusal(program, root = programsRoot()) {
   return undefined;
 }
 
-export function removeThread(program, task) {
+export function removeThread(program: string, task: string) {
   fs.rmSync(taskPaths(program, task).dir, { recursive: true, force: true });
 }
 
 // Closing the pane of a done thread resolves it: the user closes the tab of work they have looked
 // at. A worker that works again after its done (report state progress) is not done.
-export function resolvesOnClose(report) {
+export function resolvesOnClose(report: ThreadReport | undefined) {
   return report?.state === "done" && isFinished(report);
 }
 
+/** Finds a session's transcript on disk. */
+export type TranscriptOf = (agent: string, session: string, cwd?: string) => string | null;
+
 // Where a session's transcript is, once per session and run. Claude Code's are found in the
 // folder's own project directory first, without reading every project directory.
-export function transcriptLookup(find = sessionTranscriptPath) {
-  const cache = new Map();
+export function transcriptLookup(find = sessionTranscriptPath): TranscriptOf {
+  const cache = new Map<string, string | null>();
   return (agent, session, cwd) => {
     const key = `${agent}\t${session}`;
-    if (cache.has(key)) return cache.get(key);
+    if (cache.has(key)) return cache.get(key)!;
     let file;
     if (agent === "claude" && cwd) {
       const direct = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"), `${session}.jsonl`);
@@ -216,19 +225,22 @@ export function transcriptLookup(find = sessionTranscriptPath) {
   };
 }
 
+/** A session with its transcript, when that is on disk. */
+type ListedSession = SessionLine & { transcript: string | null };
+
 // How a session is resumed: by its id, or (Pi) by its transcript.
-export function resumeTarget(session) {
+export function resumeTarget(session: ListedSession): ResolvedResumeTarget {
   return session.agent === "pi"
-    ? { targetKind: "session-path", target: session.transcript }
+    ? { targetKind: "session-path", target: session.transcript! }
     : { targetKind: "session-id", target: session.session };
 }
 
 // The command that opens a session's conversation again, while its transcript is on disk.
-export function resumeArgv(session) {
+export function resumeArgv(session: ListedSession) {
   return session.transcript ? agentResumeInvocation(session.agent, resumeTarget(session))?.argv : undefined;
 }
 
-function harnessOf(meta, sessions) {
+function harnessOf(meta: TaskMeta, sessions: SessionLine[]) {
   if (sessions[0]?.agent) return sessions[0].agent;
   try {
     return meta.launchCommand ? agentNameFromLaunchCommand(meta.launchCommand) : undefined;
@@ -238,14 +250,14 @@ function harnessOf(meta, sessions) {
 }
 
 // "medium-tier-b-backend" as words: "Medium tier b backend".
-export function humanizedTask(task) {
+export function humanizedTask(task: string) {
   const words = String(task).replace(/[-_.]+/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : String(task);
 }
 
 // A thread's title: the one its coordinator gave it, else what its brief says it is about, else
 // its task name in words. Never an agent's first prompt ("ROLE: worker…").
-export function threadTitleOf(program, row) {
+export function threadTitleOf(program: string, row: TaskRow) {
   const given = typeof row.meta.title === "string" ? row.meta.title.trim() : "";
   if (given && !isRoleLine(given)) return given;
   const about = briefSummary(program, row.task);
@@ -259,7 +271,7 @@ export const TITLE_WORDS = 8;
 // A title made from a brief's first line: without a label ("Goal:", "Goal (phase 1 of a larger
 // triage):", "Task:", "Objective:", "Mål:", "Uppgift:"), up to the first sentence end, colon,
 // " — ", " (" or ";", at most eight words, its first letter capitalised.
-export function derivedTitle(line) {
+export function derivedTitle(line: string) {
   let text = String(line || "").replace(/\s+/g, " ").trim();
   text = text.replace(/^(goal|task|objective|aim|mål|uppgift)\s*(\([^)]*\))?\s*:\s*/i, "");
   const cut = text.search(/[.!?](\s|$)|:|\s[—–]\s|\s\(|;/);
@@ -270,7 +282,7 @@ export function derivedTitle(line) {
 }
 
 // A title the coordinator gives that says too much: `titleLong` and a one-line hint in its result.
-export function titleWarning(title) {
+export function titleWarning(title: string) {
   if (!title) return {};
   const words = String(title).trim().split(/\s+/).filter(Boolean).length;
   return words > TITLE_WORDS
@@ -280,20 +292,20 @@ export function titleWarning(title) {
 
 // A new thread is named when it starts (agents spawn, agent adopt): without --title the command
 // stops, with a title made from the brief as the example to give.
-export function requireTitle(params, brief, commandName) {
+export function requireTitle(params: CommandParams, brief: string, commandName: string) {
   if (params.title !== undefined) return;
   const line = String(brief || "").split("\n").map(text => text.trim().replace(/^[-*#>\s]+/, "")).find(text => text && !isRoleLine(text));
-  const example = derivedTitle(line).split(" ").slice(0, 6).join(" ").replace(/"/g, "'") || "Fix Safari export button";
+  const example = derivedTitle(line as string).split(" ").slice(0, 6).join(" ").replace(/"/g, "'") || "Fix Safari export button";
   fail(64, "titleRequired", `${commandName} needs --title, e.g. --title "${example}": verb first, 3-6 words, the user's words.`);
 }
 
 // What a new thread's task name is made from: its title, in the user's language, else its brief.
-export function titleSeed(params, brief) {
+export function titleSeed(params: CommandParams, brief: string) {
   return typeof params.title === "string" && params.title.trim() ? params.title : brief;
 }
 
 // When a task's directory was last written, for a task with no time of its own.
-function folderTime(dir) {
+function folderTime(dir: string) {
   try {
     const time = fs.statSync(dir).mtimeMs;
     return time > 0 ? new Date(time).toISOString() : undefined;
@@ -304,14 +316,14 @@ function folderTime(dir) {
 
 // The tasks of a program: its directories under tasks/ that hold a brief or task.json. Anything
 // else there (a folder a worker left, "_rollout") is no thread.
-export function threadRows(program) {
+export function threadRows(program: string) {
   return taskRows(program).filter(row => fs.existsSync(row.files.meta) || fs.existsSync(row.files.brief));
 }
 
 // The plan a worker's agent keeps, as its pane's ACP host last saw it: how many steps are done,
 // the step under way (else the next), and the whole checklist. Nothing for a pane without a host
 // (an agent in its terminal: its hooks do not carry its todo list).
-export function threadPlan(paneID, read = readPlanFile) {
+export function threadPlan(paneID: string, read = readPlanFile) {
   const file = read(acpHostPlanPath(acpHostMetadataPath(acpHostRuntimeTempDir(), paneID)));
   if (!file?.steps?.length) return undefined;
   const steps = file.steps.map(step => ({ text: step.text, status: step.status }));
@@ -329,7 +341,7 @@ export function threadPlan(paneID, read = readPlanFile) {
 /** One thread as `agents threads` lists it: Needs you, the Dock, the tab, the column and ⌘K read
  *  this. Where it stands, its row line, its open question and its steps are its record's; its
  *  subagents run out of sight, so nothing here is a pane's. */
-export function threadEntry(program, row, transcriptOf) {
+export function threadEntry(program: string, row: TaskRow, transcriptOf: TranscriptOf) {
   const { meta, report, files } = row;
   const dir = recordDir(program, row.task);
   const entries = liveEntries(readRecord(dir));
@@ -379,29 +391,29 @@ export function threadEntry(program, row, transcriptOf) {
 
 // The listing's words for a state: a thread at rest is "stopped", and one its worker reported
 // blocked needs the user (what it waits on says it is a blocker).
-function listedState(state) {
+function listedState(state: ThreadState) {
   return state === "idle" ? "stopped" : state === "blocked" ? "needs-you" : state;
 }
 
-function waitingOnCard(entries) {
+function waitingOnCard(entries: RecordEntry[]) {
   const card = openCard(entries);
   return card ? { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card } : undefined;
 }
 
 // What a thread without an open card waits on the user with, as its worker's report says.
-function waitingOnReport(state, report, line) {
+function waitingOnReport(state: ThreadState, report: ThreadReport | undefined, line: string | undefined) {
   if (state === "blocked") return { kind: "blocker", text: line || "Blocked", since: report?.updatedAt };
   if (state === "needs-you") return { kind: "question", text: line || "A question for you", since: report?.updatedAt };
   return undefined;
 }
 
-function failureView(failed) {
+function failureView(failed: ReturnType<typeof recordFailure>) {
   return failed ? { outcome: failed.outcome, why: failed.why, at: failed.at } : undefined;
 }
 
 // A live step list (steps.json) in the listing's plan shape: each step a text and a status, the one
 // under way current.
-function stepsPlan(list) {
+function stepsPlan(list: ReturnType<typeof readSteps>) {
   if (!list || list.steps.length === 0) return undefined;
   return {
     done: Math.min(list.done, list.steps.length),
@@ -411,12 +423,12 @@ function stepsPlan(list) {
   };
 }
 
-function reopenView(entry) {
+function reopenView(entry: ReturnType<typeof reopenedAfterDone>) {
   return entry ? { at: entry.at, by: entry.by, line: entry.line } : undefined;
 }
 
 // The folder a path belongs to, as programs name it: its repository's top level, else itself.
-export function threadFolder(cwd) {
+export function threadFolder(cwd: string) {
   let folder = path.resolve(cwd);
   const top = runGit(folder, ["rev-parse", "--show-toplevel"]);
   if (top) folder = top;
@@ -430,7 +442,7 @@ export function threadFolder(cwd) {
 // The programs of a folder: those made for it. A program without a folder (from before programs
 // had folders) is in no folder's list until a coordinator of it gives it its own
 // (recordCoordinatorFolders); one whose workers ran in a folder is not that folder's.
-export function folderPrograms(folder) {
+export function folderPrograms(folder: string) {
   return programDirectories().sort().filter(program => {
     const meta = programMeta(program);
     // One the user put away is in no list but Archived.
@@ -439,7 +451,7 @@ export function folderPrograms(folder) {
 }
 
 // A program's coordinator: the live one that leads it, and every session that led it.
-export function coordinatorEntry(program, records, statuses, transcriptOf, openThreads) {
+export function coordinatorEntry(program: string, records: PaneRecord[], statuses: Map<string, AgentStatus>, transcriptOf: TranscriptOf, openThreads: number) {
   const live = records.find(record => record.program === program && coordinatorLeads(record));
   const sessions = readSessionLines(coordinatorsFile(program)).reverse()
     .map(session => ({ ...session, transcript: transcriptOf(session.agent, session.session, session.cwd) }));
@@ -461,7 +473,7 @@ export function coordinatorEntry(program, records, statuses, transcriptOf, openT
  *  card of its waits on the user, working, failed, stopped. Its subagents run in the agents' home,
  *  which the app never mirrors, so this is how its question reaches Needs you and the project's
  *  mark. Undefined for a coordinator without a record. */
-export function coordinatorRecordState(program) {
+export function coordinatorRecordState(program: string) {
   const dir = recordDir(program);
   if (!fs.existsSync(path.join(dir, "runs.jsonl"))) return undefined;
   const entries = liveEntries(readRecord(dir));
@@ -475,7 +487,7 @@ export function coordinatorRecordState(program) {
   };
 }
 
-export function programThreads(program, records, statuses, transcriptOf) {
+export function programThreads(program: string, records: PaneRecord[], statuses: Map<string, AgentStatus>, transcriptOf: TranscriptOf) {
   const threads = threadRows(program).map(row => threadEntry(program, row, transcriptOf));
   // Open threads first, latest first; resolved ones by when they were resolved.
   threads.sort((a, b) => {
@@ -500,7 +512,7 @@ export function programThreads(program, records, statuses, transcriptOf) {
 }
 
 // What `agents threads --cwd <folder>` prints: every thread of the folder's programs.
-export function listThreads(cwd, options = {}) {
+export function listThreads(cwd: string, options: { transcriptOf?: TranscriptOf } = {}) {
   const folder = threadFolder(cwd);
   const strict = coordinationPaneRecords({ strict: true });
   const records = strict || [];
@@ -541,7 +553,7 @@ const DIGEST_GROUPS = [
  * --overview` gives before it writes where things stand (Peter, 2026-12-18). Undefined when nothing
  * is open.
  */
-export function threadsDigest(program) {
+export function threadsDigest(program: string) {
   const items = [];
   const questions = questionsByTask(program);
   for (const row of threadRows(program)) {

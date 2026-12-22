@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Message queues and the lines that wake an agent.
 
 import { appControlCommandText } from "./self.js";
@@ -14,7 +13,8 @@ import { programLanguage, readJSON, taskPaths, writeFileAtomic } from "./program
 import { appInputState, deliveredAt, userDeliveredAt } from "./supervisor.js";
 import { readFileOr } from "./supervisor-control.js";
 import { clockText } from "./watch.js";
-import { envelopeBlock, envelopeLine, USER_WROTE } from "../agent-envelope.js";
+import { envelopeBlock, envelopeLine, USER_WROTE, type EnvelopeAttributes } from "../agent-envelope.js";
+import type { CodedError, MessageEvent, PaneRecord, QueuedMessage, TaskMeta, ThreadReport } from "./types.js";
 
 // A queued line carries its message and a few words on what it is about: the agent's prompt gets
 // only those words and the file the message waits in (deliveryLine).
@@ -24,7 +24,7 @@ import { envelopeBlock, envelopeLine, USER_WROTE } from "../agent-envelope.js";
 // paragraphs and lists stay: the prompt only names the file that holds it.
 // `event` is what its envelope says of it (agent-envelope.ts): kind, from, words, thread and
 // replyTo; a wake from the CLI by default.
-export function enqueueMessage(program, targetUUID, text, summary, id = newMessageID(), { lines = false, event = {}, at = undefined } = {}) {
+export function enqueueMessage(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), { lines = false, event = {}, at = undefined }: { lines?: boolean; event?: MessageEvent; at?: number } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
   const body = lines ? String(text || "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : oneLine(text, 2000);
@@ -35,7 +35,7 @@ export function enqueueMessage(program, targetUUID, text, summary, id = newMessa
 }
 
 // Takes a line back that still waits in an agent's queue; a line that went in stays.
-export function dropQueued(program, uuid, id) {
+export function dropQueued(program: string, uuid: string, id: string) {
   for (const name of queueNames(program, uuid, `-${id}.txt`)) fs.rmSync(path.join(program, ".queue", uuid, name), { force: true });
 }
 
@@ -49,7 +49,7 @@ export const RIDER_SUFFIX = ".info";
 // `lines`: a rider written as Markdown (the threads' digest), kept as written.
 // `held`: a note only for knowing (THREAD_NOTE_DUE_MS): once due it is screened (note-screening.ts)
 // before it may go in by itself; `screened` then says how that went (settleScreened).
-export function enqueueRider(program, targetUUID, text, summary, id = newMessageID(), event = {}, { due = undefined, lines = false, held = false } = {}) {
+export function enqueueRider(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), event: MessageEvent = {}, { due = undefined, lines = false, held = false }: { due?: number; lines?: boolean; held?: boolean } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
   const kept = messageEvent({ kind: "note", ...event });
@@ -76,33 +76,33 @@ export const RESTED_NOTE_DELAY_MS = 8 * 60 * 1000;
 /** Whether a line for a coordinator that rested starts one: anything but a note does at once; a
  *  thread's question once it waited RESTED_NOTE_DELAY_MS past its time, with the rest that came; a
  *  note only for knowing (held) never does, and waits for what starts it next. */
-export function startsRestedCoordinator(entry, now = Date.now()) {
+export function startsRestedCoordinator(entry: QueuedMessage | undefined, now = Date.now()) {
   if (entry?.event?.kind !== "thread" && entry?.event?.kind !== "note") return true;
   // A screened note: as its screening said; one still to be screened waits for it.
   if (entry.screened === "wake") return true;
   if (entry.screened === "hold" || (entry.held && !entry.screened)) return false;
-  return Boolean(entry.due) && now - entry.due >= RESTED_NOTE_DELAY_MS;
+  return Boolean(entry.due) && now - entry.due! >= RESTED_NOTE_DELAY_MS;
 }
 
 /** The riders of an agent's queue whose time came go in as lines of their own; the rest ride on.
  *  A note to be screened is not one of them: it is named in `screen` (settleScreened decides).
  *  Answers how many went in and how many still wait to (a supervisor stays for those). */
-export function promoteDueRiders(program, uuid, now = Date.now()) {
+export function promoteDueRiders(program: string, uuid: string, now = Date.now()) {
   const dir = path.join(program, ".queue", uuid);
   let promoted = 0;
   let waiting = 0;
-  const screen = [];
+  const screen: string[] = [];
   for (const name of queueNames(program, uuid, RIDER_SUFFIX)) {
     const entry = readQueued(path.join(dir, name));
     const due = entry?.due;
     if (!due) continue;
     if (due > now) { waiting += 1; continue; }
-    if (entry.held && !entry.screened) { waiting += 1; screen.push(name); continue; }
+    if (entry!.held && !entry!.screened) { waiting += 1; screen.push(name); continue; }
     try {
       fs.renameSync(path.join(dir, name), path.join(dir, `${name.slice(0, -RIDER_SUFFIX.length)}.txt`));
       promoted += 1;
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
+      if ((error as CodedError)?.code !== "ENOENT") throw error;
     }
   }
   return { promoted, waiting, screen };
@@ -114,7 +114,7 @@ export function promoteDueRiders(program, uuid, now = Date.now()) {
  * that takes; no verdict (no screening here, or it failed) goes in now as before. Answers how many
  * notes it settled (some may have gone in with a line meanwhile).
  */
-export function settleScreened(program, uuid, names, verdict) {
+export function settleScreened(program: string, uuid: string, names: string[], verdict: string | undefined) {
   const dir = path.join(program, ".queue", uuid);
   let settled = 0;
   for (const name of names) {
@@ -126,14 +126,14 @@ export function settleScreened(program, uuid, names, verdict) {
     const next = verdict === "hold" ? { ...rest, screened } : { ...entry, screened };
     writeFileAtomic(file, `${JSON.stringify(next)}\n`);
     if (verdict !== "hold") {
-      try { fs.renameSync(file, path.join(dir, `${name.slice(0, -RIDER_SUFFIX.length)}.txt`)); } catch (error) { if (error?.code !== "ENOENT") throw error; continue; }
+      try { fs.renameSync(file, path.join(dir, `${name.slice(0, -RIDER_SUFFIX.length)}.txt`)); } catch (error) { if ((error as CodedError)?.code !== "ENOENT") throw error; continue; }
     }
     settled += 1;
   }
   return settled;
 }
 
-export function queueNames(program, uuid, suffix) {
+export function queueNames(program: string, uuid: string, suffix: string) {
   try {
     return fs.readdirSync(path.join(program, ".queue", uuid)).filter(name => name.endsWith(suffix)).sort();
   } catch {
@@ -142,7 +142,7 @@ export function queueNames(program, uuid, suffix) {
 }
 
 // A queue file: { id, summary, text } as JSON, or (written by an older CLI) the bare line.
-export function readQueued(file) {
+export function readQueued(file: string): QueuedMessage | undefined {
   const raw = readFileOr(file, "").trim();
   if (!raw) return undefined;
   try {
@@ -159,7 +159,7 @@ export function readQueued(file) {
 
 // What an envelope says of a message: the CLI's own wake unless told otherwise. Only the user's
 // own words are verbatim; anything an agent wrote, or the CLI wrote about it, is data.
-export function messageEvent(event = {}) {
+export function messageEvent(event: MessageEvent = {}): EnvelopeAttributes {
   const from = typeof event.from === "string" && event.from ? event.from : "agents";
   const kind = typeof event.kind === "string" && event.kind ? event.kind : "wake";
   // The CLI's own protocol text (a role and how to work, or its own reminder of them: `own`) is
@@ -190,7 +190,7 @@ export const THREAD_PREVIEW_LIMIT = 200;
  *  the user's bubble; the file has them all). */
 export const USER_SUMMARY_LIMIT = 2000;
 
-export function summaryLimit(event) {
+export function summaryLimit(event: MessageEvent | undefined) {
   if (event?.from === "user" && (event?.kind === "message" || event?.kind === "answer")) return USER_SUMMARY_LIMIT;
   return event?.kind === "thread" ? THREAD_SUMMARY_LIMIT : SUMMARY_LIMIT;
 }
@@ -199,7 +199,7 @@ export function summaryLimit(event) {
 // worker, or the worker's answer to the user. The coordinator is woken for each; several that come
 // while it works go to it as one line at the end of its turn. It reads the whole thread only when
 // it needs to.
-export function threadEvent(program, task, by, text) {
+export function threadEvent(program: string, task: string, by: string, text: string | undefined) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const said = preview ? `: "${preview}"` : " (no text)";
   const summary = by === "user" ? `Worker ${task} got a message from the user${said}` : `Worker ${task} answered the user${said}`;
@@ -218,7 +218,7 @@ export function threadEvent(program, task, by, text) {
 /** A worker wrote to the user in its turn and works on, without posting it (Peter, 2026-12-04: a
  *  result and what he must do sat in a closed fold while it watched a deploy). Its page shows the
  *  text under Working; the coordinator decides whether the user is needed and tells them. */
-export function enqueueWorkerWrote(program, coordinatorUUID, task, text) {
+export function enqueueWorkerWrote(program: string, coordinatorUUID: string, task: string, text: string | undefined) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const summary = `Worker ${task} wrote to the user while still working: "${preview}"`;
   const whole = `Its whole turn: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
@@ -228,7 +228,7 @@ export function enqueueWorkerWrote(program, coordinatorUUID, task, text) {
 
 // A note for knowing (Peter, 2026-12-08): it starts no turn of its own, but goes in with the
 // coordinator's next line, or by itself once due, with whatever else came meanwhile.
-export function enqueueThreadEvent(program, coordinatorUUID, task, by, text, now = Date.now()) {
+export function enqueueThreadEvent(program: string, coordinatorUUID: string, task: string, by: string, text: string | undefined, now = Date.now()) {
   const event = threadEvent(program, task, by, text);
   return enqueueRider(program, coordinatorUUID, event.text, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS, held: true });
 }
@@ -238,7 +238,7 @@ export function enqueueThreadEvent(program, coordinatorUUID, task, by, text, now
  * know what goes on in every thread to coordinate, but as a rule answers none of it): its question
  * to the user, or its post. A rider, due soon (enqueueRider); `kind` is "question" or "post".
  */
-export function threadNote(program, task, kind, text) {
+export function threadNote(program: string, task: string, kind: string, text: string | undefined) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const said = preview ? `: "${preview}"` : "";
   const summary = kind === "question" ? `Thread ${task} asked the user${said}` : `Thread ${task} posted${said}`;
@@ -250,7 +250,7 @@ export function threadNote(program, task, kind, text) {
   };
 }
 
-export function enqueueThreadNote(program, coordinatorUUID, task, kind, text, now = Date.now()) {
+export function enqueueThreadNote(program: string, coordinatorUUID: string, task: string, kind: string, text: string | undefined, now = Date.now()) {
   const note = threadNote(program, task, kind, text);
   return enqueueRider(program, coordinatorUUID, note.text, note.summary, undefined, note.event, kind === "question" ? { due: now + QUESTION_NOTE_DUE_MS } : { due: now + THREAD_NOTE_DUE_MS, held: true });
 }
@@ -260,7 +260,7 @@ export const THREADS_NOW = "Threads now";
 
 /** The threads' digest for a coordinator whose context lost them (a compaction, a start in its
  *  last session): a rider with its next line. An older one still waiting goes. */
-export function enqueueThreadsNow(program, coordinatorUUID, digest) {
+export function enqueueThreadsNow(program: string, coordinatorUUID: string, digest: string | undefined) {
   if (!digest) return undefined;
   const dir = path.join(program, ".queue", coordinatorUUID);
   for (const name of queueNames(program, coordinatorUUID, RIDER_SUFFIX)) {
@@ -271,13 +271,13 @@ export function enqueueThreadsNow(program, coordinatorUUID, digest) {
 export const MESSAGE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
 
 // Several messages too long to name together: what the first says, and how many more there are.
-function firstOf(entries) {
+function firstOf(entries: QueuedMessage[]) {
   return `${oneLine(entries[0].summary, SUMMARY_LIMIT - 12)} and ${entries.length - 1} more`;
 }
 
 /** A thread's title as the user sees it on Threads, when it has one (task.json `title`). */
-export function threadTitle(program, task) {
-  const title = readJSON(taskPaths(program, task).meta, {})?.title;
+export function threadTitle(program: string, task: string) {
+  const title = readJSON<TaskMeta>(taskPaths(program, task).meta, {})?.title;
   return typeof title === "string" && title.trim() && !/^(\[agents\]\s*)?ROLE:/i.test(title.trim()) ? oneLine(title, 100) : undefined;
 }
 
@@ -285,7 +285,7 @@ export function threadTitle(program, task) {
  *  followed the first time by its title (Peter, 2026-12-18: a coordinator told only the task wrote
  *  the thread to the user in words of its own, which the page could not link; by its title it
  *  can). */
-export function withThreadTitles(program, text) {
+export function withThreadTitles(program: string | undefined, text: string) {
   if (!program || !text) return text;
   const named = new Set();
   return String(text).replace(/\b(Worker|Thread|thread) ([A-Za-z0-9][\w.-]*[A-Za-z0-9])(?=[\s:,;)]|\.(?:\s|$)|$)/g, (whole, word, task) => {
@@ -297,7 +297,7 @@ export function withThreadTitles(program, text) {
   });
 }
 
-export function deliveryLine(program, entries, reminder) {
+export function deliveryLine(program: string, entries: QueuedMessage[], reminder: string | undefined) {
   // What the CLI and agents say, never the user's own words, names a thread with its title too.
   entries = entries.map((entry) => entry.event?.from === "user" || messageEvent(entry.event).words === "verbatim"
     ? entry
@@ -335,7 +335,7 @@ export function deliveryLine(program, entries, reminder) {
     // the user's words in the line may never open the file (agent-envelope.ts `role`).
     const start = entries.find((_, index) => events[index].kind === "start");
     const role = start ? (/^ROLE:\s*worker\b/i.test(start.text) ? "worker" : /^ROLE:\s*coordinator\b/i.test(start.text) ? "coordinator" : undefined) : undefined;
-    const lead = role ? `${oneLine(start.text.split(/\n\s*\n/)[0], 600)} The rest of your start is in the file this line names: read it before you act.` : undefined;
+    const lead = role ? `${oneLine(start!.text.split(/\n\s*\n/)[0], 600)} The rest of your start is in the file this line names: read it before you act.` : undefined;
     return envelopeLine(
       { kind: "message", from: "user", words: "verbatim", count: entries.length, ...(role ? { role } : {}) },
       lead ? `${lead}${USER_WROTE}${words}` : words,
@@ -345,7 +345,7 @@ export function deliveryLine(program, entries, reminder) {
   const joined = entries.map(entry => entry.summary).join("; ");
   const summary = entries.length === 1 || joined.length <= SUMMARY_LIMIT ? joined : firstOf(entries);
   // One message says what it is; several say how many, and verbatim only when all are the user's.
-  const line = entries.length === 1
+  const line: EnvelopeAttributes = entries.length === 1
     ? events[0]
     : {
       kind: "messages",
@@ -371,15 +371,15 @@ export const RIDING_GIST_LIMIT = 12;
  * agents', which could be hours off once it no longer had reminders). Each comes back `riding`, so
  * the line stays the user's (deliveryLine).
  */
-export function ridingEntries(entries, { users = false } = {}) {
+export function ridingEntries(entries: QueuedMessage[], { users = false } = {}): QueuedMessage[] {
   const kept = entries.filter((entry) => entry && typeof entry.text === "string" && entry.text.trim());
   if (kept.length === 0) return [];
   let room = RIDING_TEXT_LIMIT;
   let gists = 0;
   let counted = 0;
-  const shaped = new Array(kept.length);
+  const shaped = new Array<QueuedMessage | undefined>(kept.length);
   // The digest first (it says where each thread stands now), then the newest notes.
-  const order = kept.map((_, index) => index).sort((a, b) => (kept[b].summary === THREADS_NOW) - (kept[a].summary === THREADS_NOW) || b - a);
+  const order = kept.map((_, index) => index).sort((a, b) => Number(kept[b].summary === THREADS_NOW) - Number(kept[a].summary === THREADS_NOW) || b - a);
   for (const index of order) {
     const entry = kept[index];
     if (entry.text.length <= room) {
@@ -392,7 +392,7 @@ export function ridingEntries(entries, { users = false } = {}) {
       counted += 1;
     }
   }
-  const riding = shaped.filter(Boolean).map((entry) => ({ ...entry, riding: true }));
+  const riding = shaped.filter(Boolean).map((entry) => ({ ...entry!, riding: true }));
   const lead = [
     users ? "Notes from your threads that waited since your last turn, for knowing only. Answer the user's message above first; act on a note only where it bears on what they asked or cannot wait." : "",
     counted > 0 ? `${counted} older note${counted === 1 ? " is" : "s are"} left out; \`agents status --overview\` says where each thread stands.` : "",
@@ -401,16 +401,19 @@ export function ridingEntries(entries, { users = false } = {}) {
   return [{ summary: users ? "Notes from your threads" : "Older notes left out", text: lead, event: messageEvent({ kind: "note", from: "agents" }), riding: true }, ...riding];
 }
 
+/** A line in an agent's queue by its file's name, as it was read. */
+export interface WaitingLine { name: string; entry?: QueuedMessage }
+
 // The lines that go in now: when the user's own words wait among lines from agents (a coordinator
 // started on their message, with the threads' notes of its rest), theirs alone, with a start that
 // goes with them, so the turn is the user's and answers them; the rest go in when it ends.
-export function usersTurn(items) {
-  const theirs = item => item.entry?.event?.from === "user";
+export function usersTurn(items: WaitingLine[]) {
+  const theirs = (item: WaitingLine) => item.entry?.event?.from === "user";
   if (!items.some(theirs)) return items.map(item => item.name);
   return items.filter(item => theirs(item) || item.entry?.event?.kind === "start").map(item => item.name);
 }
 
-export function pruneMessages(dir) {
+export function pruneMessages(dir: string) {
   const cutoff = Date.now() - MESSAGE_KEEP_MS;
   try {
     for (const name of fs.readdirSync(dir)) {
@@ -424,14 +427,14 @@ export function pruneMessages(dir) {
 
 // What every delivery to a coordinator ends with, so the role outlasts a long or compacted
 // conversation; while the program's MEMORY.md is over its cap, the reminder to shorten it.
-export function coordinatorReminder(program) {
+export function coordinatorReminder(program: string) {
   const protocol = protocolFile();
   const memory = memoryReminder(program);
   return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, short but never clipped, a short paragraph per thing with blank lines between and your question last, name each thread by its whole title (the page links it) instead of retelling its details, give a status of several threads as lists (done, in progress, waiting on you) from \`agents status --overview\`, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} quiet\` and then only "·" (hidden), never both, and never a line saying that you stay quiet. A turn that acts (starts a thread, takes over a handover, holds something back) is never quiet: it posts one line at once. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
 }
 
 // The project's language as every reminder says it; while the project has none, how to set it.
-export function languageReminder(program) {
+export function languageReminder(program: string) {
   const language = programLanguage(program);
   return language
     ? `Write to the user in ${language}.`
@@ -441,7 +444,7 @@ export function languageReminder(program) {
 // A coordinator's MEMORY.md is read whole by every coordinator that takes over: it stays short.
 export const MEMORY_CAP_BYTES = 8192;
 
-export function memoryBytes(program) {
+export function memoryBytes(program: string | undefined) {
   if (!program) return undefined;
   try {
     return fs.statSync(path.join(program, "MEMORY.md")).size;
@@ -450,33 +453,33 @@ export function memoryBytes(program) {
   }
 }
 
-export function memoryReminder(program) {
+export function memoryReminder(program: string) {
   const bytes = memoryBytes(program);
-  if (!(bytes > MEMORY_CAP_BYTES)) return undefined;
-  return `MEMORY.md is ${Math.ceil(bytes / 1024)} KB; bring it under 8 KB: keep decisions and current state, move lasting detail into the repository's document where it belongs (one line here names it), and drop what is done. Never move a fact into a task's report.md: a report is a snapshot that goes stale.`;
+  if (!(bytes! > MEMORY_CAP_BYTES)) return undefined;
+  return `MEMORY.md is ${Math.ceil(bytes! / 1024)} KB; bring it under 8 KB: keep decisions and current state, move lasting detail into the repository's document where it belongs (one line here names it), and drop what is done. Never move a fact into a task's report.md: a report is a snapshot that goes stale.`;
 }
 
 // What every delivery to a worker ends with: a message from its coordinator is work to report
 // on, also after an earlier done, since the coordinator does not read the worker's pane.
-export function workerReminder(record) {
+export function workerReminder(record: PaneRecord) {
   const language = programLanguage(record.program);
   return `(Reminder: you are worker ${record.task}.${language ? ` Write to the user in ${language}.` : ""} Your coordinator does not read your pane: when you have finished what this asks, report with ${shellQuote(sharedCLIPath())} report "<one-line status>" --done (or --blocked; a question for the user is agents ask --user), or the agents MCP report tool, also after an earlier done.)`;
 }
 
-export function deliveryReminder(record) {
+export function deliveryReminder(record: PaneRecord) {
   if (record.role === "coordinator") return coordinatorReminder(record.program);
   if (record.role === "worker" && record.task) return workerReminder(record);
   return undefined;
 }
 
-export function whenText(ms) {
+export function whenText(ms: number) {
   const date = new Date(ms);
   return date.toDateString() === new Date().toDateString() ? clockText(ms) : `${date.toISOString().slice(0, 10)} ${clockText(ms)}`;
 }
 
 // A line that wakes a coordinator stands on its own: what happened, to which task, and where the
 // details are, so it needs no lookup to act on.
-export function wakeLine(program, task, event, detail, parentUUID, context = {}) {
+export function wakeLine(program: string, task: string, event: string, detail: string | undefined, parentUUID: string | undefined, context: { cut?: boolean; questionId?: string } = {}) {
   const files = taskPaths(program, task);
   switch (event) {
   // Its report line whole (one short line); one the worker wrote longer goes on in its report,
@@ -494,7 +497,7 @@ export function wakeLine(program, task, event, detail, parentUUID, context = {})
 }
 
 // The few words a wake line shows in the coordinator's prompt.
-export function wakeSummary(task, event) {
+export function wakeSummary(task: string, event: string) {
   switch (event) {
   case "done": return `Worker ${task} is done`;
   case "blocked": return `Worker ${task} is blocked`;
@@ -506,13 +509,13 @@ export function wakeSummary(task, event) {
 }
 
 // A thread asks on its page: a card the user answers there (Needs you lists it).
-export function waitsLine(task, choice) {
+export function waitsLine(task: string, choice: string | undefined) {
   return `Worker ${task} waits for a permission or a choice${choice ? `: "${choice}"` : ""}. It is a card on the thread's page, where the user answers it; Needs you lists it. Tell the user only if they may not know; do not answer it yourself unless the user told you to.`;
 }
 
 // The worker's own last report that handed its task back: done, blocked or a question.
-export function lastSettledReport(report) {
-  const own = (report?.history || []).filter(entry => !entry.by && SETTLED_REPORTS.has(entry.state));
+export function lastSettledReport(report: ThreadReport | undefined) {
+  const own = (report?.history || []).filter(entry => !entry.by && SETTLED_REPORTS.has(entry.state as string));
   return own[own.length - 1];
 }
 
@@ -521,7 +524,7 @@ export function lastSettledReport(report) {
 // otherwise: a line was typed in for it (from its coordinator, or its own watch or reminder),
 // nobody did, or it still works on its first brief. The app sees only what is typed into it, so
 // typing on iOS or in a tmux client of one's own wakes the coordinator as before.
-export async function turnDriver(program, record, report) {
+export async function turnDriver(program: string, record: PaneRecord, report: ThreadReport | undefined) {
   const since = Date.parse(lastSettledReport(report)?.at || "") || 0;
   // The user's words from a thread's reply field, the last thing that went in: theirs.
   const delivered = deliveredAt(program, record.uuid);

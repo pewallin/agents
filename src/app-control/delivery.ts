@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Screen state, delivery state and message records.
 
 import fs from "node:fs";
@@ -10,8 +9,9 @@ import { parseTerminalQuestion } from "../terminal-question.js";
 import { AT_PROMPT_STATES, oneLine, paneRunsAgent } from "./processes.js";
 import { readJSON, writeFileAtomic } from "./program.js";
 import { supervisorLog } from "./supervisor.js";
+import type { MessageRecord, PaneRecord } from "./types.js";
 
-export function paneContent(paneID) {
+export function paneContent(paneID: string) {
   const text = runTMux(["capture-pane", "-p", "-t", paneID, "-S", "-15"]);
   return text === undefined
     ? {}
@@ -34,9 +34,9 @@ export const SCREEN_PROMPT = /^\s*[❯›>](\s|$)/;
 export const SCREEN_CHOICE_HINT = /(?:\benter\b|[↵⏎]).{0,12}\b(?:confirm|select|choose|continue|accept)\b/i;
 export const SCREEN_STARTING = /^\s*[❯›>]\s+Initializing\b/;
 
-export function screenState(text) {
+export function screenState(text: string | undefined) {
   const lines = String(text || "").split(/\r?\n/).filter(line => line.trim());
-  const bottom = count => lines.slice(-count);
+  const bottom = (count: number) => lines.slice(-count);
   if (bottom(14).some(line => SCREEN_CHOICE.test(line))) return "choice";
   // A question the TUI asks before its session, marked like a prompt: Claude's folder trust ("❯ No,
   // exit" over "Yes, I trust this folder"). A line typed there, with its Enter, answers it.
@@ -56,7 +56,7 @@ const SCREEN_FOOTER = /context left|tokens? used|\bsend\b|\bnewline\b|\bshortcut
 // Codex marks one with "■" ("■ You've hit your usage limit. … try again at 5:42 PM.") and goes
 // back to its prompt without its Stop hook, so its turn looked merely stopped (Peter's Codex
 // threads ran out of usage, 2026-12-21, and their pages said nothing of it). Wrapped lines join.
-export function screenErrorLine(text) {
+export function screenErrorLine(text: string | undefined) {
   const lines = String(text || "").split(/\r?\n/).map(line => line.replace(/[│┃]/g, "").trim());
   let at = lines.length - 1;
   while (at >= 0 && (!lines[at] || SCREEN_PROMPT.test(lines[at]) || SCREEN_FOOTER.test(lines[at]))) at--;
@@ -72,12 +72,15 @@ export function screenErrorLine(text) {
 }
 
 // The lines of the choice a worker waits on, for its coordinator to pass on.
-export function screenChoiceText(text) {
+export function screenChoiceText(text: string | undefined) {
   const lines = String(text || "").split(/\r?\n/).map(line => line.trim()).filter(line => line && !/^[─╌━-]+$/.test(line));
   const bottom = lines.slice(-14);
   const first = bottom.findIndex(line => SCREEN_CHOICE.test(line));
   return oneLine(bottom.slice(Math.max(0, first - 3)).join(" "), 400);
 }
+
+/** A pane's screen as the supervisor keeps it between its ticks. */
+export interface WatchedScreen { text?: string; hash?: string; stableTicks?: number; deliveredAt?: number }
 
 // The states a hook reports; anything else (nothing, or "unknown") leaves it to the screen.
 export const HOOK_STATES = new Set(["working", "idle", "question", "attention", "compacting"]);
@@ -86,13 +89,13 @@ export const HOOK_STATES = new Set(["working", "idle", "question", "attention", 
 // permission it asks (Codex) reads "working" while its screen stands still on the choice: there the
 // screen decides. Not in a pane whose host holds the session, whose terminal only retells it. A prompt counts as idle once the screen
 // has stood still for two polls, so a turn that only paused is not taken for its end.
-export function effectiveStatus(hookStatus, pane, { hosted = () => false } = {}) {
-  if (hookStatus === "working" && pane?.stableTicks >= 2 && screenState(pane.text) === "choice" && !hosted()) return "attention";
-  if (HOOK_STATES.has(hookStatus)) return hookStatus;
+export function effectiveStatus(hookStatus: string | undefined, pane: WatchedScreen | undefined, { hosted = () => false } = {}) {
+  if (hookStatus === "working" && (pane?.stableTicks as number) >= 2 && screenState(pane!.text) === "choice" && !hosted()) return "attention";
+  if (HOOK_STATES.has(hookStatus as string)) return hookStatus;
   switch (screenState(pane?.text)) {
   case "choice": return "attention";
   case "working": return "working";
-  case "prompt": return pane.stableTicks >= 2 ? "idle" : undefined;
+  case "prompt": return (pane!.stableTicks as number) >= 2 ? "idle" : undefined;
   default: return undefined;
   }
 }
@@ -101,27 +104,32 @@ export function effectiveStatus(hookStatus, pane, { hosted = () => false } = {})
 // A pane whose ACP host holds the session (`hosted`) takes its lines as prompts through the host,
 // never typed: what its screen does says nothing, and waiting for it to stand still held each of
 // the user's messages to a coordinator 2-5 s after its turn ended (Peter's work Mac, 2026-12-19).
-export function deliveryHold(record, status, pane, now, { hosted = false } = {}) {
-  if (!AT_PROMPT_STATES.has(status)) return `the agent in pane ${record.paneID} is ${status || "in an unknown state"}, not waiting at its prompt`;
+export function deliveryHold(record: PaneRecord, status: string | undefined, pane: WatchedScreen, now: number, { hosted = false } = {}) {
+  if (!AT_PROMPT_STATES.has(status as string)) return `the agent in pane ${record.paneID} is ${status || "in an unknown state"}, not waiting at its prompt`;
   if (record.inMode) return `pane ${record.paneID} is in copy mode`;
   const front = paneRunsAgent(record);
   if (!front.ok) return front.reason;
-  if (!hosted && !(pane.stableTicks >= 2)) return `the screen of pane ${record.paneID} is still changing`;
+  if (!hosted && !((pane.stableTicks as number) >= 2)) return `the screen of pane ${record.paneID} is still changing`;
   if (now - (pane.deliveredAt || 0) <= 10000) return `a line was typed into pane ${record.paneID} moments ago`;
   return undefined;
 }
 
 // Per target pane, what its queue holds and why it waits, or when lines last reached it; `agent
 // status` shows it, so a queued line is not taken for a delivered one.
-export function deliveryFile(program, uuid) {
+export function deliveryFile(program: string, uuid: string) {
   return path.join(program, ".run", "delivery", `${uuid}.json`);
 }
 
-export function noteDelivery(program, uuid, paneID, update, now) {
+/** What a pane's delivery file holds. */
+export interface DeliveryNote { pane: string; queued?: number; delivered: number; deliveredAt?: string; waiting?: string; waitingSince?: string; byUser?: boolean }
+
+export interface DeliveryUpdate { queued?: number; waiting?: string; delivered?: number; byUser?: boolean }
+
+export function noteDelivery(program: string, uuid: string, paneID: string, update: DeliveryUpdate, now: number) {
   const file = deliveryFile(program, uuid);
-  const previous = readJSON(file, {});
+  const previous = readJSON<Partial<DeliveryNote>>(file, {});
   const at = new Date(now).toISOString();
-  const next = { pane: paneID, queued: update.queued, deliveredAt: previous.deliveredAt, delivered: previous.delivered || 0 };
+  const next: DeliveryNote = { pane: paneID, queued: update.queued, deliveredAt: previous.deliveredAt, delivered: previous.delivered || 0 };
   if (update.waiting) {
     next.waiting = update.waiting;
     next.waitingSince = previous.waiting === update.waiting ? previous.waitingSince : at;
@@ -144,7 +152,7 @@ export function noteDelivery(program, uuid, paneID, update, now) {
 
 // The lines still queued for a pane: counted from the queue itself, which is the truth, with the
 // supervisor's latest reason for holding them.
-export function deliveryState(program, uuid) {
+export function deliveryState(program: string, uuid: string) {
   if (!uuid) return {};
   let queued = 0;
   try {
@@ -152,7 +160,7 @@ export function deliveryState(program, uuid) {
   } catch {
     queued = 0;
   }
-  const noted = readJSON(deliveryFile(program, uuid), {});
+  const noted = readJSON<Partial<DeliveryNote>>(deliveryFile(program, uuid), {});
   const riders = queueNames(program, uuid, RIDER_SUFFIX).length;
   return {
     queued: queued || undefined,
@@ -190,15 +198,15 @@ export function newMessageID() {
   return `m-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 }
 
-export function messageRecordFile(program, id) {
+export function messageRecordFile(program: string, id: string) {
   return path.join(program, ".run", "messages", `${id}.json`);
 }
 
-export function readMessageRecord(program, id) {
-  return readJSON(messageRecordFile(program, id), undefined);
+export function readMessageRecord(program: string, id: string) {
+  return readJSON<MessageRecord | undefined>(messageRecordFile(program, id), undefined);
 }
 
-export function writeMessageRecord(program, record, state, detail, extra = {}) {
+export function writeMessageRecord(program: string, record: MessageRecord, state: string, detail?: string, extra: Partial<MessageRecord> = {}): MessageRecord {
   const at = new Date().toISOString();
   const next = { ...record, ...extra, state, updatedAt: at, history: [...(record.history || []), { at, state, ...(detail ? { detail } : {}) }].slice(-20) };
   writeFileAtomic(messageRecordFile(program, record.id), `${JSON.stringify(next, null, 2)}\n`);
@@ -207,14 +215,14 @@ export function writeMessageRecord(program, record, state, detail, extra = {}) {
 
 // The record of a queued line, when it has one: lines queued by an older CLI, or by the supervisor
 // before it kept records, have none.
-export function updateMessageRecord(program, id, state, detail, extra) {
+export function updateMessageRecord(program: string, id: string | undefined, state: string, detail?: string, extra?: Partial<MessageRecord>) {
   if (!id) return undefined;
   const record = readMessageRecord(program, id) || { id };
   return writeMessageRecord(program, record, state, detail, extra);
 }
 
 // Records go with the messages they stand for.
-export function pruneMessageRecords(program) {
+export function pruneMessageRecords(program: string) {
   pruneMessages(path.join(program, ".run", "messages"));
   // Lines that never reached their agent, kept as long (44 from November in Peter's project).
   pruneMessages(path.join(program, ".queue", ".undelivered"));

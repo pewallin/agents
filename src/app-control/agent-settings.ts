@@ -337,17 +337,17 @@ function taskFile(program: string, task: string): string {
 
 /** The coordinator's choice: program.json's, else the home's default agent. */
 export function coordinatorChoice(program: string): AgentChoice {
-  return choiceOf(readJSON(programFile(program), {})) ?? { agent: defaultAgent() };
+  return choiceOf(readJSON<Record<string, unknown>>(programFile(program), {})) ?? { agent: defaultAgent() };
 }
 
 /** The workers' own choice, if they have one. */
 export function workersOwnChoice(program: string): AgentChoice | undefined {
-  return choiceOf(readJSON(programFile(program), {})?.workers);
+  return choiceOf(readJSON<{ workers?: Record<string, unknown> }>(programFile(program), {})?.workers);
 }
 
 /** A thread's own choice, if it differs from the workers'. */
 export function threadOwnChoice(program: string, task: string): AgentChoice | undefined {
-  return choiceOf(readJSON(taskFile(program, task), {}));
+  return choiceOf(readJSON<Record<string, unknown>>(taskFile(program, task), {}));
 }
 
 /** What the coordinator (no task) or a thread runs, and where that comes from. */
@@ -425,7 +425,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
   };
   const write = (file: string, update: (object: Record<string, unknown>) => void) => {
-    const object = readJSON(file, {}) ?? {};
+    const object = readJSON<Record<string, unknown>>(file, {}) ?? {};
     update(object);
     writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
   };
@@ -444,7 +444,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
   };
   if (target.kind === "coordinator") {
     const left = coordinatorChoice(program);
-    const choice = next(left, left, readJSON(programFile(program), {})?.earlier);
+    const choice = next(left, left, readJSON<Record<string, unknown>>(programFile(program), {})?.earlier);
     write(programFile(program), (object) => put(object, choice, left));
     return choice;
   }
@@ -454,7 +454,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
       return undefined;
     }
     const left = workersOwnChoice(program) ?? coordinatorChoice(program);
-    const own = readJSON(programFile(program), {})?.workers as Record<string, unknown> | undefined;
+    const own = readJSON<Record<string, unknown>>(programFile(program), {})?.workers as Record<string, unknown> | undefined;
     const choice = next(workersOwnChoice(program), coordinatorChoice(program), own?.earlier);
     write(programFile(program), (object) => {
       const workers: Record<string, unknown> = own?.earlier ? { earlier: own.earlier } : {};
@@ -470,7 +470,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     return undefined;
   }
   const left = threadOwnChoice(program, target.task) ?? workersSettings(program);
-  const choice = next(threadOwnChoice(program, target.task), workersSettings(program), readJSON(file, {})?.earlier);
+  const choice = next(threadOwnChoice(program, target.task), workersSettings(program), readJSON<Record<string, unknown>>(file, {})?.earlier);
   write(file, (object) => put(object, choice, { agent: left.agent, ...(left.model ? { model: left.model } : {}), ...(left.effort ? { effort: left.effort } : {}), ...(left.approvals ? { approvals: left.approvals } : {}) }));
   return choice;
 }
@@ -555,11 +555,11 @@ function restCompactOf(object: unknown): boolean | undefined {
 }
 
 export function restCompaction(program: string, task?: string): RestCompaction {
-  const meta = readJSON(programFile(program), {}) ?? {};
+  const meta = readJSON<Record<string, unknown>>(programFile(program), {}) ?? {};
   const own = meta.restCompact && typeof meta.restCompact === "object" ? meta.restCompact as Record<string, unknown> : {};
   const workers = restCompactOf(own.workers) ?? true;
   if (!task) return { on: restCompactOf(own.coordinator) ?? true, from: "coordinator", workers };
-  const thread = restCompactOf(readJSON(taskFile(program, task), {})?.restCompact);
+  const thread = restCompactOf(readJSON<Record<string, unknown>>(taskFile(program, task), {})?.restCompact);
   return thread === undefined ? { on: workers, from: "workers", workers } : { on: thread, from: "thread", workers };
 }
 
@@ -567,7 +567,7 @@ export function restCompaction(program: string, task?: string): RestCompaction {
  *  thread follows the workers again. */
 export function writeRestCompaction(program: string, target: SettingsTarget, on: boolean | undefined): RestCompaction {
   const write = (file: string, update: (object: Record<string, unknown>) => void) => {
-    const object = readJSON(file, {}) ?? {};
+    const object = readJSON<Record<string, unknown>>(file, {}) ?? {};
     update(object);
     writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
   };
@@ -619,8 +619,8 @@ export interface NoteSettings {
 }
 
 export function noteSettings(program: string): NoteSettings {
-  const meta = readJSON(programFile(program), {}) ?? {};
-  const mode = NOTE_WAKES.includes(meta.noteWakes) ? meta.noteWakes as NoteWakes : "screen";
+  const meta = readJSON<Record<string, unknown>>(programFile(program), {}) ?? {};
+  const mode = NOTE_WAKES.includes(meta.noteWakes as NoteWakes) ? meta.noteWakes as NoteWakes : "screen";
   const own = meta.noteScreener && typeof meta.noteScreener === "object" ? meta.noteScreener as Record<string, unknown> : {};
   const chosen = typeof own.agent === "string" && SCREENERS.includes(own.agent) ? own.agent : undefined;
   const coordinator = agentOf(coordinatorChoice(program).agent);
@@ -635,7 +635,7 @@ export function writeNoteSettings(program: string, change: { mode?: string; agen
   if (change.mode !== undefined && !(NOTE_WAKES as readonly string[]).includes(change.mode)) throw new Error(`Notes are screen, hold or always, not '${change.mode}'`);
   if (change.agent !== undefined && change.agent !== "default" && !SCREENERS.includes(change.agent)) throw new Error(`Only ${SCREENERS.join(" or ")} can screen notes`);
   const file = programFile(program);
-  const object = readJSON(file, {}) ?? {};
+  const object = readJSON<Record<string, unknown>>(file, {}) ?? {};
   if (change.mode !== undefined) { if (change.mode === "screen") delete object.noteWakes; else object.noteWakes = change.mode; }
   const own = object.noteScreener && typeof object.noteScreener === "object" ? { ...object.noteScreener as Record<string, unknown> } : {};
   if (change.agent !== undefined) {

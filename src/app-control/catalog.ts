@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The command catalog (contracts/commands.json, the same file in the app's repository): what the
 // app can do, with its words and arguments. Help reads it when the app is not running, and a
 // command reads its arguments from it instead of asking the app. The app's own answer
@@ -15,12 +14,21 @@ export function catalogPaths() {
     process.env.AGENTS_COMMAND_CATALOG,
     path.join(path.dirname(process.execPath), "commands.json"),
     fileURLToPath(new URL("../../contracts/commands.json", import.meta.url)),
-  ].filter(Boolean);
+  ].filter((candidate): candidate is string => Boolean(candidate));
 }
 
-let cached;
+/** One command of the catalog, as far as the CLI reads it. */
+export interface CatalogCommand {
+  id: string;
+  title: string;
+  summary: string;
+  handler?: string;
+  args?: Array<{ name: string; required?: boolean; values?: string[]; summary?: string }>;
+}
 
-export function catalogCommands() {
+let cached: CatalogCommand[] | null | undefined;
+
+export function catalogCommands(): CatalogCommand[] | null {
   if (cached !== undefined) return cached;
   cached = null;
   for (const candidate of catalogPaths()) {
@@ -31,15 +39,15 @@ export function catalogCommands() {
       // Not there, or not readable: the next place.
     }
   }
-  return cached;
+  return cached as CatalogCommand[] | null;
 }
 
-export function catalogCommand(id) {
+export function catalogCommand(id: string) {
   return catalogCommands()?.find(command => command.id === id);
 }
 
 // A catalog entry in the shape the app's `control.list` answers, so help prints both alike.
-export function asDescriptor(command) {
+export function asDescriptor(command: CatalogCommand) {
   return {
     id: command.id,
     title: command.title,

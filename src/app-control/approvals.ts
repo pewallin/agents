@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The approval level a worker starts with: the one the user has chosen for its coordinator (Peter,
 // 2026-12-01). A worker starts with its coordinator's command, whose flags say what the user chose
 // in Settings; what they chose since, in the coordinator's view, is its host's to say. Only the
@@ -10,7 +9,7 @@ import { acpViewHost } from "./spawn-support.js";
 import { acpViewAgent } from "../agent-registry.js";
 
 // The token goes to curl on stdin, not on its command line.
-export function hostGet(paneID, route) {
+export function hostGet(paneID: string, route: string) {
   const host = acpViewHost(paneID);
   if (!host) return undefined;
   const result = spawnSync("curl", ["-s", "-f", "-m", "3", "-K", "-", `${host.url}${route}`], {
@@ -26,9 +25,12 @@ export function hostGet(paneID, route) {
   }
 }
 
+/** How much an agent does without asking: Claude's mode, another's "allow all". */
+export interface ApprovalLevel { agent: string; allowAll?: boolean; mode?: string }
+
 // The level of the agent in a pane as its host has it now: { agent, allowAll?, mode? }. Nothing
 // for a pane without a view host, or with one from before it said.
-export function paneApprovals(paneID) {
+export function paneApprovals(paneID: string): ApprovalLevel | undefined {
   const level = hostGet(paneID, "/api/approvals");
   return level && typeof level.agent === "string" ? level : undefined;
 }
@@ -40,7 +42,7 @@ const CLAUDE_LEVELS = new Set(["default", "acceptEdits", "bypassPermissions", "d
 
 // `launchCommand` with the level in place of the one its own flags name, stricter or looser. The
 // command comes back as it is for another harness, or one whose level is no option of its command.
-export function withApprovals(launchCommand, level) {
+export function withApprovals(launchCommand: string, level: ApprovalLevel | undefined) {
   if (!level) return launchCommand;
   const argv = splitShellWords(launchCommand);
   const at = findAgentArgvIndex(argv);
