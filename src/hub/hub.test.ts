@@ -18,7 +18,7 @@ import { startHub, type Hub } from "./server.js";
 let root: string;
 const realHome = process.env.HOME;
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "agents-hub-"));
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agents-hub-")));
   process.env.HOME = root;
 });
 afterEach(() => { process.env.HOME = realHome; fs.rmSync(root, { recursive: true, force: true }); });
