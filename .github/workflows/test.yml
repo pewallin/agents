@@ -1,6 +1,7 @@
-# The type check and the unit tests, on every push. This repository is public, so standard
-# runners cost nothing here, on Linux and macOS alike. No agent is installed on them: a test that
-# would start a real one fails here instead of using somebody's quota.
+# The type check, the unit tests and the suites that drive the built CLI against a tmux server of
+# their own (tests/), on every push. This repository is public, so standard runners cost nothing
+# here, on Linux and macOS alike. No agent is installed on them: a test that would start a real one
+# fails here instead of using somebody's quota.
 name: test
 
 on:
@@ -17,13 +18,14 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }}, ${{ matrix.run }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        run: ["test", "test:cli"]
     env:
       # tmux writes anything but ASCII as "_" without a UTF-8 locale.
       LANG: ${{ matrix.os == 'ubuntu-latest' && 'C.UTF-8' || 'en_US.UTF-8' }}
@@ -60,4 +62,4 @@ jobs:
           fi
           echo "$HOME/tmux/bin" >> "$GITHUB_PATH"
       - run: npm ci
-      - run: npm test
+      - run: npm run ${{ matrix.run }}

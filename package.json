@@ -27,6 +27,7 @@
     "dev": "tsc --watch",
     "test": "tsc && vitest run",
     "test:watch": "vitest",
+    "test:cli": "tsc && node --test tests/*.test.mjs",
     "start": "node dist/cli.js",
     "build:web": "vite build --config web/acp-view/vite.config.ts"
   },

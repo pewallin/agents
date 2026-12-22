@@ -339,6 +339,7 @@ session runtime.
 
 ```bash
 npm test              # vitest
+npm run test:cli      # the built CLI against a tmux server of its own
 npm run build         # tsc → dist/
 ```
 

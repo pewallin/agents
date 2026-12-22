@@ -1,0 +1,227 @@
+// Projects and their threads end to end against a private tmux server: an agent
+// makes a project, its coordinator starts in the project's agents' home, starts a thread there,
+// and the thread's posts, reports and questions land in the records the app draws its pages from.
+//
+//   npx tsc && node --test tests/record.test.mjs
+//
+// The server lives under its own TMUX_TMPDIR with TMUX unset, and HOME points at a temporary
+// directory, so nothing here reaches the user's tmux server or ~/.agents. Agents are `cat`
+// processes; a fake `agents runtime` reports their state from a JSON file the test writes.
+
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { agentsCLIUnderTest, skillFolder } from "./cli-under-test.mjs";
+
+const root = fs.mkdtempSync(path.join("/tmp", "aacr-"));
+const home = path.join(root, "home");
+const tmuxDir = path.join(root, "tmux");
+const socket = path.join(tmuxDir, `tmux-${process.getuid()}`, "default");
+const runtimeFile = path.join(root, "runtime.json");
+const fakeAgents = path.join(root, "agents");
+const folder = path.join(root, "work", "shop");
+// Kiro as far as the process table goes: an executable named kiro-cli that echoes its input.
+const fakeKiro = path.join(root, "kiro", "kiro-cli");
+const cli = agentsCLIUnderTest();
+const skillDir = skillFolder();
+
+const env = { ...process.env, AGENTS_APP_TAKEN_MS: "3600000", AGENTS_APP_SKILL_DIR: skillDir, HOME: home, TMUX_TMPDIR: tmuxDir, AGENTS_APP_AGENTS_BIN: fakeAgents, AGENTS_PRODUCT_DIRNAME: "agents-record-test" };
+delete env.TMUX;
+delete env.TMUX_PANE;
+delete env.AGENTS_APP_TMUX_PANE_ID;
+
+function tmux(...args) {
+  const result = spawnSync("tmux", ["-S", socket, ...args], { encoding: "utf8", env });
+  assert.equal(result.status, 0, `tmux ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function run(pane, ...args) {
+  const result = spawnSync(cli, [...args, "--json"], { encoding: "utf8", env: { ...env, ...(pane ? { AGENTS_APP_TMUX_PANE_ID: pane } : {}) }, cwd: folder });
+  const last = result.stdout.trim().split("\n").pop() || "{}";
+  return { status: result.status, stderr: result.stderr, ...JSON.parse(last) };
+}
+
+function setRuntime(entries) {
+  fs.writeFileSync(runtimeFile, JSON.stringify(entries.map(entry => ({ stateSource: "primary", ...entry }))));
+}
+
+async function eventually(check, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (Date.now() > deadline) assert.fail("timed out");
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+
+function readLines(file) {
+  try {
+    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+// What reached the agent: its screen, and each message file a typed line on it names.
+function received(pane) {
+  const text = tmux("capture-pane", "-p", "-J", "-t", pane, "-S", "-200");
+  const files = [...new Set([...text.matchAll(/<agents-event [^>]*>.*? · read (\S+\.md)/g)].map(match => match[1]))];
+  return [text, ...files.map(file => fs.readFileSync(file, "utf8"))].join("\n");
+}
+
+// The home's windows: their task (or "coordinator"), pane and run.
+function homeWindows(name) {
+  const listing = spawnSync("tmux", ["-S", socket, "list-windows", "-t", `=_agents_${name} · agents`, "-F", "#{@agents_task}\t#{pane_id}\t#{@agents_run}\t#{pane_dead}"], { encoding: "utf8", env });
+  if (listing.status !== 0) return [];
+  return listing.stdout.trimEnd().split("\n").filter(Boolean).map(line => {
+    const [task, pane, run, dead] = line.split("\t");
+    return { task, pane, run, dead: dead === "1" };
+  });
+}
+
+let program;
+
+before(() => {
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(folder, { recursive: true });
+  fs.mkdirSync(path.dirname(socket), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(fakeAgents, [
+    "#!/bin/sh",
+    `[ "$1" = acp-agents ] && { echo '{"agents":[]}'; exit 0; }`,
+    `[ "$1" = session-file ] && exec ${JSON.stringify(cli)} "$@"`,
+    '[ "$1" = runtime ] || exit 1',
+    `cat ${JSON.stringify(runtimeFile)}`,
+    "",
+  ].join("\n"), { mode: 0o755 });
+  fs.mkdirSync(path.dirname(fakeKiro), { recursive: true });
+  const source = path.join(root, "kiro", "kiro.c");
+  fs.writeFileSync(source, "#include <unistd.h>\nint main(void){char b[4096];ssize_t n;while((n=read(0,b,sizeof b))>0)write(1,b,n);return 0;}\n");
+  const compiled = spawnSync("cc", ["-o", fakeKiro, source], { encoding: "utf8" });
+  assert.equal(compiled.status, 0, compiled.stderr);
+  setRuntime([]);
+  // The user's own session: nothing of a project ever shows in it by itself.
+  tmux("new-session", "-d", "-s", "work", "-n", "main", "-x", "200", "-y", "50", "-c", folder, "cat");
+});
+
+after(() => {
+  // The supervisors this run started, by their pid files.
+  for (const file of [program && path.join(program, ".run", "supervisor.pid")].filter(Boolean)) {
+    const pid = Number(fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : NaN);
+    if (pid > 0) { try { process.kill(pid); } catch { /* gone */ } }
+  }
+  if (process.env.KEEP) return;
+  spawnSync("tmux", ["-S", socket, "kill-server"], { env });
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("an agent makes a project: its coordinator starts in the agents' home on the goal, marked as the agent's words", async () => {
+  const made = run(undefined, "project", "new", "--name", "Shop", "--folder", folder, "--goal", "Bygg en kassa", "--agent", fakeKiro);
+  assert.equal(made.ok, true, JSON.stringify(made));
+  program = made.result.program;
+  assert.equal(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).agent, fakeKiro);
+  const conversation = readLines(path.join(program, "conversation.jsonl"));
+  assert.deepEqual(conversation.map(entry => [entry.kind, entry.from, entry.who, entry.text]), [["message", "agent", fakeKiro, "Bygg en kassa"]]);
+  const coordinator = await eventually(() => homeWindows("Shop").find(window => window.task === "coordinator"));
+  // Nothing of it is in the user's session; the home is hidden.
+  assert.equal(tmux("list-windows", "-t", "=work", "-F", "#{window_name}"), "main");
+  assert.equal(tmux("show-options", "-v", "-t", "_agents_Shop · agents", "@agents_hidden"), "1");
+  setRuntime([{ session: coordinator.pane, status: "idle" }]);
+  await eventually(() => received(coordinator.pane).includes("not the user's own words") && received(coordinator.pane).includes("Bygg en kassa"));
+  assert.match(readLines(path.join(program, "runs.jsonl")).at(-1).why, /kiro-cli made the project/);
+});
+
+test("the coordinator starts a thread in the home, whose post and question land in its record, and whose report wakes the coordinator", async () => {
+  const coordinator = homeWindows("Shop").find(window => window.task === "coordinator");
+  const spawned = run(coordinator.pane, "spawn", "--title", "Bygg kassan", "Bygg en kassa i server.py.");
+  assert.equal(spawned.ok, true, JSON.stringify(spawned));
+  assert.equal(spawned.result.placement, "home");
+  const task = spawned.result.task;
+  // The project chat shows the thread started from the coordinator's record, whatever its turn posts.
+  assert.deepEqual(readLines(path.join(program, "conversation.jsonl")).filter(entry => entry.kind === "started").map(entry => [entry.task, entry.title]), [[task, "Bygg kassan"]]);
+  const worker = await eventually(() => homeWindows("Shop").find(window => window.task === task));
+  setRuntime([{ session: coordinator.pane, status: "idle" }, { session: worker.pane, status: "idle" }]);
+  await eventually(() => received(worker.pane).includes("ROLE: worker"));
+  const dir = path.join(program, "tasks", task);
+
+  assert.equal(run(worker.pane, "post", "Jag börjar med kassan.").ok, true);
+  assert.equal(run(worker.pane, "ask", "--user", "Vilken valuta?").ok, true);
+  const listed = JSON.parse(spawnSync(cli, ["threads", "--program", program], { encoding: "utf8", env }).stdout);
+  const thread = listed.threads.find(entry => entry.task === task);
+  assert.equal(thread?.state, "needs-you", JSON.stringify(listed));
+  assert.deepEqual(readLines(path.join(dir, "conversation.jsonl")).map(entry => entry.kind).filter(kind => kind === "post" || kind === "card"), ["post", "card"]);
+
+  assert.equal(run(worker.pane, "report", "Kassan är klar.", "--done").ok, true);
+  await eventually(() => received(coordinator.pane).includes(task));
+});
+
+// The user's message from a thread's page, as the app sends it (RecordPages → `agents project
+// request`, the record contract's action with its act): the act is verified over the socket the app
+// forwards (AGENTS_USER_ACT_SOCKET), which here answers yes once.
+async function sendAsUser(task, text) {
+  const socketPath = path.join(root, `act-${Date.now()}.sock`);
+  const server = net.createServer((connection) => connection.on("data", () => connection.end(`${JSON.stringify({ verified: true })}\n`)));
+  await new Promise(resolve => server.listen(socketPath, resolve));
+  try {
+    const child = spawn(cli, ["project", "request", "--program", program], { env: { ...env, AGENTS_USER_ACT_SOCKET: socketPath }, cwd: folder });
+    let stdout = "";
+    child.stdout.on("data", chunk => { stdout += chunk; });
+    child.stdin.end(`${JSON.stringify({ op: "action", action: "send", record: task, text, act: "act-1" })}\n`);
+    const status = await new Promise(resolve => child.on("close", resolve));
+    assert.equal(status, 0, stdout);
+    return JSON.parse(stdout.trim().split("\n").pop());
+  } finally {
+    server.close();
+  }
+}
+
+test("a thread's done in a turn the user's message began wakes the coordinator at once: it is the handover", async () => {
+  const coordinator = homeWindows("Shop").find(window => window.task === "coordinator");
+  const thread = homeWindows("Shop").find(window => window.task && window.task !== "coordinator");
+  setRuntime([{ session: coordinator.pane, status: "idle" }, { session: thread.pane, status: "idle" }]);
+  const sent = await sendAsUser(thread.task, "Byt valutan till SEK.");
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  await eventually(() => received(thread.pane).includes("Byt valutan till SEK."));
+  // Its delivery is noted (the user's words went in), which reopens the thread's done.
+  const uuid = tmux("show-options", "-p", "-v", "-t", thread.pane, "@agents_uuid");
+  await eventually(() => { try { return JSON.parse(fs.readFileSync(path.join(program, ".run", "delivery", `${uuid}.json`), "utf8")).byUser === true; } catch { return false; } });
+  // The thread had reported done before: this done follows the user's own words to it.
+  const reported = run(thread.pane, "report", "Valutan är SEK; kvar för koordinatorn: priserna i katalogen.", "--done");
+  assert.equal(reported.ok, true, JSON.stringify(reported));
+  // A wake for the coordinator, not a note that waits minutes for its time.
+  const queue = path.join(program, ".queue");
+  const waiting = () => fs.readdirSync(queue).flatMap(uuid => { try { return fs.readdirSync(path.join(queue, uuid)).map(name => [name, fs.readFileSync(path.join(queue, uuid, name), "utf8")]); } catch { return []; } });
+  assert.equal(waiting().some(([name, body]) => name.endsWith(".info") && body.includes("priserna i katalogen")), false);
+  await eventually(() => received(coordinator.pane).includes("priserna i katalogen"), 20000);
+});
+
+test("a coordinator's respawn rests the thread's subagent and starts another in the home, replaced", async () => {
+  const coordinator = homeWindows("Shop").find(window => window.task === "coordinator");
+  const task = homeWindows("Shop").find(window => window.task && window.task !== "coordinator").task;
+  const before = homeWindows("Shop").find(window => window.task === task).run;
+  const respawned = run(coordinator.pane, "respawn", task, "--replace", "--why", "contextUsed 85%");
+  assert.equal(respawned.ok, true, JSON.stringify(respawned));
+  const after = await eventually(() => homeWindows("Shop").find(window => window.task === task && window.run !== before));
+  const runs = readLines(path.join(program, "tasks", task, "runs.jsonl"));
+  const last = new Map(runs.map(entry => [entry.id, entry]));
+  assert.equal(last.get(before).endedAt !== undefined, true);
+  assert.equal(last.get(after.run).start, "replaced");
+  // A respawn starts no new thread: no second row in the project chat.
+  assert.equal(readLines(path.join(program, "conversation.jsonl")).filter(entry => entry.kind === "started").length, 1);
+});
+
+test("a thread starts only from a project's coordinator in its home", () => {
+  const ordinary = tmux("display-message", "-p", "-t", "work:main", "#{pane_id}");
+  tmux("set-option", "-p", "-t", ordinary, "@agents_role", "coordinator");
+  tmux("set-option", "-p", "-t", ordinary, "@agents_program", program);
+  tmux("set-option", "-p", "-t", ordinary, "@agents_command_launch", fakeKiro);
+  const refused = run(ordinary, "spawn", "--title", "Något", "Gör något.");
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, "notInHome");
+  // No agent becomes a coordinator in its pane: there is no such command.
+  assert.notEqual(run(ordinary, "promote").status, 0);
+});

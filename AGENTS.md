@@ -97,6 +97,7 @@ The copilot extension (`extensions/copilot/extension.mjs`) uses the `@github/cop
 ```bash
 npm run build        # tsc → dist/
 npm run test         # tsc, then vitest run (the hook tests run the built dist/)
+npm run test:cli     # tsc, then tests/: the built CLI against a tmux server of its own (~2 min)
 npm run dev          # tsc --watch
 npm run build:binary # single executable via Bun → dist-bin/<platform>/ (--target all for every platform)
 npm run build:web    # the ACP web view → dist-web/acp-view (build:binary runs it and ships acp-view/)
@@ -118,6 +119,13 @@ uninstall` took them out) it does nothing, so a user who turned the hooks off ke
 Test files: `src/*.test.ts` (excluded from tsc output via tsconfig.json).
 Run `npm test` for the current count; `scanner.test.ts` covers detection and parsing,
 `state.test.ts` hook state and its priorities.
+
+`tests/*.test.mjs` run the commands end to end: projects and threads, questions and answers,
+steering, starting agents, the MCP server. Each suite has a tmux server, a HOME and stand-in
+agents of its own, so it never reaches the user's; `KEEP=1` leaves them for a look afterwards.
+`AGENTS_TEST_AGENTS_CLI=<path>` runs them on another CLI, such as an app's bundled binary, and
+`AGENTS_TEST_TMUX=<path>` on another tmux. One suite: `node --test tests/steer.test.mjs`.
+Use tmux 3.8 and a UTF-8 `LANG`. GitHub runs both commands on Linux and macOS on every push.
 
 ## Git workflow
 
