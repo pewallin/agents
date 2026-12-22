@@ -6,20 +6,27 @@
 //   GET  /assets/…                      the bundle's files
 //   GET  /api/record/events             the list of projects as lines: {type: "projects"} at once and
 //                                       whenever it changes
-//   …    /p/<project>/api/…             what a record host answers (record-host/http.ts)
+//   POST /api/pair                      {invitation}: a link's invitation, for a key of the client's own
+//   …    /p/<project>/api/…             what a record host answers (record-host/http.ts), its lookups
+//                                       within the project (lookups.ts)
 //
 // The bundle is the same for everyone and is served to anyone who can reach the hub; everything under
-// an /api/ needs a key. There are no cookies: a browser sends a computer's cookies to every port of
-// it, so a page an agent serves there would be handed the key.
+// an /api/ but /api/pair needs a key, in the Authorization header. No page of another site can send
+// one (nothing here answers a cross-origin preflight), and there are no cookies: a browser sends a
+// computer's cookies to every port of it, so a page an agent serves there would be handed the key. An
+// <img> can send no header: its address carries a token that shows that project's pictures to that
+// client and nothing else, until the hub stops.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createHmac, randomBytes } from "node:crypto";
 import path from "node:path";
-import { sendJson } from "../acp-host.js";
-import { failed, RECORD_CONTRACT, type RecordRequest } from "../record-host/contract.js";
-import { answerHostRequest, answerRecord, givenToken, serveBundle, streamLines } from "../record-host/http.js";
+import { sendJson, tokensMatch } from "../acp-host.js";
+import { failed, RECORD_CONTRACT, recordName, type RecordRequest } from "../record-host/contract.js";
+import { answerHostRequest, answerRecord, readBody, serveBundle, streamLines } from "../record-host/http.js";
 import { pageBundleRoot } from "../record-host/loopback.js";
 import type { Line } from "../record-host/streams.js";
-import type { Clients } from "./clients.js";
+import type { Client, Clients } from "./clients.js";
 import { urlOf } from "./address.js";
+import { Load, type Limits } from "./load.js";
 import type { HubListing, HubProject } from "./project.js";
 
 export interface HubOptions {
@@ -30,8 +37,11 @@ export interface HubOptions {
   webRoot?: string;
   /** How often the list of projects is looked at while a client follows it. */
   listMs?: number;
-  log?: (message: string) => void;
+  limits?: Limits;
 }
+
+/** Connections at once, from everyone together. */
+const MOST_CONNECTIONS = 256;
 
 export interface Hub { url: string; server: Server; close: () => void }
 
@@ -39,7 +49,10 @@ export function startHub(options: HubOptions): Promise<Hub> {
   const webRoot = path.resolve(options.webRoot ?? pageBundleRoot());
   const projects = new Map(options.projects.map((project) => [project.id, project]));
   const list = new ProjectList(options.projects, options.listMs ?? 1000);
-  const log = options.log ?? (() => {});
+  const load = new Load(options.limits);
+  const secret = randomBytes(32);
+  /** What a client's pictures of a project are asked with. */
+  const pictures = (client: Client, project: HubProject) => createHmac("sha256", secret).update(`${client.id}\n${project.id}`).digest("base64url");
   const open = new Set<ServerResponse>();
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     let url: URL;
@@ -53,30 +66,46 @@ export function startHub(options: HubOptions): Promise<Hub> {
       serveBundle(webRoot, url, request, response, true);
       return;
     }
-    const key = givenToken(request, url);
+    if (!named && inside === "/api/pair" && request.method === "POST") { pair(options.clients, request, response); return; }
+    let project: HubProject | undefined;
+    try { project = named ? projects.get(decodeURIComponent(named[1])) : undefined; } catch { /* no name of ours */ }
+    const token = url.searchParams.get("token");
+    if (token && project && inside === "/api/raw" && request.method === "GET") {
+      const own = project;
+      if (!options.clients.list().some((client) => tokensMatch(pictures(client, own), token))) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+      url.pathname = inside;
+      own.lookup(request, response, url);
+      return;
+    }
+    const key = request.headers.authorization?.replace(/^Bearer\s+/i, "");
     const client = options.clients.find(key);
-    if (!client || !key) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+    if (!client) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+    options.clients.saw(client);
+    const streams = inside === "/api/record/events";
+    const done = load.take(client.id, streams ? "streams" : "requests");
+    if (!done) { response.setHeader("Retry-After", "2"); sendJson(response, 429, failed(undefined, "tooMany", "This client asks too much at once. Try again in a moment.")); return; }
     open.add(response);
-    response.on("close", () => open.delete(response));
+    response.on("close", () => { open.delete(response); done(); });
     const still = () => options.clients.find(key) !== undefined;
     if (!named) {
-      if (inside === "/api/record/events" && request.method === "GET") { streamLines(request, response, (send) => list.follow(send), still); return; }
+      if (streams && request.method === "GET") { streamLines(request, response, (send) => list.follow(send), still); return; }
       if (inside === "/api/record" && request.method === "POST") { answerRecord(request, response, async (asked) => list.handle(asked)); return; }
       sendJson(response, 404, { message: "not served here" });
       return;
     }
-    let project: HubProject | undefined;
-    try { project = projects.get(decodeURIComponent(named[1])); } catch { /* no name of ours */ }
-    if (!project) { sendJson(response, 404, failed(undefined, "unknownProgram", "The hub has no such project.")); return; }
+    if (!project) { sendJson(response, 404, failed(undefined, "unknownProgram", "The hub does not serve this project.")); return; }
     const own = project;
+    const record = recordName(url.searchParams.get("record"));
+    if (streams && record && !own.has(record)) { sendJson(response, 404, failed(undefined, "unknownRecord", "The project has no such thread. It may have been deleted.")); return; }
     url.pathname = inside;
     answerHostRequest(request, response, url, {
-      handle: (asked) => own.handle(asked),
-      follow: (which, send) => own.follow(which, send),
+      handle: async (asked) => (asked.op === "action" && !load.act(client.id) ? failed(asked, "tooMany", "That is more than a hub takes from one client in a minute. Wait a moment.") : own.handle(asked)),
+      follow: (which, send) => own.follow(which, (line) => send(line.type === "host" ? { ...line, token: pictures(client, own) } : line)),
       still,
-      peek: { cwd: own.cwd, token: key, origin: "", log },
+      lookup: (...asked) => own.lookup(...asked),
     });
   });
+  server.maxConnections = MOST_CONNECTIONS;
   // An idle connection of a phone gone out of reach is noticed by the system, not kept for good.
   server.on("connection", (socket) => socket.setKeepAlive(true, 30_000));
   return new Promise((resolve, reject) => {
@@ -96,6 +125,15 @@ export function startHub(options: HubOptions): Promise<Hub> {
       });
     });
   });
+}
+
+/** Changes a link's invitation for a key: the only thing asked without one. */
+function pair(clients: Clients, request: IncomingMessage, response: ServerResponse): void {
+  readBody(request, 1024).then((text) => {
+    const accepted = clients.accept((JSON.parse(text) as { invitation?: unknown } | null)?.invitation);
+    if (accepted) sendJson(response, 200, { key: accepted.key, name: accepted.client.name });
+    else sendJson(response, 403, { message: "This link has been used, or is more than ten minutes old." });
+  }).catch(() => { if (!response.headersSent) sendJson(response, 400, { message: "Not an invitation." }); });
 }
 
 /** The hub's projects as lines, looked at only while a client follows them. */

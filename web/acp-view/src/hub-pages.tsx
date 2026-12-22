@@ -1,8 +1,8 @@
 // What only a hub's pages have (hub-client.ts): its list of projects, and what stands in a page's
 // place when this browser may not read it. The rows are the Threads page's own.
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { StateMark } from "./chips";
-import { hubKey, hubName, isHub, useHubProjects, useHubState, type HubProjectRow } from "./hub-client";
+import { connectHub, forgetInvitation, hubInvitation, hubKey, hubName, isHub, useHubProjects, useHubState, type HubProjectRow } from "./hub-client";
 
 /** Where the list of projects is, as every page of a hub's names it on its top line. */
 export function HubCrumb() {
@@ -63,13 +63,48 @@ export function HubProjectsPage() {
   );
 }
 
+/** What a page says while its first lines have not come: the hub does not answer, or nothing yet. */
+export function HubWaiting() {
+  const away = useHubState((state) => state.state) === "away";
+  return away ? <p className="threads-empty">{hubName(location.hostname)} does not answer. Trying again…</p> : null;
+}
+
 const noStore = () => () => {};
 
-/** Whether this browser may not read the hub: it has no key, or its key was taken back. */
-export function useHubRefusal(): string | undefined {
-  const state = useHubState((value) => value.state);
+/** What stands in a page's place while this browser may not read the hub: it has no key, or its key
+ *  was taken back. With a link's invitation in the address it can connect. */
+export function useHubRefusal(): ReactNode {
+  const { state, why } = useHubState();
   const key = useSyncExternalStore(noStore, () => (isHub ? hubKey() : null));
-  if (!isHub) return undefined;
-  if (!key) return "This browser has no key to this hub. Open the link that `agents hub link` gave on its computer.";
-  return state === "refused" ? "This browser's key no longer works. Make a new link on the hub's computer: agents hub link" : undefined;
+  const invitation = useSyncExternalStore(noStore, () => (isHub ? hubInvitation() : undefined));
+  const refused = isHub && (!key || state === "refused");
+  // The same link opened again on a browser that is connected.
+  useEffect(() => { if (invitation && key && state === "on") forgetInvitation(); }, [invitation, key, state]);
+  if (isHub && state === "gone") return <div className="hub-connect"><p>{why ?? "The hub has no such page."}</p><a className="link-button" href="/?page=projects">Projects</a></div>;
+  if (!refused) return undefined;
+  if (invitation) return <HubConnect invitation={invitation} />;
+  if (!key) return "This browser is not connected to the hub. Make a link on the hub's computer (agents hub link) and open it here.";
+  return "This browser's key no longer works. Make a new link on the hub's computer: agents hub link";
+}
+
+/** Asks before the link is used: what only looks at a link (a chat's preview of it) does not press. */
+function HubConnect({ invitation }: { invitation: string }) {
+  const [trying, setTrying] = useState(false);
+  const [why, setWhy] = useState<{ text: string; again: boolean }>();
+  const connect = () => {
+    setTrying(true);
+    void connectHub(invitation).then((failed) => {
+      if (failed) { setWhy(failed); setTrying(false); return; }
+      forgetInvitation();
+      location.reload();
+    });
+  };
+  return (
+    <div className="hub-connect">
+      <strong>Connect this browser to {hubName(location.hostname) === "The hub" ? "the hub" : hubName(location.hostname)}?</strong>
+      <p>It can then read and write in the projects there, and have their agents work on that computer. Connect only a device of your own.</p>
+      {why && <p className="hub-connect-failed" role="alert">{why.text}</p>}
+      {why?.again !== false && <button type="button" className="pill" disabled={trying} onClick={connect}>Connect</button>}
+    </div>
+  );
 }

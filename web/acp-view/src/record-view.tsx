@@ -6,7 +6,7 @@ import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffe
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { hostedAct, isHosted } from "./record-host-client";
 import { isHub } from "./hub-client";
-import { HubCrumb } from "./hub-pages";
+import { HubCrumb, HubWaiting } from "./hub-pages";
 import { FINGER, PHONE, usePageBar } from "./phone";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
@@ -1172,7 +1172,7 @@ function Waiting() {
   useEffect(() => { const timer = setTimeout(() => setLate(true), 3000); return () => clearTimeout(timer); }, []);
   return (
     <div className="view record-page"><div className="main"><div className="scroll-wrap"><div className="scroll"><div className="col">
-      {late && <p className="threads-empty">This page's record has not arrived yet. If it stays empty, close the tab and open the thread again from Threads.</p>}
+      {isHub ? <HubWaiting /> : late && <p className="threads-empty">This page's record has not arrived yet. If it stays empty, close the tab and open the thread again from Threads.</p>}
     </div></div></div></div></div>
   );
 }

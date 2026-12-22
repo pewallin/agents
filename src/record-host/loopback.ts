@@ -17,7 +17,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import path from "node:path";
 import { tokensMatch } from "../acp-host.js";
 import { getResourceRoot, isCompiledBinary } from "../paths.js";
-import { answerHostRequest, givenToken, serveBundle } from "./http.js";
+import { answerHostRequest, givenToken, peekLookup, serveBundle } from "./http.js";
 import { RecordSession, type SessionOptions } from "./session.js";
 import { RecordStore } from "./store.js";
 import { RecordStreams } from "./streams.js";
@@ -73,7 +73,7 @@ export function startRecordHost(program: string, options: RecordHostOptions): Pr
     answerHostRequest(request, response, url, {
       handle: (asked) => session.handle(asked),
       follow: (which, send) => streams.follow(which, send),
-      peek: { cwd: options.cwd, token, origin: `http://127.0.0.1:${port()}`, log },
+      lookup: peekLookup({ cwd: options.cwd, token, origin: `http://127.0.0.1:${port()}`, log }),
     });
   });
   const port = () => { const value = server.address(); return typeof value === "object" && value ? value.port : 0; };

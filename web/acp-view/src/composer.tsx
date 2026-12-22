@@ -4,6 +4,7 @@
 // Enter sends, Esc stops, the microphone dictates, Send turns into Stop while the agent works)
 // live here once; each page brings what is its own: the chips in its row, its figures, what its
 // keys do first (the ACP view's / commands and @ mentions) and where a message goes.
+import { isHub } from "./hub-client";
 import { FINGER } from "./phone";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
@@ -66,6 +67,18 @@ export function pasteWay(paste: { files: number; types: string[]; uris: string }
   return "text";
 }
 
+/** What a hub takes in one message (record-host/http.ts), and of one file (post.ts). */
+const LARGEST_FILE = 20 * 1024 * 1024;
+const LARGEST_TOGETHER = 34 * 1024 * 1024;
+
+/** Why files are not taken into the field: said before a phone sends them all that way for nothing. */
+export function tooBigToSend(files: Array<{ name: string; size: number }>, held: Array<{ data?: string }> = []): string | undefined {
+  const big = files.find((file) => file.size > LARGEST_FILE);
+  if (big) return `Not attached: ${big.name} is bigger than 20 MB.`;
+  const together = files.reduce((sum, file) => sum + file.size, 0) + held.reduce((sum, { data }) => sum + (data?.length ?? 0) * 0.75, 0);
+  return together > LARGEST_TOGETHER ? "Not attached: more than one message can carry. Send some of the files first." : undefined;
+}
+
 export interface Composer {
   draft: string;
   setDraft: Dispatch<SetStateAction<string>>;
@@ -93,6 +106,20 @@ export interface Composer {
   mark: SpokenMark | null;
 }
 
+/** Picks files or pictures (a phone offers its photos and its camera too). A browser has no Finder
+ *  to drag from and a phone no pasteboard of files; in the app a paste or a drop does it. */
+function AttachButton({ composer }: { composer: Composer }) {
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={picker} type="file" multiple hidden onChange={(event) => { composer.attach([...(event.target.files ?? [])], ""); event.target.value = ""; }} />
+      <button type="button" className="icon attach" title="Attach a file" aria-label="Attach a file" onClick={() => picker.current?.click()}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+      </button>
+    </>
+  );
+}
+
 /** The composer's state. `onNotice` says what went wrong with a file quietly above the field. */
 export function useComposer({ draft, setDraft, onNotice }: {
   draft: string; setDraft: Dispatch<SetStateAction<string>>; onNotice: (text: string) => void;
@@ -105,6 +132,8 @@ export function useComposer({ draft, setDraft, onNotice }: {
   notice.current = onNotice;
 
   const attach = (files: File[], uris: string) => {
+    const tooBig = isHub ? tooBigToSend(files, attachments) : undefined;
+    if (tooBig) { notice.current(tooBig); return true; }
     const named = files.length === 0 ? attachmentsFromURIs(uris) : [];
     if (named.length) setAttachments((current) => [...current, ...named]);
     if (files.length === 0) return named.length > 0;
@@ -433,6 +462,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
       />
       </div>
       <div className="row">
+        {isHub && <AttachButton composer={composer} />}
         {chips}
         <span className="sp" />
         <MicButton dictation={dictation} sending={sending !== null} />

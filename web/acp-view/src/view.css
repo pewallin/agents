@@ -1415,6 +1415,7 @@ samp,
 :root[data-phone] .choice.sel { background: var(--tint2); }
 :root[data-phone] .choice:active { background: color-mix(in srgb, var(--hue) 22%, var(--tint2)); }
 :root[data-phone] .link-button { border-bottom: 0; }
+:root[data-phone] .record-page .scroll .crumb-link { white-space: nowrap; flex: none; }
 :root[data-phone] .choice kbd { display: none; }
 :root[data-phone] .record-question-dot { position: static; display: inline-block; flex: none; margin: 0 6px 1px 0; vertical-align: middle; }
 :root[data-phone="browser"] .crumb-bar { box-sizing: border-box; height: 48px; padding: 2px 6px 2px 16px; border-bottom: 1px solid var(--edge); }
@@ -1431,6 +1432,12 @@ samp,
 /* In reach of a home indicator and a notch. */
 :root[data-phone="browser"] .view { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
+/* A link to a hub opened in a browser that is not connected yet (hub-pages.tsx). */
+.hub-connect { max-width: 340px; display: grid; gap: 10px; justify-items: center; }
+.hub-connect strong { font-weight: 600; color: var(--fg); }
+.hub-connect p { margin: 0; color: var(--dim); }
+.hub-connect .hub-connect-failed { color: var(--fg); }
+.hub-connect .pill { margin-top: 6px; }
 /* A hub's projects (hub-pages.tsx): the rows of Threads, each with its project's symbol. */
 .hub-projects .thread-list { gap: 4px; }
 .hub-projects .thread-row { align-items: center; }

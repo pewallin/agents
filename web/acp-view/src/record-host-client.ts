@@ -209,7 +209,8 @@ async function read(): Promise<void> {
  *  computer, and a tunnel may have brought the page here under another port. */
 export function throughThisPage(page: RecordPageData): RecordPageData {
   if (!page.host) return page;
-  return { ...page, host: { ...page.host, url: `${location.origin}${HUB ?? ""}`, token: hostToken() ?? page.host.token } };
+  // A picture's address cannot carry a hub's key: the hub gave a token for pictures alone.
+  return { ...page, host: { ...page.host, url: `${location.origin}${HUB ?? ""}`, token: hostToken() ?? page.host.token, ...(isHub ? { pictures: page.host.token } : {}) } };
 }
 
 /** The lines that change what this page shows: its own record's, and what every page shows of the

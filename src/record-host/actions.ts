@@ -33,7 +33,8 @@ export function actionArguments(program: string, request: ActionRequest, savedIn
       const words = text("text") ?? "";
       const sent = Array.isArray(request.files) ? request.files as Array<Record<string, unknown>> : [];
       if (!words && !sent.length) throw new ActionError("usage", "Nothing to send.");
-      const args = ["project", "send", record, "--from", "user", "--program", program, words];
+      // A message of one word that is also an option ("--fresh") stays a message: the command trims it.
+      const args = ["project", "send", record, "--from", "user", "--program", program, words.startsWith("--") ? ` ${words}` : words];
       for (const file of savedFiles(sent, savedIn)) args.push("--attach", file);
       if (request.steer === true) args.push("--steer");
       if (text("card")) args.push("--card", text("card")!);

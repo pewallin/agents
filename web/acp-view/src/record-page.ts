@@ -32,7 +32,7 @@ export interface RecordPageData {
   /** How full its subagent's context is, as its host last saw it. */
   usage?: { tokens: number; size?: number; cost?: { amount: number; currency: string }; run?: string; at?: string };
   /** The page host beside the record stream (record-host/loopback.ts): the chips resolve and peek through it. */
-  host?: { url: string; token: string; cwd: string };
+  host?: { url: string; token: string; cwd: string; pictures?: string };
   /** What its worker last reported (report.json), shown at the top of its page. */
   report?: { state: string; line: string; at?: string };
   entries: RecordEntry[];

@@ -4,8 +4,9 @@
 // the last entry it has, so a lost connection costs only what came meanwhile; what the user does is
 // a request of its own, and a message sent again under the same id is never taken twice.
 //
-// The client's key comes in its link's hash (never sent to a server by the browser), is kept for
-// this browser and taken out of the address, and goes in each request's header.
+// A link's hash (never sent to a server by the browser) carries an invitation, good once: the user
+// presses Connect and the page changes it for a key of this browser's own, kept here and sent in each
+// request's header, never in an address.
 import { PageStore } from "../../../src/record-host/page-store";
 import { useRecordPage, type RecordPageData } from "./record-page";
 import { useThreadsList, type ThreadsList } from "./threads-list";
@@ -28,18 +29,31 @@ export function hubBase(at: { pathname: string; search: string } | undefined = t
 export const HUB = hubBase();
 export const isHub = HUB !== undefined;
 
-/** The key of this browser: a link's (kept, and taken out of the address), else the one kept. */
+/** This browser's key to the hub. */
 export function hubKey(): string | null {
-  const given = new URLSearchParams(location.hash.slice(1)).get("token");
+  try { return localStorage.getItem(KEY); } catch { return null; }
+}
+
+/** The invitation of the link this page was opened by. */
+export function hubInvitation(hash = location.hash): string | undefined {
+  return new URLSearchParams(hash.slice(1)).get("pair") || undefined;
+}
+
+/** Takes the invitation out of the address: it is used, or this browser is connected already. */
+export function forgetInvitation(): void {
+  history.replaceState(history.state, "", `${location.pathname}${location.search}`);
+}
+
+/** Changes the invitation for a key of this browser's own; else why not, and whether to try again. */
+export async function connectHub(invitation: string, fetcher: typeof fetch = fetch): Promise<{ text: string; again: boolean } | undefined> {
+  let answer: { key?: unknown; message?: unknown };
   try {
-    if (given) {
-      localStorage.setItem(KEY, given);
-      history.replaceState(history.state, "", `${location.pathname}${location.search}`);
-    }
-    return given ?? localStorage.getItem(KEY);
-  } catch {
-    return given;
-  }
+    const response = await fetcher("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invitation }) });
+    answer = await response.json() as typeof answer;
+  } catch { return { text: `${hubName(location.hostname)} does not answer.`, again: true }; }
+  if (typeof answer.key !== "string") return { text: `${typeof answer.message === "string" ? answer.message : "The link does not work."} Make a new one on the hub's computer: agents hub link`, again: false };
+  try { localStorage.setItem(KEY, answer.key); } catch { return { text: "This browser keeps nothing for a page (private browsing?), so it cannot be connected.", again: false }; }
+  return undefined;
 }
 
 /** What this browser kept of the hub's pages goes with its key. */
@@ -51,7 +65,7 @@ function forgetPages(): void {
 
 // A new link opened over a page of the hub's changes only the hash: the page starts over with it.
 if (isHub && typeof window !== "undefined") {
-  window.addEventListener("hashchange", () => { if (/[#&]token=/.test(location.hash)) { hubKey(); location.reload(); } });
+  window.addEventListener("hashchange", () => { if (hubInvitation()) location.reload(); });
 }
 
 /** Lines out of a stream of server-sent events, whatever pieces they come in. */
@@ -73,21 +87,24 @@ export const SAY_AWAY_MS = 2500;
 const SILENT_MS = 40_000;
 const LOOK_AGAIN_MS = 20_000;
 const CONNECT_MS = 10_000;
+/** How often a project or thread the host does not have is asked for again. */
+const GONE_MS = 10_000;
 
 /** How long to wait before the next try: soon at first, never more than ten seconds. */
 export function retryDelay(tries: number, random = Math.random()): number {
   return Math.min(10_000, 400 * 2 ** Math.min(tries, 6)) * (0.75 + random / 2);
 }
 
-export type Connection = "on" | "away" | "refused";
+export type Connection = "on" | "away" | "refused" | "gone";
 
 export interface FollowOptions {
   /** Where the lines are, asked anew for each connection (it carries where the page is). */
   address: () => string;
   key: () => string | null;
   take: (line: Line) => void;
-  /** on: the host answers. away: it has not for SAY_AWAY_MS. refused: the key is no longer good. */
-  state: (state: Connection) => void;
+  /** on: the host answers. away: it has not for SAY_AWAY_MS. refused: the key is no longer good.
+   *  gone: it has no such project or thread (`why`), which is asked for again now and then. */
+  state: (state: Connection, why?: string) => void;
   fetcher?: typeof fetch;
 }
 
@@ -108,6 +125,15 @@ export function followHub(options: FollowOptions): { again: () => void; stop: ()
       try {
         const response = await fetcher(options.address(), { headers: { Authorization: `Bearer ${options.key() ?? ""}` }, signal: connection.signal, cache: "no-store" });
         if (response.status === 401) { clearTimeout(away); forgetPages(); options.state("refused"); clearTimeout(watchdog); return; }
+        if (response.status === 404) {
+          const answer = await response.json() as { error?: { message?: unknown } };
+          clearTimeout(watchdog);
+          clearTimeout(away);
+          away = undefined;
+          options.state("gone", typeof answer.error?.message === "string" ? answer.error.message : undefined);
+          await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, GONE_MS); });
+          continue;
+        }
         if (!response.ok || !response.body) throw new Error(String(response.status));
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -222,7 +248,7 @@ const keptAt = (base: string, record: string) => `${KEPT}${base}:${record}`;
 const MOST_KEPT = 1_500_000;
 
 /** Why there is nothing to show yet, or no longer. */
-export const useHubState = create<{ state: Connection | "opening" }>(() => ({ state: "opening" }));
+export const useHubState = create<{ state: Connection | "opening"; why?: string }>(() => ({ state: "opening" }));
 
 /** The hub as its pages name it: its computer's own name on the tailnet. */
 export function hubName(hostname: string): string {
@@ -270,8 +296,8 @@ export function openHubRecord(base: string, record: string, here: (page: RecordP
       // A burst of lines is one drawing.
       if (what === "draw") { if (line.type === "ready") draw(); else drawing ??= setTimeout(draw, 40); }
     },
-    state: (state) => {
-      if (useHubState.getState().state !== state) useHubState.setState({ state });
+    state: (state, why) => {
+      if (useHubState.getState().state !== state) useHubState.setState({ state, why });
       if (away !== (state !== "on")) { away = state !== "on"; draw(); }
     },
   });
@@ -304,7 +330,7 @@ export function openHubThreads(base: string, request: (body: Record<string, unkn
     address: () => { told = false; return `${base}/api/record/events?rows=1`; },
     key: hubKey,
     take: (line) => { if (line.type === "ready") told = true; if (told) read(); },
-    state: (state) => useHubState.setState({ state }),
+    state: (state, why) => useHubState.setState({ state, why }),
   });
 }
 
