@@ -28,8 +28,9 @@
 // app on this computer (the phone) starts the host with --vouch and answers for its acts itself
 // (vouch.ts).
 
-/** The contract's version: 1 was the first; 2 has the open-agent action. */
-export const RECORD_CONTRACT = 2;
+/** The contract's version: 1 was the first; 2 has the open-agent action; 3 tells a
+ *  resolved thread in short until its page is asked for, with when it was resolved. */
+export const RECORD_CONTRACT = 3;
 
 /** What a client may ask. */
 export const RECORD_OPS = ["page", "threads", "read", "earlier", "action"] as const;

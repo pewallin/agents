@@ -6,7 +6,7 @@
 //
 // The look: a reading column, the agent's text straight on the page, its work as quiet gray lines
 // that open on demand, one floating field to write in.
-import { StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ComposerBox, useComposer } from "./composer";
 import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
@@ -51,7 +51,7 @@ import { Usage } from "./usage-ring";
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
-import { type DrawnFold, foldIdle, heldSections, placedSections, type PlacedSection, type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
+import { type DrawnFold, firstRows, foldIdle, heldSections, placedSections, type PlacedSection, type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, timeGroups, useThreadsList } from "./threads-list";
 import { useSoftMoves } from "./soft-moves";
 import { followOwnThread, PAGE_OPTIONS, useOwnThread, workLine, type OwnThread } from "./thread-page";
 import "./view.css";
@@ -3099,6 +3099,22 @@ function ThreadAgent({ thread }: { thread: ThreadRow }) {
   );
 }
 
+/** How many resolved threads are drawn at first, and with each step further down. */
+const RESOLVED_STEP = 50;
+
+/** The end of what is drawn of a long list: asks for more well before it comes into sight. */
+function DrawsMore({ onReach }: { onReach: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const watch = new IntersectionObserver((seen) => { if (seen.some((entry) => entry.isIntersecting)) onReach(); }, { root: element.closest(".scroll"), rootMargin: "0px 0px 1200px 0px" });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [onReach]);
+  return <div ref={ref} aria-hidden="true" />;
+}
+
 function FoldChevron({ open }: { open: boolean }) {
   return <svg viewBox="0 0 10 10" aria-hidden="true" className={open ? "open" : undefined}><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>;
 }
@@ -3148,12 +3164,45 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   useLayoutEffect(() => {
     if (list && showsEarlier === null) setShowsEarlier(idle.rest.some((row) => row.task === selected));
   }, [list, showsEarlier, idle, selected]);
+  // "N more" lets the rest go on where it stood, and "Less" comes after them. Less puts "N more"
+  // where the pointer pressed, by scrolling as far as the rows took, so the place in the list is kept.
+  const foldButton = useRef<HTMLButtonElement>(null);
+  const pressed = useRef<{ top: number; focused: boolean } | null>(null);
+  // The rows that come under the pointer take no click for a moment: a double click on "N more"
+  // opened a thread.
+  const [settling, setSettling] = useState(false);
+  const drawsStill = useRef(false);
+  const toggleEarlier = () => {
+    const button = foldButton.current;
+    if (button) pressed.current = { top: button.getBoundingClientRect().top, focused: document.activeElement === button };
+    drawsStill.current = showsEarlier === true;
+    setSettling(!showsEarlier);
+    setShowsEarlier(!showsEarlier);
+  };
+  useLayoutEffect(() => {
+    const [from, button] = [pressed.current, foldButton.current];
+    pressed.current = null;
+    if (!from || !button) return;
+    if (from.focused) button.focus({ preventScroll: true });
+    const scroll = button.closest<HTMLElement>(".scroll");
+    if (!showsEarlier && scroll) scroll.scrollTop += button.getBoundingClientRect().top - from.top;
+  }, [showsEarlier]);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setSettling(false), 400);
+    return () => clearTimeout(timer);
+  }, [settling]);
   const listBox = useRef<HTMLDivElement>(null);
-  useSoftMoves(listBox);
+  useSoftMoves(listBox, drawsStill);
+  // Resolved is drawn as far as it is scrolled: a project gathers hundreds.
+  const [resolvedDrawn, setResolvedDrawn] = useState(RESOLVED_STEP);
+  const resolvedGroups = useMemo(() => (showsResolved ? timeGroups(resolved) : []), [resolved, showsResolved]);
+  const drawnGroups = useMemo(() => firstRows(resolvedGroups, resolvedDrawn), [resolvedGroups, resolvedDrawn]);
+  const drawMoreResolved = useCallback(() => setResolvedDrawn((count) => count + RESOLVED_STEP), []);
   const ordered = useMemo(() => [
     ...sections.flatMap((section) => (section.name === "Idle" ? [...idle.shown, ...(showsEarlier ? idle.rest : [])] : section.rows)),
-    ...(showsResolved ? resolved : []),
-  ], [sections, idle, showsEarlier, resolved, showsResolved]);
+    ...drawnGroups.flatMap((group) => group.rows),
+  ], [sections, idle, showsEarlier, drawnGroups]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!ordered.length) return;
@@ -3162,6 +3211,7 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
         event.preventDefault();
         const next = event.key === "ArrowDown" ? Math.min(ordered.length - 1, at + 1) : Math.max(0, at < 0 ? 0 : at - 1);
         setSelected(ordered[next].task);
+        if (next > ordered.length - 10 && ordered[next].mark === "resolved") drawMoreResolved();
       } else if (event.key === "Enter" && at >= 0) {
         event.preventDefault();
         document.querySelector<HTMLElement>(".thread-row.selected")?.dispatchEvent(
@@ -3171,10 +3221,10 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ordered, selected, program]);
+  }, [ordered, selected, program, drawMoreResolved]);
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
-  const row = (thread: ThreadRow) => (
-    <a key={thread.task} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
+  const row = (thread: ThreadRow, isNew = false) => (
+    <a key={thread.task} style={isNew ? { pointerEvents: "none" } : undefined} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
       data-move={`row:${thread.task}`} data-mark={thread.mark}
       // The Threads page is a place: a row opens its thread here, as the page goes (link rule,
       // 2026-12-05); the tooltip said "beside".
@@ -3213,25 +3263,31 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
       {sections.map((section) => (
         <section className="thread-group" key={section.name} aria-label={section.name}>
           <h3 className="thread-section" data-move={`section:${section.name}`}>{section.name}</h3>
-          {(section.name === "Idle" ? idle.shown : section.rows).map(row)}
+          {(section.name === "Idle" ? idle.shown : section.rows).map((thread) => row(thread))}
           {section.name === "Idle" && idle.rest.length > 0 && (
             <>
-              <button type="button" className="thread-fold in-section" data-move="earlier" aria-expanded={showsEarlier === true} onClick={() => setShowsEarlier(!showsEarlier)}>
-                <FoldChevron open={showsEarlier === true} />
-                {idle.rest.length} more
+              {showsEarlier && idle.rest.map((thread) => row(thread, settling))}
+              <button ref={foldButton} type="button" className="thread-fold in-section" data-move={showsEarlier ? "less" : "more"} aria-expanded={showsEarlier === true} onClick={toggleEarlier}>
+                <svg viewBox="0 0 10 10" aria-hidden="true"><path d={showsEarlier ? "M2 6.5l3-3 3 3" : "M2 3.5l3 3 3-3"} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+                {showsEarlier ? "Less" : `${idle.rest.length} more`}
               </button>
-              {showsEarlier && idle.rest.map(row)}
             </>
           )}
         </section>
       ))}
       {resolved.length > 0 && (
         <section className="thread-group">
-          <button type="button" className="thread-fold" data-move="fold" aria-expanded={showsResolved} onClick={() => setShowsResolved(!showsResolved)}>
+          <button type="button" className="thread-fold" data-move="fold" aria-expanded={showsResolved} onClick={() => { setShowsResolved(!showsResolved); setResolvedDrawn(RESOLVED_STEP); }}>
             <FoldChevron open={showsResolved} />
             Resolved · {resolved.length}
           </button>
-          {showsResolved && resolved.map(row)}
+          {drawnGroups.map((group) => (
+            <Fragment key={group.name}>
+              {resolvedGroups.length > 1 && <h4 className="thread-time" data-move={`time:${group.name}`}>{group.name}</h4>}
+              {group.rows.map((thread) => row(thread))}
+            </Fragment>
+          ))}
+          {showsResolved && resolvedDrawn < resolved.length && <DrawsMore key={resolvedDrawn} onReach={drawMoreResolved} />}
         </section>
       )}
       </div>
@@ -3405,6 +3461,7 @@ function SpecimenFrame({ frame }: { frame: string }) {
         { task: "ph-04", title: "Wire the PROD deploy job", mark: "working", line: "Editing deploy.yml.", at: specimenAgo(3), pane: "%7", place: "Review", agent: "codex", run: "run-4" },
         ...SPECIMEN_IDLE.map(([title, line, agent], index): ThreadRow => ({ task: `idle-${index}`, title, line, mark: "idle", at: specimenAgo(90 + index * index * 14), agent, run: `run-i${index}` })),
         { task: "ph-01", title: "Build PH-01 job scheduler", mark: "resolved", line: "The scheduler runs with two queues.", at: specimenAgo(8), agent: "kiro", run: "run-1" },
+        ...SPECIMEN_IDLE.map(([title, line, agent], index): ThreadRow => ({ task: `done-${index}`, title: `${title} again`, line, mark: "resolved", at: specimenAgo(600 + index * index * 700), agent, run: `run-d${index}` })),
       ] } });
     } else {
       useCoordination.setState({ role: "coordinator", programName: "Product hub", workers: SPECIMEN_THREADS, threads }, true);

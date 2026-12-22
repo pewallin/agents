@@ -221,6 +221,33 @@ export function readRecord(dir: string, options: { after?: string } = {}): Recor
   return from < 0 ? entries : entries.slice(from + 1);
 }
 
+/** How much of a record's end readRecordEnd reads. */
+const RECORD_END_BYTES = 32 * 1024;
+
+/** The end of a record, enough for its row line (rowLine), without reading all of a long one: its
+ *  last entries, or the whole record when those hold no post, or a cut whose start may lie earlier. */
+export function readRecordEnd(dir: string, bytes = RECORD_END_BYTES): RecordEntry[] {
+  const file = path.join(dir, CONVERSATION_FILE);
+  let text = "";
+  try {
+    const descriptor = fs.openSync(file, "r");
+    try {
+      const { size } = fs.fstatSync(descriptor);
+      if (size <= bytes) return readRecord(dir);
+      const buffer = Buffer.alloc(bytes);
+      const read = fs.readSync(descriptor, buffer, 0, bytes, size - bytes);
+      // From the first whole line; a character the cut split is in the line before it.
+      text = buffer.subarray(0, read).toString("utf8");
+      text = text.slice(text.indexOf("\n") + 1);
+    } finally { fs.closeSync(descriptor); }
+  } catch { return []; }
+  const entries = text.split("\n").flatMap((raw) => {
+    try { return raw.trim() ? [JSON.parse(raw) as RecordEntry] : []; } catch { return []; }
+  }).filter((entry) => entry && typeof entry.id === "string" && typeof entry.kind === "string");
+  const isCut = entries.some((entry) => entry.kind === "deleted" || entry.kind === "restored" || entry.kind === "purged");
+  return isCut || !entries.some((entry) => entry.kind === "post") ? readRecord(dir) : entries;
+}
+
 /** The cuts that stand (Delete From Here): each `deleted` no `restored` took back, with the
  *  index of its first entry and its own. A purged cut no longer stands: what it took is gone. */
 export function standingCuts(entries: RecordEntry[]): Array<{ entry: Extract<RecordEntry, { kind: "deleted" }>; from: number; at: number }> {

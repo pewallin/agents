@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { wellFormedJSON } from "../app-control/record.js";
-import { watchStep } from "../app-control/record-watch.js";
+import { watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
 import { RECORD_CONTRACT } from "./contract.js";
 import { startRecordHost } from "./loopback.js";
 import { PAGE_ENTRIES } from "./store.js";
@@ -20,7 +20,10 @@ export async function runProjectHost(program: string, options: { tail?: number; 
   let folder: string | undefined;
   try { folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder; } catch { /* the home folder then */ }
   const client = options.vouch ? new ClientVouch((line) => { process.stdout.write(`${JSON.stringify(line)}\n`); }) : undefined;
-  const host = await startRecordHost(program, { cwd: folder || process.env.HOME || "/", ...(client ? { vouch: client.verify } : {}) });
+  const seen = new Map<string, Watched>();
+  const asked = new Set<string>();
+  const want = wantRecord(seen, asked, () => follow());
+  const host = await startRecordHost(program, { cwd: folder || process.env.HOME || "/", want, ...(client ? { vouch: client.verify } : {}) });
   const line = { type: "host", record: "", url: host.url, token: host.token, cwd: host.cwd };
   host.store.take(line);
   process.stdout.write(`${JSON.stringify({ ...line, contract: RECORD_CONTRACT })}\n`);
@@ -31,9 +34,8 @@ export async function runProjectHost(program: string, options: { tail?: number; 
     process.stdin.resume();
   }
   process.stdout.on("error", () => process.exit(0));
-  const seen = new Map();
   const follow = () => {
-    for (const change of watchStep(program, seen, { entries: true, tail: options.tail ?? PAGE_ENTRIES })) {
+    for (const change of watchStep(program, seen, { entries: true, tail: options.tail ?? PAGE_ENTRIES, asked })) {
       host.store.take(change);
       host.publish(JSON.parse(wellFormedJSON(change)));
     }
