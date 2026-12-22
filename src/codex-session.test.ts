@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { describe, expect, it } from "vitest";
@@ -124,7 +124,7 @@ describe("createCodexSessionLaunchPlan", () => {
 
   it("keeps the pane identity in the app-server environment and cleans up", () => {
     const directory = mkdtempSync(join(tmpdir(), "agents-codex-session-"));
-    const runtimeDirectory = `/private/tmp/agents-codex-runtime-${process.pid}`;
+    const runtimeDirectory = `${realpathSync("/tmp")}/agents-codex-runtime-${process.pid}`;
     const executable = join(directory, "codex");
     const outputPath = join(directory, "tui.json");
     writeFileSync(executable, `#!/usr/bin/env node
@@ -189,7 +189,7 @@ if (args[0] === "app-server") {
 
   it("starts Codex without an app-server when the app-server does not start, so the agent still runs", () => {
     const directory = mkdtempSync(join(tmpdir(), "agents-codex-session-"));
-    const runtimeDirectory = `/private/tmp/agents-codex-runtime-fallback-${process.pid}`;
+    const runtimeDirectory = `${realpathSync("/tmp")}/agents-codex-runtime-fallback-${process.pid}`;
     const executable = join(directory, "codex");
     const outputPath = join(directory, "tui.json");
     writeFileSync(executable, `#!/usr/bin/env node
@@ -233,7 +233,7 @@ if (args[0] === "app-server") {
 
   it("removes the endpoint when Codex exits, so no one connects to an app-server that is gone", () => {
     const directory = mkdtempSync(join(tmpdir(), "agents-codex-session-"));
-    const runtimeDirectory = `/private/tmp/agents-codex-runtime-exit-${process.pid}`;
+    const runtimeDirectory = `${realpathSync("/tmp")}/agents-codex-runtime-exit-${process.pid}`;
     const executable = join(directory, "codex");
     writeFileSync(executable, `#!/usr/bin/env node
 const args = process.argv.slice(2);
