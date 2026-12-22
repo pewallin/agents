@@ -3,7 +3,7 @@
 
 import { screenChoiceText, screenState } from "./delivery.js";
 import { dropQueued, enqueueMessage, queueNames, turnDriver, waitsLine, wakeSummary } from "./messages.js";
-import { localPaneRef, setPaneOption } from "./panes.js";
+import { localPaneRef, setPaneOptionIfThere } from "./panes.js";
 import { AT_PROMPT_STATES, COORDINATOR_ANSWER_PATIENCE_MS, SETTLED_REPORTS } from "./processes.js";
 import { notifyApp, readJSON, taskPaths } from "./program.js";
 import { answerUserQuestions, closeOpenQuestions, isUserQuestion, questionsByTask } from "./questions.js";
@@ -101,8 +101,7 @@ function restoreTitle(program: string, record: PaneRecord) {
   if (record.title) return;
   const title = readJSON<TaskMeta>(taskPaths(program, record.task).meta, {}).title;
   if (!title) return;
-  setPaneOption(localPaneRef(record.paneID), "@agents_title", title);
-  notifyApp(record.sessionName);
+  if (setPaneOptionIfThere(localPaneRef(record.paneID), "@agents_title", title)) notifyApp(record.sessionName);
 }
 
 function lookAt(program: string, record: PaneRecord, tracked: TrackedWorker, status: string | undefined, session: AgentStatus | undefined): WorkerLook {

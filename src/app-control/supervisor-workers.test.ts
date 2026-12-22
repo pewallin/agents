@@ -120,6 +120,20 @@ describe("what the supervisor does with a worker, a tick at a time", () => {
     expect(report().state).toBe("blocked");
   });
 
+  it("goes on with the others when a pane closes in the middle of its look", async () => {
+    // Listed as the tick began, and gone when something is set on it.
+    fs.writeFileSync(path.join(program, "bin", "tmux"), "#!/bin/sh\necho \"can't find pane\" >&2\nexit 1\n", { mode: 0o755 });
+    fs.mkdirSync(taskPaths(program, "till").dir, { recursive: true });
+    fs.writeFileSync(taskPaths(program, "till").meta, JSON.stringify({ title: "The till" }));
+    writeReport([{ at: ago(60_000), state: "blocked", line: "No key" }], "blocked");
+    fs.mkdirSync(path.dirname(deliveryFile(program, "w-uuid")), { recursive: true });
+    fs.writeFileSync(deliveryFile(program, "w-uuid"), JSON.stringify({ deliveredAt: ago(1000) }));
+    const other = { ...record, paneID: "%999998", uuid: "other-uuid", task: "stock", reportState: "progress" };
+    await tick("working", { records: [{ ...record, title: "" }, other] });
+    expect(report().state).toBe("progress");
+    expect([...workers].map(([uuid, worker]) => [uuid, worker.status])).toEqual([["w-uuid", "working"], ["other-uuid", "working"]]);
+  });
+
   it("forgets a worker whose pane went, with what its coordinator was still to hear of it", async () => {
     await tick("attention");
     expect(told()).toHaveLength(1);

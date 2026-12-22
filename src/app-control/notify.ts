@@ -10,7 +10,7 @@ import fs from "node:fs";
 import { requestID } from "./app-socket.js";
 import { NOTIFY_OPTION, NOTIFY_REASONS, markTurnNotify, notifyOptionValue, pendingTurnNotify, type TurnNotify } from "./conversation.js";
 import { fail } from "./output.js";
-import { localPaneRef, setPaneOption } from "./panes.js";
+import { localPaneRef, setPaneOptionIfThere } from "./panes.js";
 import { notifyApp, ownCoordinationRecord, readJSON, recordedCoordinatorProgram } from "./program.js";
 import { oneLine } from "./processes.js";
 import { ensureSupervisor, processAlive } from "./supervisor-control.js";
@@ -60,8 +60,9 @@ export function settleTerminalNotify(program: string, record: PaneRecord, atProm
   if (!pending) return false;
   const age = now - (Date.parse(pending.at) || now);
   if (age < 5000 || (hasLiveAcpHost(record.paneID) && age < 60000)) return false;
+  // A pane that closed a moment ago takes no mark: it is kept for the coordinator's next one.
+  if (!setPaneOptionIfThere(localPaneRef(record.paneID), NOTIFY_OPTION, notifyOptionValue(undefined, pending.at, pending))) return false;
   fs.rmSync(`${program}/.run/notify.json`, { force: true });
-  setPaneOption(localPaneRef(record.paneID), NOTIFY_OPTION, notifyOptionValue(undefined, pending.at, pending));
   notifyApp(record.sessionName);
   return true;
 }

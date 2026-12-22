@@ -67,6 +67,19 @@ describe("the agents' home", () => {
     expect(homeSessionName(program)).toBe("_agents_Shop · agents");
   });
 
+  it("is made again when it closes with its last pane just as a subagent starts in it", () => {
+    ensureHome(program);
+    const real = execFileSync("sh", ["-c", "command -v tmux"], { encoding: "utf8" }).trim();
+    // Its last pane closes between the look for it and the first window asked for.
+    fs.writeFileSync(path.join(root, "bin", "tmux"), `#!/bin/sh
+case "$*" in *new-window*) [ -e '${root}/closed' ] || { touch '${root}/closed'; '${real}' -S '${socket}' kill-session -t '=${homeSessionName(program)}'; } ;; esac
+exec '${real}' "$@"
+`, { mode: 0o755 });
+    const started = startSubagent(program, undefined, { command: "cat", agent: "kiro-cli" });
+    expect(fs.existsSync(path.join(root, "closed"))).toBe(true);
+    expect(runningSubagent(program, undefined)?.run).toBe(started.run);
+  });
+
   it("keeps two projects of the same name apart in their shared home: the other's coordinator is not this one's", () => {
     const twin = path.join(root, "projects", "shop");
     fs.mkdirSync(twin, { recursive: true });

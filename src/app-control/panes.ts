@@ -207,3 +207,12 @@ export function setPaneOption(pane: PaneRef, option: string, value: unknown) {
   if (value === undefined || value === null || value === "") return;
   runTMuxRequired(["set-option", "-p", "-q", "-t", paneIDFromRef(pane) as string, option, String(value)], `tmux set-option ${option}`);
 }
+
+/**
+ * Sets an option on a pane that may have closed since it was looked up, as the supervisor's have by
+ * the time a tick comes to them: false where tmux would not, never the end of the process
+ * (setPaneOption's way, right for a command an agent runs on its own pane).
+ */
+export function setPaneOptionIfThere(pane: PaneRef, option: string, value: string) {
+  return runTMux(["set-option", "-p", "-q", "-t", paneIDFromRef(pane) as string, option, value]) !== undefined;
+}

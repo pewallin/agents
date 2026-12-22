@@ -102,4 +102,12 @@ describe("what becomes of a line given to an agent", () => {
     expect(asked()).toContain("@agents_notify");
     expect(queued(LEAD)).toHaveLength(1);
   });
+
+  it("is let go of when the coordinator's pane closes in the middle of its look, and the next is followed", async () => {
+    fs.writeFileSync(path.join(program, "bin", "tmux"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    give({ age: takenMs() + 1000, uuid: LEAD });
+    give();
+    expect(await tick("idle", { records: [{ ...record, uuid: LEAD, role: "coordinator", task: "", parent: "" }, record] })).toBe(2);
+    expect(sentLines(program).map(line => line.uuid)).toEqual(["w-uuid"]);
+  });
 });

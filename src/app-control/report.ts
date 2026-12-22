@@ -9,7 +9,7 @@ import { deliveryState } from "./delivery.js";
 import { shellQuote } from "./launch.js";
 import { coordinatorReminder, enqueueMessage, memoryBytes, wakeLine, wakeSummary, whenText } from "./messages.js";
 import { fail } from "./output.js";
-import { localPaneRef, setPaneOption } from "./panes.js";
+import { localPaneRef, setPaneOptionIfThere } from "./panes.js";
 import { sleep } from "./placement.js";
 import { PARENT_WAKING_STATES, oneLine } from "./processes.js";
 import { coordinationPaneRecords, notifyApp, ownCoordinationRecord, readJSON, taskPaths } from "./program.js";
@@ -151,8 +151,8 @@ export function setWorkerReportState(program: string, record: PaneRecord, state:
     writeTaskReport(files, report);
     writeStatusFile(program);
   }
-  setPaneOption(localPaneRef(record.paneID), "@agents_report_state", state);
-  notifyApp(record.sessionName);
+  // The report has it either way: its pane may have closed a moment ago.
+  if (setPaneOptionIfThere(localPaneRef(record.paneID), "@agents_report_state", state)) notifyApp(record.sessionName);
 }
 
 // Work after done is a visible reopen: an entry in the report's history ({ state: "reopened",

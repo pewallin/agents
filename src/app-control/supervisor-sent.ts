@@ -5,7 +5,7 @@ import { NOTIFY_OPTION, notifyOptionValue } from "./conversation.js";
 import { HOOK_STATES, screenState, updateMessageRecord } from "./delivery.js";
 import { recordOfAddress } from "./home.js";
 import { enqueueMessage, wakeSummary } from "./messages.js";
-import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
+import { localPaneRef, runTMux, setPaneOptionIfThere } from "./panes.js";
 import { AT_PROMPT_STATES } from "./processes.js";
 import { notifyApp, writeFileAtomic } from "./program.js";
 import { hostsSession } from "./spawn-support.js";
@@ -90,8 +90,8 @@ function tellNotTaken({ program, now, workers }: SupervisorTick, record: PaneRec
   const tracked = workers.get(record.uuid);
   if (tracked) tracked.notTakenAt = now;
   if (record.role === "coordinator" && !record.task) {
-    setPaneOption(localPaneRef(record.paneID), NOTIFY_OPTION, notifyOptionValue(undefined, new Date(now).toISOString(), { text: COORDINATOR_NOT_TAKEN, why: "waiting" }));
-    notifyApp(record.sessionName);
+    const notice = notifyOptionValue(undefined, new Date(now).toISOString(), { text: COORDINATOR_NOT_TAKEN, why: "waiting" });
+    if (setPaneOptionIfThere(localPaneRef(record.paneID), NOTIFY_OPTION, notice)) notifyApp(record.sessionName);
   } else if (record.task && record.parent) {
     enqueueMessage(program, record.parent, notTakenLine(record.task, refused), wakeSummary(record.task, "not-taken"), undefined, { event: { kind: "wake", thread: record.task } });
   }

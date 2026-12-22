@@ -262,15 +262,14 @@ export function runningSubagent(program: string, task: string | undefined) {
  * command ("kiro-cli", "claude"); `start` and `why` say why it began (subagents page).
  */
 export function startSubagent(program: string, task: string | undefined, { command, agent, start = "fresh", why }: SubagentStart = {}) {
-  const home = ensureHome(program);
   const dir = recordDir(program, task || undefined);
   const run = newRunID();
   const argv = String(command).trim().split(/\s+/);
   const launch = agentLaunch(argv);
   const folder = programMeta(program)?.folder || process.env.HOME!;
-  const created = runTMuxRequired([
-    "new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${home}:`, "-n", task || "coordinator", "-c", folder, "/bin/sh",
-  ], "tmux new-window (a subagent in the agents' home)");
+  const newWindow = () => ["new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${ensureHome(program)}:`, "-n", task || "coordinator", "-c", folder, "/bin/sh"];
+  // A home whose last pane closes goes with it, also between its look-up and this: made again once.
+  const created = runTMux(newWindow()) ?? runTMuxRequired(newWindow(), "tmux new-window (a subagent in the agents' home)");
   const [window, pane] = created.split("\t");
   const uuid = crypto.randomUUID().toLowerCase();
   // Whom a thread's subagent tells (its report, its question, its silence): the coordinator that
@@ -314,7 +313,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
     updateRun(dir, run, { endedAt: new Date().toISOString(), why: `its start failed: ${error instanceof Error ? error.message : String(error)}` });
     throw error;
   }
-  return { run, window, pane, home };
+  return { run, window, pane, home: homeSessionName(program) };
 }
 
 /**
