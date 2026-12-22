@@ -20,7 +20,7 @@ import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
 import { doneAt as lastDoneAt, lastWorkerReport, reopenedAfterDone, reportStateOf } from "./thread-state.js";
-import { markResolved, resolvesOnClose } from "./threads.js";
+import { markResolved, resolvesOnClose, restingThreadsLine } from "./threads.js";
 import type { CommandOf, PaneRecord, TaskMeta, TaskReport, TaskRow } from "./types.js";
 
 export async function runAgentReport(command: CommandOf<"agent-report">) {
@@ -67,7 +67,9 @@ export async function runAgentReport(command: CommandOf<"agent-report">) {
       questionId = recordQuestion(record.program, record, whole, false);
       queuedFor = "parent";
     } else {
-      enqueueMessage(record.program, record.parent, wakeLine(record.program, record.task, state, line, record.parent, { cut }), wakeSummary(record.task, state), undefined, { event: { kind: "wake", thread: record.task } });
+      const resting = state === "done" ? restingThreadsLine(record.program, record.task) : undefined;
+      const wake = wakeLine(record.program, record.task, state, line, record.parent, { cut });
+      enqueueMessage(record.program, record.parent, resting ? `${wake}\n\n${resting}` : wake, wakeSummary(record.task, state), undefined, { ...(resting ? { lines: true } : {}), event: { kind: "wake", thread: record.task } });
       queuedFor = "parent";
     }
     ensureSupervisor(record.program);

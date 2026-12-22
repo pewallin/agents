@@ -528,6 +528,41 @@ export function listThreads(cwd: string, options: { transcriptOf?: TranscriptOf 
   };
 }
 
+/** The most resting threads a done wake names. */
+const RESTING_SHOWN = 5;
+
+/**
+ * What a coordinator is told with a thread's done: its other open threads that ended their turn
+ * without being done, each with what it last said. A thread that waited for this one's work rests
+ * until a message reaches it, and only its coordinator can send one. The wake once named the done
+ * thread alone: the coordinator ended its turn quietly, and the thread that had said it waited for
+ * a file stood still with the file in place (seen in a test run, 2026-12-22). From the records
+ * alone, as the digest. Those that wait on the user or on the coordinator's answer are left out:
+ * each has its own way on.
+ */
+export function restingThreadsLine(program: string, doneTask: string) {
+  const under = readJSON<TaskMeta>(taskPaths(program, doneTask).meta, {}).parentTask;
+  const questions = questionsByTask(program);
+  const resting = [];
+  for (const row of threadRows(program)) {
+    if (row.task === doneTask || row.meta.resolved || row.meta.parentTask !== under) continue;
+    const dir = recordDir(program, row.task);
+    const entries = liveEntries(readRecord(dir));
+    const state = threadStateOf(dir, entries);
+    if (state !== "idle" && state !== "blocked") continue;
+    // One that has not begun its first turn does not rest: its brief is on its way.
+    if (!entries.some(entry => entry.kind === "turn" && entry.phase === "end")) continue;
+    if (openCard(entries) || (questions.get(row.task) || []).some(question => question.state === "open")) continue;
+    const last = entries.filter(entry => entry.kind === "post" || entry.kind === "report").at(-1);
+    const said = last && "text" in last ? oneLine(plainLine(String(last.text)), 300) : "";
+    resting.push({ at: entries.at(-1)?.at ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}"${said ? `, last said: "${said}"` : ""}` });
+  }
+  if (resting.length === 0) return undefined;
+  const shown = resting.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, RESTING_SHOWN);
+  const more = resting.length > shown.length ? `\n(and ${resting.length - shown.length} more: agents status --overview)` : "";
+  return `Open threads at rest, not done:\n${shown.map(item => item.line).join("\n")}${more}\nNone of them goes on by itself. If one waited for this work, tell it now: ${shellQuote(sharedCLIPath())} send --to <task> "<what is ready>".`;
+}
+
 /** The most threads the digest names: a coordinator with more open is told how many are left out. */
 export const DIGEST_THREADS = 30;
 
