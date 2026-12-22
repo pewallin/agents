@@ -792,7 +792,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         // The user's own words the coordinator passed on from the project chat: theirs, marked as
         // forwarded, with the whole of what the agent got one click away (Peter, 2026-12-06).
         if (entry.from === "coordinator" && entry.forwarded?.length) said({ kind: "forwarded", id: entry.id, at: entry.at, whole: entry.text ?? "", messages: entry.forwarded.map((message) => ({ id: message.id, at: message.at, text: message.text, ...(message.files?.length ? { attachments: sentFiles(message.files) } : {}) })) });
-        else if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "An agent", text: entry.text ?? "" });
+        else if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "an agent", text: entry.text ?? "" });
         else said({ kind: "you", id: entry.cid ?? entry.id, entry: entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) });
         break;
       case "answer":

@@ -165,7 +165,8 @@ const TMUX_SCAN_RECORD_SEPARATOR = "\u001e";
 const TMUX_SCAN_FORMAT = [
   "#{session_name}:#{window_name}.#{pane_index}",
   "#{pane_pid}",
-  "#{pane_title}",
+  // tmux names a pane after its computer until something in it says a title: that is none.
+  "#{?#{==:#{pane_title},#{host}},,#{pane_title}}",
   "#{window_name}",
   "#{pane_current_command}",
   "#{window_activity}",
