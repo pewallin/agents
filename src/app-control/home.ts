@@ -203,6 +203,17 @@ function homeWindows(program, format) {
   return own.length ? own.join("\n") : undefined;
 }
 
+/** Whether any subagent of the project runs in its home: then its supervisor must, or no turn of
+ *  theirs ends on its page (2026-12-22: a supervisor gone mid-turn left a Codex turn on Working
+ *  after its agent was done, until something else started one). */
+export function homeHasRuns(program) {
+  const listing = homeWindows(program, `#{${RUN_OPTION}}\t#{pane_dead}`);
+  return Boolean(listing?.split("\n").some((line) => {
+    const [run, dead] = line.split("\t");
+    return run && dead !== "1";
+  }));
+}
+
 /** The record's running subagent: its run and window, if one runs in the home. */
 export function runningSubagent(program, task) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`);

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
@@ -862,6 +862,14 @@ describe("the agents' home", () => {
     expect(rowLine(readRecord(dir))).toMatch(/^Kiro is rate limited \(HTTP 429\) and tries again at \d\d:\d\d$/);
     noteNotices(program, dir, "r1", { agent: "kiro-cli", turnOpen: true, activityAt: now + 1000 }, now + 2000);
     expect(openNotice(readRecord(dir))).toBeUndefined();
+  });
+
+  it("knows whether any subagent of the project runs in its home, for the page to keep its supervisor", () => {
+    expect(homeHasRuns(program)).toBe(false);
+    const started = startSubagent(program, "t1", { command: "cat", agent: "test" });
+    expect(homeHasRuns(program)).toBe(true);
+    tmux("kill-window", "-t", started.window);
+    expect(homeHasRuns(program)).toBe(false);
   });
 
   it("counts a turn's silence from its session file, not its screen's turn timer", () => {

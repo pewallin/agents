@@ -424,15 +424,17 @@ export async function runWatch(program: string, options: { entries?: boolean; ta
   }
   process.stdout.on("error", () => process.exit(0));
   const interval = options.intervalMs ?? 300;
-  // Subagents gone without a word (a tmux restart) end, at the start and every ten seconds.
-  const { endGoneRuns } = await import("./home.js");
+  // Subagents gone without a word (a tmux restart) end, at the start and every ten seconds. Ones
+  // that run have their supervisor, started again when it went (a crash, a kill, an older CLI's
+  // that a newer one replaces), so their turns end on the page.
+  const { endGoneRuns, homeHasRuns } = await import("./home.js");
   const { reviveForResume } = await import("./resume.js");
   const { ensureSupervisor } = await import("./supervisor-control.js");
   let looks = 0;
   for (;;) {
     if (looks++ % Math.max(1, Math.round(10_000 / interval)) === 0) {
       try { endGoneRuns(program); } catch { /* tmux could not say */ }
-      try { reviveForResume(program, ensureSupervisor); } catch { /* the next look */ }
+      try { if (!reviveForResume(program, ensureSupervisor) && homeHasRuns(program)) ensureSupervisor(program); } catch { /* the next look */ }
     }
     await new Promise((resolve) => setTimeout(resolve, interval));
     emit();
