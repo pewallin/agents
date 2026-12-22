@@ -4,6 +4,7 @@
 // Enter sends, Esc stops, the microphone dictates, Send turns into Stop while the agent works)
 // live here once; each page brings what is its own: the chips in its row, its figures, what its
 // keys do first (the ACP view's / commands and @ mentions) and where a message goes.
+import { PHONE } from "./phone";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, shownAttachments, type Attachment } from "./attachments";
@@ -293,7 +294,10 @@ export function MicButton({ dictation, sending }: { dictation: Composer["dictati
 }
 
 /** Send, which turns into Stop while the agent works and nothing is in the field. */
-export function SendOrStop({ composer, busy, label, onStop }: { composer: Composer; busy: boolean; label: string; onStop: () => void }) {
+export function SendOrStop({ composer, busy, label, onStop, onHold }: { composer: Composer; busy: boolean; label: string; onStop: () => void; onHold?: () => void }) {
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(hold.current), []);
   if (busy && !composer.ready) {
     return (
       <button className="go stop" type="button" aria-label="Stop" title="Stop the turn (esc)" onClick={onStop}>
@@ -309,7 +313,10 @@ export function SendOrStop({ composer, busy, label, onStop }: { composer: Compos
     );
   }
   return (
-    <button className={`go${composer.ready ? "" : " off"}${composer.flying ? " fly" : ""}`} type="submit" aria-label={label} disabled={!composer.ready && !composer.flying}>
+    <button className={`go${composer.ready ? "" : " off"}${composer.flying ? " fly" : ""}`} type="submit" aria-label={label} disabled={!composer.ready && !composer.flying}
+      onPointerDown={() => { held.current = false; if (onHold) hold.current = setTimeout(() => { held.current = true; onHold(); }, 420); }}
+      onPointerUp={() => clearTimeout(hold.current)} onPointerCancel={() => clearTimeout(hold.current)}
+      onClick={(event) => { if (held.current) event.preventDefault(); }}>
       <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </button>
   );
@@ -318,7 +325,7 @@ export function SendOrStop({ composer, busy, label, onStop }: { composer: Compos
 /** The composer's box: files waiting, the field, and its row (the page's chips, the microphone,
  *  the page's figures, Send or Stop). What the keys do while the agent works is said above the
  *  box, never in the row, where it would stand on the chips. */
-export function ComposerBox({ composer, placeholder, className, busy, sendLabel, canStop, onSubmit, onStop, onChange, onSelect, onKeyDown, leading, chips, figures }: {
+export function ComposerBox({ composer, placeholder, className, busy, sendLabel, altLabel, canStop, onSubmit, onStop, onChange, onSelect, onKeyDown, leading, chips, figures }: {
   composer: Composer;
   placeholder: string;
   /** More classes for the box (`answering`). */
@@ -326,6 +333,8 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
   /** The agent works: Send turns into Stop while the field is empty. */
   busy: boolean;
   sendLabel: string;
+  /** What ⌥ makes of Send while the agent works; on a phone a long press on Send offers it. */
+  altLabel?: string;
   /** Esc stops the turn (not while the agent asks something the page shows). */
   canStop: boolean;
   /** Enter (or Send) with ⌥ held or not: each page says what ⌥ does. */
@@ -351,6 +360,13 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
     setSending({ alt });
     if (what === "stop") dictation.toggle();
   };
+  const [offersAlt, setOffersAlt] = useState(false);
+  useEffect(() => {
+    if (!offersAlt) return;
+    const close = (event: Event) => { if (!(event.target as Element | null)?.closest?.(".hold-pop")) setOffersAlt(false); };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [offersAlt]);
   // Before the page is drawn, so the final text is never seen in the field on its way out.
   useLayoutEffect(() => {
     if (!sending) return;
@@ -406,7 +422,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
           if (event.key === "Backspace" && !draft && attachments.length > 0) {
             event.preventDefault();
             setAttachments((current) => current.slice(0, -1));
-          } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+          } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && (!PHONE || event.metaKey)) {
             event.preventDefault();
             submit(event.altKey);
           } else if (event.key === "Escape" && busy && canStop) {
@@ -421,7 +437,10 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
         <span className="sp" />
         <MicButton dictation={dictation} sending={sending !== null} />
         {figures}
-        <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} />
+        <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} onHold={PHONE && altLabel ? () => setOffersAlt(true) : undefined} />
+        {offersAlt && altLabel && (
+          <div className="pop hold-pop"><button type="button" className="it" onClick={() => { setOffersAlt(false); submit(true); }}>{altLabel}</button></div>
+        )}
       </div>
     </form>
   );

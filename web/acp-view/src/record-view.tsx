@@ -5,6 +5,7 @@
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { hostedAct, isHosted } from "./record-host-client";
+import { OPEN_HEAD, PHONE, usePageBar } from "./phone";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
@@ -180,8 +181,19 @@ function ThreadHead({ data }: { data: RecordPageData }) {
   const [open, setOpen] = useState<"brief" | "report" | null>(null);
   const report = data.report;
   const toggle = (which: "brief" | "report") => setOpen(open === which ? null : which);
+  const head = useRef<HTMLDivElement>(null);
+  // From the phone's menu: it opens where it stands, at the page's top.
+  useEffect(() => {
+    if (!PHONE) return;
+    const show = (event: Event) => {
+      setOpen((event as CustomEvent<"brief" | "report">).detail);
+      requestAnimationFrame(() => head.current?.scrollIntoView({ block: "start" }));
+    };
+    window.addEventListener(OPEN_HEAD, show);
+    return () => window.removeEventListener(OPEN_HEAD, show);
+  }, []);
   return (
-    <div className={`record-head${open ? " open" : ""}`}>
+    <div ref={head} className={`record-head${open ? " open" : ""}`}>
       <div className="record-head-rows">
         {data.brief && <button type="button" className="crumb-link" aria-expanded={open === "brief"} onClick={() => toggle("brief")}>{open === "brief" ? "Brief ‹" : "Brief ›"}</button>}
         {report && <button type="button" className="crumb-link" aria-expanded={open === "report"} onClick={() => toggle("report")}>{open === "report" ? "Report ‹" : "Report ›"}</button>}
@@ -933,7 +945,9 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
         aria-label={thread ? "Thread settings" : "Project settings"} aria-expanded={open} aria-hidden={!compact || undefined} tabIndex={compact ? undefined : -1}
         title={thread ? "This thread's agent, model, effort and approvals" : "The coordinator's and the workers' agent, model, effort and approvals"}
         onClick={() => setOpen((value) => !value)}>
-        <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="2.5" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="9.5" cy="6" r="1.1" fill="currentColor" /></svg>
+        {PHONE
+          ? <><span className="v">{[title, settings.takes.model && settings.model ? choiceName(settings.choices[agentKey(settings.agent)]?.model, settings.model) : ""].filter(Boolean).join(" · ")}</span> <Down /></>
+          : <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="2.5" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="9.5" cy="6" r="1.1" fill="currentColor" /></svg>}
       </button>
       {open && (thread ? (
         <div className="pop more-pop settings-card" role="group" aria-label="Thread settings">
@@ -1015,6 +1029,8 @@ function SettingsRow({ data, settings }: { data: RecordPageData; settings: Recor
   const keys = ["agent", ...(settings.takes.model ? ["model"] : []), ...(settings.takes.effort || settings.effortWhy ? ["effort"] : []),
     ...(settings.approvals || settings.approvalsWhy ? ["approvals"] : [])];
   const { box, slotOf, compact, refOf } = useRowFold(keys, !data.task);
+  // On a phone one control says who answers, and opens every choice.
+  if (PHONE) return <div className="settings-chips" ref={box}><SettingsCard data={data} settings={settings} compact refOf={refOf} /></div>;
   return (
     <div className="settings-chips" ref={box}>
       <Chip value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)} slot={slotOf("agent")}
@@ -1112,7 +1128,7 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           thread's steps are over: no list (its page says what it did). */}
       {data.steps && data.steps.steps.length > 0 && data.state !== "resolved" && <Steps steps={data.steps} working={busy} />}
       <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}
-        sendLabel={busy ? (queueFirst ? "Queue" : "Steer") : "Send"}
+        sendLabel={busy ? (queueFirst ? "Queue" : "Steer") : "Send"} altLabel={busy ? (queueFirst ? "Steer" : "Queue") : undefined}
         placeholder={asked ? "Answer the question" : busy ? (queueFirst ? "Queue a message for when the turn ends" : `Steer the ${data.task ? "thread" : "coordinator"} while it works`) : data.task ? "Write to the thread" : "Write to the coordinator"}
         onSubmit={(alt) => send(busy && (queueFirst ? alt : !alt))}
         onStop={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}
@@ -1196,6 +1212,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   }, [recorded, acts]);
   const sends = usePendingSends((state) => state.sends);
   const data = useMemo(() => (recorded ? reopenedBySends(acts.length ? withPendingActs(recorded, acts) : recorded, sends) : recorded), [recorded, acts, sends]);
+  usePageBar(data, act);
   const [now, setNow] = useState(() => Date.now());
   // A send the record has leaves for its own (one the app could not make stays, marked: failedSends).
   useEffect(() => {
@@ -1370,7 +1387,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   return (
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main" ref={mainRef}>
-        <TopLine data={data} threads={threads} />
+        {!PHONE && <TopLine data={data} threads={threads} />}
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col" ref={colRef}>
           {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           <YouFoldContext.Provider value={youFolded}>{drawn.map((item) => (<Fragment key={item.id}>

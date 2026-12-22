@@ -48,12 +48,12 @@ export function isHosted(): boolean {
 }
 
 /** The app a hosted page is in (the iPhone's), when there is one: it answers what it is asked. */
-function hostedApp(): { postMessage: (body: unknown) => Promise<unknown> } | undefined {
+export function hostedApp(): { postMessage: (body: unknown) => Promise<unknown> } | undefined {
   return appHandler(HOSTED_APP.handler as never) as { postMessage: (body: unknown) => Promise<unknown> } | undefined;
 }
 
 /** Asks the app for something a page cannot do itself; undefined with no app, or when it failed. */
-async function askApp(body: Record<string, unknown>): Promise<unknown> {
+export async function askApp(body: Record<string, unknown>): Promise<unknown> {
   try { return await hostedApp()?.postMessage(body); } catch { return undefined; }
 }
 

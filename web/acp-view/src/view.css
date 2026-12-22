@@ -1344,3 +1344,48 @@ samp,
 .activity-row.waits .activity-mark { color: var(--orange); }
 .activity-row.failed .activity-mark { color: var(--red); }
 /* What the turn under way said before a post, above it: as it stood under Working. */
+
+/* A page in the iPhone app (phone.ts): the app's bar is over it in the place of its top line, rows
+   and controls are a finger's size, and what a hover shows on a Mac stands. */
+:root[data-phone] { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
+:root[data-phone] :is(a, button, select, summary, .thread-row) { touch-action: manipulation; }
+/* A link held is the app's menu. */
+:root[data-phone] a[href] { -webkit-touch-callout: default; }
+:root[data-phone] .crumb-bar { display: none; }
+/* A short conversation stands on its field, as a long one's end does: the keyboard moves both. */
+:root[data-phone] .record-page .scroll > .col { box-sizing: border-box; min-height: 100%; justify-content: flex-end; }
+:root[data-phone] .col { padding-left: 16px; padding-right: 16px; }
+:root[data-phone] .dock { padding: 0 8px 8px; }
+/* Return makes a new line and Send sends, so there are no keys to explain. */
+:root[data-phone] .keys-line { height: 0; margin-bottom: -6px; padding: 0; }
+:root[data-phone] .keys-line > :not(.works-on) { display: none; }
+:root[data-phone] .keys-line .works-on { top: -22px; }
+:root[data-phone] .box { padding: 11px 8px 8px 14px; gap: 8px; border-radius: 20px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 38%, var(--edge)); }
+:root[data-phone] .box .input, :root[data-phone] .box .spoken-mirror { font-size: 16px; line-height: 22px; min-height: 22px; }
+:root[data-phone] .box .row { min-height: 32px; gap: 8px; margin-left: -6px; font-size: var(--prose-small); }
+:root[data-phone] .box .row .settings-chips { flex: 0 1 auto; }
+:root[data-phone] .box .row .settings-chips .more { flex: 0 1 auto; min-width: 0; }
+:root[data-phone] .box .row .opt.level { min-height: 32px; padding: 0 8px; max-width: 100%; box-sizing: border-box; }
+:root[data-phone] .box .row .opt.level .v { display: block; }
+:root[data-phone] .box .row .icon { width: 32px; height: 32px; }
+:root[data-phone] .go { width: 32px; height: 32px; }
+:root[data-phone] .go svg { width: 15px; height: 15px; }
+:root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: 60vh; overflow-y: auto; }
+:root[data-phone] .record-page .box .row .settings-chips { position: static; }
+:root[data-phone] .record-page .box .row .settings-chips .more { position: static; }
+:root[data-phone] .pop .it, :root[data-phone] .pop.more-pop button.it { min-height: 44px; box-sizing: border-box; padding: 0 12px; font-size: var(--fs); }
+:root[data-phone] .pop .gh { font-size: var(--prose-caption); padding: 8px 12px 2px; }
+.pop.hold-pop { left: auto; right: 0; width: auto; min-width: 120px; }
+.pop.hold-pop .it { all: unset; display: flex; align-items: center; cursor: pointer; }
+:root[data-phone] .threads-page .col { padding: 4px 6px 24px; gap: 12px; }
+:root[data-phone] .threads-page .thread-section { padding-left: 10px; }
+:root[data-phone] .thread-row { min-height: 44px; padding: 9px 10px; border-radius: var(--radius-lg); line-height: 21px; }
+:root[data-phone] .thread-row:hover:not(:disabled) { background: transparent; }
+:root[data-phone] .thread-row:active { background: var(--tint2); }
+:root[data-phone] .thread-row.selected:not(:active) { background: transparent; }
+:root[data-phone] .thread-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+:root[data-phone] .thread-fold, :root[data-phone] .thread-fold.in-section { min-height: 44px; }
+/* Only who ran it: a mark this small is no target for a finger. The agent opens from its thread. */
+:root[data-phone] .thread-agent { pointer-events: none; }
+:root[data-phone] :is(.pbtn, .record-card-options button, .post-foot button) { min-height: 36px; }
+:root[data-phone] .subagent-row { min-height: 44px; }

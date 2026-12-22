@@ -66,7 +66,7 @@ export const PAGE_ENTRIES = {
 export const HOSTED_APP = {
   /** With a reply: { ask: "act" } is a one-time act for what the user just did (src/record-host/
    *  vouch.ts); { ask: "open", action, task?, run?, … } goes to another page, an agent or a pane,
-   *  true when the app took it. */
+   *  true when the app took it; { ask: "bar", bar } is what the app's own bar over the page says. */
   handler: "agentsNextHosted",
   /** The app calls it when the page's host started again: its new token. The page keeps what it
    *  shows and what is written in its field, and follows the new host. */
@@ -74,6 +74,8 @@ export const HOSTED_APP = {
   /** The app calls it as the keyboard comes and goes: how many points of the page's top are out of
    *  sight, since the page rides on the keyboard whole. They are added above its first line. */
   coveredTop: "__agentsNextCoveredTop",
+  /** What the user chose in the app's bar or menu, done as the page's own control does it. */
+  act: "__agentsNextPageAct",
 } as const;
 
 /** Events the app dispatches on the page's window. */
