@@ -107,6 +107,14 @@ describe("Codex usage mapping", () => {
     expect(source.windows.map((window) => window.kind)).toEqual(["session", "week"]);
   });
 
+  it("tells a Codex limit by its length, so a weekly one given first is not taken for five hours", () => {
+    const kinds = (primary: object, secondary?: object) => codexSourceFromRPCSnapshot({ rateLimits: { primary, secondary } }).windows.map((window) => [window.kind, window.label]);
+    expect(kinds({ usedPercent: 61, windowDurationMins: 10080 })).toEqual([["week", "Week"]]);
+    expect(kinds({ used_percent: 5, limit_window_seconds: 18_000 }, { used_percent: 9, limit_window_seconds: 604_800 })).toEqual([["session", "Session"], ["week", "Week"]]);
+    expect(kinds({ usedPercent: 1, windowDurationMins: 43_200 })).toEqual([["month", "Month"]]);
+    expect(kinds({ usedPercent: 1 }, { usedPercent: 2 })).toEqual([["session", "Session"], ["week", "Week"]]);
+  });
+
   it("keeps missing Codex windows absent instead of treating them as zero", () => {
     const source = codexSourceFromRPCSnapshot({
       rateLimits: {
@@ -121,11 +129,11 @@ describe("Codex usage mapping", () => {
 });
 
 describe("Claude usage mapping", () => {
-  it("maps only weekly usage and its reset from the current CLI panel", () => {
+  it("maps the five hours and the week, each with its reset, from the current CLI panel", () => {
     const source = claudeSourceFromCLIOutput(`
 You are currently using your subscription to power your Claude Code usage
 
-Current session: 23% used
+Current session: 23% used · resets 3:59pm (Europe/Stockholm)
 Current week (all models)
 61% used (Resets Sep 1 at 11:00PM (Europe/Stockholm))
 `, new Date("2026-08-26T12:00:00Z"));
@@ -137,6 +145,15 @@ Current week (all models)
       source: "claude-cli",
     });
     expect(source.windows).toEqual([
+      expect.objectContaining({
+        kind: "session",
+        label: "Session",
+        used: 23,
+        limit: 100,
+        remaining: 77,
+        unit: "percent",
+        resetsAt: "2026-08-26T13:59:00Z",
+      }),
       expect.objectContaining({
         kind: "week",
         label: "Week",
@@ -155,7 +172,34 @@ Current session: 75% left
 Current week (all models): 40% remaining
 `);
 
-    expect(source.windows.map((window) => window.used)).toEqual([60]);
+    expect(source.windows.map((window) => window.used)).toEqual([25, 60]);
+  });
+
+  it("reads the five hours' reset on a line of its own, and past midnight", () => {
+    const windows = claudeSourceFromCLIOutput(`
+Current session
+92% used
+Resets 1am (Europe/Stockholm)
+
+Current week (all models)
+40% used
+Resets Sep 1 at 11pm (Europe/Stockholm)
+`, new Date("2026-08-26T20:30:00Z")).windows;
+
+    expect(windows.map((window) => [window.kind, window.used, window.resetsAt])).toEqual([
+      ["session", 92, "2026-08-26T23:00:00Z"],
+      ["week", 40, "2026-09-01T21:00:00Z"],
+    ]);
+  });
+
+  it("gives no reset to five hours that say none, and never the week's", () => {
+    const windows = claudeSourceFromCLIOutput(`
+Current session: 0% used
+Current week (all models): 40% used (Resets Sep 1 at 11:00PM (Europe/Stockholm))
+`, new Date("2026-08-26T12:00:00Z")).windows;
+
+    expect(windows[0]).toMatchObject({ kind: "session", used: 0 });
+    expect(windows[0].resetsAt).toBeUndefined();
   });
 
   it("maps a weekly reset rendered on the line after the percentage", () => {
@@ -413,6 +457,7 @@ printf 'Current session: 10%% used\\nCurrent week (all models): 20%% used (Reset
         source: "claude-cli",
       });
       expect(snapshot.sources[0].windows).toEqual([
+        expect.objectContaining({ kind: "session", used: 10 }),
         expect.objectContaining({
           kind: "week",
           used: 20,
