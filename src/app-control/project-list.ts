@@ -92,7 +92,10 @@ function projectStateUntil(program: string, now = Date.now()): { state: ProjectS
   const untils = [workUnderWay(entries, runs, now).until, ...threadStates.map((thread) => thread.until)].filter((at): at is number => at !== undefined);
   const threads = threadStates.map(({ until: _until, ...thread }) => thread);
   for (const thread of threads) {
-    if (thread.state === "needs-you" || thread.state === "failed" || thread.state === "blocked") needsYou++;
+    // A blocked thread is its coordinator's to unblock (it is woken by the report), not the user's:
+    // it may wait on another thread or on the coordinator. The coordinator asks the user when only
+    // they can help, and that question is what counts here.
+    if (thread.state === "needs-you" || thread.state === "failed") needsYou++;
     if (thread.state === "working") working = true;
   }
   // Short, and the same while no thread is renamed: what changes is all the app needs to know.

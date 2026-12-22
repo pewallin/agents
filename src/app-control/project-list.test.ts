@@ -46,6 +46,10 @@ describe("agents project list", () => {
     expect(listProjects(dir)[0]).toMatchObject({ state: "needs-you", needsYou: 2 });
     appendEntry(recordDir(program, "a"), { kind: "resolved", who: "user" });
     expect(listProjects(dir)[0]).toMatchObject({ state: "needs-you", needsYou: 1 });
+    // A thread blocked on another thread or its coordinator is not the user's to do.
+    const blocked = thread(program, "c");
+    fs.writeFileSync(path.join(blocked, "report.json"), JSON.stringify({ state: "blocked", line: "Waits on the export from thread a", updatedAt: new Date().toISOString() }));
+    expect(listProjects(dir)[0]).toMatchObject({ needsYou: 1 });
   });
 
   it("stops saying working when time alone ends the work: a message the turn it was written in took", () => {

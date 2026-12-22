@@ -371,7 +371,7 @@ test("a thread its worker reported done is done after the turn ends, and after t
   assert.equal(listedOne(program).state, "stopped");
 });
 
-test("a thread its worker reported blocked needs the user until something begins a turn in it", () => {
+test("a thread its worker reported blocked is blocked, not the user's, until something begins a turn in it", () => {
   const program = newProgram();
   newTask(program, "a");
   const dir = recordDir(program, "a");
@@ -379,8 +379,9 @@ test("a thread its worker reported blocked needs the user until something begins
   reported(program, "a", "blocked", "2026-12-20T10:05:00.000Z");
   appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok" }, new Date("2026-12-20T10:05:10.000Z"));
   const listed = listedOne(program);
-  assert.equal(listed.state, "needs-you");
-  assert.deepEqual(listed.waitingOn, { kind: "blocker", text: "Said.", since: "2026-12-20T10:05:00.000Z" });
+  // It may wait on another thread or its coordinator: its coordinator unblocks it, or asks the user.
+  assert.equal(listed.state, "blocked");
+  assert.equal(listed.waitingOn, undefined);
   appendEntry(dir, { kind: "turn", run: "r1", phase: "start" }, new Date("2026-12-20T10:10:00.000Z"));
   appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok" }, new Date("2026-12-20T10:11:00.000Z"));
   assert.equal(listedOne(program).state, "stopped");
