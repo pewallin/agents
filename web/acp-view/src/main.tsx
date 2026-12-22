@@ -286,7 +286,7 @@ function Opening({ text = openingText() }: { text?: string }) {
         <div className="dock"><div className="inner">
           <div className="box">
             <textarea className="input" rows={1} disabled tabIndex={-1}
-              placeholder={AGENT_NAME ? `Ask ${AGENT_NAME}, @ for files and panes, / for commands` : ""} />
+              placeholder={AGENT_NAME ? `Ask ${AGENT_NAME}` : ""} />
             <div className="row">
               <span className="icon" aria-hidden="true">
                 <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
@@ -1676,7 +1676,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
         )}
         <ComposerBox composer={composer} busy={busy} canStop={!asking}
           sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"}
-          placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}, @ for files and panes, / for commands`}
+          placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}`}
           leading={compact && <CompactPageLink />}
           onSubmit={(alt) => submit(alt ? "queue" : "send")}
           onStop={() => void session.cancel()}
