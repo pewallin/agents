@@ -102,6 +102,22 @@ export function markedParts(draft: string, mark: SpokenMark | null): [string, st
 
 export type DictationState = "idle" | "recording" | "transcribing";
 
+/** What Send does to a dictation: nothing is said into the field, so the message goes; it is being
+ *  listened to, so the microphone closes as a click on it does and the message goes when the words
+ *  are written down; or it is being written down already (or the message waits already), so the
+ *  message waits. */
+export function sendDuring(state: DictationState, waiting: boolean): "send" | "stop" | "wait" {
+  if (waiting) return "wait";
+  return state === "idle" ? "send" : state === "recording" ? "stop" : "wait";
+}
+
+/** What becomes of a message that waits for its words: it goes with the final text in it, and stays
+ *  in the field with what stands there when the words could not be written down. */
+export function waitingSend(state: DictationState, error: string | null): "wait" | "send" | "keep" {
+  if (state !== "idle") return "wait";
+  return error ? "keep" : "send";
+}
+
 export interface DictationHandlers {
   /** A dictation begins: words will follow. */
   onStart: () => void;

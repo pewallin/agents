@@ -465,7 +465,7 @@ th, td { overflow-wrap: break-word; }
 .icon { all: unset; cursor: pointer; width: 26px; height: 26px; border-radius: var(--radius-md); display: grid; place-items: center; color: var(--dim); flex: none; }
 .icon:hover { background: var(--tint); }
 .icon.mic.rec { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
-.icon.mic.err { color: var(--orange); }
+.icon.mic.failed { color: var(--orange); }
 .icon.mic:disabled { opacity: .7; }
 .mic-wait { width: 10px; height: 10px; border-radius: 50%; border: 1.4px solid currentColor; border-right-color: transparent; animation: mic-spin .8s linear infinite; }
 @keyframes mic-spin { to { transform: rotate(360deg); } }

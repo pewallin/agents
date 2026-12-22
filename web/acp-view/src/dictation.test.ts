@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, spokenMark, spotAt } from "./dictation";
+import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, sendDuring, spokenMark, spotAt, waitingSend } from "./dictation";
 
 describe("dictation into the field", () => {
   it("goes in at the caret, a space joining it to the text around", () => {
@@ -116,5 +116,25 @@ describe("the end of a dictation", () => {
     expect(markedParts("abc hello there", spokenMark(moved))).toEqual(["abc ", "hello there", ""]);
     const touched = followEdit(placed.draft, "ab hellothere", placed.spot, "hello there");
     expect(spokenMark(touched)).toBeNull();
+  });
+});
+
+describe("Send during a dictation", () => {
+  it("closes the microphone and waits for the words", () => {
+    expect(sendDuring("idle", false)).toBe("send");
+    expect(sendDuring("recording", false)).toBe("stop");
+    expect(sendDuring("transcribing", false)).toBe("wait");
+  });
+
+  it("asks once, however often Send is pressed", () => {
+    expect(sendDuring("recording", true)).toBe("wait");
+    expect(sendDuring("transcribing", true)).toBe("wait");
+  });
+
+  it("goes when the words are written down, and stays in the field when they could not be", () => {
+    expect(waitingSend("recording", null)).toBe("wait");
+    expect(waitingSend("transcribing", null)).toBe("wait");
+    expect(waitingSend("idle", null)).toBe("send");
+    expect(waitingSend("idle", "OpenAI did not answer.")).toBe("keep");
   });
 });
