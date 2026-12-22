@@ -11,7 +11,7 @@ import { shellQuote } from "./launch.js";
 import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
 import { fail } from "./output.js";
-import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
+import { paneExit, runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
 import { paneRetry, retryText } from "./rate-limit.js";
@@ -857,7 +857,8 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // Said on its page with how it ended and the last it printed, in its turn or not: a
       // subagent that ended by itself is something the user may need to know.
       if (!readRuns(dir).find((entry) => entry.id === run)?.endedAt) {
-        const status = deadStatus && deadStatus !== "0" ? ` with exit status ${deadStatus}` : "";
+        const exitStatus = deadStatus || paneExit(pane).status;
+        const status = exitStatus && exitStatus !== "0" ? ` with exit status ${exitStatus}` : "";
         const words = lastWords(pane);
         const why = `${agentName(agent)} ended${status}${words ? `: ${words}` : ""}`;
         if (last?.phase === "start") appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why });

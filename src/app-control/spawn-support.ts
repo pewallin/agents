@@ -12,7 +12,7 @@ import { newMessageID } from "./delivery.js";
 import { acpViewAgentOf, acpViewAgents, promptArgsForAgent, shellCommand, shellQuote } from "./launch.js";
 import { enqueueRider } from "./messages.js";
 import { fail, setFailureContext } from "./output.js";
-import { paneIDFromRef, runTMux, tmuxPaneOption } from "./panes.js";
+import { paneExit, paneIDFromRef, runTMux, tmuxPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
 import { oneLine, processTable } from "./processes.js";
 import { readJSON, taskPaths, writeFileAtomic } from "./program.js";
@@ -136,10 +136,10 @@ export async function watchAgentStartup(paneRef, waitMs, before) {
   const paneID = paneIDFromRef(paneRef);
   const started = Date.now();
   const look = () => {
-    const line = runTMux(["display-message", "-p", "-t", paneID, "#{pane_id}\t#{pane_dead}\t#{pane_dead_status}\t#{pane_dead_signal}\t#{pane_current_command}"]);
+    const line = runTMux(["display-message", "-p", "-t", paneID, "#{pane_id}\t#{pane_dead}\t#{pane_current_command}"]);
     if (!line || line.split("\t")[0] !== paneID) return { gone: true };
-    const [, dead, status, signal, current] = line.split("\t");
-    return { dead: dead === "1", status, signal, current };
+    const [, dead, current] = line.split("\t");
+    return { dead: dead === "1", current, ...(dead === "1" ? paneExit(paneID) : {}) };
   };
   const ended = state => {
     const output = state.gone ? "" : (runTMux(["capture-pane", "-p", "-J", "-t", paneID, "-S", "-60"]) || "");
