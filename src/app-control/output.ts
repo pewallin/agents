@@ -60,6 +60,8 @@ const AGENT_USAGE = [
   "  agents spawn <brief> | --brief <brief> | --file <file> [--task <name>] --title <the user's words> [--parent <pane-ref>|--no-parent] [--placement auto|split|tab] [--axis horizontal|vertical] [--pane <pane-ref>] [--into <pane-ref>] [--cwd <dir>] [--profile <id>] [--model <model>] [--language <name>] [--launch-command <cmd>] [--program <dir>] [--startup-wait <seconds>] [--approved] [--dry-run] --json",
   "  agents respawn <task> [--why <why>] [--title <title>] [--replace|--into <pane-ref>] [--profile <id>] [--model <model>] [--launch-command <cmd>] [--startup-wait <seconds>] --json",
   "  agents remind <text> --in 20m|--at 14:30 --json",
+  "  agents serve <command> [--name <service>] [--port <n>] [--cwd <dir>] [--wait <seconds>] --json   (a server or watch command, in a tab the user can open behind your pane or page; one that already runs is reused)",
+  "  agents serve --list | --log <name> [--lines 80] | --stop <name> [--force] --json   (--stop leaves one that is in use running, and says so)",
   "  agents watch --cmd <shell command> | --poll <shell command> [--every 60] [--until success|change] [--timeout 24h] [<label>] --json",
   "  agents watch --list | --cancel <id> --json",
   "  agents close <task>... | --done --json   (a done thread you close stays ready for review; an unfinished one stays open, stopped)",

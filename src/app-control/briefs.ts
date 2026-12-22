@@ -302,6 +302,9 @@ export function workerGuideLines(program: string, cli: string) {
       `You run in the Agents Next app. ${skill} describes what else its CLI can do, run as ${cli}.`,
       "Only the user changes what is on screen: never open a file or page beside them, split, select,",
       "focus or close a pane. Name a file or link in your answer instead; they open it from there.",
+      `A server or watch command you start is for them to see too: \`${cli} serve "<command>" --name <service>\``,
+      "(not your shell's background) runs it in a tab behind your page. Put the `link` it answers in your",
+      "post, and `serve --stop <name>` it when done. Builds and tests stay in your own shell.",
     );
   }
   const instructions = userInstructions();

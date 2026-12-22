@@ -7,7 +7,7 @@ import { catalogCommands } from "./catalog.js";
 export const AGENT_VERBS: ReadonlySet<string> = new Set([
   "post", "report", "ask", "send", "steps", "edit", "quiet", "notify", "resolve", "status", "wait",
   "spawn", "respawn", "remind", "watch", "close", "reopen", "title", "name", "language", "delivery",
-  "pane", "feedback", "mcp", "remove", "archive", "protocol", "supervise",
+  "pane", "serve", "feedback", "mcp", "remove", "archive", "protocol", "supervise",
 ]);
 
 export const CLI_COMMANDS: ReadonlySet<string> = new Set([
