@@ -16,6 +16,9 @@ export interface SessionOptions {
   /** Reads entries from a cursor (an entry id): the record files by default. A host over other
    *  storage gives its own; nothing in the contract names a file or a process. */
   read?: typeof readFrom;
+  /** Told of each record a client asks the page of, before it is answered: the host reads one it
+   *  has only told in short (a resolved thread). */
+  want?: (record: string) => void;
 }
 
 export class RecordSession {
@@ -29,6 +32,7 @@ export class RecordSession {
     const name = recordName(request.record);
     if (!name) return failed(request, "usage", "record is \"coordinator\" or a thread's task.");
     try {
+      if (request.op === "page" || request.op === "earlier") this.options.want?.(name);
       switch (request.op) {
         case "page": {
           const version = this.store.version(name);

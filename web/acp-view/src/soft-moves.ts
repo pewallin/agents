@@ -59,10 +59,13 @@ export function softMoves(container: HTMLElement, before: Map<string, Drawn> | n
   return after;
 }
 
-/** Runs softMoves after every render of the component, the first drawing as it is. */
-export function useSoftMoves(container: RefObject<HTMLElement | null>): void {
+/** Runs softMoves after every render of the component, the first drawing as it is. A render that
+ *  `still` is set for is drawn at once too: one that scrolls the page as well, where a glide would
+ *  sweep rows across what is in sight. */
+export function useSoftMoves(container: RefObject<HTMLElement | null>, still?: RefObject<boolean>): void {
   const drawn = useRef<Map<string, Drawn> | null>(null);
   useLayoutEffect(() => {
-    if (container.current) drawn.current = softMoves(container.current, drawn.current);
+    if (container.current) drawn.current = softMoves(container.current, still?.current ? null : drawn.current);
+    if (still) still.current = false;
   });
 }

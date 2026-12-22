@@ -14,6 +14,8 @@ export interface StoredRecord {
   title?: string;
   brief?: string;
   createdAt?: string;
+  /** When it was resolved, while it is. */
+  resolvedAt?: string;
   settings?: Record<string, unknown>;
   report?: Record<string, unknown>;
   now?: Record<string, unknown>;
@@ -85,6 +87,7 @@ export class RecordStore {
         if (typeof line.state === "string") record.state = line.state;
         record.line = typeof line.line === "string" ? line.line : undefined;
         if (typeof line.title === "string") record.title = line.title;
+        record.resolvedAt = typeof line.resolvedAt === "string" ? line.resolvedAt : undefined;
         break;
       case "steps":
         record.steps = object(line.steps);
@@ -151,7 +154,7 @@ export class RecordStore {
         const mark = record.state === "needs-you" ? "waits" : ["working", "failed", "resolved"].includes(record.state) ? record.state : "idle";
         const row: Record<string, unknown> = { task, title: record.title ?? task, mark };
         if (record.line !== undefined) row.line = record.line;
-        const at = record.entries.at(-1)?.at;
+        const at = record.resolvedAt ?? record.entries.at(-1)?.at;
         if (typeof at === "string") row.at = at;
         if (record.createdAt) row.startedAt = record.createdAt;
         const turn = latestTurn(record.entries, record.runs);
@@ -178,9 +181,10 @@ export class RecordStore {
     if (this.host) lines.push({ type: "host", record: "", ...this.host });
     for (const [name, record] of this.records) {
       if (name !== "coordinator") lines.push({ type: "meta", record: name, ...(record.title !== undefined ? { title: record.title } : {}), ...(record.brief !== undefined ? { brief: record.brief } : {}), ...(record.createdAt ? { createdAt: record.createdAt } : {}) });
-      lines.push({ type: "window", record: name, more: record.more });
+      // A resolved thread told in short has no entries to say this of.
+      if (record.entries.length) lines.push({ type: "window", record: name, more: record.more });
       for (const entry of record.entries) lines.push({ type: "entry", record: name, entry });
-      lines.push({ type: "state", record: name, state: record.state, ...(record.line !== undefined ? { line: record.line } : {}), ...(record.title !== undefined && name !== "coordinator" ? { title: record.title } : {}) });
+      lines.push({ type: "state", record: name, state: record.state, ...(record.line !== undefined ? { line: record.line } : {}), ...(record.title !== undefined && name !== "coordinator" ? { title: record.title } : {}), ...(record.resolvedAt ? { resolvedAt: record.resolvedAt } : {}) });
       if (record.runs.length) lines.push({ type: "runs", record: name, runs: record.runs });
       if (record.steps) lines.push({ type: "steps", record: name, steps: record.steps });
       if (record.settings) lines.push({ type: "settings", record: name, settings: record.settings });

@@ -162,6 +162,47 @@ export function splitRows(threads: ThreadRow[]): { open: ThreadRow[]; resolved: 
   return { open: threads.filter((row) => row.mark !== "resolved"), resolved: newestFirst(threads.filter((row) => row.mark === "resolved")) };
 }
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** Rows under when they last changed, newest first as they came (Resolved, Peter 2026-12-22): Today,
+ *  Yesterday, Previous 7 days, Previous 30 days, then a heading per month, with its year once that is
+ *  not this one. By calendar day in the reader's own time zone, never by hours: 23:50 last night is
+ *  Yesterday at 00:10. Rows without a time come last, under Older. No empty group. */
+export function timeGroups(rows: ThreadRow[], now = new Date()): Array<{ name: string; rows: ThreadRow[] }> {
+  const dayStart = (back: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).getTime();
+  const [today, yesterday, week, month] = [0, 1, 7, 30].map(dayStart);
+  const nameOf = (row: ThreadRow) => {
+    const at = time(row.at);
+    if (at === -Infinity) return "Older";
+    if (at >= today) return "Today";
+    if (at >= yesterday) return "Yesterday";
+    if (at >= week) return "Previous 7 days";
+    if (at >= month) return "Previous 30 days";
+    const date = new Date(at);
+    const name = MONTHS[date.getMonth()];
+    return date.getFullYear() === now.getFullYear() ? name : `${name} ${date.getFullYear()}`;
+  };
+  const groups: Array<{ name: string; rows: ThreadRow[] }> = [];
+  for (const row of rows) {
+    const name = nameOf(row);
+    const last = groups.at(-1);
+    if (last?.name === name) last.rows.push(row);
+    else groups.push({ name, rows: [row] });
+  }
+  return groups;
+}
+
+/** The first `count` rows of the groups, each group cut where the count ends: a long list is drawn
+ *  as far as it is scrolled. */
+export function firstRows(groups: Array<{ name: string; rows: ThreadRow[] }>, count: number): Array<{ name: string; rows: ThreadRow[] }> {
+  let left = count;
+  return groups.flatMap((group) => {
+    const rows = group.rows.slice(0, Math.max(0, left));
+    left -= group.rows.length;
+    return rows.length > 0 ? [{ name: group.name, rows }] : [];
+  });
+}
+
 /** How long ago, as the app's rows say it: "now", "5m", "3h", "2d". */
 export function shortAge(at: string | null | undefined, now = Date.now()): string {
   const ms = at ? now - Date.parse(at) : NaN;

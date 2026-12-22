@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldIdle, heldSections, placedSections, rowsFromListing, shortAge, splitRows, threadSections, type RowMark, type ThreadRow } from "./threads-list";
+import { firstRows, foldIdle, heldSections, placedSections, rowsFromListing, shortAge, splitRows, threadSections, timeGroups, type RowMark, type ThreadRow } from "./threads-list";
 
 describe("the Threads tab's rows", () => {
   it("reads the host's listing in the rows' words when the app does not feed the page", () => {
@@ -145,5 +145,43 @@ describe("Idle folds all but its newest", () => {
     // Deleted above the fold: nothing under it moves up until the pointer leaves.
     expect(foldIdle(list.slice(1), before).shown.map((row) => row.task)).toEqual(["t1", "t2", "t3", "t4"]);
     expect(foldIdle([...rows(7), fresh], drawn(foldIdle(rows(7)))).rest).toEqual([]);
+  });
+});
+
+describe("Resolved under when", () => {
+  const at = (task: string, ...date: [number, number, number, number?, number?]): ThreadRow => ({ task, title: task, mark: "resolved", at: new Date(...(date as [number, number, number])).toISOString() });
+  const names = (groups: Array<{ name: string; rows: ThreadRow[] }>) => groups.map((group) => [group.name, group.rows.map((row) => row.task)]);
+  const now = new Date(2026, 11, 22, 0, 10);
+
+  it("goes by calendar day in local time: today, yesterday, 7 days, 30 days, then months", () => {
+    expect(names(timeGroups([
+      at("just", 2026, 11, 22, 0, 5),
+      at("last-night", 2026, 11, 21, 23, 50),
+      at("sunday", 2026, 11, 20, 23, 59),
+      at("day-7", 2026, 11, 15, 0, 0),
+      at("day-8", 2026, 11, 14, 23, 59),
+      at("day-30", 2026, 10, 22, 0, 0),
+      at("day-31", 2026, 10, 21, 23, 59),
+      at("october", 2026, 9, 3),
+      at("last-year", 2025, 11, 30),
+      { task: "no-time", title: "no-time", mark: "resolved" },
+    ], now))).toEqual([
+      ["Today", ["just"]], ["Yesterday", ["last-night"]], ["Previous 7 days", ["sunday", "day-7"]], ["Previous 30 days", ["day-8", "day-30"]],
+      ["November", ["day-31"]], ["October", ["october"]], ["December 2025", ["last-year"]], ["Older", ["no-time"]],
+    ]);
+  });
+
+  it("counts back over a new year, and leaves out empty groups", () => {
+    expect(names(timeGroups([at("eve", 2026, 11, 31, 20), at("before", 2026, 10, 2)], new Date(2027, 0, 1, 9)))).toEqual([["Yesterday", ["eve"]], ["November 2026", ["before"]]]);
+    expect(timeGroups([], now)).toEqual([]);
+    // A computer whose clock is ahead.
+    expect(names(timeGroups([at("ahead", 2026, 11, 23)], now))).toEqual([["Today", ["ahead"]]]);
+  });
+
+  it("draws as far as the count, cutting the group it ends in", () => {
+    const groups = [{ name: "Today", rows: [at("a", 2026, 11, 22), at("b", 2026, 11, 22)] }, { name: "Yesterday", rows: [at("c", 2026, 11, 21), at("d", 2026, 11, 21)] }];
+    expect(names(firstRows(groups, 3))).toEqual([["Today", ["a", "b"]], ["Yesterday", ["c"]]]);
+    expect(names(firstRows(groups, 2))).toEqual([["Today", ["a", "b"]]]);
+    expect(firstRows(groups, 9)).toEqual(groups);
   });
 });

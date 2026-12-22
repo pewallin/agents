@@ -1,6 +1,7 @@
 // `agents watch --program <dir>` (threads rework, step 2): the one channel the app subscribes to per
 // open project, locally or over SSH. One JSON line each:
-//   {type: "state", record, state, line?, title?, resolved?}   a record's state and row line
+//   {type: "state", record, state, line?, title?, resolvedAt?} a record's state and row line, and when
+//                                                              a resolved thread was resolved
 //   {type: "entry", record, entry}                             a new entry of a record
 //   {type: "steps", record, steps?}                            a record's live step list, whole
 //   {type: "runs", record, runs}                               its subagents, newest first, whole
@@ -15,14 +16,16 @@
 //   {type: "earlier", record, before, entries, more}           older entries the app asked for
 // `record` is "coordinator" or a thread's task. It starts with every record's state (and, with
 // --entries, every entry so far; with --tail N only about its newest N), then streams what
-// changes. --once stops after the start. With --tail the app asks for older entries on the
+// changes. A resolved thread is told in short (meta, runs, state: what its row shows) until a client
+// asks for its page: a project gathers hundreds, and nobody reads them. --once stops after the start,
+// with every record whole. With --tail the app asks for older entries on the
 // stream's stdin, one JSON line each: {"earlier": {"record", "before": <entry id>, "limit"?}}.
 import fs from "node:fs";
 import path from "node:path";
 import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath, sessionLogPath, sessionLogsRoot, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 import { threadStateOf } from "./thread-state.js";
 import { workUnderWay } from "../record-work.js";
 
@@ -32,7 +35,7 @@ export interface WatchLine {
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number }
+export interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number; short?: string }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -188,10 +191,56 @@ function titleOf(dir: string): string | undefined {
   } catch { return undefined; }
 }
 
+/** When a thread was resolved (its task.json `resolved`), while it is. */
+function resolvedOf(dir: string): string | undefined {
+  try {
+    const at = (JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { resolved?: unknown }).resolved;
+    return at ? String(at) : undefined;
+  } catch { return undefined; }
+}
+
+/** What a resolved thread's short telling is made of: read again only when one of these changes. */
+function shortKey(dir: string): string {
+  return [mtime(path.join(dir, "task.json")), size(path.join(dir, CONVERSATION_FILE)), size(path.join(dir, RUNS_FILE))].join(" ");
+}
+
+/** A resolved thread in short: what its row on Threads and the apps' menus show. */
+function shortLines(name: string, dir: string, resolvedAt: string): WatchLine[] {
+  const title = titleOf(dir);
+  const createdAt = createdOf(dir);
+  const line = lineOf(dir, liveEntries(readRecordEnd(dir)));
+  const runs = readRuns(dir);
+  return [
+    { type: "meta", record: name, ...(title ? { title } : {}), ...(createdAt ? { createdAt } : {}) },
+    ...(runs.length ? [{ type: "runs" as const, record: name, runs }] : []),
+    { type: "state", record: name, state: "resolved", ...(line ? { line } : {}), ...(title ? { title } : {}), resolvedAt },
+  ];
+}
+
+/** What a watch tells. `asked`: the records a client asked for a page of; with it, a resolved thread
+ *  not among them is told in short. */
+export interface WatchOptions { entries?: boolean; tail?: number; asked?: ReadonlySet<string> }
+
 /** What changed in the program since `seen`: lines to emit. `seen` is updated in place. */
-export function watchStep(program: string, seen: Map<string, Watched>, options: { entries?: boolean; tail?: number } = {}): WatchLine[] {
+export function watchStep(program: string, seen: Map<string, Watched>, options: WatchOptions = {}): WatchLine[] {
   const out: WatchLine[] = [];
-  for (const { name, dir } of records(program)) {
+  const all = records(program);
+  for (const { name, dir } of all) {
+    if (options.asked && name !== "coordinator") {
+      const known = seen.get(name);
+      if (!options.asked.has(name) && (!known || known.short !== undefined || known.taskAt !== mtime(path.join(dir, "task.json")))) {
+        const short = shortKey(dir);
+        if (known?.short === short) continue;
+        const resolvedAt = resolvedOf(dir);
+        if (resolvedAt) {
+          seen.set(name, { dir, size: -1, stepsAt: -1, runsSize: -1, short });
+          out.push(...shortLines(name, dir, resolvedAt));
+          continue;
+        }
+      }
+      // Asked for, or open again: told whole, from the start.
+      if (known?.short !== undefined) seen.delete(name);
+    }
     const first = !seen.has(name);
     const watched = seen.get(name) ?? { dir, size: -1, stepsAt: -1, runsSize: -1 };
     seen.set(name, watched);
@@ -249,7 +298,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       const state = name === "coordinator" ? recordState(live, runs, clock) : threadStateOf(dir, live, runs, clock);
       const line = name === "coordinator" ? undefined : lineOf(dir, live);
       if (first || state !== watched.state || line !== watched.line) {
-        out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
+        out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}), ...(state === "resolved" && resolvedOf(dir) ? { resolvedAt: resolvedOf(dir) } : {}) });
         watched.state = state;
         watched.line = line;
       }
@@ -319,7 +368,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
   }
   // A thread deleted (Delete Thread…, `agents remove`): its folder is gone, so no page lists it.
   // Only a folder that is really gone counts, never one a failed read of tasks/ missed.
-  const listed = new Set(records(program).map(({ name }) => name));
+  const listed = new Set(all.map(({ name }) => name));
   for (const [name, watched] of seen) {
     if (listed.has(name) || name === "coordinator" || fs.existsSync(watched.dir)) continue;
     seen.delete(name);
@@ -341,6 +390,16 @@ export function watchRequest(program: string, line: string, tail = 120): WatchLi
   return { type: "earlier", record, before: earlier.before, entries: page.entries, more: page.more };
 }
 
+/** What a host does when a client asks for a record's page: from then on it is told whole, and one
+ *  told in short is read at once, before the page is answered. */
+export function wantRecord(seen: Map<string, Watched>, asked: Set<string>, emit: () => void): (record: string) => void {
+  return (record) => {
+    if (asked.has(record)) return;
+    asked.add(record);
+    if (seen.get(record)?.short !== undefined) emit();
+  };
+}
+
 export async function runWatch(program: string, options: { entries?: boolean; tail?: number; once?: boolean; intervalMs?: number; write?: (line: string) => void; serve?: boolean } = {}): Promise<void> {
   const write = options.write ?? ((line: string) => process.stdout.write(`${line}\n`));
   // The stream is the record contract's stdio transport (record-host/contract.ts): its lines put
@@ -355,7 +414,13 @@ export async function runWatch(program: string, options: { entries?: boolean; ta
     host?.publish(line);
     write(wellFormedJSON(line));
   };
-  const session = new RecordSession(program, store, { publish: (line) => write(wellFormedJSON(line)) });
+  const seen = new Map<string, Watched>();
+  const asked = new Set<string>();
+  const step: WatchOptions = options.once ? options : { ...options, asked };
+  // Well formed, so the app reads every line, also of a record written before its writers were.
+  const emit = () => { for (const line of watchStep(program, seen, step)) send(line); };
+  const want = wantRecord(seen, asked, emit);
+  const session = new RecordSession(program, store, { publish: (line) => write(wellFormedJSON(line)), want });
   write(JSON.stringify(hello(program, session.project())));
   // The pages' own host, on loopback: the bundle, their records, their actions, and the chips'
   // file links and peeks in the project's folder.
@@ -363,14 +428,11 @@ export async function runWatch(program: string, options: { entries?: boolean; ta
     try {
       const folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder as string | undefined;
       const { startRecordHost } = await import("../record-host/loopback.js");
-      const started = await startRecordHost(program, { cwd: folder || process.env.HOME || "/", store, publish: (line) => write(wellFormedJSON(line)) });
+      const started = await startRecordHost(program, { cwd: folder || process.env.HOME || "/", store, want, publish: (line) => write(wellFormedJSON(line)) });
       host = started;
       send({ type: "host", record: "", url: started.url, token: started.token, cwd: started.cwd });
     } catch { /* the pages draw their links as plain text */ }
   }
-  const seen = new Map<string, Watched>();
-  // Well formed, so the app reads every line, also of a record written before its writers were.
-  const emit = () => { for (const line of watchStep(program, seen, options)) send(line); };
   emit();
   if (options.once) return;
   const input = process.stdin;
