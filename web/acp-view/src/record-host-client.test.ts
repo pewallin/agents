@@ -118,3 +118,54 @@ describe("a record page with no app around it", () => {
     expect(concernsPage({ type: "hello", record: "" }, "a", false)).toBe(true);
   });
 });
+
+describe("a hosted page that follows its host", () => {
+  const addresses: string[] = [];
+  let line: (told: Record<string, unknown>) => void = () => {};
+  let asked: Array<(page: Record<string, unknown>) => void> = [];
+  const settled = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function open(search: string): Promise<{ page: () => unknown }> {
+    await settled(80); // what the pages before still had to read
+    vi.resetModules();
+    addresses.length = 0;
+    asked = [];
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("document", { addEventListener: () => {} });
+    vi.stubGlobal("sessionStorage", { setItem: () => {}, getItem: () => null });
+    vi.stubGlobal("location", { search, hash: "#token=t", protocol: "http:", pathname: "/", origin: "http://127.0.0.1:1" });
+    vi.stubGlobal("EventSource", class {
+      onmessage: ((message: { data: string }) => void) | undefined;
+      constructor(address: string) { addresses.push(address); line = (told) => this.onmessage?.({ data: JSON.stringify(told) }); }
+      close() {}
+    });
+    vi.stubGlobal("fetch", () => new Promise((resolve) => {
+      asked.push((page) => resolve({ status: 200, json: async () => ({ ok: true, page, version: {} }) }));
+    }));
+    await import("./record-host-client");
+    const { useRecordPage } = await import("./record-page");
+    return { page: () => useRecordPage.getState().data };
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("asks for the lines of what it shows alone, never the whole project's", async () => {
+    await open("?page=record&program=/p&task=a%20b");
+    expect(addresses).toEqual(["/api/record/events?record=a%20b&token=t"]);
+    await open("?page=record&program=/p");
+    expect(addresses).toEqual(["/api/record/events?record=coordinator&token=t"]);
+    await open("?page=threads&program=/p");
+    expect(addresses).toEqual(["/api/record/events?rows=1&token=t"]);
+  });
+
+  it("shows the latest it asked for, also when an older answer comes after it", async () => {
+    const { page } = await open("?page=record&program=/p&task=a");
+    line({ type: "entry", record: "a" });
+    await settled(80);
+    expect(asked).toHaveLength(2);
+    asked[1]({ state: "working" });
+    await settled(10);
+    asked[0]({ state: "idle" });
+    await settled(10);
+    expect(page()).toEqual({ state: "working" });
+  });
+});

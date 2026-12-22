@@ -6,11 +6,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { wellFormedJSON } from "../app-control/record.js";
-import { watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
+import { keepAgentsBesideApp, watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
 import { RECORD_CONTRACT } from "./contract.js";
 import { startRecordHost } from "./loopback.js";
 import { PAGE_ENTRIES } from "./store.js";
 import { ClientVouch, lines } from "./vouch.js";
+
+/** How often the project's agents are looked after (keepAgents), as every host of one does. */
+const AGENTS_MS = 10_000;
 
 export async function runProjectHost(program: string, options: { tail?: number; intervalMs?: number; vouch?: boolean } = {}): Promise<void> {
   if (!fs.existsSync(path.join(program, "program.json"))) {
@@ -41,8 +44,15 @@ export async function runProjectHost(program: string, options: { tail?: number; 
     }
   };
   follow();
+  let keptAt = 0;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, options.intervalMs ?? 300));
     follow();
+    // The phone may be the only one that follows the project: without this an agent that went (the
+    // computer started again) worked on for ever on its page, and nothing went on after a limit.
+    if (Date.now() - keptAt >= AGENTS_MS) {
+      keptAt = Date.now();
+      await keepAgentsBesideApp(program);
+    }
   }
 }

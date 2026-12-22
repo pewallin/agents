@@ -74,12 +74,16 @@ export function answerRecord(request: IncomingMessage, response: ServerResponse,
 /** Lines as server-sent events until either end goes. */
 export function streamLines(request: IncomingMessage, response: ServerResponse, follow: (send: (line: Line) => void) => () => void, still: () => boolean = () => true): void {
   response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  // What the host holds goes out at once, before the client can have read any of it: however much a
+  // big project has, that is no sign of a client that stopped reading.
+  let allowed = Infinity;
   const end = follow((line) => {
     response.write(`data: ${JSON.stringify(line)}\n\n`);
     // A client that stopped reading (a phone gone out of reach) is let go, not kept for: it goes
     // on from its last entry when it is back.
-    if (response.writableLength > LARGEST_BACKLOG) response.destroy();
+    if (response.writableLength > allowed) response.destroy();
   });
+  allowed = response.writableLength + LARGEST_BACKLOG;
   const beat = setInterval(() => { if (still()) response.write(": beat\n\n"); else response.end(); }, BEAT_MS);
   response.on("close", () => { clearInterval(beat); end(); });
 }

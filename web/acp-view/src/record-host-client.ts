@@ -176,14 +176,26 @@ function refresh(): void {
   }, 60);
 }
 
+let reads = 0;
+let shown = 0;
+
+/** Reads what the page shows. Two readings may be under way over a slow network: an answer that
+ *  comes after a later one's is older, and is left. */
 async function load(): Promise<void> {
+  reads += 1;
+  const own = reads;
+  const isLate = () => {
+    if (own < shown) return true;
+    shown = own;
+    return false;
+  };
   if (pageKind() === "threads") {
     const reply = await hostRequest({ op: "threads" });
-    if (reply.ok) useThreadsList.setState({ list: reply.threads as ThreadsList, fromApp: true });
+    if (reply.ok && !isLate()) useThreadsList.setState({ list: reply.threads as ThreadsList, fromApp: true });
     return;
   }
   const reply = await hostRequest({ op: "page", record: ownRecord(), ...(version ? { since: version } : {}) });
-  if (!reply.ok) return;
+  if (!reply.ok || isLate()) return;
   version = reply.version;
   if (reply.same) return;
   useRecordPage.setState({ data: throughThisPage(reply.page as RecordPageData) }, true);
@@ -228,9 +240,12 @@ function follow(): void {
     return;
   }
   let events: EventSource | undefined;
+  // Only what this page shows (contract 4): the whole project's records came over the phone's
+  // network each time it connected.
+  const which = threads ? "rows=1" : `record=${encodeURIComponent(record)}`;
   const listen = () => {
     events?.close();
-    events = new EventSource(`/api/record/events?token=${encodeURIComponent(hostToken() ?? "")}`);
+    events = new EventSource(`/api/record/events?${which}&token=${encodeURIComponent(hostToken() ?? "")}`);
     events.onmessage = (message) => {
       try {
         if (concernsPage(JSON.parse(message.data as string), record, threads)) refresh();

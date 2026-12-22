@@ -332,4 +332,27 @@ describe("the record host on loopback", () => {
     expect(text).toContain('{"type":"state","record":"a","state":"working"}');
     controller.abort();
   });
+
+  it("sends all a big project holds, however much waits before the client reads its first line", async () => {
+    project();
+    await started();
+    const words = "x".repeat(64 * 1024);
+    for (let index = 0; index < 400; index += 1) host!.store.take({ type: "entry", record: `t${index % 8}`, entry: { id: `e${index}`, at: "2026-12-20T10:00:00.000Z", kind: "post", text: words } });
+    const controller = new AbortController();
+    const response = await fetch(`${host!.url}/api/record/events?token=${host!.token}`, { signal: controller.signal });
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let size = 0;
+    let end = "";
+    while (!end.includes('"state":"working"')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (size === 0) host!.publish({ type: "state", record: "a", state: "working" });
+      size += value.length;
+      end = (end + decoder.decode(value, { stream: true })).slice(-200);
+    }
+    expect(size).toBeGreaterThan(400 * words.length);
+    expect(end).toContain('"state":"working"');
+    controller.abort();
+  });
 });

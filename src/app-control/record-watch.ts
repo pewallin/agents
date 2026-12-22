@@ -485,6 +485,16 @@ export async function keepAgents(program: string, supervise?: (program: string) 
   try { if (!reviveForResume(program, start) && homeHasRuns(program)) start(program); } catch { /* the next look */ }
 }
 
+/** keepAgents for a host that may run beside an app of another version (the phone's, a hub): a
+ *  supervisor that runs is left alone, or the two would take turns replacing it. */
+export async function keepAgentsBesideApp(program: string): Promise<void> {
+  const { ensureSupervisor, runningSupervisor, SUPERVISOR_STUCK_MS } = await import("./supervisor-control.js");
+  await keepAgents(program, (each) => {
+    const running = runningSupervisor(each);
+    if (!running || (running.beatAt && Date.now() - running.beatAt > SUPERVISOR_STUCK_MS)) ensureSupervisor(each);
+  });
+}
+
 /** A project's threads from their records alone (`agents threads --program`): state, row line,
  *  title, when it last changed and when it started, by task. No pane fields. */
 export function recordThreads(program: string, now = Date.now()): Array<{ task: string; title?: string; state: string; line?: string; at?: string; createdAt?: string }> {
