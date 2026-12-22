@@ -1230,7 +1230,7 @@ describe("resume helpers", () => {
     const command = renderResumeRespawnCommand(["codex", "resume", "thread-123"]);
 
     expect(command).toContain("agents_prepend_path_dir");
-    expect(command).toContain(`"$HOME"/.nvm/versions/node/*/bin`);
+    expect(command).toContain(`"$HOME/.nvm/versions/node/$agents_tool_dir/bin"`);
     expect(command).toContain("exec codex resume thread-123");
   });
 
