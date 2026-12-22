@@ -54,7 +54,7 @@ const AGENT_USAGE = [
   "  agents edit <new text>|--file <f> [--match <words>|--turn <n>] --json   (edit one of your earlier posts, or your open question, to the user in place)",
   "  agents quiet --json   (this turn, which a wake or your coordinator began, ends without a word to the user; a thread is not asked to post after it)",
   "  agents notify <line> [--why waiting|done|failed] --json   (coordinator: this turn notifies the user with the line)",
-  "  agents resolve <task>... [--dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, an unfinished one only dropped or replaced)",
+  "  agents resolve <task>... [--done <what it delivered> | --dropped <why> | --replaced-by <task>] [--program <dir>] --json   (ends a thread: a done one as done, one whose goal is met but unreported with --done, an unfinished one only dropped or replaced)",
   "  agents status [--all] --json",
   "  agents wait [<task>...] [--until all|any] [--timeout 1800] --json",
   "  agents spawn <brief> | --brief <brief> | --file <file> [--task <name>] --title <the user's words> [--parent <pane-ref>|--no-parent] [--placement auto|split|tab] [--axis horizontal|vertical] [--pane <pane-ref>] [--into <pane-ref>] [--cwd <dir>] [--profile <id>] [--model <model>] [--language <name>] [--launch-command <cmd>] [--program <dir>] [--startup-wait <seconds>] [--approved] [--dry-run] --json",

@@ -13,7 +13,8 @@ import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { hiddenServers, releaseThreadServers } from "./serve.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { isFinished, notDoneReason } from "./thread-state.js";
+import { liveEntries, readRecord, recordDir } from "./record.js";
+import { isFinished, notDoneReason, threadStateOf } from "./thread-state.js";
 import { markResolved, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta, type NewOutcome } from "./threads.js";
 import { oneLine } from "./processes.js";
 import { lookUpPane } from "./pane-lookup.js";
@@ -35,9 +36,17 @@ function knownTask(program: string, task: string) {
 }
 
 // How a thread ends (B1): done, dropped with a line on why, or replaced by another thread. A done
-// thread resolves as done; an unfinished one only with --dropped or --replaced-by.
+// thread resolves as done; one whose goal is met though its worker never said so with --done and
+// what it delivered; an unfinished one only with --dropped or --replaced-by.
 export function resolveOutcome(program: string, task: string, params: CommandParams, who: string): NewOutcome {
   const report = readJSON(taskPaths(program, task).reportJSON, undefined);
+  // An agent never takes a question from the user: resolving closes it unanswered. Only what the
+  // user said (--dropped) ends such a thread.
+  if (who !== "user" && params.dropped === undefined) {
+    const state = threadStateOf(recordDir(program, task), liveEntries(readRecord(recordDir(program, task))));
+    if (state === "needs-you") fail(2, "waitsOnUser", `${task} waits on the user's answer: leave it open. If they have settled it elsewhere, end it with agents resolve ${task} --dropped "<what they said>".`, { task });
+    if (state === "working" && params.done !== undefined) fail(2, "threadWorks", `${task} is at work: let its turn end first.`, { task });
+  }
   if (params["replaced-by"] !== undefined) {
     const by = String(params["replaced-by"]);
     if (by === task) fail(64, "usage", "agents resolve --replaced-by names another thread.");
@@ -45,9 +54,9 @@ export function resolveOutcome(program: string, task: string, params: CommandPar
     return { kind: "replaced", by, who };
   }
   if (params.dropped !== undefined) return { kind: "dropped", why: params.dropped === true ? undefined : String(params.dropped), who };
+  if (params.done !== undefined) return { kind: "done", why: String(params.done), who };
   if (isFinished(report)) return { kind: "done", who };
-  // A coordinator that judges the goal met has the thread report it: a done comes from its worker.
-  fail(2, "outcomeRequired", `${task} is not done. ${notDoneReason(report)} If its goal is met, have it report done: agents send --to ${task} "<what is met; report done if nothing is left>", then resolve it. If it is not wanted any more (the user's call), end it with agents resolve ${task} --dropped "<why>", or --replaced-by <task>. Closing its pane (agents close) keeps it open instead.`, { task });
+  fail(2, "outcomeRequired", `${task} is not done. ${notDoneReason(report)} If its goal is met, end it with agents resolve ${task} --done "<what it delivered>". If it is not wanted any more (the user's call), end it with agents resolve ${task} --dropped "<why>", or --replaced-by <task>. Closing its pane (agents close) keeps it open instead.`, { task });
 }
 
 // A sub-worker ends with the thread it was part of: done with a done one, dropped otherwise.

@@ -12,6 +12,7 @@ import { coordinatorReminder, memoryReminder, workerReminder } from "./messages.
 import { programLanguage, setProgramLanguage } from "./program.js";
 import { slug, taskPaths, uniqueTaskName } from "./program.js";
 import { quietThreadLine, quietThreadMs, threadActivityAt, wakeForQuietThreads } from "./quiet-threads.js";
+import { appendEntry, appendRun, recordDir } from "./record.js";
 import { titleSeed } from "./threads.js";
 import { resolveOutcome } from "./thread-commands.js";
 import { recordReopen, statusRow } from "./report.js";
@@ -173,9 +174,8 @@ describe("quiet threads wake their coordinator (P8)", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].event).toMatchObject({ kind: "wake", thread: "quiet" });
     // Not reported done: the line gives the way that works, not a resolve that is refused.
-    expect(lines[0].text).not.toContain("resolve quiet");
-    expect(lines[0].text).toContain("send --to quiet");
-    expect(lines[0].text).toContain("leave it open");
+    expect(lines[0].text).toContain("resolve quiet --done");
+    expect(lines[0].text).toContain("Leave it open");
     expect(lines[0].text).toContain("Bygg tjänsteskelett");
     // Told once for this quiet spell, whatever the supervisor does next.
     expect(wakeForQuietThreads(program, records, options)).toEqual([]);
@@ -183,14 +183,14 @@ describe("quiet threads wake their coordinator (P8)", () => {
     expect(wakeForQuietThreads(program, [], { ...options, notified: {} })).toEqual([]);
   });
 
-  it("offer the resolve that works: done for a done thread, a report first for a reopened one", () => {
+  it("offer the resolve that works: plain for a done thread, --done for a reopened one", () => {
     const done = { state: "done", history: [{ at: "2026-11-20T10:00:00.000Z", state: "done", line: "Shipped" }] };
     expect(quietThreadLine(program, "shipped", "Skeppa", 3, "Shipped", done)).toContain("agents resolve shipped.");
     const reopened = { state: "done", history: [...done.history, { at: "2026-11-21T10:00:00.000Z", state: "reopened", line: "Reopened by coordinator: also iOS", by: "coordinator" }] };
     const line = quietThreadLine(program, "shipped", "Skeppa", 3, "Shipped", reopened);
     expect(line).not.toContain("resolve shipped.");
     expect(line).toContain("reopened after its done by coordinator");
-    expect(line).toContain("send --to shipped");
+    expect(line).toContain('resolve shipped --done "<what it delivered>"');
   });
 
   it("say how to resolve it, or to leave it open", () => {
@@ -238,12 +238,27 @@ describe("a reopened done is not done, for status and resolve alike (feedback 20
     const error = refusal(() => resolveOutcome(program, "again", {}, "coordinator"));
     expect(error.code).toBe("outcomeRequired");
     expect(error.message).toContain("reopened after its done by coordinator");
-    expect(error.message).toContain("send --to again");
+    expect(error.message).toContain("resolve again --done");
     expect(error.message).toContain("--dropped");
     expect(error.message).not.toContain("--propose");
     newTask("never", {}, { state: "progress", line: "Halfway", history: [{ at: "2026-11-27T10:00:00.000Z", state: "progress", line: "Halfway" }] });
     expect(refusal(() => resolveOutcome(program, "never", {}, "coordinator")).message).toContain("last reported progress, not done");
     expect(resolveOutcome(program, "never", { dropped: "not wanted" }, "coordinator")).toEqual({ kind: "dropped", why: "not wanted", who: "coordinator" });
+    expect(resolveOutcome(program, "never", { done: "The table is in" }, "coordinator")).toEqual({ kind: "done", why: "The table is in", who: "coordinator" });
+  });
+
+  it("an agent never resolves a thread that waits on the user, nor calls one at work done", () => {
+    newTask("asks", {}, { state: "done", line: "Shipped", history: [done] });
+    appendEntry(recordDir(program, "asks"), { kind: "card", card: "q-1", ask: "question", text: "Light or dark?" });
+    for (const params of [{}, { done: "Shipped" }, { "replaced-by": "asks-too" }]) {
+      expect(refusal(() => resolveOutcome(program, "asks", params, "coordinator")).code).toBe("waitsOnUser");
+    }
+    expect(resolveOutcome(program, "asks", { dropped: "They chose neither" }, "coordinator").kind).toBe("dropped");
+    expect(resolveOutcome(program, "asks", {}, "user").kind).toBe("done");
+    newTask("busy", {}, { state: "progress", line: "Halfway" });
+    appendRun(recordDir(program, "busy"), { id: "r-1", agent: "claude", start: "fresh", startedAt: new Date().toISOString() });
+    appendEntry(recordDir(program, "busy"), { kind: "turn", run: "r-1", phase: "start" });
+    expect(refusal(() => resolveOutcome(program, "busy", { done: "Half of it" }, "coordinator")).code).toBe("threadWorks");
   });
 });
 

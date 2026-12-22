@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heldSections, placedSections, rowsFromListing, shortAge, splitRows, threadSections, type RowMark, type ThreadRow } from "./threads-list";
+import { foldIdle, heldSections, placedSections, rowsFromListing, shortAge, splitRows, threadSections, type RowMark, type ThreadRow } from "./threads-list";
 
 describe("the Threads tab's rows", () => {
   it("reads the host's listing in the rows' words when the app does not feed the page", () => {
@@ -109,5 +109,33 @@ describe("Threads held under the pointer", () => {
   it("drops a row that went and puts a new one last in its own section, sections in their order", () => {
     const held = heldSections([{ name: "Working", tasks: ["a", "b"] }, { name: "Idle", tasks: ["c"] }], [row("b", "working"), row("c", "idle"), row("d", "waits"), row("e", "idle")]);
     expect(names(held)).toEqual([["Needs you", ["d"]], ["Working", ["b"]], ["Idle", ["c", "e"]]]);
+  });
+});
+
+describe("Idle folds all but its newest", () => {
+  const rows = (count: number, mark: RowMark = "idle"): ThreadRow[] => Array.from({ length: count }, (_, index) => ({ task: `t${index}`, title: `T${index}`, mark }));
+  const names = (fold: { shown: ThreadRow[]; rest: ThreadRow[] }) => [fold.shown.map((row) => row.task), fold.rest.map((row) => row.task)];
+  const drawn = (fold: { shown: ThreadRow[]; rest: ThreadRow[] }) => ({ folded: fold.rest.length > 0, shown: new Set(fold.shown.map((row) => row.task)) });
+
+  it("shows the newest five, and all of them when only one or two would fold", () => {
+    expect(names(foldIdle(rows(8)))).toEqual([["t0", "t1", "t2", "t3", "t4"], ["t5", "t6", "t7"]]);
+    expect(foldIdle(rows(7)).rest).toEqual([]);
+    expect(names(foldIdle([]))).toEqual([[], []]);
+  });
+
+  it("never folds away a thread whose session died", () => {
+    const list = rows(10);
+    list[8] = { ...list[8], mark: "dead" };
+    expect(names(foldIdle(list))).toEqual([["t0", "t1", "t2", "t3", "t4", "t8"], ["t5", "t6", "t7", "t9"]]);
+  });
+
+  it("lets no row cross the fold while the pointer is over the list, and no fold come", () => {
+    const list = rows(9);
+    const before = drawn(foldIdle(list));
+    const fresh: ThreadRow = { task: "new", title: "New", mark: "idle" };
+    expect(names(foldIdle([fresh, ...list], before))).toEqual([["t0", "t1", "t2", "t3", "t4"], ["new", "t5", "t6", "t7", "t8"]]);
+    // Resolved above the fold: nothing under it moves up until the pointer leaves.
+    expect(foldIdle(list.slice(1), before).shown.map((row) => row.task)).toEqual(["t1", "t2", "t3", "t4"]);
+    expect(foldIdle([...rows(7), fresh], drawn(foldIdle(rows(7)))).rest).toEqual([]);
   });
 });

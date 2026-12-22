@@ -560,7 +560,38 @@ export function restingThreadsLine(program: string, doneTask: string) {
   if (resting.length === 0) return undefined;
   const shown = resting.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, RESTING_SHOWN);
   const more = resting.length > shown.length ? `\n(and ${resting.length - shown.length} more: agents status --overview)` : "";
-  return `Open threads at rest, not done:\n${shown.map(item => item.line).join("\n")}${more}\nNone of them goes on by itself. If one waited for this work, tell it now: ${shellQuote(sharedCLIPath())} send --to <task> "<what is ready>".`;
+  return `Open threads at rest, not done:\n${shown.map(item => item.line).join("\n")}${more}\nNone of them goes on by itself. If one waited for this work, tell it now: ${shellQuote(sharedCLIPath())} send --to <task> "<what is ready>". If one's goal is met and nothing is left: agents resolve <task> --done "<what it delivered>".`;
+}
+
+/** The most done threads a done wake names. */
+const SETTLED_SHOWN = 8;
+/** One done less long ago than this is in its coordinator's hands already. */
+const SETTLED_AFTER_MS = 60 * 60 * 1000;
+
+/**
+ * What a coordinator is told with a thread's done: the threads done before it that are still open,
+ * longest at rest first. A done one stays open while it waits on a review, a merge or a deploy, and
+ * nothing told its coordinator when that was over, so finished threads filled Idle for days
+ * (Peter, 2026-12-22). It rides on a wake that comes anyway; which of them end is the
+ * coordinator's call. One that waits on the user is left out.
+ */
+export function settledThreadsLine(program: string, doneTask: string, now = Date.now()) {
+  const under = readJSON<TaskMeta>(taskPaths(program, doneTask).meta, {}).parentTask;
+  const settled = [];
+  for (const row of threadRows(program)) {
+    if (row.task === doneTask || row.meta.resolved || row.meta.parentTask !== under) continue;
+    const dir = recordDir(program, row.task);
+    const entries = liveEntries(readRecord(dir));
+    if (threadStateOf(dir, entries) !== "done" || openCard(entries)) continue;
+    const at = entries.at(-1)?.at ?? row.report?.updatedAt ?? "";
+    if (!(now - Date.parse(at) >= SETTLED_AFTER_MS)) continue;
+    const said = rowLine(entries) ?? (row.report?.line ? plainLine(row.report.line) : "");
+    settled.push({ at, line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}", ${at.slice(0, 10)}${said ? `: ${oneLine(said, 100)}` : ""}` });
+  }
+  if (settled.length === 0) return undefined;
+  const shown = settled.sort((a, b) => a.at.localeCompare(b.at)).slice(0, SETTLED_SHOWN);
+  const more = settled.length > shown.length ? `\n(and ${settled.length - shown.length} more: agents status --overview)` : "";
+  return `Done earlier, still open:\n${shown.map(item => item.line).join("\n")}${more}\nResolve each that waits on nothing now: ${shellQuote(sharedCLIPath())} resolve <task>... Leave one that waits on the user, a review, a merge or a deploy, or holds unpushed work.`;
 }
 
 /** The most threads the digest names: a coordinator with more open is told how many are left out. */
@@ -574,7 +605,7 @@ const DIGEST_GROUPS = [
   ["blocked", "Blocked, yours to unblock (ask the user only what only they can do)"],
   ["failed", "Failed"],
   ["working", "Working"],
-  ["done", "Done, not resolved yet"],
+  ["done", "Done, still open (resolve each that waits on nothing)"],
   ["idle", "Idle"],
 ] as const;
 

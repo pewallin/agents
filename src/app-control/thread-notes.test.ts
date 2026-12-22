@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, settleScreened, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
 import { recordUserQuestion, writeQuestion } from "./questions.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
-import { restingThreadsLine, threadsDigest } from "./threads.js";
+import { restingThreadsLine, settledThreadsLine, threadsDigest } from "./threads.js";
 import { freshPrompt } from "./record-send.js";
 
 const COORDINATOR = "22222222-2222-4222-8222-222222222222";
@@ -154,7 +154,7 @@ describe("the threads' digest", () => {
       '- menu-copy "Byt text på menyknappen": asks the user: "Ska knappen heta Spara eller Klar?"',
       "Asking you:",
       `- db-move "Flytta databasen": asks you: "Vilken region?" (answer: agents send "<answer>" --to db-move --reply-to m-ask1)`,
-      "Done, not resolved yet:",
+      "Done, still open (resolve each that waits on nothing):",
       '- icon-swap "Byt appikonen": Ikonen är bytt; last post 2026-12-01 08:40',
       "Idle:",
       '- lamp-fix "Laga lampan som blinkar": Väntar på release; last post 2026-12-01 09:10',
@@ -248,6 +248,35 @@ describe("the threads at rest a done wake names", () => {
     const line = restingThreadsLine(root, "colour-table") ?? "";
     expect(line).toContain("- legend ");
     expect(line.split("\n").filter((row) => row.startsWith("- "))).toHaveLength(5);
+    expect(line).toContain("(and 3 more: agents status --overview)");
+  });
+
+  const HOUR = 60 * 60 * 1000;
+  const finish = (dir: string, line: string) => fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify({ state: "done", line, updatedAt: new Date().toISOString(), history: [{ at: new Date().toISOString(), state: "done", line }] }));
+
+  it("names the threads done earlier that are still open, with the way to resolve them", () => {
+    const { root, thread } = program();
+    finish(thread("colour-table", "Add the colour table", "end", "Colours are in"), "Colours are in");
+    finish(thread("labels", "Write the labels", "end", "Labels are in"), "Labels are in");
+    thread("legend", "Draw the legend", "end", "Waiting for colours.js");
+    const asks = thread("theme", "Pick the theme", "end");
+    finish(asks, "Two themes ready");
+    appendEntry(asks, { kind: "card", card: "q-1", ask: "question", text: "Light or dark?" });
+    finish(thread("old", "Old work", "end", "Old", { resolved: "2026-12-01T12:00:00.000Z" }), "Old");
+    // Done just now: it is in its coordinator's hands already.
+    expect(settledThreadsLine(root, "colour-table")).toBeUndefined();
+    const line = settledThreadsLine(root, "colour-table", Date.now() + 2 * HOUR) ?? "";
+    expect(line.split("\n").filter((row) => row.startsWith("- "))).toHaveLength(1);
+    expect(line).toMatch(/- labels "Write the labels", \d{4}-\d\d-\d\d: Labels are in/);
+    expect(line).toContain("resolve <task>...");
+    expect(line).toContain("unpushed work");
+  });
+
+  it("names at most eight done ones, and says how many more", () => {
+    const { root, thread } = program();
+    for (let index = 0; index < 11; index += 1) finish(thread(`part-${index}`, `Part ${index}`, "end", "In"), "In");
+    const line = settledThreadsLine(root, "colour-table", Date.now() + 2 * HOUR) ?? "";
+    expect(line.split("\n").filter((row) => row.startsWith("- "))).toHaveLength(8);
     expect(line).toContain("(and 3 more: agents status --overview)");
   });
 });

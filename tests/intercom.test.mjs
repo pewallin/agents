@@ -462,6 +462,26 @@ test("a done said again is taken, and a round after done that ends without a rep
   assert.equal(resolved.ok, true, JSON.stringify(resolved));
 });
 
+test("a coordinator resolves a thread whose goal is met though its worker never reported done, but none that asks the user", async () => {
+  const worker = newWorker("glossary");
+  fs.writeFileSync(path.join(program, "tasks", "glossary", "task.json"), JSON.stringify({ title: "Write the glossary" }));
+  await run(worker.pane, "report", "Glossary written");
+  const asked = await run(worker.pane, "ask", "--user", "Alphabetical or by theme?");
+  assert.equal(asked.ok, true, JSON.stringify(asked));
+  const refused = await run(coordinator, "resolve", "glossary", "--done", "The glossary is written");
+  assert.equal(refused.error?.code, "waitsOnUser", JSON.stringify(refused));
+
+  const other = newWorker("index-page");
+  fs.writeFileSync(path.join(program, "tasks", "index-page", "task.json"), JSON.stringify({ title: "Write the index page" }));
+  await run(other.pane, "report", "Index page written");
+  assert.equal((await run(coordinator, "resolve", "index-page")).error?.code, "outcomeRequired");
+  const resolved = await run(coordinator, "resolve", "index-page", "--done", "The index page is written");
+  assert.equal(resolved.ok, true, JSON.stringify(resolved));
+  const { outcome } = JSON.parse(fs.readFileSync(path.join(program, "tasks", "index-page", "task.json"), "utf8"));
+  assert.equal(outcome.kind, "done");
+  assert.equal(outcome.why, "The index page is written");
+});
+
 test("a question and a brief can come from a file, or a brief by its name", async () => {
   const worker = newWorker("survey");
   const file = path.join(root, "question.md");

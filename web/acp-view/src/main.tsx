@@ -49,7 +49,7 @@ import { Usage } from "./usage-ring";
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
-import { heldSections, placedSections, type PlacedSection, type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
+import { type DrawnFold, foldIdle, heldSections, placedSections, type PlacedSection, type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, useThreadsList } from "./threads-list";
 import { useSoftMoves } from "./soft-moves";
 import { followOwnThread, PAGE_OPTIONS, useOwnThread, workLine, type OwnThread } from "./thread-page";
 import "./view.css";
@@ -3080,8 +3080,13 @@ function ThreadAgent({ thread }: { thread: ThreadRow }) {
   );
 }
 
+function FoldChevron({ open }: { open: boolean }) {
+  return <svg viewBox="0 0 10 10" aria-hidden="true" className={open ? "open" : undefined}><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>;
+}
+
 /** The project's Threads list (P3, C3): its threads in sections, a row each with its mark, title,
- *  one line, age and where its own tab is; resolved ones folded at the foot. A row is a link to its
+ *  one line, age and where its own tab is; all but the newest idle ones, and the resolved ones,
+ *  folded. A row is a link to its
  *  thread like any other: the app's one link rule takes its clicks and their modifiers, and Return
  *  on the selected row is a click with the same ones. A row that changes section glides there, and
  *  while the pointer is over the list every row keeps its place (useSoftMoves, heldSections). */
@@ -3090,6 +3095,8 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<string | null>(new URLSearchParams(location.search).get("from"));
   const [showsResolved, setShowsResolved] = useState(false);
+  // Whether the idle threads under the fold show; undecided until the rows come.
+  const [showsEarlier, setShowsEarlier] = useState<boolean | null>(null);
   useEffect(() => { document.title = "Threads"; }, []);
   // A page the app does not feed reads the host's listing once.
   useEffect(() => {
@@ -3109,9 +3116,20 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   const drawnSections = useRef<PlacedSection[]>([]);
   const sections = useMemo(() => (pointerOver ? heldSections(drawnSections.current, open) : threadSections(open)), [open, pointerOver]);
   useLayoutEffect(() => { drawnSections.current = placedSections(sections); }, [sections]);
+  // Idle shows its newest rows; the rest fold under them, at the foot of the section.
+  const drawnFold = useRef<DrawnFold | undefined>(undefined);
+  const idle = useMemo(() => foldIdle(sections.find((section) => section.name === "Idle")?.rows ?? [], pointerOver ? drawnFold.current : undefined), [sections, pointerOver]);
+  useLayoutEffect(() => { drawnFold.current = { folded: idle.rest.length > 0, shown: new Set(idle.shown.map((row) => row.task)) }; }, [idle]);
+  // Back from a thread under the fold, the fold is open as it was left.
+  useLayoutEffect(() => {
+    if (list && showsEarlier === null) setShowsEarlier(idle.rest.some((row) => row.task === selected));
+  }, [list, showsEarlier, idle, selected]);
   const listBox = useRef<HTMLDivElement>(null);
   useSoftMoves(listBox);
-  const ordered = useMemo(() => [...sections.flatMap((section) => section.rows), ...(showsResolved ? resolved : [])], [sections, resolved, showsResolved]);
+  const ordered = useMemo(() => [
+    ...sections.flatMap((section) => (section.name === "Idle" ? [...idle.shown, ...(showsEarlier ? idle.rest : [])] : section.rows)),
+    ...(showsResolved ? resolved : []),
+  ], [sections, idle, showsEarlier, resolved, showsResolved]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!ordered.length) return;
@@ -3171,13 +3189,22 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
       {sections.map((section) => (
         <section className="thread-group" key={section.name} aria-label={section.name}>
           <h3 className="thread-section" data-move={`section:${section.name}`}>{section.name}</h3>
-          {section.rows.map(row)}
+          {(section.name === "Idle" ? idle.shown : section.rows).map(row)}
+          {section.name === "Idle" && idle.rest.length > 0 && (
+            <>
+              <button type="button" className="thread-fold in-section" data-move="earlier" aria-expanded={showsEarlier === true} onClick={() => setShowsEarlier(!showsEarlier)}>
+                <FoldChevron open={showsEarlier === true} />
+                {idle.rest.length} more
+              </button>
+              {showsEarlier && idle.rest.map(row)}
+            </>
+          )}
         </section>
       ))}
       {resolved.length > 0 && (
         <section className="thread-group">
           <button type="button" className="thread-fold" data-move="fold" aria-expanded={showsResolved} onClick={() => setShowsResolved(!showsResolved)}>
-            <svg viewBox="0 0 10 10" aria-hidden="true" className={showsResolved ? "open" : undefined}><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+            <FoldChevron open={showsResolved} />
             Resolved · {resolved.length}
           </button>
           {showsResolved && resolved.map(row)}
@@ -3311,6 +3338,30 @@ function SpecimenConversation({ turns, working, children }: { turns: Turn[]; wor
   );
 }
 
+/** Idle threads enough to fold, as a project has after a week. */
+const SPECIMEN_IDLE: ReadonlyArray<readonly [title: string, line: string, agent: string]> = [
+  ["Write the runbook", "Ready to read, two open notes", "claude"],
+  ["Pick a colour for the map pins", "Three palettes compared", "claude"],
+  ["Shorten the welcome letter", "Down to one page", "claude"],
+  ["Sort photos by season", "All 1,200 sorted", "codex"],
+  ["Add a night mode to the clock", "PR open, checks green", "codex"],
+  ["Plan the garden beds", "Plan posted with a planting list", "kiro"],
+  ["Speed up the recipe search", "From 900 ms to 120 ms", "kiro"],
+  ["Translate the museum guide", "Danish and Finnish done", "kiro"],
+  ["Repair the tide table", "Matches the harbour's own numbers", "kiro"],
+  ["Name the new ferry line", "Five names to choose from", "kiro"],
+  ["Draw the bus timetable", "Prints on one sheet", "kiro"],
+  ["Count birds in the recordings", "41 species found", "kiro"],
+  ["Tidy the choir's calendar", "Double bookings gone", "kiro"],
+  ["Move the blog to a new host", "Moved, the old one still answers", "claude"],
+  ["Test the kite simulator", "Two faults found and fixed", "copilot"],
+  ["Label the seed boxes", "Labels printed", "copilot"],
+  ["Write the quiz questions", "Forty questions in four rounds", "claude"],
+  ["Measure the lamp's battery", "Lasts eleven hours", "codex"],
+  ["Draft the hiking route", "Eighteen kilometres, two shelters", "claude"],
+  ["Try the new weather feed", "Works, one station missing", "claude"],
+];
+
 function SpecimenFrame({ frame }: { frame: string }) {
   const params = new URLSearchParams(location.search);
   useState(() => {
@@ -3328,7 +3379,7 @@ function SpecimenFrame({ frame }: { frame: string }) {
       useThreadsList.setState({ fromApp: true, list: { program: "/p/product", name: "Product hub", threads: [
         { task: "ph-03", title: "Build PH-03 service skeleton", mark: "waits", line: "Merge order-service #3 and approve the PROD job.", at: specimenAgo(25), pane: "%6", place: "here", agent: "claude", run: "run-3" },
         { task: "ph-04", title: "Wire the PROD deploy job", mark: "working", line: "Editing deploy.yml.", at: specimenAgo(3), pane: "%7", place: "Review", agent: "codex", run: "run-4" },
-        { task: "ph-05", title: "Write the runbook", mark: "idle", line: "Write the runbook for the scheduler's on-call.", at: specimenAgo(90) },
+        ...SPECIMEN_IDLE.map(([title, line, agent], index): ThreadRow => ({ task: `idle-${index}`, title, line, mark: "idle", at: specimenAgo(90 + index * index * 14), agent, run: `run-i${index}` })),
         { task: "ph-01", title: "Build PH-01 job scheduler", mark: "resolved", line: "The scheduler runs with two queues.", at: specimenAgo(8), agent: "kiro", run: "run-1" },
       ] } });
     } else {

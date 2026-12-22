@@ -52,15 +52,16 @@ export function threadActivityAt(program: string, row: TaskRow, { live, delivere
 
 // The line that wakes the coordinator about one quiet thread.
 // A thread its worker reported done resolves as done; one it did not (or that was reopened since)
-// is not done, and the line says so, so the way it gives is one that works (agents resolve refused
-// the done the line had offered, Peter's work Mac, 2026-12-07).
+// takes --done with what it delivered (a plain resolve is refused, Peter's work Mac, 2026-12-07).
+// Having the worker report it first cost a turn of a rested agent, so such threads stayed open
+// (2026-12-22).
 export function quietThreadLine(program: string, task: string, title: string, days: number, line: string | undefined, report: ThreadReport | undefined = undefined) {
   const cli = shellQuote(sharedCLIPath());
   const last = line ? ` Its last report: "${oneLine(line, 200)}".` : "";
-  const ends = isFinished(report)
-    ? `If nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), resolve it: ${cli} resolve ${task}.`
-    : `It is not done: ${notDoneReason(report)} If its goal is met and nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), have it report done: ${cli} send --to ${task} "<what is met; report done if nothing is left>", and resolve it once it has.`;
-  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} ${ends} If you think the user no longer wants it, ask them in a post. If it waits on anything, or you are unsure, leave it open and end your turn with only "·".`;
+  const resolve = isFinished(report)
+    ? `${cli} resolve ${task}.`
+    : `${cli} resolve ${task} --done "<what it delivered>" (${notDoneReason(report).replace(/\.$/, "")}).`;
+  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} If its goal is met and it waits on nothing now, resolve it: ${resolve} If it waited on a review, a merge, CI or a deploy, look once whether that is over. If you think the user no longer wants it, ask them in a post. Leave it open while it waits on them or holds unpushed work, and end your turn with only "·".`;
 }
 
 /**

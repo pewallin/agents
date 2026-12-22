@@ -444,12 +444,13 @@ export function parseCommand(argv: string[]): AgentCommand {
   if (command === "agent" && subcommand === "resolve") {
     const { positional, params } = parseOptions(rest);
     if (positional.length === 0) fail(64, "usage", "agents resolve requires task names.");
-    const ways = ["dropped", "replaced-by"].filter(name => params[name] !== undefined);
-    if (ways.length > 1) fail(64, "usage", "agents resolve takes one of --dropped or --replaced-by.");
+    const ways = ["done", "dropped", "replaced-by"].filter(name => params[name] !== undefined);
+    if (ways.length > 1) fail(64, "usage", "agents resolve takes one of --done, --dropped or --replaced-by.");
+    if (params.done !== undefined && (typeof params.done !== "string" || !params.done.trim())) fail(64, "usage", "agents resolve --done takes a line on what the thread delivered.");
     // An option it does not know is refused, never passed over: `--propose "<why>"` (gone since the
     // coordinator resolves a thread itself) would otherwise resolve the thread as done.
-    const unknown = Object.keys(params).filter(name => !["dropped", "replaced-by", "program", "as", "pane"].includes(name));
-    if (unknown.length) fail(64, "usage", `agents resolve takes no --${unknown[0]}: a done thread resolves as done (agents resolve <task>), an unfinished one with --dropped "<why>" or --replaced-by <task>.`);
+    const unknown = Object.keys(params).filter(name => !["done", "dropped", "replaced-by", "program", "as", "pane"].includes(name));
+    if (unknown.length) fail(64, "usage", `agents resolve takes no --${unknown[0]}: a done thread resolves as done (agents resolve <task>), one whose goal is met without its report with --done "<what it delivered>", an unfinished one with --dropped "<why>" or --replaced-by <task>.`);
     return { kind: "agent-resolve", tasks: positional, params };
   }
 

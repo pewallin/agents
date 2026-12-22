@@ -136,6 +136,26 @@ export function heldSections(held: readonly PlacedSection[], threads: ThreadRow[
     .sort((a, b) => SECTION_ORDER.indexOf(a.name) - SECTION_ORDER.indexOf(b.name));
 }
 
+/** How many idle threads show at once; the others fold under them (Peter, 2026-12-22: the list must
+ *  not overwhelm). No headings by day: each row says its age, and "1d" stood under two of them. */
+export const IDLE_SHOWN = 5;
+/** Fewer than this many are not worth a fold: they show. */
+const FOLD_LEAST = 3;
+
+/** The fold as last drawn: whether there was one, and the tasks above it. */
+export interface DrawnFold { folded: boolean; shown: ReadonlySet<string> }
+
+/** Idle as drawn: its newest rows, and the rest, which fold. A thread whose session died is never
+ *  folded away. While the pointer is over the list (`held`, the fold as last drawn) no row crosses
+ *  the fold and none comes or goes; a new thread waits under it. */
+export function foldIdle(rows: ThreadRow[], held?: DrawnFold): { shown: ThreadRow[]; rest: ThreadRow[] } {
+  if (held && !held.folded) return { shown: rows, rest: [] };
+  const isShown = (row: ThreadRow, index: number) => (held ? held.shown.has(row.task) : index < IDLE_SHOWN || row.mark === "dead");
+  const rest = rows.filter((row, index) => !isShown(row, index));
+  if (!held && rest.length < FOLD_LEAST) return { shown: rows, rest: [] };
+  return { shown: rows.filter(isShown), rest };
+}
+
 /** The open rows, and the resolved ones (folded at the foot) newest first by their last change. */
 export function splitRows(threads: ThreadRow[]): { open: ThreadRow[]; resolved: ThreadRow[] } {
   return { open: threads.filter((row) => row.mark !== "resolved"), resolved: newestFirst(threads.filter((row) => row.mark === "resolved")) };
