@@ -3788,9 +3788,9 @@
           "name": "value",
           "kind": "choice",
           "values": [
+            "plex",
             "system",
             "geist",
-            "plex",
             "serif",
             "writer",
             "custom"
