@@ -40,6 +40,7 @@ test("a question for the user carries the files it attaches into its card, and o
   const card = readRecord(recordDir(program, "export")).find((entry) => entry.kind === "card");
   assert.equal(card.files.length, 1);
   assert.equal(path.basename(card.files[0]), "proposal.md");
+  assert.deepEqual(card.sources, [fs.realpathSync(path.join(work, "proposal.md"))]);
   assert.equal(fs.readFileSync(card.files[0], "utf8"), "# Proposal\n");
   const before = readRecord(recordDir(program, "export")).length;
   assert.throws(() => recordUserQuestion(program, { ...worker }, "And this?", undefined, [path.join(work, "missing.md")]));

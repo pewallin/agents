@@ -7,10 +7,11 @@ import { APP_HANDLERS, appHandler } from "./bridge";
 import { hostedAct, isHosted } from "./record-host-client";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
-import { ApprovalsIcon, chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
+import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
 import type { Attachment } from "./attachments";
+import { PostFiles } from "./post-files-view";
 import { ComposerBox, useComposer } from "./composer";
-import { followSent, followsAfterScroll, keepAtEnd, type PageFollow } from "./page-follow";
+import { followSent, followsAfterScroll, keepAtEnd, pageFollow } from "./page-follow";
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
@@ -445,9 +446,6 @@ function ContextUsage({ usage, large, acting, act: run, rest, thread, setRest }:
   );
 }
 
-/** Whether the page follows its end as things arrive (page-follow.ts). */
-export const pageFollow: PageFollow = { atEnd: true };
-
 const pageScroll = () => document.querySelector<HTMLElement>(".record-page .scroll");
 
 /** A message of the user's opened or folded: the page follows its end only if it still shows it. */
@@ -572,7 +570,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return (
         <div className={fresh ? "say record-post arriving" : "say record-post"}>
           {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
-          {item.files?.length ? <FileStrip paths={item.files} /> : null}
+          <PostFiles files={item.files} />
           <PostFoot item={item} data={data} worked={worked} />
         </div>
       );
@@ -604,7 +602,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         return (
           <div className="say record-post" role="group" aria-label="Asked">
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
-            {item.files?.length ? <FileStrip paths={item.files} /> : null}
+            <PostFiles files={item.files} />
           </div>
         );
       }
@@ -629,7 +627,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
           <div className="record-question say" role="group" aria-label="Waits for your answer">
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span title={item.edited ? footTitle(item.at, undefined, item.edited) : undefined}>{data.task ? "The thread asks you" : "The coordinator asks you"}{item.edited ? " · edited" : ""}</span></div>
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
-            {item.files?.length ? <FileStrip paths={item.files} /> : null}
+            <PostFiles files={item.files} />
             {item.options && item.options.length > 0 && (
               <div className="record-card-options">
                 {item.options.map((option) => (
@@ -1305,7 +1303,10 @@ export function RecordApp({ threads }: { threads?: number }) {
     const row = col.querySelector<HTMLElement>(`:scope > .record-item:not(.leaving)[data-id="${CSS.escape(held.id)}"]`);
     if (!row) return;
     // Where the row would be had only the scroll moved since (a scroll not yet heard counts too).
-    const expected = held.top + held.scrollTop - scroll.scrollTop;
+    // A page that got too short for where the scroll was moved it to its new end: nobody scrolled.
+    const end = scroll.scrollHeight - scroll.clientHeight;
+    const scrolled = held.scrollTop > end && scroll.scrollTop >= end - 1 ? 0 : scroll.scrollTop - held.scrollTop;
+    const expected = held.top - scrolled;
     const moved = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - expected;
     if (Math.abs(moved) >= 0.5) {
       scroll.scrollTop += moved;

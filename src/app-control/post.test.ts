@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { attachFiles, postText } from "./post.js";
+import { attachedFiles, attachFiles, postText } from "./post.js";
 import { mcpArguments } from "./mcp.js";
 
 describe("a post's text", () => {
@@ -30,6 +30,21 @@ describe("a post's files", () => {
     expect(attachFiles(record, undefined)).toEqual([]);
     expect(() => attachFiles(record, [path.join(work, "other")])).toThrow();
     expect(() => attachFiles(record, [path.join(work, "missing.md")])).toThrow();
+    fs.rmSync(work, { recursive: true, force: true });
+  });
+
+  it("keeps which file each copy was made from, the same each time and through a link", () => {
+    const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "attach-")));
+    const record = path.join(work, "record");
+    fs.mkdirSync(record);
+    fs.writeFileSync(path.join(work, "plan.md"), "# The plan\n");
+    fs.symlinkSync(work, path.join(work, "link"));
+    const first = attachedFiles(record, path.join(work, "plan.md"));
+    const again = attachedFiles(record, [path.join(work, "link", "plan.md")]);
+    expect(first.files).not.toEqual(again.files);
+    expect(first.sources).toEqual([path.join(work, "plan.md")]);
+    expect(again.sources).toEqual(first.sources);
+    expect(attachedFiles(record, undefined)).toEqual({});
     fs.rmSync(work, { recursive: true, force: true });
   });
 
