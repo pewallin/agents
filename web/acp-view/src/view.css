@@ -218,9 +218,12 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
 /* Your inline Markdown (you-text.tsx) at the weight an agent's bold has. */
 .you strong { font-weight: 600; }
 .you-body { position: relative; }
-.you.folded .you-body { overflow: hidden; }
-/* The folded text fades into the bubble, whichever colour the bubble has. */
-.you.folded .you-body::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3.2em; background: linear-gradient(to bottom, transparent, var(--you)); pointer-events: none; }
+/* The folded text itself fades out, so it goes into the bubble whatever is behind it: the bubble's
+   colour lets the page through, and drawn once more over the text it made a darker box. */
+.you.folded .you-body { overflow: hidden; -webkit-mask-image: linear-gradient(to top, transparent, #000 3.2em); mask-image: linear-gradient(to top, transparent, #000 3.2em); }
+/* Until its text is measured, before it is painted, a bubble takes no more room than about what it
+   folds to, so a page that places its scroll meanwhile places it right (you-bubble.tsx). */
+.you.unmeasured .you-body { max-height: 7.5lh; }
 .you-more { display: block; margin: 4px 0 0 auto; padding: 0; border: 0; background: none; color: var(--dim); font: inherit; font-size: calc(var(--fs) - 1.5px); cursor: pointer; }
 .you-more:hover { color: var(--fg2); }
 /* Code in a sentence: mono at the words' optical size, no fill; only chips carry one (Peter,

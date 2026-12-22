@@ -28,7 +28,7 @@ import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { drawnFrom, earlierFrom, trimmedFrom } from "./drawn-turns";
 import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, ranQuiet, withoutQuietMark, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
-import { ApprovalsIcon, changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
+import { ApprovalsIcon, changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
@@ -43,6 +43,7 @@ import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpe
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
+import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { Usage } from "./usage-ring";
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
@@ -773,12 +774,6 @@ function ChangesAndFooter({ turn, cwd, added, removed, live }: { turn: Turn; cwd
   );
 }
 
-/** How tall a message of yours stands before it folds: six lines, never more than 400px. */
-const FOLDED_LINES = 6;
-const FOLDED_MAX_PX = 400;
-
-/** A message you sent. A long one folds to its first lines, fading into the bubble, as in Claude;
- *  Show more opens it. */
 /** A time as the view shows it: HH:MM, local. */
 function clockTime(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -821,46 +816,21 @@ function YouMark({ mark }: { mark: YouMarkOf }) {
   );
 }
 
+/** A message you sent, in the bubble a project's page draws too (you-bubble.tsx). */
 function YouMessage({ text: written, pending, at, attachments: sent = [], mark }: { text: string; pending?: boolean; at?: number; attachments?: SentAttachment[]; mark?: YouMarkOf }) {
   // Files a message carries as @paths (queued, or sent into a thread) show as its attachments.
   const { text, attachments } = useMemo(() => {
     const found = attachedPaths(withoutContext(written));
     return found.attachments.length === 0 ? { text: found.text, attachments: sent } : { text: found.text, attachments: [...sent, ...found.attachments] };
   }, [written, sent]);
-  const body = useRef<HTMLDivElement>(null);
-  const [folds, setFolds] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [limit, setLimit] = useState(FOLDED_MAX_PX);
-  useEffect(() => {
-    const element = body.current;
-    if (!element) return;
-    const measure = () => {
-      const lineHeight = parseFloat(getComputedStyle(element).lineHeight) || 22;
-      const folded = Math.min(Math.round(lineHeight * FOLDED_LINES), FOLDED_MAX_PX);
-      setLimit(folded);
-      // A line or two more than the fold is not worth a toggle.
-      setFolds(element.scrollHeight > folded + lineHeight * 1.5);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [text]);
-  const folded = folds && !open;
   return (
     <>
     {/* The time shows on hover, as in Claude; a message replayed from the session's history has
         none (the agent does not say when it was sent), so it shows none rather than a wrong one. */}
-    <div className={`you${pending ? " pending" : ""}${folds ? " folds" : ""}${folded ? " folded" : ""}`}>
-      {at !== undefined && <span className="when you-when">{clockTime(at)}</span>}
-      {text && <div ref={body} className="you-body" style={folded ? { maxHeight: limit } : undefined}><TypedText text={text} /></div>}
-      <SentAttachments attachments={attachments} />
-      {folds && (
-        <button type="button" className="you-more" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-          {open ? "Show less" : "Show more"}
-        </button>
-      )}
-    </div>
+    <YouBubble text={text} attachments={attachments} className={pending ? "pending" : ""}
+      head={at !== undefined && <span className="when you-when">{clockTime(at)}</span>}>
+      <TypedText text={text} />
+    </YouBubble>
     {mark && <YouMark mark={mark} />}
     </>
   );
@@ -2170,6 +2140,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }), [info.cwd]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  // A message of yours opened or folded: the end is followed only if it still shows.
+  const youFolded = useCallback((shown: boolean) => { pinned.current = shown; }, []);
   // The line goes or comes with the pane's height: what is read higher up stays where it is.
   const lowPane = usePageSize((state) => state.compact);
   const scrollerTop = useRef<number | null>(null);
@@ -2269,6 +2241,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           if (pinned.current && !wasPinned) backAtEnd();
         }}>
           <div className={arrives ? "col arrive" : "col"} ref={column}>
+            <YouFoldContext.Provider value={youFolded}>
             <ThreadBrief />
             {beforeFirstMessage && firstMessage ? <YouMessage text={firstMessage} pending />
               : beforeFirstMessage ? <CoordinatorIntro cwd={info.cwd} />
@@ -2277,6 +2250,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
             {drawnTurns.map((turn, index) => (
               <TurnView key={turn.id} turn={turn} last={from + index === turns.length - 1} working={working && from + index === turns.length - 1} cwd={info.cwd} />
             ))}
+            </YouFoldContext.Provider>
             {/* A thread page's work line is in its turn (WorkLine). */}
             {working && asks.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
             <Asks requests={asks} agentName={info.agent.name} session={session} cwd={info.cwd} working={working} scroller={scroller} holding={asksHold} />

@@ -7,7 +7,7 @@ import { APP_HANDLERS, appHandler } from "./bridge";
 import { hostedAct, isHosted } from "./record-host-client";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
-import { ApprovalsIcon, chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, SentAttachments, ShimmerText, StateMark } from "./chips";
+import { ApprovalsIcon, chipNames, ChipHostContext, FileStrip, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
 import type { Attachment } from "./attachments";
 import { ComposerBox, useComposer } from "./composer";
 import { followSent, followsAfterScroll, keepAtEnd, type PageFollow } from "./page-follow";
@@ -21,6 +21,7 @@ import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
+import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
@@ -254,15 +255,17 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
   return (
     <div className={`record-forwarded${open ? " open" : ""}`}>
       {item.messages.map((message) => (
-        <div key={message.id} className="you forwarded" data-entry={item.id} title={`${clock(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
-          onClick={toggle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(event); } }}>
-          <span className="from">
-            <svg className="fwd" viewBox="0 0 12 12" aria-hidden="true"><path d="M7 2.5l3 3-3 3M10 5.5H5.5A3.5 3.5 0 0 0 2 9v.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            Forwarded from the project chat
-          </span>
+        <YouBubble key={message.id} className="forwarded" text={message.text} attachments={message.attachments}
+          data-entry={item.id} title={`${clock(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
+          onClick={toggle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(event); } }}
+          head={(
+            <span className="from">
+              <svg className="fwd" viewBox="0 0 12 12" aria-hidden="true"><path d="M7 2.5l3 3-3 3M10 5.5H5.5A3.5 3.5 0 0 0 2 9v.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              Forwarded from the project chat
+            </span>
+          )}>
           <YouText text={message.text} />
-          {message.attachments?.length ? <SentAttachments attachments={message.attachments} /> : null}
-        </div>
+        </YouBubble>
       ))}
       {open && (
         <div className="record-brief say forwarded-whole">
@@ -447,6 +450,9 @@ export const pageFollow: PageFollow = { atEnd: true };
 
 const pageScroll = () => document.querySelector<HTMLElement>(".record-page .scroll");
 
+/** A message of the user's opened or folded: the page follows its end only if it still shows it. */
+const youFolded = (atEnd: boolean) => { pageFollow.atEnd = atEnd; };
+
 /** Keeps the page at its end after this render when it follows it, holding a long post that
  *  arrives at its first line (keepAtEnd). */
 export function followEnd(): void {
@@ -552,10 +558,9 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return (
         <>
           {/* data-entry: the record entry the app's right-click menu deletes from (Delete From Here). */}
-          <div className="you" data-entry={item.entry}>
+          <YouBubble data-entry={item.entry} text={item.text} attachments={item.attachments}>
             <YouText text={item.text} />
-            {item.attachments?.length ? <SentAttachments attachments={item.attachments} /> : null}
-          </div>
+          </YouBubble>
           {/* When you sent it, as an agent's post shows its time (Peter, 2026-12-08): under the
               bubble, shown on hover with its room kept, so nothing moves under the pointer. */}
           {item.mark
@@ -1361,9 +1366,9 @@ export function RecordApp({ threads }: { threads?: number }) {
         <TopLine data={data} threads={threads} />
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col" ref={colRef}>
           {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
-          {drawn.map((item) => (<Fragment key={item.id}>
+          <YouFoldContext.Provider value={youFolded}>{drawn.map((item) => (<Fragment key={item.id}>
             <div data-id={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
-          </Fragment>))}
+          </Fragment>))}</YouFoldContext.Provider>
           <AppAsks data={data} />
         </div></div></div>
         <Field data={data} busy={busy} />
