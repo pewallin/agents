@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, namedAgentNote, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { defaultAgent, agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, namedAgentNote, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { recordDir } from "./record.js";
 
 let program: string;
@@ -162,6 +162,17 @@ describe("a project's agent settings", () => {
     writeSettings(program, { kind: "thread", task: "fix" }, { agent: "claude" });
     writeSettings(program, { kind: "thread", task: "fix" }, { agent: "codex" });
     expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "codex", model: "gpt-6.3", from: "thread" });
+  });
+
+  it("starts the first installed agent where none is chosen", () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "bin-"));
+    expect(defaultAgent(bin)).toBe("kiro-cli");
+    fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(defaultAgent(`${bin}${path.delimiter}/nowhere`)).toBe("claude");
+    fs.writeFileSync(path.join(bin, "kiro-cli"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(defaultAgent(`${bin}${path.delimiter}/nowhere${path.delimiter}`)).toBe("kiro-cli");
+    fs.rmSync(bin, { recursive: true, force: true });
   });
 
   it("refuses what a command line could not carry as one word", () => {

@@ -30,6 +30,7 @@ import { newMessageID, writeMessageRecord } from "./delivery.js";
 import { resumeLaunch } from "./record-resume.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
 import { spawnSync } from "node:child_process";
+import { sameAgent } from "../agent-registry.js";
 
 /** How many of the record's latest entries a fresh subagent is given. */
 export const FRESH_ENTRIES = 20;
@@ -141,6 +142,11 @@ export function subagentFor(program, task, { start = false, starter = startSubag
   if (!start) return undefined;
   try {
     const command = recordAgent(program, task);
+    // Its agent's last start failed (its command not found): its page says so, and what waits
+    // starts it no more, every tick without end (bd-198q). The user's words, or another agent
+    // chosen, start it again.
+    const last = readRuns(recordDir(program, task || undefined))[0];
+    if (last?.startFailed && last.endedAt && sameAgent(last.agent, command.split(/\s+/)[0])) return undefined;
     // It goes on in its last session when it can, as a message to it would start it.
     const resumed = resume(program, task, command);
     const started = starter(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: why ?? (task ? "a message waited for it" : "a thread had something for it") });

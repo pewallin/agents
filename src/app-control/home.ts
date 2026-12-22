@@ -108,6 +108,8 @@ export function followSettings(program, task, running = runningSubagent(program,
 /** How long a turn in a subagent's terminal whose screen says nothing (no spinner, no prompt) may
  *  print nothing and still be waited on for a handover. */
 export const HANDOVER_SILENT_MS = 30_000;
+/** A subagent gone by itself this soon after its start, before any turn, failed to start (bd-198q). */
+export const START_FAILED_MS = 30_000;
 /** A turn that began this recently is waited on whatever its screen shows: its spinner may not be up. */
 const TURN_GRACE_MS = 10_000;
 /** How long the hooks' last "working" may be old before a screen at its prompt ends the turn. */
@@ -861,12 +863,15 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
         const status = exitStatus && exitStatus !== "0" ? ` with exit status ${exitStatus}` : "";
         const words = lastWords(pane);
         const why = `${agentName(agent)} ended${status}${words ? `: ${words}` : ""}`;
+        // Gone before it began any turn, soon after its start: its start failed, whatever woke it.
+        const startFailed = !last && now - (Date.parse(runLine.startedAt) || now) < START_FAILED_MS;
         if (last?.phase === "start") appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "interrupted", why });
-        // It ended before it began on the message it was started for (its agent never came up):
-        // a start that failed, said in red under that message with how it ended (Peter,
-        // 2026-12-07: the page said Working and listed no agent).
-        else if (unbegunMessage(entries) && readRuns(dir)[0]?.id === run) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "failed", why: `it ended before it began${status}${words ? `: ${words}` : ""}` });
-        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: last?.phase === "start" ? `ended in its turn: ${why}` : why });
+        // It ended before it began on the message it was started for (its agent never came up), or
+        // on what a thread had for it: a start that failed, said in red on its page with how it
+        // ended (Peter, 2026-12-07: the page said Working and listed no agent). Said once: no other
+        // run of the same agent starts for what waits (bd-198q).
+        else if (readRuns(dir)[0]?.id === run && (startFailed || unbegunMessage(entries))) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "failed", why: `it could not start${status}${words ? `: ${words}` : ""}` });
+        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: last?.phase === "start" ? `ended in its turn: ${why}` : why, ...(startFailed ? { startFailed: true } : {}) });
         noteNotices(program, dir, run, { agent, ended: true }, now);
       }
       tellFailures(program, task, pane, readRecord(dir).filter((entry) => entry.kind !== "turn" || entry.run === run), wake, now);

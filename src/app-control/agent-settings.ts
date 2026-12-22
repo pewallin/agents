@@ -25,6 +25,25 @@ import { approvalsConfigOption } from "../acp-launch-settings.js";
 /** What a subagent starts without any setting: the agent the home always started. */
 export const DEFAULT_AGENT = "kiro-cli";
 
+/** The agents a project without a chosen one may start, in this order: the first installed. */
+const DEFAULT_AGENTS = [DEFAULT_AGENT, "claude", "codex", "opencode", "pi", "copilot"];
+const defaults = new Map<string, string>();
+
+/** The agent a project without a chosen one starts: the first of DEFAULT_AGENTS on PATH, so a
+ *  user without Kiro does not get a start that cannot work (bd-198q); DEFAULT_AGENT when none is,
+ *  whose failed start its page then says. */
+export function defaultAgent(searchPath = process.env.PATH ?? ""): string {
+  const known = defaults.get(searchPath);
+  if (known) return known;
+  const dirs = searchPath.split(path.delimiter).filter(Boolean);
+  const installed = (name: string) => dirs.some((dir) => {
+    try { fs.accessSync(path.join(dir, name), fs.constants.X_OK); return fs.statSync(path.join(dir, name)).isFile(); } catch { return false; }
+  });
+  const found = DEFAULT_AGENTS.find(installed) ?? DEFAULT_AGENT;
+  defaults.set(searchPath, found);
+  return found;
+}
+
 export interface AgentChoice {
   /** The command its TUI runs. */
   agent: string;
@@ -318,7 +337,7 @@ function taskFile(program: string, task: string): string {
 
 /** The coordinator's choice: program.json's, else the home's default agent. */
 export function coordinatorChoice(program: string): AgentChoice {
-  return choiceOf(readJSON(programFile(program), {})) ?? { agent: DEFAULT_AGENT };
+  return choiceOf(readJSON(programFile(program), {})) ?? { agent: defaultAgent() };
 }
 
 /** The workers' own choice, if they have one. */

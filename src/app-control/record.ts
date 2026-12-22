@@ -123,6 +123,11 @@ export interface RunLine {
   host?: string;
   /** Another agent was chosen while it was in a turn: it ends once the turn does (followSettings). */
   switchAfterTurn?: boolean;
+  /** It ended by itself before it began any turn, within START_FAILED_MS (its command not found, its
+   *  agent refusing its options): what waits for it starts no other run of the same agent until the
+   *  user writes or chooses another (subagentFor), so a start that cannot work is said once, not
+   *  tried every tick. */
+  startFailed?: boolean;
   /** Closed by its coordinator while it was in a turn (`agents close`): it rests once the turn ends,
    *  with this why, so the turn's last words reach its page. */
   restAfterTurn?: string;

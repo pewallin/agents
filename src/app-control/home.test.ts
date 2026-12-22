@@ -970,11 +970,31 @@ describe("the agents' home", () => {
     for (let tries = 0; tries < 50 && tmux("display-message", "-p", "-t", dying.pane, "#{pane_dead}") !== "1"; tries++) execFileSync("sleep", ["0.1"]);
     const told: string[] = [];
     homeTick(program, () => undefined, Date.now(), undefined, (_uuid: string, text: string) => told.push(text));
-    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: dying.run, phase: "end", outcome: "failed", why: "it ended before it began with exit status 3: kiro-cli: could not reach the server" });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", run: dying.run, phase: "end", outcome: "failed", why: "it could not start with exit status 3: kiro-cli: could not reach the server" });
     expect(told).toHaveLength(1);
     // Ended once: not said again.
     homeTick(program, () => undefined);
     expect(readRecord(dir).filter((entry) => entry.kind === "turn")).toHaveLength(1);
+  });
+
+  it("starts an agent whose start failed no more for what waits, until another is chosen (bd-198q)", () => {
+    writeSettings(program, { kind: "coordinator" }, { agent: "no-such-agent-cli" });
+    expect(coordinatorFor(program, { start: true })).toBeDefined();
+    const dir = recordDir(program, undefined);
+    const pane = readRuns(dir)[0].pane!;
+    for (let tries = 0; tries < 50 && tmux("display-message", "-p", "-t", pane, "#{pane_dead}") !== "1"; tries++) execFileSync("sleep", ["0.1"]);
+    homeTick(program, () => undefined, Date.now(), undefined, () => undefined);
+    expect(readRuns(dir)[0]).toMatchObject({ startFailed: true });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "turn", phase: "end", outcome: "failed", why: expect.stringMatching(/^it could not start with exit status 127: .*not found/) });
+    // What a thread has for it starts no other run, tick after tick (it started one every 2 s).
+    expect(coordinatorFor(program, { start: true })).toBeUndefined();
+    homeTick(program, () => undefined, Date.now(), undefined, () => undefined);
+    expect(coordinatorFor(program, { start: true })).toBeUndefined();
+    expect(readRuns(dir)).toHaveLength(1);
+    // Another agent chosen starts.
+    writeSettings(program, { kind: "coordinator" }, { agent: DEFAULT_AGENT });
+    expect(coordinatorFor(program, { start: true })).toBeDefined();
+    expect(readRuns(dir)).toHaveLength(2);
   });
 
   it("calls the newest run whose window went before it began a failed start", () => {
