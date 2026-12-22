@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultAgent, agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, namedAgentNote, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
-import { recordDir } from "./record.js";
+import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, namedAgentNote, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { appendRun, recordDir } from "./record.js";
 
 let program: string;
 // The machine's own Kiro settings (its engine, its default model) are not read: HOME is the test's.
@@ -164,15 +164,18 @@ describe("a project's agent settings", () => {
     expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "codex", model: "gpt-6.3", from: "thread" });
   });
 
-  it("starts the first installed agent where none is chosen", () => {
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "bin-"));
-    expect(defaultAgent(bin)).toBe("kiro-cli");
-    fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\n", { mode: 0o755 });
-    fs.writeFileSync(path.join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
-    expect(defaultAgent(`${bin}${path.delimiter}/nowhere`)).toBe("claude");
-    fs.writeFileSync(path.join(bin, "kiro-cli"), "#!/bin/sh\n", { mode: 0o755 });
-    expect(defaultAgent(`${bin}${path.delimiter}/nowhere${path.delimiter}`)).toBe("kiro-cli");
-    fs.rmSync(bin, { recursive: true, force: true });
+  it("picks no agent for the user: the one the project last ran, else none until one is chosen", () => {
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Butik", folder: "/w" }));
+    expect(effectiveSettings(program)).toMatchObject({ agent: "", command: "" });
+    expect(workersSettings(program)).toMatchObject({ agent: "", from: "coordinator" });
+    expect(noteSettings(program)).toMatchObject({ agent: "claude" });
+    expect(() => writeSettings(program, { kind: "coordinator" }, { model: "opus" })).toThrow(/Choose an agent first/);
+    // A start that failed says nothing of what the project runs.
+    appendRun(recordDir(program), { id: "r1", agent: "codex", start: "fresh", startedAt: "2026-12-01T10:00:00Z", endedAt: "2026-12-01T11:00:00Z" });
+    appendRun(recordDir(program), { id: "r2", agent: "kiro-cli", start: "fresh", startedAt: "2026-12-02T10:00:00Z", endedAt: "2026-12-02T10:00:01Z", startFailed: true });
+    expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "codex", command: "codex", from: "coordinator" });
+    writeSettings(program, { kind: "coordinator" }, { agent: "claude" });
+    expect(effectiveSettings(program)).toMatchObject({ agent: "claude" });
   });
 
   it("refuses what a command line could not carry as one word", () => {

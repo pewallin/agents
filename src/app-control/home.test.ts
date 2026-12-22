@@ -11,7 +11,7 @@ import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { resumeLaunch } from "./record-resume.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, workCutOff } from "./record-send.js";
-import { DEFAULT_AGENT, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 import { screenErrorLine } from "./delivery.js";
 import { enqueueMessage, enqueueRider, queueNames, settleScreened } from "./messages.js";
@@ -20,6 +20,10 @@ import { parseEnvelopeLine } from "../agent-envelope.js";
 
 /** A time past the grace a just-started run gets before its window counts as gone. */
 const later = () => new Date(Date.now() + GONE_GRACE_MS + 1);
+
+/** The project's agent: a stand-in that only waits, never the machine's own, which would start for
+ *  real (or be missing, and end at once). */
+const STAND_IN = "kiro-cli";
 
 let root: string;
 let program: string;
@@ -33,17 +37,15 @@ beforeEach(() => {
   socket = path.join(root, "s");
   program = path.join(root, "programs", "shop");
   fs.mkdirSync(program, { recursive: true });
-  fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Shop", folder: root }));
+  fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Shop", folder: root, agent: STAND_IN }));
   delete process.env.TMUX;
   process.env.AGENTS_APP_TMUX_SOCKET = socket;
   // The panes' hook states are the test's own: none of the machine's panes of the same number.
   process.env.AGENTS_STATE_DIR = path.join(root, "state");
   fs.mkdirSync(process.env.AGENTS_STATE_DIR, { recursive: true });
-  // A project that chose no agent runs the default one. Here that is a stand-in that only waits:
-  // never the machine's own agent, which would start for real (or be missing, and end at once).
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, DEFAULT_AGENT), "#!/bin/sh\nexec cat\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, STAND_IN), "#!/bin/sh\nexec cat\n", { mode: 0o755 });
   process.env.PATH = `${bin}${path.delimiter}${saved.path}`;
   execFileSync("tmux", ["-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "work", "sh"]);
 });
@@ -314,6 +316,17 @@ describe("the agents' home", () => {
     expect(queued).toMatch(/not the user's own words/);
     expect(freshPrompt(madeProgram, undefined)).toMatch(/cat, not the user/);
     fs.rmSync(madeProgram, { recursive: true, force: true });
+  });
+
+  it("starts nothing in a project no agent was chosen for, until one is", () => {
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Shop", folder: root }));
+    expect(() => recordAgent(program, undefined)).toThrow(/No agent is chosen for this project/);
+    expect(coordinatorFor(program, { start: true })).toBeUndefined();
+    expect(readRuns(recordDir(program))).toEqual([]);
+    expect(readRecord(recordDir(program))).toEqual([]);
+    writeSettings(program, { kind: "coordinator" }, { agent: STAND_IN });
+    expect(coordinatorFor(program, { start: true })).toBeDefined();
+    expect(readRuns(recordDir(program))).toHaveLength(1);
   });
 
   it("starts a thread with the agent, model and effort the project's settings name", () => {
@@ -1115,7 +1128,7 @@ describe("the agents' home", () => {
     expect(coordinatorFor(program, { start: true })).toBeUndefined();
     expect(readRuns(dir)).toHaveLength(1);
     // Another agent chosen starts.
-    writeSettings(program, { kind: "coordinator" }, { agent: DEFAULT_AGENT });
+    writeSettings(program, { kind: "coordinator" }, { agent: STAND_IN });
     expect(coordinatorFor(program, { start: true })).toBeDefined();
     expect(readRuns(dir)).toHaveLength(2);
   });

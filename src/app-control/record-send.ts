@@ -9,6 +9,7 @@ import path from "node:path";
 import { requestID } from "./app-socket.js";
 import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow, queueNames } from "./messages.js";
 import { fail } from "./output.js";
+import { agentExecutable, processTable } from "./processes.js";
 import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
@@ -20,7 +21,7 @@ import { requireUserAct } from "./user-act.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
+import { NO_AGENT, approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted, type ViewHost } from "./spawn-support.js";
 import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
@@ -36,7 +37,9 @@ export const FRESH_ENTRIES = 20;
 /** The command a record's subagents start with: the coordinator's, the workers' or the thread's own
  *  agent, with its model and effort (agent-settings.ts). */
 export function recordAgent(program: string, task: string | undefined) {
-  return effectiveSettings(program, task || undefined).command;
+  const { agent, command } = effectiveSettings(program, task || undefined);
+  if (!agent) throw new Error(NO_AGENT);
+  return command;
 }
 
 /** What a fresh subagent starts from: its brief, the record's recent entries and the memory. */
@@ -140,7 +143,8 @@ interface SubagentWanted { start?: boolean; starter?: typeof startSubagent; resu
 export function subagentFor(program: string, task: string | undefined, { start = false, starter = startSubagent, resume = resumeLaunch, why = undefined }: SubagentWanted = {}) {
   const running = runningSubagent(program, task);
   if (running && followSettings(program, task, running) !== "now") return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
-  if (!start) return undefined;
+  // No agent chosen: what waits stays until the user chooses one and writes, never a failure a tick.
+  if (!start || !effectiveSettings(program, task).agent) return undefined;
   try {
     const command = recordAgent(program, task);
     // Its agent's last start failed (its command not found): its page says so, and what waits
@@ -234,6 +238,8 @@ interface RecordDelivery {
 export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
+  // Refused before anything is recorded: the page keeps what was written, marked not sent, with why.
+  if (!effectiveSettings(program, task || undefined).agent) fail(2, "noAgent", `${NO_AGENT}.`);
   ensureSharedCLI();
   // An open card waits on the user: this is its answer (the card leaves), else a message. A card
   // for what a subagent asks in its terminal is answered there (Open Terminal), never here.
@@ -472,8 +478,8 @@ function startAfreshNow(program: string, task: string | undefined, { start, supe
     const just = readRuns(dir).find((run) => !run.endedAt && run.why === AFRESH);
     return { ...(just ? { started: just.id } : {}), already: true };
   }
-  restSubagent(program, task, "the user started it afresh");
   const command = recordAgent(program, task);
+  restSubagent(program, task, "the user started it afresh");
   const started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: AFRESH });
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
   if (uuid) enqueueStart(program, uuid, task);
@@ -505,6 +511,16 @@ export async function runRecordResolve(args: string[]) {
   return { id: requestID("cli"), ok: true, result: { task, resolved: !reopen } };
 }
 
+/** The agent this command runs under (one started by hand in a shell has no launch option on its pane). */
+function callingAgent(): string | undefined {
+  const { byPid } = processTable();
+  for (let entry = byPid.get(process.ppid), steps = 0; entry && steps < 64; entry = byPid.get(entry.ppid), steps += 1) {
+    const agent = agentExecutable(entry);
+    if (agent) return agent;
+  }
+  return undefined;
+}
+
 /**
  * `agents project new --name <name> [--folder <dir>] [--goal "<goal>"] [--agent "<command>"]`
  * (threads rework): any agent can make a project for the user. It gets a program of its own and,
@@ -518,8 +534,9 @@ export async function runProjectNew(args: string[]) {
   const folder = path.resolve(flag("folder") || process.cwd());
   const goal = flag("goal")?.trim();
   const own = process.env.TMUX_PANE ? runTMux(["show-options", "-p", "-q", "-v", "-t", process.env.TMUX_PANE, "@agents_command_launch"]) : undefined;
-  const agent = (flag("agent") || own || "claude").trim();
+  const agent = (flag("agent") || own || callingAgent() || "").trim();
   if (!name?.trim()) fail(64, "usage", "agents project new --name <name> [--folder <dir>] [--goal \"<goal>\"] [--agent \"<command>\"]");
+  if (!agent) fail(64, "noAgent", "Say which agent the project's coordinator runs: --agent \"<command>\" (claude, codex, ...). If the user named none, ask them.");
   if (!fs.existsSync(folder)) fail(2, "folderMissing", `No folder ${folder}.`);
   const { newProgram, writeFileAtomic } = await import("./program.js");
   const made = newProgram({ folder, name: name.trim() });

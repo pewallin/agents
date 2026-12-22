@@ -10,7 +10,9 @@
 // so that choosing it again brings them back.
 //
 // `agent` is the command its TUI runs ("kiro-cli chat", "claude"), as New Project chose it from the
-// agent profiles. A model or effort left out is the agent's default. Workers without a setting of
+// agent profiles. There is no built-in default: a project that names none (made before the setting
+// was) goes on with the agent it last ran, and one that never ran any starts nothing until the user
+// chooses. A model or effort left out is the agent's default. Workers without a setting of
 // their own run as the coordinator does.
 import fs from "node:fs";
 import path from "node:path";
@@ -18,34 +20,16 @@ import { normalizeAgentName } from "../agent-registry.js";
 import { commandWords } from "../command-words.js";
 import { sessionLogsRoot } from "../session-log.js";
 import { readJSON, writeFileAtomic } from "./program.js";
-import { recordDir } from "./record.js";
+import { readRuns, recordDir } from "./record.js";
 import { kiroSetting } from "../kiro-sessions.js";
 import { approvalsConfigOption } from "../acp-launch-settings.js";
 
-/** What a subagent starts without any setting: the agent the home always started. */
-export const DEFAULT_AGENT = "kiro-cli";
-
-/** The agents a project without a chosen one may start, in this order: the first installed. */
-const DEFAULT_AGENTS = [DEFAULT_AGENT, "claude", "codex", "opencode", "pi", "copilot"];
-const defaults = new Map<string, string>();
-
-/** The agent a project without a chosen one starts: the first of DEFAULT_AGENTS on PATH, so a
- *  user without Kiro does not get a start that cannot work (bd-198q); DEFAULT_AGENT when none is,
- *  whose failed start its page then says. */
-export function defaultAgent(searchPath = process.env.PATH ?? ""): string {
-  const known = defaults.get(searchPath);
-  if (known) return known;
-  const dirs = searchPath.split(path.delimiter).filter(Boolean);
-  const installed = (name: string) => dirs.some((dir) => {
-    try { fs.accessSync(path.join(dir, name), fs.constants.X_OK); return fs.statSync(path.join(dir, name)).isFile(); } catch { return false; }
-  });
-  const found = DEFAULT_AGENTS.find(installed) ?? DEFAULT_AGENT;
-  defaults.set(searchPath, found);
-  return found;
-}
+/** What is said when something would start in a project no agent was chosen for: nothing picks one
+ *  for the user (Peter, 2026-12-22: Kiro had stood in as the default, "why even have one?"). */
+export const NO_AGENT = "No agent is chosen for this project. Choose one under the field, then send again";
 
 export interface AgentChoice {
-  /** The command its TUI runs. */
+  /** The command its TUI runs; empty while the project has no agent. */
   agent: string;
   model?: string;
   effort?: string;
@@ -335,9 +319,9 @@ function taskFile(program: string, task: string): string {
   return path.join(recordDir(program, task), "task.json");
 }
 
-/** The coordinator's choice: program.json's, else the home's default agent. */
+/** The coordinator's choice: program.json's, else the agent it last ran; with neither, none (""). */
 export function coordinatorChoice(program: string): AgentChoice {
-  return choiceOf(readJSON<Record<string, unknown>>(programFile(program), {})) ?? { agent: defaultAgent() };
+  return choiceOf(readJSON<Record<string, unknown>>(programFile(program), {})) ?? { agent: readRuns(recordDir(program)).find((run) => run.agent && !run.startFailed)?.agent ?? "" };
 }
 
 /** The workers' own choice, if they have one. */
@@ -415,6 +399,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
   const next = (current: AgentChoice | undefined, inherited: AgentChoice, earlier: unknown): AgentChoice => {
     const base = current ?? inherited;
     const agent = change.agent?.trim() || base.agent;
+    if (!agent) throw new Error("Choose an agent first");
     const switched = agent !== base.agent;
     // Back to an agent chosen before: its model, effort and level as they were then.
     const before = switched ? choiceOf({ agent, ...earlierOf(earlier)[agentOf(agent)] }) : undefined;
@@ -430,7 +415,7 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
   };
   const put = (object: Record<string, unknown>, choice: AgentChoice, left: AgentChoice) => {
-    if (agentOf(left.agent) !== agentOf(choice.agent)) {
+    if (left.agent && agentOf(left.agent) !== agentOf(choice.agent)) {
       const earlier = earlierOf(object.earlier);
       const { agent: _agent, ...settings } = left;
       if (Object.keys(settings).length) earlier[agentOf(left.agent)] = settings; else delete earlier[agentOf(left.agent)];

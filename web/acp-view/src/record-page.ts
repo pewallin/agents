@@ -111,7 +111,7 @@ export interface RecordPageData {
 export interface Choice { value: string; name: string }
 
 export interface AgentSetting {
-  /** The command its TUI runs, as its profile has it. */
+  /** The command its TUI runs, as its profile has it; empty while the project has no agent. */
   agent: string;
   name: string;
   model?: string;
@@ -208,7 +208,7 @@ export function choiceName(offered: Choice[] | undefined, value: string | undefi
 /** The agents a menu lists: the user's profiles, and the one it runs if no profile has it. */
 export function agentOptions(agents: Array<{ title: string; command: string }> | undefined, current: AgentSetting): Array<{ title: string; command: string }> {
   const list = [...(agents ?? [])];
-  if (!agentProfile(agents, current)) list.unshift({ title: current.name, command: current.agent });
+  if (!agentProfile(agents, current)) list.unshift({ title: agentTitle(agents, current), command: current.agent });
   return list;
 }
 
@@ -225,8 +225,12 @@ export function agentValue(agents: Array<{ title: string; command: string }> | u
   return agentProfile(agents, setting)?.command ?? setting.agent;
 }
 
+/** Where a project has no agent yet: nothing picks one for the user. */
+export const CHOOSE_AGENT = "Choose agent";
+
 /** What the agent is called in the row: its profile's title, else the CLI's name for it. */
 export function agentTitle(agents: Array<{ title: string; command: string }> | undefined, setting: AgentSetting): string {
+  if (!setting.agent) return CHOOSE_AGENT;
   return agentProfile(agents, setting)?.title ?? setting.name;
 }
 

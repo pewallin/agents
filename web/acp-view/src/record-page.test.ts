@@ -277,6 +277,12 @@ describe("the row of a project page's agent settings", () => {
     expect(agentOptions([{ title: "Claude", command: "claude" }], kiro).map((entry) => entry.title)).toEqual(["Kiro", "Claude"]);
     expect(agentKey("/opt/bin/kiro-cli chat")).toBe("kiro");
   });
+  it("asks for an agent where the project has none", () => {
+    const none = { agent: "", name: "", takes: { model: false, effort: false } };
+    expect(agentTitle([{ title: "Claude", command: "claude" }], none)).toBe("Choose agent");
+    expect(agentOptions([{ title: "Claude", command: "claude" }], none)).toEqual([{ title: "Choose agent", command: "" }, { title: "Claude", command: "claude" }]);
+    expect(agentValue([{ title: "Claude", command: "claude" }], none)).toBe("");
+  });
   it("lists an agent once when the project names it otherwise than its profile", () => {
     const profiles = [{ title: "Claude", command: "claude" }, { title: "Kiro", command: "kiro-cli" }];
     expect(agentOptions(profiles, kiro).map((entry) => entry.title)).toEqual(["Claude", "Kiro"]);

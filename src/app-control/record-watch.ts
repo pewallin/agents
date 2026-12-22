@@ -64,6 +64,8 @@ function sessionLevel(agent: string, sessionId: string | undefined): { current?:
 }
 
 function described(choice: { agent: string; model?: string; effort?: string; approvals?: string }, running?: { current?: string; at: number }, chosenAt = 0) {
+  // No agent chosen: its page offers the choice, and nothing an agent would take.
+  if (!choice.agent) return { agent: "", name: "", takes: { model: false, effort: false } };
   const name = agentName(choice.agent);
   const takes = agentTakes(choice.agent);
   const effortWhy = noEffortReason(choice.agent, choice.model, name);

@@ -829,7 +829,7 @@ projectCommand
   .requiredOption("--name <name>", "The project's name")
   .option("--folder <dir>", "Its folder (defaults to the current directory)")
   .option("--goal <goal>", "What it should work on, as the agent's words")
-  .option("--agent <command>", "The agent its coordinator runs (defaults to the caller's, else claude)")
+  .option("--agent <command>", "The agent its coordinator runs (defaults to the calling agent's own; needed when no agent calls)")
   .option("--json", "Output as JSON (it always is)")
   .action(async (opts) => {
     const { runProjectNew } = await import("./app-control/record-send.js");
