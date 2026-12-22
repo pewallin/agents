@@ -1,17 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a record host sends (record contract 2)",
-  "description": "One JSON object per line of `agents project watch` (ssh stdio), per server-sent event of /api/record/events, or as the body of a POST /api/record answer (a reply). A hello comes first; then the record lines; a reply answers each request (record-request.schema.json). Types, fields and values are only ever added. src/record-host/contract.ts.",
+  "title": "What a record host sends (record contract 4)",
+  "description": "One JSON object per line of `agents project watch` (ssh stdio), per server-sent event of /api/record/events, or as the body of a POST /api/record answer (a reply). A hello comes first; then the record lines; a reply answers each request (record-request.schema.json). Over HTTP, /api/record/events?record=<record>&after=<entry id> follows one record from the last entry the client has: hello says whether it goes on from there (resumed), the record's entries since then follow, of the other records only their titles and states, and ready ends what the host held; ?rows=1 follows what the list of threads shows alone. A hub (`agents hub serve`) has several projects, each a host of its own under /p/<project>/, and lists them itself (projects). Types, fields and values are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["type", "record"],
   "additionalProperties": false,
   "properties": {
-    "type": { "enum": ["hello", "state", "entry", "steps", "runs", "meta", "settings", "report", "now", "usage", "removed", "window", "earlier", "host", "reply"] },
+    "type": { "enum": ["hello", "state", "entry", "steps", "runs", "meta", "settings", "report", "now", "usage", "removed", "window", "earlier", "host", "ready", "projects", "reply"] },
     "record": { "description": "\"coordinator\", a thread's task, or \"\" for what is about no record (hello, host, reply).", "type": "string" },
     "contract": { "description": "hello: the contract's version.", "type": "integer" },
-    "program": { "description": "hello: the project's folder under the projects folder.", "type": "string" },
+    "program": { "description": "hello: the project's folder under the projects folder; from a hub that folder's name alone.", "type": "string" },
     "project": { "description": "hello: the project's name.", "type": "string" },
-    "ops": { "description": "hello: what a client may ask.", "type": "array", "items": { "enum": ["page", "threads", "read", "earlier", "action"] } },
+    "ops": { "description": "hello: what a client may ask.", "type": "array", "items": { "enum": ["page", "threads", "read", "earlier", "action", "projects"] } },
+    "resumed": { "description": "hello to a client that follows one record: whether its own entries stand and what comes goes after them; when not, it starts over with what comes.", "type": "boolean" },
     "actions": { "description": "hello: what the user may do on a page.", "type": "array", "items": { "$ref": "#/$defs/action" } },
     "state": { "description": "state: where the record stands.", "$ref": "#/$defs/state" },
     "line": { "description": "state: a thread's row line.", "type": "string" },
@@ -39,10 +40,25 @@
     "same": { "description": "reply to page: nothing changed since the version the client gave.", "type": "boolean" },
     "version": { "description": "reply to page and threads: what the client gives back as since. The counts are the host's own and only compare under the same epoch.", "type": "object", "additionalProperties": false, "properties": { "epoch": { "type": "string" }, "record": { "type": "integer" }, "list": { "type": "integer" } } },
     "threads": { "description": "reply to threads: the project's Threads rows.", "$ref": "#/$defs/threads" },
+    "projects": { "description": "projects, reply to projects: a hub's projects, in the order it was given them.", "type": "array", "items": { "$ref": "#/$defs/project" } },
     "result": { "description": "reply to action: what its command answered.", "type": "object" }
   },
   "$defs": {
     "state": { "enum": ["needs-you", "working", "failed", "idle", "resolved", "done", "blocked"] },
+    "project": {
+      "description": "A project of a hub's: its name in addresses, and where it stands as a whole.",
+      "type": "object",
+      "required": ["program", "name", "state", "needsYou"],
+      "additionalProperties": false,
+      "properties": {
+        "program": { "type": "string" },
+        "name": { "type": "string" },
+        "color": { "type": "string" },
+        "icon": { "type": "object", "additionalProperties": false, "properties": { "letter": { "type": "string" }, "nerd": { "type": "string" } } },
+        "state": { "enum": ["needs-you", "working", "idle"] },
+        "needsYou": { "description": "How many of its records wait on the user.", "type": "integer" }
+      }
+    },
     "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent"] },
     "entry": {
       "description": "An entry of conversation.jsonl; its kind's own fields are record.ts's (RecordEntry).",

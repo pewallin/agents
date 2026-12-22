@@ -1,4 +1,4 @@
-{"type":"hello","record":"","contract":3,"program":"/Users/me/.agents/projects/docs-site","project":"Docs site","ops":["page","threads","read","earlier","action"],"actions":["send","settings","stop","compact","fresh","delete","undelete","purge","resolve","reopen","open-agent"]}
+{"type":"hello","record":"","contract":4,"program":"/Users/me/.agents/projects/docs-site","project":"Docs site","ops":["page","threads","read","earlier","action"],"actions":["send","settings","stop","compact","fresh","delete","undelete","purge","resolve","reopen","open-agent"]}
 {"type":"host","record":"","url":"http://127.0.0.1:52811","token":"9f1c0e5b7a2d4c6e8f0a1b3c5d7e9f11","cwd":"/Users/me/code/docs-site"}
 {"type":"state","record":"coordinator","state":"working"}
 {"type":"meta","record":"fix-export","title":"Fix export quoting","brief":"Quoted fields split on commas inside quotes.","createdAt":"2026-12-20T10:00:00.000Z"}
@@ -24,3 +24,6 @@
 {"type":"reply","record":"","id":"4","ok":true,"entries":[{"id":"p1","at":"2026-12-20T10:03:40.000Z","kind":"post","run":"r1","text":"I fixed parseRow in src/export/csv.ts."}],"more":true}
 {"type":"reply","record":"","id":"5","ok":true,"result":{"delivered":true}}
 {"type":"reply","record":"","id":"6","ok":false,"error":{"code":"userActRefused","message":"Only Agents Next sends a message as the user's; nothing was sent."}}
+{"type":"hello","record":"","contract":4,"program":"docs-site","project":"Docs site","ops":["page","threads","read","action"],"actions":["send","settings","stop","compact","fresh","delete","undelete","purge","resolve","reopen","open-agent"],"resumed":true}
+{"type":"ready","record":"fix-export"}
+{"type":"projects","record":"","projects":[{"program":"docs-site","name":"Docs site","color":"teal","icon":{"letter":"D"},"state":"needs-you","needsYou":1},{"program":"garden","name":"Garden","color":"green","icon":{"nerd":"leaf"},"state":"idle","needsYou":0}]}

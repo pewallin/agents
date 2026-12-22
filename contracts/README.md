@@ -16,7 +16,8 @@ reads a project's records and acts on them: the lines and replies a record host 
 requests it takes. The same messages go over ssh stdio (`agents project watch --program <dir>`:
 lines on stdout, requests on stdin) and over loopback (`agents project host --program <dir>`, and
 `watch --serve` beside the app's stream: POST /api/record, GET /api/record/events, the page bundle
-at /). Its version is `hello.contract`; types, ops, actions and fields are only ever added
+at /), and over the network from a hub (`agents hub serve`, docs/hub.md: the same for several
+projects, each under /p/<project>/). Its version is `hello.contract`; types, ops, actions and fields are only ever added
 (src/record-host/contract.ts). The app's own record pages are still fed by the app
 (`ProjectRecordStreams`), and its `RecordHostContractTests` hold its pages and Threads rows to
 the `page` and `threads` of the examples here.

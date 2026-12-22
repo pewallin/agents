@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a client asks a record host (record contract 2)",
+  "title": "What a client asks a record host (record contract 4)",
   "description": "One JSON object per line on `agents project watch`'s stdin, or the body of POST /api/record. A request with an id gets a reply with the same id (record-host.schema.json). Ops, actions and fields are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["op"],
   "additionalProperties": false,
   "properties": {
     "id": { "type": "string" },
-    "op": { "enum": ["page", "threads", "read", "earlier", "action"] },
+    "op": { "description": "projects is asked of a hub itself, the others of a project's host (a hub's projects do not take earlier: read from a cursor).", "enum": ["page", "threads", "read", "earlier", "action", "projects"] },
     "record": { "description": "\"coordinator\" (also when left out) or a thread's task.", "type": "string" },
     "since": { "description": "page: the version the client has; the reply is then only `same` when nothing changed under the same epoch.", "type": "object", "additionalProperties": false, "properties": { "epoch": { "type": "string" }, "record": { "type": "integer" }, "list": { "type": "integer" } } },
     "before": { "description": "read: entries before this entry id.", "type": "string" },

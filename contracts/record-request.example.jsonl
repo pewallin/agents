@@ -11,3 +11,4 @@
 {"op": "action", "action": "delete", "record": "fix-export", "entry": "m1"}
 {"op": "action", "action": "undelete", "record": "fix-export", "deleted": "d1"}
 {"id": "6", "op": "action", "action": "open-agent", "record": "fix-export", "act": "6b1f…", "run": "r2"}
+{"id": "7", "op": "projects"}
