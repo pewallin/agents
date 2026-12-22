@@ -3,8 +3,11 @@
 // in the row under a project page's field (`agents project set`); read here whenever a subagent
 // starts in the agents' home.
 //
-//   program.json  { agent, model?, effort?, workers?: { agent, model?, effort? } }
-//   task.json     { agent?, model?, effort? }    only when the thread differs; else it follows
+//   program.json  { agent, model?, effort?, approvals?, earlier?, workers?: { agent, model?, effort?, approvals?, earlier? } }
+//   task.json     { agent?, model?, effort?, approvals?, earlier? }    only when the thread differs; else it follows
+//
+// `earlier` keeps, by agent name, the model, effort and level an agent had when another was chosen,
+// so that choosing it again brings them back.
 //
 // `agent` is the command its TUI runs ("kiro-cli chat", "claude"), as New Project chose it from the
 // agent profiles. A model or effort left out is the agent's default. Workers without a setting of
@@ -92,6 +95,11 @@ export function validValue(value: string | undefined): boolean {
 
 function clean(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() && value.trim() !== "default" ? value.trim() : undefined;
+}
+
+/** The model, effort and level each agent had when another was chosen, by the agent's name. */
+function earlierOf(value: unknown): Record<string, Record<string, string>> {
+  return value && typeof value === "object" && !Array.isArray(value) ? { ...(value as Record<string, Record<string, string>>) } : {};
 }
 
 function choiceOf(object: Record<string, unknown> | undefined): AgentChoice | undefined {
@@ -385,13 +393,15 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     if (value !== undefined && value !== "" && value !== "default" && !validValue(value)) throw new Error(`'${value}' is not a model or effort name`);
   }
   if (change.agent !== undefined && !change.agent.trim()) throw new Error("An agent needs a command");
-  const next = (current: AgentChoice | undefined, inherited: AgentChoice): AgentChoice => {
+  const next = (current: AgentChoice | undefined, inherited: AgentChoice, earlier: unknown): AgentChoice => {
     const base = current ?? inherited;
     const agent = change.agent?.trim() || base.agent;
     const switched = agent !== base.agent;
-    const model = change.model !== undefined ? clean(change.model) : switched ? undefined : base.model;
-    const effort = change.effort !== undefined ? clean(change.effort) : switched ? undefined : base.effort;
-    const approvals = change.approvals !== undefined ? clean(change.approvals) : switched ? undefined : base.approvals;
+    // Back to an agent chosen before: its model, effort and level as they were then.
+    const before = switched ? choiceOf({ agent, ...earlierOf(earlier)[agentOf(agent)] }) : undefined;
+    const model = change.model !== undefined ? clean(change.model) : switched ? before?.model : base.model;
+    const effort = change.effort !== undefined ? clean(change.effort) : switched ? before?.effort : base.effort;
+    const approvals = change.approvals !== undefined ? clean(change.approvals) : switched ? before?.approvals : base.approvals;
     if (approvals && approvals !== base.approvals && !approvalLevels(agent, offeredApprovals(agent)).some((level) => level.value === approvals)) throw new Error(`'${approvals}' is not an approval level of ${agentOf(agent) || agent}`);
     return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
   };
@@ -400,15 +410,23 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     update(object);
     writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
   };
-  const put = (object: Record<string, unknown>, choice: AgentChoice) => {
+  const put = (object: Record<string, unknown>, choice: AgentChoice, left: AgentChoice) => {
+    if (agentOf(left.agent) !== agentOf(choice.agent)) {
+      const earlier = earlierOf(object.earlier);
+      const { agent: _agent, ...settings } = left;
+      if (Object.keys(settings).length) earlier[agentOf(left.agent)] = settings; else delete earlier[agentOf(left.agent)];
+      delete earlier[agentOf(choice.agent)];
+      if (Object.keys(earlier).length) object.earlier = earlier; else delete object.earlier;
+    }
     object.agent = choice.agent;
     if (choice.model) object.model = choice.model; else delete object.model;
     if (choice.effort) object.effort = choice.effort; else delete object.effort;
     if (choice.approvals) object.approvals = choice.approvals; else delete object.approvals;
   };
   if (target.kind === "coordinator") {
-    const choice = next(coordinatorChoice(program), coordinatorChoice(program));
-    write(programFile(program), (object) => put(object, choice));
+    const left = coordinatorChoice(program);
+    const choice = next(left, left, readJSON(programFile(program), {})?.earlier);
+    write(programFile(program), (object) => put(object, choice, left));
     return choice;
   }
   if (target.kind === "workers") {
@@ -416,10 +434,12 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
       write(programFile(program), (object) => { delete object.workers; });
       return undefined;
     }
-    const choice = next(workersOwnChoice(program), coordinatorChoice(program));
+    const left = workersOwnChoice(program) ?? coordinatorChoice(program);
+    const own = readJSON(programFile(program), {})?.workers as Record<string, unknown> | undefined;
+    const choice = next(workersOwnChoice(program), coordinatorChoice(program), own?.earlier);
     write(programFile(program), (object) => {
-      const workers: Record<string, unknown> = {};
-      put(workers, choice);
+      const workers: Record<string, unknown> = own?.earlier ? { earlier: own.earlier } : {};
+      put(workers, choice, left);
       object.workers = workers;
     });
     return choice;
@@ -430,8 +450,9 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     write(file, (object) => { delete object.agent; delete object.model; delete object.effort; delete object.approvals; });
     return undefined;
   }
-  const choice = next(threadOwnChoice(program, target.task), workersSettings(program));
-  write(file, (object) => put(object, choice));
+  const left = threadOwnChoice(program, target.task) ?? workersSettings(program);
+  const choice = next(threadOwnChoice(program, target.task), workersSettings(program), readJSON(file, {})?.earlier);
+  write(file, (object) => put(object, choice, { agent: left.agent, ...(left.model ? { model: left.model } : {}), ...(left.effort ? { effort: left.effort } : {}), ...(left.approvals ? { approvals: left.approvals } : {}) }));
   return choice;
 }
 

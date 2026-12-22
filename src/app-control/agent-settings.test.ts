@@ -142,6 +142,28 @@ describe("a project's agent settings", () => {
     expect(workersSettings(program).command).toBe("claude --permission-mode auto");
   });
 
+  it("brings back an agent's model, effort and level when it is chosen again", () => {
+    writeSettings(program, { kind: "coordinator" }, { agent: "claude", model: "sonnet", approvals: "auto" });
+    writeSettings(program, { kind: "coordinator" }, { agent: "codex" });
+    expect(effectiveSettings(program)).toMatchObject({ agent: "codex", command: "codex" });
+    expect(effectiveSettings(program).approvals).toBeUndefined();
+    writeSettings(program, { kind: "coordinator" }, { agent: "claude" });
+    expect(effectiveSettings(program)).toMatchObject({ agent: "claude", model: "sonnet", approvals: "auto", command: "claude --model sonnet --permission-mode auto" });
+    // What is given with the switch wins over what it had.
+    writeSettings(program, { kind: "coordinator" }, { agent: "codex" });
+    writeSettings(program, { kind: "coordinator" }, { agent: "claude", model: "opus" });
+    expect(effectiveSettings(program)).toMatchObject({ model: "opus", approvals: "auto" });
+    // Workers and a thread remember on their own.
+    writeSettings(program, { kind: "workers" }, { agent: "claude", effort: "high" });
+    writeSettings(program, { kind: "workers" }, { agent: "codex" });
+    writeSettings(program, { kind: "workers" }, { agent: "claude" });
+    expect(workersSettings(program)).toMatchObject({ agent: "claude", effort: "high" });
+    writeSettings(program, { kind: "thread", task: "fix" }, { agent: "codex", model: "gpt-6.3" });
+    writeSettings(program, { kind: "thread", task: "fix" }, { agent: "claude" });
+    writeSettings(program, { kind: "thread", task: "fix" }, { agent: "codex" });
+    expect(effectiveSettings(program, "fix")).toMatchObject({ agent: "codex", model: "gpt-6.3", from: "thread" });
+  });
+
   it("refuses what a command line could not carry as one word", () => {
     expect(() => writeSettings(program, { kind: "coordinator" }, { model: "opus; rm -rf /" })).toThrow(/not a model/);
     expect(() => writeSettings(program, { kind: "thread", task: "nope" }, { model: "opus" })).toThrow(/No thread/);
