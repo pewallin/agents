@@ -1396,7 +1396,12 @@ samp,
 /* Only who ran it: a mark this small is no target for a finger. The agent opens from its thread. */
 :root[data-phone] .thread-agent { pointer-events: none; }
 :root[data-phone] :is(.pbtn, .record-card-options button, .post-foot button) { min-height: 36px; }
-:root[data-phone] .subagent-row { min-height: 44px; box-sizing: border-box; align-items: center; }
+:root[data-phone] .subagent-row { min-height: 44px; box-sizing: border-box; align-items: center; flex-wrap: wrap; gap: 1px 8px; padding: 9px 6px; }
+:root[data-phone] .subagent-row:hover { background: transparent; }
+:root[data-phone] .subagent-row:active { background: var(--tint2); }
+:root[data-phone] .subagent-when { margin-left: auto; }
+:root[data-phone] .subagent-why { order: 1; flex: 1 0 100%; font-size: var(--prose-small); }
+:root[data-phone] .subagents-page :is(.threads-empty, .subagents-earlier) { margin-left: 0; margin-right: 0; }
 /* A card's choices for a finger: none looks chosen before it is, and no key is named. */
 :root[data-phone] .choices { gap: 8px; margin: 2px 0 0; }
 :root[data-phone] .choice { min-height: 44px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--tint2); color: var(--fg); }
