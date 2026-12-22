@@ -19,9 +19,9 @@ import { isWorkerRecord } from "./spawn-support.js";
 import { deliveredAt, userInputAt } from "./supervisor.js";
 import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
-import { threadState } from "./threads.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
-import { doneAt as lastDoneAt, markResolved, reopenedAfterDone, reportStateOf, resolvesOnClose } from "./threads.js";
+import { doneAt as lastDoneAt, lastWorkerReport, reopenedAfterDone, reportStateOf } from "./thread-state.js";
+import { markResolved, resolvesOnClose } from "./threads.js";
 
 export async function runAgentReport(command) {
   const params = command.params;
@@ -122,12 +122,11 @@ export function workerStatus(agent, reportState) {
   return "idle";
 }
 
-// What the worker itself last reported: its report's history without the notes the supervisor
-// and its coordinator add (`by`), such as "Working again." after a done. A task stays completed
-// when its worker reported done and then only ran on.
-export function lastWorkerReport(report) {
-  const own = (report?.history || []).filter(entry => !entry.by);
-  return own[own.length - 1];
+// Whether a worker has nothing under way that could have died: it waits on the user, or it is
+// idle after its done.
+function restsOrWaits(agent, reportState) {
+  const status = workerStatus(agent || "unknown", reportState);
+  return status === "needs you" || (status !== "working" && reportState === "done");
 }
 
 // The state a task's report keeps when its pane closes: done when the worker's own last report
@@ -195,10 +194,9 @@ export function statusRows(records, program, filter) {
       subagent: "running",
       agent: statuses.get(record.paneID)?.status || "unknown",
       contextUsed: statuses.get(record.paneID)?.contextUsed,
-      dead: deadState({
-        state: threadState({ live: true, agent: statuses.get(record.paneID)?.status, reportState: record.reportState, resolved: meta.resolved }),
-        record, report, resolved: meta.resolved, tracked: trackedWorker(program, record.uuid),
-      })?.text,
+      dead: meta.resolved || restsOrWaits(statuses.get(record.paneID)?.status, record.reportState)
+        ? undefined
+        : deadState({ record, tracked: trackedWorker(program, record.uuid) })?.text,
       quietMinutes: statuses.get(record.paneID)?.status === "working" ? quietMinutes(program, record.uuid) : undefined,
       reportState: record.reportState,
       question: questionView(questions[questions.length - 1]),

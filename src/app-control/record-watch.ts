@@ -22,7 +22,8 @@ import path from "node:path";
 import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath, sessionLogPath, sessionLogsRoot, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry, type RunLine } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { threadStateOf } from "./thread-state.js";
 import { workUnderWay } from "../record-work.js";
 
 export interface WatchLine {
@@ -31,7 +32,7 @@ export interface WatchLine {
   [key: string]: unknown;
 }
 
-interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string; stateSize?: number; stateRuns?: number; stateUntil?: number }
+interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -170,30 +171,6 @@ function lineOf(dir: string, entries: RecordEntry[]): string | undefined {
   }
 }
 
-/** Where a thread stands as the user sees it on Threads: done and blocked from its worker's report
- *  where nothing woke it since, else its record's state. */
-export function stateOf(dir: string, entries: RecordEntry[], name: string, runs: RunLine[] = readRuns(dir), now = Date.now()): string {
-  if (name !== "coordinator") {
-    try {
-      if ((JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8")) as { resolved?: unknown }).resolved) return "resolved";
-    } catch { /* no task.json */ }
-  }
-  const state = recordState(entries, runs, now);
-  // A thread whose worker reported it done and that nothing has woken since is done: its chip in a
-  // post and its row then say so, before the user resolves it.
-  if (state === "idle" && name !== "coordinator") {
-    try {
-      const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")) as { state?: unknown; updatedAt?: unknown };
-      const lastTurn = entries.filter((entry) => entry.kind === "turn").at(-1)?.at ?? "";
-      const since = typeof report.updatedAt !== "string" || report.updatedAt >= lastTurn;
-      if (report.state === "done" && since) return "done";
-      // Blocked, or asking the user, as its worker last said: its chip is orange, not idle.
-      if ((report.state === "blocked" || report.state === "ask-user") && since) return report.state === "blocked" ? "blocked" : "needs-you";
-    } catch { /* no report */ }
-  }
-  return state;
-}
-
 /** When a thread started (its task.json `createdAt`), which orders Working in Threads. */
 function createdOf(dir: string): string | undefined {
   try {
@@ -255,18 +232,19 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       watched.size = now;
     }
     // Its state, read again when its record or its runs changed (a subagent that ended ends its
-    // turn), or when time alone changes it (a message nothing began on stops counting as work).
-    const stateRuns = size(path.join(dir, RUNS_FILE));
+    // turn), its report or task did (a done that stands again), or when time alone changes it (a
+    // message nothing began on stops counting as work).
+    const stateFiles = [size(path.join(dir, RUNS_FILE)), mtime(path.join(dir, "report.json")), mtime(path.join(dir, "task.json"))].join(" ");
     const clock = Date.now();
-    if (first || watched.state === undefined || now !== watched.stateSize || stateRuns !== watched.stateRuns || (watched.stateUntil !== undefined && clock >= watched.stateUntil)) {
+    if (first || watched.state === undefined || now !== watched.stateSize || stateFiles !== watched.stateFiles || (watched.stateUntil !== undefined && clock >= watched.stateUntil)) {
       watched.stateSize = now;
-      watched.stateRuns = stateRuns;
+      watched.stateFiles = stateFiles;
       // What Delete From Here cut no longer counts for its state or row line (the page gets every
       // entry and leaves the cut out itself, so an Undo brings it back in place).
       const live = liveEntries(read ?? readRecord(dir));
       const runs = readRuns(dir);
       watched.stateUntil = workUnderWay(live, runs, clock).until;
-      const state = stateOf(dir, live, name, runs, clock);
+      const state = name === "coordinator" ? recordState(live, runs, clock) : threadStateOf(dir, live, runs, clock);
       const line = name === "coordinator" ? undefined : lineOf(dir, live);
       if (first || state !== watched.state || line !== watched.line) {
         out.push({ type: "state", record: name, state, ...(line ? { line } : {}), ...(name !== "coordinator" && titleOf(dir) ? { title: titleOf(dir) } : {}) });
@@ -455,7 +433,7 @@ export function recordThreadStates(program: string, now = Date.now()): Array<{ t
     const at = entries.at(-1)?.at;
     const createdAt = createdOf(dir);
     const until = workUnderWay(entries, runs, now).until;
-    return { task: name, ...(title ? { title } : {}), state: stateOf(dir, entries, name, runs, now), ...(line ? { line } : {}), ...(at ? { at } : {}), ...(createdAt ? { createdAt } : {}), ...(until !== undefined ? { until } : {}) };
+    return { task: name, ...(title ? { title } : {}), state: threadStateOf(dir, entries, runs, now), ...(line ? { line } : {}), ...(at ? { at } : {}), ...(createdAt ? { createdAt } : {}), ...(until !== undefined ? { until } : {}) };
   });
 }
 

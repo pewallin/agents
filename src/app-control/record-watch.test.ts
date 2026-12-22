@@ -208,6 +208,25 @@ describe("a resolved thread", () => {
   });
 });
 
+describe("a thread its worker reported done", () => {
+  it("is said done when only its report changes: the done stands after a turn that added nothing", () => {
+    const dir = recordDir(program, "stands");
+    fs.mkdirSync(dir, { recursive: true });
+    const done = { at: "2026-12-20T10:00:00.000Z", state: "done" };
+    const reopened = { at: "2026-12-20T10:01:00.000Z", state: "reopened", by: "supervisor" };
+    const report = (state: string, history: unknown[]) => fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify({ state, history }));
+    appendEntry(dir, { kind: "post", text: "Klart." });
+    report("progress", [done, reopened]);
+    fs.utimesSync(path.join(dir, "report.json"), 1, 1);
+    const seen = new Map();
+    const states = () => watchStep(program, seen).filter((line) => line.type === "state" && line.record === "stands").map((line) => line.state);
+    expect(states()).toEqual(["idle"]);
+    report("done", [done, reopened, { at: "2026-12-20T10:02:00.000Z", state: "stands", by: "supervisor" }]);
+    expect(states()).toEqual(["done"]);
+    expect(states()).toEqual([]);
+  });
+});
+
 describe("a record line with half an emoji", () => {
   it("reaches the app whole: its runs are said with the half as a replacement character", async () => {
     const { wellFormed, wellFormedJSON } = await import("./record.js");

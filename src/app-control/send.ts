@@ -22,7 +22,8 @@ import { answerQuestion, answerUserQuestions, claimWaitingAsk, openQuestionsFor,
 import { hostsSession, isWorkerRecord, promptHosted } from "./spawn-support.js";
 import { confirmSteer, findSteered, followOffer, settleOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { agentStatuses, ensureSupervisor, readFileOr } from "./supervisor-control.js";
-import { isFinished, markUnresolved } from "./threads.js";
+import { isFinished } from "./thread-state.js";
+import { markUnresolved } from "./threads.js";
 import { appendThreadMessage } from "./conversation.js";
 import { appendEntry, recordDir } from "./record.js";
 import { forwardedMessage, forwardText } from "./forward.js";

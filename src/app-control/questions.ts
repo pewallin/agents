@@ -144,11 +144,6 @@ export function questionsByTask(program) {
   return byTask;
 }
 
-// The oldest question for the user a thread still waits on, with or without its pane.
-export function openUserQuestion(questions) {
-  return (questions || []).find(question => question.state === "open" && isUserQuestion(question));
-}
-
 // The report states a worker leaves when its last question is answered: the question it asked, or
 // (a pane that closed while it waited) `closed`.
 const ANSWERABLE_REPORTS = new Set(["ask-coordinator", "ask-user", "closed"]);

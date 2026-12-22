@@ -10,7 +10,7 @@ import { test } from "vitest";
 import { recordQuestion } from "./questions.js";
 import { wakeLine } from "./messages.js";
 import { readRecord, recordDir } from "./record.js";
-import { answerUserQuestions, closeOpenQuestions, closeUserQuestions, openQuestionsFor, openUserQuestion, questionsByTask, readQuestion, recordUserQuestion, writeQuestion } from "./questions.js";
+import { answerUserQuestions, closeOpenQuestions, closeUserQuestions, openQuestionsFor, questionsByTask, readQuestion, recordUserQuestion, writeQuestion } from "./questions.js";
 
 function newProgram() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "questions-test-"));
@@ -24,7 +24,6 @@ test("a question for the user is answered by their prompt after it, not by one b
   const asked = readQuestion(program, id);
   assert.equal(asked.to, "user");
   assert.equal(asked.state, "open");
-  assert.equal(openUserQuestion(questionsByTask(program).get("export"))?.id, id);
   const askedAt = Date.parse(asked.askedAt);
   assert.deepEqual(answerUserQuestions(program, { ...worker }, askedAt - 1000), []);
   assert.deepEqual(answerUserQuestions(program, { ...worker }, 0), []);
@@ -32,7 +31,6 @@ test("a question for the user is answered by their prompt after it, not by one b
   const answered = readQuestion(program, id);
   assert.equal(answered.state, "answered");
   assert.equal(answered.answer.via, "user");
-  assert.equal(openUserQuestion(questionsByTask(program).get("export")), undefined);
 });
 
 test("a question for the user carries the files it attaches into its card, and one that cannot go asks nothing", () => {
@@ -55,7 +53,6 @@ test("a thread's new question takes the place of its open one", () => {
   const second = recordUserQuestion(program, { ...worker }, "Push the coordinator rows and the field?");
   assert.equal(readQuestion(program, first).state, "closed");
   assert.equal(readQuestion(program, second).state, "open");
-  assert.equal(openUserQuestion(questionsByTask(program).get("export"))?.id, second);
 });
 
 test("a reopened thread's new pane answers the question its old pane asked", () => {

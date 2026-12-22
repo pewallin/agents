@@ -1,11 +1,7 @@
 // @ts-nocheck
-// Whether a thread that is not finished has lost its session: what works on it has ended, or gives
-// no sign that it lives (Peter, 2026-12-01: "om en underliggande session är död måste det ju synas").
-// Decided here only: the app's rows, chips, pages and lists show what the listing says.
-//
-// A session at rest is not dead: its agent was stopped on purpose, its log has it, and the next
-// message starts it. Neither is a done thread, one its coordinator closed, or one that waits on the
-// user.
+// Whether a subagent with work under way has died, or gives no sign that it lives (Peter,
+// 2026-12-01: "om en underliggande session är död måste det ju synas"), for `agents status`. A
+// thread at rest has no subagent, and is not dead: the next message starts it.
 
 import path from "node:path";
 import { paneRunsAgent } from "./processes.js";
@@ -38,22 +34,14 @@ export function silenceText(ms) {
 }
 
 /**
- * Why an unfinished thread's session is dead, as { kind, text, since }, or undefined while it is not:
- *   gone       it has no pane, and nobody closed it on purpose
+ * Why a subagent is dead, as { kind, text, since }, or undefined while it is not:
  *   ended      its agent ended by itself; its pane is there
  *   silent     its turn runs, and nothing in it has moved for ten minutes
  *   not-begun  it did not begin on a message
- * `state` is threadState's. `record` is its pane, `tracked` what the supervisor keeps of it.
+ * `record` is its pane, `tracked` what the supervisor keeps of it.
  */
-export function deadState({ state, record, report, resolved, tracked, now = Date.now(), ended = hostEnded, hosted = hostsSession, runsAgent = paneRunsAgent }) {
-  if (resolved || state === "done" || state === "resolved" || state === "needs-you") return undefined;
+export function deadState({ record, tracked, now = Date.now(), ended = hostEnded, hosted = hostsSession, runsAgent = paneRunsAgent }) {
   const iso = ms => Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined;
-  if (!record) {
-    const last = (report?.history || [])[(report?.history || []).length - 1];
-    // `agents close` says so in the report: the thread was put away, to go on with later.
-    if (report?.state === "closed" && last?.by === "coordinator") return undefined;
-    return { kind: "gone", text: "Its agent is gone.", since: last?.at || report?.updatedAt };
-  }
   if (record.dead) return { kind: "ended", text: "Its agent has ended." };
   const host = ended(record.paneID);
   if (host && tracked?.status !== "working") return { kind: "ended", text: "Its agent ended in the middle of its work.", since: host.at };

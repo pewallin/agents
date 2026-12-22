@@ -13,7 +13,8 @@ import { requireUserAct } from "./send.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { isFinished, markResolved, notDoneReason, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta } from "./threads.js";
+import { isFinished, notDoneReason } from "./thread-state.js";
+import { markResolved, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta } from "./threads.js";
 import { oneLine } from "./processes.js";
 import { lookUpPane } from "./pane-lookup.js";
 

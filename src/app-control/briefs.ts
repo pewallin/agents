@@ -12,7 +12,6 @@ import { fail } from "./output.js";
 import { oneLine } from "./processes.js";
 import { programLanguage, readJSON, recordedCoordinatorProgram, setProgramLanguage, taskPaths, writeFileAtomic } from "./program.js";
 import { readFileOr } from "./supervisor-control.js";
-import { threadsEpoch } from "./threads.js";
 import { getSharedCLIPath } from "../paths.js";
 
 // Every coordinator and worker runs the CLI by one path, ~/.agents/<suite>/bin/agents:
@@ -390,7 +389,6 @@ export function writeBrief(program, task, text, parentRecord, language) {
 // task.json on each spawn of a task. Fields it does not set stay as they were (the thread's title
 // among them); a thread that starts again is no longer resolved.
 export function writeTaskMeta(program, task, meta) {
-  threadsEpoch(program);
   const files = taskPaths(program, task);
   const existing = readJSON(files.meta, {});
   const next = {

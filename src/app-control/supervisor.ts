@@ -15,11 +15,12 @@ import { coordinationPaneRecords, notifyApp, readJSON, taskPaths, writeFileAtomi
 import { answerUserQuestions, closeOpenQuestions, isUserQuestion, questionsByTask } from "./questions.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { acpHostMetadataPath, acpHostPromptPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
-import { lastWorkerReport, setWorkerReportState } from "./report.js";
+import { setWorkerReportState } from "./report.js";
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
 import { screenNotes } from "./note-screening.js";
-import { doneAt, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, threadsEpoch } from "./threads.js";
+import { doneAt, lastWorkerReport, reopenedAfterDone } from "./thread-state.js";
+import { markUnresolved, recordCoordinatorSession, recordTaskSession } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
 import { processWatches, readWatches } from "./watch.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
@@ -142,7 +143,6 @@ export async function runSupervisor(command) {
     return;
   }
   fs.writeFileSync(pidFile, `${process.pid}\n`);
-  threadsEpoch(program);
   const beat = () => writeFileAtomic(supervisorBeatFile(program), `${JSON.stringify({ pid: process.pid, version: cliVersion(), beatAt: Date.now() })}\n`);
   beat();
   supervisorLog(`supervising ${program}`);

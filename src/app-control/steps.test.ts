@@ -6,9 +6,7 @@ import { AcpPlanRecorder, readPlanFile, stepsFromList, threadStepsPath } from ".
 import { ownThreadPage } from "../acp-host.js";
 import { workerGuideLines } from "./briefs.js";
 import { mcpArguments, MCP_TOOLS } from "./mcp.js";
-import { taskPaths } from "./program.js";
 import { listedSteps } from "./steps.js";
-import { threadEntry } from "./threads.js";
 import { writePlanFile } from "../acp-plan.js";
 
 test("the list set has the first steps done and the next under way", () => {
@@ -49,20 +47,6 @@ test("the tool gives the whole list, and a step is never an option", () => {
 test("workers are told to use it only without a list of their own", () => {
   const text = workerGuideLines("/nonexistent", "agents-app-control").join("\n");
   expect(text).toMatch(/Keep your\W+own todo list if you have one/);
-});
-
-test("the thread listing has the steps the thread keeps", () => {
-  const dir = mkdtempSync(join(tmpdir(), "steps-"));
-  try {
-    writePlanFile(threadStepsPath(dir, "cart"), stepsFromList(["Read", "Fix"], 1));
-    const row = { task: "cart", meta: { title: "Fixa korgen" }, report: undefined, files: taskPaths(dir, "cart") };
-    const record = { paneID: "%987654", uuid: "u", task: "cart", role: "worker", program: dir };
-    const entry = threadEntry(dir, row, record, undefined, () => undefined, []);
-    expect(entry.plan).toMatchObject({ done: 1, total: 2, current: 1 });
-    expect(threadEntry(dir, { ...row, task: "other" }, { ...record, task: "other" }, undefined, () => undefined, []).plan).toBeUndefined();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test("--done alone moves on in the list the thread set, and needs one", () => {

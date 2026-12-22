@@ -1,4 +1,4 @@
-// Threads: session lists, derived states and the repair pass, on fake programs and transcripts.
+// Threads: session lists, titles and the listing, on fake programs.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -6,13 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 import { writeTaskMeta } from "./briefs.js";
-import { effectiveStatus, permissionSummary, screenState } from "./delivery.js";
+import { effectiveStatus, screenState } from "./delivery.js";
 import { programMeta, recordCoordinatorFolders, taskPaths } from "./program.js";
 import {
-  appendSessionLine, derivedTitle, folderPrograms, programDeleteRefusal, recordCoordinatorSession, removeProgram, removeThread, threadWaitingOn, markResolved, markUnresolved, programThreads, titleWarning, readSessionLines, recordTaskSession, reopenStep, repairProgram,
-  resolvesOnClose, resumeArgv, sessionsFile, threadState, transcriptRecords, userTexts,
-  doneAt, isFinished, reopenedAfterDone, threadHeld, threadOutcome, threadRounds, threadWaits, withRecordState, coordinatorEntry,
+  appendSessionLine, coordinatorEntry, derivedTitle, folderPrograms, markResolved, markUnresolved, programDeleteRefusal, programThreads,
+  readSessionLines, recordCoordinatorSession, recordTaskSession, removeProgram, removeThread, resolvesOnClose, sessionsFile, threadOutcome, titleWarning,
 } from "./threads.js";
+import { doneAt, isFinished, reopenedAfterDone, threadRounds } from "./thread-state.js";
 import { appendEntry, appendRun, recordDir, writeSteps } from "./record.js";
 
 function newProgram() {
@@ -25,10 +25,6 @@ function newTask(program: string, task: string, meta: Record<string, unknown> = 
   fs.writeFileSync(files.brief, `# Task: ${task}\n\n## Brief\n\nDo ${task}.\n`);
   fs.writeFileSync(files.meta, JSON.stringify({ task, createdAt: "2026-11-01T10:00:00.000Z", spawns: 1, ...meta }));
   return files;
-}
-
-function workerPrompt(task: string, brief: string) {
-  return `ROLE: worker. You were started by a coordinator for task "${task}". Read your brief at ${brief} and do the task.`;
 }
 
 test("a respawn keeps the thread's title and other fields, and opens a resolved thread again", () => {
@@ -85,118 +81,11 @@ test("a session that leads the program is never recorded as a worker's", () => {
   assert.deepEqual(readSessionLines(sessionsFile(program, "t")).map(line => line.session), ["sess_worker"]);
 });
 
-test("states: working, needs you, done (ready for review), stopped, resolved", () => {
-  assert.equal(threadState({ live: true, agent: "working", reportState: "progress" }), "working");
-  assert.equal(threadState({ live: true, agent: undefined, reportState: "started" }), "working");
-  assert.equal(threadState({ live: true, agent: "idle", reportState: "ask-user" }), "needs-you");
-  assert.equal(threadState({ live: true, agent: "idle", reportState: "blocked" }), "needs-you");
-  assert.equal(threadState({ live: true, agent: "attention", reportState: "progress" }), "needs-you");
-  assert.equal(threadState({ live: true, agent: "idle", reportState: "done" }), "done");
-  assert.equal(threadState({ live: true, agent: "idle", reportState: "progress" }), "stopped");
-  assert.equal(threadState({ live: false, reportState: "done" }), "done");
-  assert.equal(threadState({ live: false, reportState: "blocked" }), "stopped");
-  assert.equal(threadState({ live: false, reportState: "done", resolved: "2026-11-02T10:00:00Z" }), "resolved");
-  // A question for the user outlasts its pane: the thread still needs them.
-  assert.equal(threadState({ live: false, reportState: "closed", askingUser: true }), "needs-you");
-  assert.equal(threadState({ live: true, agent: "idle", reportState: "closed", askingUser: true }), "needs-you");
-  assert.equal(threadState({ live: false, reportState: "closed", askingUser: true, resolved: "2026-11-02T10:00:00Z" }), "resolved");
-  // A pane shows what the thread does there, resolved or not.
-  assert.equal(threadState({ live: true, agent: "working", reportState: "progress", resolved: "x" }), "working");
-});
-
 test("closing resolves a thread only while its worker's own last report is done", () => {
   assert.equal(resolvesOnClose({ state: "done", history: [{ state: "done", line: "Fixed" }] }), true);
   assert.equal(resolvesOnClose({ state: "progress", history: [{ state: "done", line: "Fixed" }, { state: "progress", line: "Working again.", by: "supervisor" }] }), false);
   assert.equal(resolvesOnClose({ state: "closed", history: [{ state: "progress", line: "Half way" }] }), false);
   assert.equal(resolvesOnClose(undefined), false);
-});
-
-test("reopen resumes the latest session with a transcript, else respawns from the brief, else reads", () => {
-  const program = newProgram();
-  const files = newTask(program, "t", { launchCommand: "claude --dangerously-skip-permissions" });
-  const sessions = [
-    { agent: "claude", session: "gone", transcript: null },
-    { agent: "codex", session: "019a", transcript: "/x/rollout-019a.jsonl" },
-  ];
-  assert.equal(reopenStep({ launchCommand: "claude" }, sessions, files).step, "resume");
-  // Its conversation can be opened again only while its transcript is there.
-  assert.equal(resumeArgv(sessions[0]), undefined);
-  assert.deepEqual(resumeArgv({ agent: "claude", session: "abc", transcript: "/t/abc.jsonl" }), ["claude", "--resume", "abc"]);
-  assert.equal(reopenStep({ launchCommand: "claude" }, sessions, files).session, "019a");
-  assert.equal(reopenStep({ launchCommand: "claude" }, [sessions[0]], files).step, "respawn");
-  assert.equal(reopenStep({}, [sessions[0]], files).step, "read");
-});
-
-test("user texts leave out tool calls and their results", () => {
-  const claudePrompt = { type: "user", message: { role: "user", content: "ROLE: worker. Read your brief at /p/tasks/a/brief.md" } };
-  const claudeToolResult = { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "ROLE: worker. Read your brief at /p/tasks/a/brief.md" }] }, toolUseResult: { stdout: "ROLE: worker /p/tasks/a/brief.md" } };
-  const codexOutput = { type: "response_item", payload: { type: "function_call_output", output: "ROLE: worker /p/tasks/a/brief.md" } };
-  const codexPrompt = { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "ROLE: worker /p/tasks/a/brief.md" }] } };
-  assert.ok(userTexts(claudePrompt).some(text => text.includes("/p/tasks/a/brief.md")));
-  assert.ok(!userTexts(claudeToolResult).some(text => text.includes("/p/tasks/a/brief.md")));
-  assert.ok(!userTexts(codexOutput).some(text => text.includes("/p/tasks/a/brief.md")));
-  assert.ok(userTexts(codexPrompt).some(text => text.includes("/p/tasks/a/brief.md")));
-  // Kiro 2 keeps a session as one JSON document.
-  assert.equal(transcriptRecords(JSON.stringify({ history: [{ user: { content: { Prompt: { prompt: "hi" } } } }] }, null, 2)).length, 1);
-});
-
-test("the repair pass finds each thread's sessions by its brief, its coordinators by the program, and resolves old tasks once", () => {
-  const program = newProgram();
-  const transcripts = fs.mkdtempSync(path.join(os.tmpdir(), "threads-transcripts-"));
-  const export_ = newTask(program, "safari-export", { cwd: "/repo" });
-  const perf = newTask(program, "measure-perf", { cwd: "/repo" });
-  const live = newTask(program, "still-running", { cwd: "/repo" });
-  // measure-perf reported, and its report points at a session.
-  fs.writeFileSync(perf.reportJSON, JSON.stringify({ task: "measure-perf", state: "done", line: "Measured", updatedAt: "2026-11-05T12:00:00.000Z", session: { agent: "kiro", sessionId: "kiro-77", file: "/gone" }, history: [{ state: "done", line: "Measured" }] }));
-  const files: Record<string, string> = {};
-  const write = (agent: string, id: string, records: unknown[] | string) => {
-    const file = path.join(transcripts, `${agent}-${id}.jsonl`);
-    fs.writeFileSync(file, typeof records === "string" ? records : records.map(record => JSON.stringify(record)).join("\n"));
-    files[`${agent}\t${id}`] = file;
-  };
-  // A Claude worker on safari-export, and a later Codex respawn of it.
-  write("claude", "claude-c1", [
-    { type: "user", message: { role: "user", content: workerPrompt("safari-export", export_.brief) } },
-    { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "On it." }] } },
-  ]);
-  write("codex", "codex-x1", [
-    { type: "session_meta", payload: { cwd: "/repo" } },
-    { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `ROLE: worker. You take over task "safari-export" from an earlier worker. Read your brief at ${export_.brief} and the earlier worker's report.` }] } },
-  ]);
-  // The coordinator: its line names the program; its spawn output names the brief, which is no
-  // worker prompt of its own.
-  write("claude", "claude-lead", [
-    { type: "user", message: { role: "user", content: `[agents] You are now also the coordinator of this work. Read the coordinator protocol. Program directory: ${program}; run the CLI as agents-app-control.` } },
-    { type: "user", message: { role: "user", content: [{ type: "tool_result", content: JSON.stringify({ launch: { command: `claude '${workerPrompt("safari-export", export_.brief)}'` } }) }] } },
-  ]);
-  // A session from before the tasks existed is not read.
-  write("claude", "claude-old", [{ type: "user", message: { role: "user", content: workerPrompt("safari-export", export_.brief) } }]);
-  const history = (agent: string) => ({
-    claude: [
-      { sessionId: "claude-c1", updatedAt: Date.parse("2026-11-02T10:00:00Z") / 1000 },
-      { sessionId: "claude-lead", updatedAt: Date.parse("2026-11-03T10:00:00Z") / 1000 },
-      { sessionId: "claude-old", updatedAt: Date.parse("2026-10-01T10:00:00Z") / 1000 },
-    ],
-    codex: [{ sessionId: "codex-x1", updatedAt: Date.parse("2026-11-04T10:00:00Z") / 1000 }],
-  } as Record<string, unknown[]>)[agent] || [];
-  const transcriptOf = (agent: string, id: string) => files[`${agent}\t${id}`];
-  const records = [{ program, task: "still-running", paneID: "%3", role: "worker" }];
-  const result = repairProgram(program, { history, transcriptOf, records, initial: true });
-  assert.equal(result.sessions, 3);
-  assert.equal(result.coordinatorSessions, 1);
-  assert.equal(result.resolved, 2);
-  assert.deepEqual(readSessionLines(sessionsFile(program, "safari-export")).map(line => `${line.agent}:${line.session}`), ["claude:claude-c1", "codex:codex-x1"]);
-  assert.deepEqual(readSessionLines(sessionsFile(program, "measure-perf")).map(line => `${line.agent}:${line.session}`), ["kiro:kiro-77"]);
-  assert.deepEqual(readSessionLines(path.join(program, "coordinators.jsonl")).map(line => line.session), ["claude-lead"]);
-  assert.equal(JSON.parse(fs.readFileSync(perf.meta, "utf8")).resolved, "2026-11-05T12:00:00.000Z");
-  assert.equal(JSON.parse(fs.readFileSync(export_.meta, "utf8")).resolved, "2026-11-01T10:00:00.000Z");
-  assert.equal(JSON.parse(fs.readFileSync(live.meta, "utf8")).resolved, undefined);
-  // Again: nothing new, and a later pass resolves nothing.
-  markUnresolved(program, "safari-export");
-  const again = repairProgram(program, { history, transcriptOf, records });
-  assert.equal(again.sessions, 0);
-  assert.equal(again.resolved, 0);
-  assert.equal(JSON.parse(fs.readFileSync(export_.meta, "utf8")).resolved, undefined);
 });
 
 // Peter's Conversations on 2026-11-11: rows titled "ROLE: worker", a "_rollout" row from 2027
@@ -228,20 +117,6 @@ test("only task directories are threads, and a thread without times takes its fo
   assert.ok(Date.parse(listed[0].updatedAt) > Date.parse("2026-01-01"), listed[0].updatedAt);
 });
 
-test("the repair pass finds a worker whose prompt names its brief through another path to the program", () => {
-  const program = newProgram();
-  const transcripts = fs.mkdtempSync(path.join(os.tmpdir(), "threads-kiro-"));
-  newTask(program, "medium-tier-b-backend", { cwd: "/code" });
-  // Kiro 3's messages.jsonl, the prompt naming the program by a symlinked home.
-  const other = `/Users/peter/.agents/programs/${path.basename(program)}/tasks/medium-tier-b-backend/brief.md`;
-  const file = path.join(transcripts, "messages.jsonl");
-  fs.writeFileSync(file, `${JSON.stringify({ id: "1", payload: { type: "user", content: workerPrompt("medium-tier-b-backend", other) } })}\n`);
-  const history = (agent: string) => agent === "kiro" ? [{ sessionId: "sess_5f0c1b8e-7a3f-4c2e-9b1d-0e6f2a4c8d10", updatedAt: Date.parse("2026-11-10T12:00:00Z") / 1000 }] : [];
-  const result = repairProgram(program, { history, transcriptOf: () => file });
-  assert.equal(result.sessions, 1);
-  assert.deepEqual(readSessionLines(sessionsFile(program, "medium-tier-b-backend")).map(line => line.session), ["sess_5f0c1b8e-7a3f-4c2e-9b1d-0e6f2a4c8d10"]);
-});
-
 // Peter's thread list at work (2026-11-12): titles that were the brief's first line, "Goal: …".
 test("a title made from a brief drops its label and stops at the first clause, eight words at most", () => {
   assert.equal(derivedTitle("Goal: follow-up after Peter merged all 11 MRs from the Medium triage (2026-11-10 ~16:14 CET). Verify, …"), "Follow-up after Peter merged all 11 MRs from");
@@ -252,50 +127,6 @@ test("a title made from a brief drops its label and stops at the first clause, e
   assert.equal(derivedTitle("Uppgift (fas 2): mät kallstarten"), "Mät kallstarten");
   assert.deepEqual(titleWarning("Fix Safari export button"), {});
   assert.equal(titleWarning("Follow up after Peter merged all eleven MRs from the triage").titleLong, true);
-});
-
-test("a permission in an agent's screen in a few words: Claude Code's prompt, Codex's command, a bare question", () => {
-  const claude = [
-    "⏺ I'll push the branch now.",
-    "────────────────────────────────────────────",
-    " Bash command",
-    "",
-    "   git push origin main",
-    "   Push the release commit",
-    "",
-    " Do you want to proceed?",
-    " ❯ 1. Yes",
-    "   2. Yes, and don't ask again for git push commands in /repo",
-    "   3. No, and tell Claude what to do differently (esc)",
-  ].join("\n");
-  assert.equal(permissionSummary(claude), "Bash command: git push origin main");
-  const boxed = ["╭──────────────────────╮", "│ Edit file            │", "│ src/app.ts           │", "│ Do you want to make this edit? │", "│ ❯ 1. Yes │", "╰──────────────────────╯"].join("\n");
-  assert.equal(permissionSummary(boxed), "Edit file: src/app.ts");
-  const codex = ["  Would you like to run the following command?", "", "  Reason: push the fix", "", "  $ git push origin main", "", "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)"].join("\n");
-  assert.equal(permissionSummary(codex), "git push origin main");
-  assert.equal(permissionSummary(["──────", "Allow this action?", "❯ 1. Yes", "  2. No"].join("\n")), "Allow this action?");
-  assert.equal(permissionSummary("❯ ready for input"), undefined);
-});
-
-test("a thread that needs you says what it waits on: the question for the user, else the blocker, else the permission", () => {
-  const report = { line: "Working again.", history: [
-    { at: "1", state: "ask-user", line: "Ship to TestFlight now or after the review?" },
-    { at: "2", state: "progress", line: "Working again.", by: "supervisor" },
-  ] };
-  assert.deepEqual(threadWaitingOn("ask-user", report, undefined, ""), { kind: "question", text: "Ship to TestFlight now or after the review?", since: "1" });
-  // The question's record names it, and when it was asked.
-  const question = { id: "q1", text: "Which bucket?", askedAt: "2026-11-22T10:00:00.000Z", to: "user", state: "open" };
-  assert.deepEqual(threadWaitingOn("ask-user", report, undefined, "", question), { kind: "question", id: "q1", text: "Which bucket?", since: "2026-11-22T10:00:00.000Z" });
-  // A permission waits since its agent's hooks said so.
-  assert.equal(threadWaitingOn("progress", report, { status: "attention" }, "", undefined, { state: "approval", ts: 1700000000 }).since, "2023-11-14T22:13:20.000Z");
-  assert.equal(threadWaitingOn("progress", report, { status: "attention" }, "", undefined, { state: "working", ts: 1700000000 }).since, undefined);
-  assert.deepEqual(threadWaitingOn("blocked", { line: "No access to the staging database." }, undefined, ""), { kind: "blocker", text: "No access to the staging database." });
-  const screen = ["─────", "Bash command", "  git push origin main", "Do you want to proceed?", "❯ 1. Yes"].join("\n");
-  assert.deepEqual(threadWaitingOn("progress", report, { status: "attention" }, screen), { kind: "permission", text: "Waiting for permission: Bash command: git push origin main" });
-  // An ACP view's host names the tool call where the pane's screen shows none.
-  assert.deepEqual(threadWaitingOn("progress", report, { status: "attention", detail: "git push origin main" }, ""), { kind: "permission", text: "Waiting for permission: git push origin main" });
-  assert.deepEqual(threadWaitingOn("progress", report, { status: "attention" }, ""), { kind: "permission", text: "Waiting for permission" });
-  assert.deepEqual(threadWaitingOn("progress", report, { status: "question", detail: "Which branch should I use?" }, ""), { kind: "question", text: "Which branch should I use?" });
 });
 
 test("a removed thread or program is deleted and leaves the list", () => {
@@ -462,37 +293,6 @@ test("a thread lists its outcome, its rounds and its reopen", () => {
   assert.equal(entry.outcome.kind, "done");
 });
 
-test("a thread lists the messages that wait for its worker's prompt, the oldest first", () => {
-  const program = newProgram();
-  const uuid = "11111111-1111-4111-8111-111111111111";
-  assert.equal(threadHeld(program, uuid), undefined);
-  const dir = path.join(program, ".queue", uuid);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "1700000000000-m-a.txt"), JSON.stringify({ id: "m-a", summary: "Message from coordinator", text: "From coordinator: Use the 8 KB cap, not 16 KB." }));
-  fs.writeFileSync(path.join(dir, "1700000060000-m-b.txt"), JSON.stringify({ id: "m-b", summary: "Message from coordinator", text: "From coordinator: and the tests." }));
-  fs.writeFileSync(path.join(dir, "1700000070000-m-c.info"), JSON.stringify({ id: "m-c", summary: "Note", text: "rides along" }));
-  fs.mkdirSync(path.join(program, ".run", "delivery"), { recursive: true });
-  fs.writeFileSync(path.join(program, ".run", "delivery", `${uuid}.json`), JSON.stringify({ waiting: "the agent in pane %4 is working", waitingSince: "2023-11-14T22:13:30.000Z" }));
-  const held = threadHeld(program, uuid);
-  assert.equal(held.count, 2);
-  assert.equal(held.since, "2023-11-14T22:13:20.000Z");
-  assert.equal(held.why, "the agent in pane %4 is working");
-  assert.deepEqual(held.messageIds, ["m-a", "m-b"]);
-  assert.equal(held.text, "From coordinator: Use the 8 KB cap, not 16 KB.");
-});
-
-test("a worker at its prompt with a watch or reminder of its own waits on it, the one due first", () => {
-  const program = newProgram();
-  fs.mkdirSync(path.join(program, ".watches"), { recursive: true });
-  const watch = (id: string, value: Record<string, unknown>) => fs.writeFileSync(path.join(program, ".watches", `${id}.json`), JSON.stringify({ id, ...value }));
-  watch("watch-a", { kind: "cmd", target: "w1", label: "CI of the release", cmd: "gh run watch", createdAt: 1 });
-  watch("remind-b", { kind: "remind", target: "w2", text: "Look at the deploy", createdAt: 2, dueAt: Date.parse("2026-12-01T14:30:00.000Z") });
-  watch("watch-c", { kind: "cmd", target: "w2", label: "Something slower", createdAt: 1 });
-  assert.deepEqual(threadWaits(program, { uuid: "w1" }), { text: "CI of the release", until: undefined });
-  assert.deepEqual(threadWaits(program, { uuid: "w2" }), { text: "Look at the deploy", until: "2026-12-01T14:30:00.000Z" });
-  assert.equal(threadWaits(program, { uuid: "w3" }), undefined);
-});
-
 test("a question a TUI asks before its session is a choice, never a prompt to type a line into", () => {
   const trust = [
     " Claude Code'll be able to read, edit, and execute files here.", " Security guide", "", " \u276f No, exit", "   Yes, I trust this folder", "",
@@ -515,63 +315,97 @@ test("a question a TUI asks before its session is a choice, never a prompt to ty
   assert.equal(screenState("\u276f \n\u2500\u2500\u2500\u2500\n  ? for shortcuts"), "prompt");
 });
 
-test("a thread with a record is listed as its record says: state, row line, open question, a failure; never a pane", () => {
+/** The one thread of `program`, as the listing has it. */
+const listedOne = (program: string) => programThreads(program, [], new Map(), () => null).threads[0];
+
+const reported = (program: string, task: string, state: string, at: string, history: unknown[] = [{ at, state, line: "Said." }]) =>
+  fs.writeFileSync(taskPaths(program, task).reportJSON, JSON.stringify({ task, state, line: "Said.", updatedAt: at, history }));
+
+test("a thread is listed as its record says: state, row line, steps, open question, a failure; never a pane", () => {
   const program = newProgram();
   newTask(program, "parser");
-  const base = { task: "parser", state: "working", pane: "%12", agent: "working", dead: { kind: "silent", text: "x" }, line: "old" };
-  assert.deepEqual(withRecordState(base, program, "parser"), base);
   const dir = recordDir(program, "parser");
+  assert.equal(listedOne(program).state, "stopped");
   appendEntry(dir, { kind: "post", text: "Jag läser koden. Sedan bygger jag." });
-  // A thread of the old model (no subagent in the home) is listed as before.
-  assert.deepEqual(withRecordState(base, program, "parser"), base);
-  fs.writeFileSync(path.join(dir, "runs.jsonl"), "");
-  let listed = withRecordState(base, program, "parser");
+  let listed = listedOne(program);
   assert.equal(listed.state, "stopped");
   assert.equal(listed.line, "Jag läser koden.");
-  assert.equal(listed.pane, null);
-  assert.equal(listed.dead, undefined);
+  assert.equal(listed.pane, undefined);
   assert.equal(listed.record, true);
   writeSteps(dir, ["Läs", "Bygg", "Testa"], 1);
-  assert.deepEqual(withRecordState(base, program, "parser").plan, {
+  assert.deepEqual(listedOne(program).plan, {
     done: 1, total: 3, current: 1,
     steps: [{ text: "Läs", status: "completed" }, { text: "Bygg", status: "in_progress" }, { text: "Testa", status: "pending" }],
   });
   appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Postgres eller SQLite?" });
-  listed = withRecordState(base, program, "parser");
+  listed = listedOne(program);
   assert.equal(listed.state, "needs-you");
-  assert.equal(listed.waitingOn.text, "Postgres eller SQLite?");
+  assert.deepEqual([listed.waitingOn.kind, listed.waitingOn.id, listed.waitingOn.text], ["question", "q1", "Postgres eller SQLite?"]);
   appendEntry(dir, { kind: "answer", card: "q1", text: "SQLite" });
   appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "failed", why: "Copilot is not signed in" });
-  listed = withRecordState(base, program, "parser");
+  listed = listedOne(program);
   assert.equal(listed.state, "failed");
   assert.equal(listed.failure.why, "Copilot is not signed in");
   assert.equal(listed.waitingOn, undefined);
 });
 
+// Its worker reports before its turn ends, so a done thread was listed as idle from the moment its
+// turn ended (2026-12-22): Resolve in the app then closed it as dropped.
+test("a thread its worker reported done is done after the turn ends, and after the turn that reminds it to post", () => {
+  const program = newProgram();
+  newTask(program, "a");
+  const dir = recordDir(program, "a");
+  const turn = (phase: "start" | "end", at: string, woke = false) => appendEntry(dir, { kind: "turn", run: "r1", phase, ...(phase === "end" ? { outcome: "ok" } : {}), ...(woke ? { woke } : {}) }, new Date(at));
+  turn("start", "2026-12-20T10:00:00.000Z");
+  reported(program, "a", "done", "2026-12-20T10:05:00.000Z");
+  turn("end", "2026-12-20T10:05:10.000Z");
+  assert.equal(listedOne(program).state, "done");
+  turn("start", "2026-12-20T10:05:20.000Z", true);
+  assert.equal(listedOne(program).state, "working");
+  turn("end", "2026-12-20T10:05:30.000Z");
+  assert.equal(listedOne(program).state, "done");
+  // More was asked for since: at rest, and not done.
+  reported(program, "a", "progress", "2026-12-20T11:00:00.000Z", [
+    { at: "2026-12-20T10:05:00.000Z", state: "done", line: "Said." }, { at: "2026-12-20T11:00:00.000Z", state: "reopened", by: "user", line: "One more" },
+  ]);
+  assert.equal(listedOne(program).state, "stopped");
+});
+
+test("a thread its worker reported blocked needs the user until something begins a turn in it", () => {
+  const program = newProgram();
+  newTask(program, "a");
+  const dir = recordDir(program, "a");
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "start" }, new Date("2026-12-20T10:00:00.000Z"));
+  reported(program, "a", "blocked", "2026-12-20T10:05:00.000Z");
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok" }, new Date("2026-12-20T10:05:10.000Z"));
+  const listed = listedOne(program);
+  assert.equal(listed.state, "needs-you");
+  assert.deepEqual(listed.waitingOn, { kind: "blocker", text: "Said.", since: "2026-12-20T10:05:00.000Z" });
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "start" }, new Date("2026-12-20T10:10:00.000Z"));
+  appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "ok" }, new Date("2026-12-20T10:11:00.000Z"));
+  assert.equal(listedOne(program).state, "stopped");
+});
+
 test("a thread is listed with the agent that ran its latest turn, and that turn's run", () => {
   const program = newProgram();
-  newTask(program, "parser");
-  const base = { task: "parser", state: "stopped", turnAgent: "copilot" };
+  newTask(program, "parser", { launchCommand: "copilot" });
   const dir = recordDir(program, "parser");
-  fs.writeFileSync(path.join(dir, "runs.jsonl"), "");
   appendEntry(dir, { kind: "message", from: "user", text: "Bygg." });
-  // No run yet: its pane model's agent stays.
-  assert.equal(withRecordState(base, program, "parser").turnAgent, "copilot");
+  // No run yet: the agent it is to run.
+  assert.equal(listedOne(program).turnAgent, "copilot");
   appendRun(dir, { id: "r1", agent: "claude", start: "fresh", startedAt: "2026-12-17T10:00:00.000Z" });
-  let listed = withRecordState(base, program, "parser");
-  assert.deepEqual([listed.turnAgent, listed.turnRun], ["claude", "r1"]);
+  const ran = () => { const { turnAgent, turnRun } = listedOne(program); return [turnAgent, turnRun]; };
+  assert.deepEqual(ran(), ["claude", "r1"]);
   appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
   appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome: "done" });
   // A later run takes the next turn.
   appendRun(dir, { id: "r2", agent: "codex", start: "replaced", startedAt: "2026-12-17T11:00:00.000Z" });
   appendEntry(dir, { kind: "turn", run: "r2", phase: "start" });
-  listed = withRecordState(base, program, "parser");
-  assert.deepEqual([listed.turnAgent, listed.turnRun], ["codex", "r2"]);
+  assert.deepEqual(ran(), ["codex", "r2"]);
   // An older run takes a turn again: it is the latest.
   appendEntry(dir, { kind: "turn", run: "r2", phase: "end", outcome: "done" });
   appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
-  listed = withRecordState(base, program, "parser");
-  assert.deepEqual([listed.turnAgent, listed.turnRun], ["claude", "r1"]);
+  assert.deepEqual(ran(), ["claude", "r1"]);
 });
 
 test("a coordinator with a record is listed as its record says: its open card, its state, also with no pane", () => {

@@ -9,7 +9,8 @@ import { shellQuote } from "./launch.js";
 import { oneLine } from "./processes.js";
 import { coordinatorLeads } from "./program.js";
 import { sharedCLIPath } from "./briefs.js";
-import { isFinished, notDoneReason, readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./threads.js";
+import { isFinished, notDoneReason } from "./thread-state.js";
+import { readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./threads.js";
 
 export const QUIET_THREAD_DAYS = 2;
 
