@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { getSelfArgv } from "../paths.js";
 import { RECORD_ACTIONS, type RecordAction } from "./contract.js";
+import { vouchSocket, type Vouch } from "./vouch.js";
 
 export interface ActionRequest {
   action: RecordAction;
@@ -138,15 +139,21 @@ export const runSelf: CommandRunner = (args, options) => new Promise((resolve, r
 });
 
 /** Runs an action's command and answers its result, or throws with what the command said. The
- *  act goes where the command reads it: on stdin where the app forwarded its act socket to this
- *  host (AGENTS_USER_ACT_SOCKET, a remote host), else in AGENTS_USER_ACT. */
-export async function runAction(program: string, request: ActionRequest, run: CommandRunner = runSelf): Promise<Record<string, unknown>> {
+ *  act goes where the command reads it: on stdin where something answers for it over a socket (the
+ *  app's, forwarded to this host in AGENTS_USER_ACT_SOCKET, or the host's own to the client that
+ *  started it, `vouch`), else in AGENTS_USER_ACT. */
+export async function runAction(program: string, request: ActionRequest, run: CommandRunner = runSelf, vouch?: Vouch): Promise<Record<string, unknown>> {
   const folder = Array.isArray(request.files) && request.files.length ? fs.mkdtempSync(path.join(os.tmpdir(), "agents-record-send-")) : undefined;
+  let socket: Awaited<ReturnType<typeof vouchSocket>> | undefined;
   try {
     const args = actionArguments(program, request, folder);
     const env = { ...process.env };
     delete env.AGENTS_USER_ACT;
-    const forwarded = Boolean(process.env.AGENTS_USER_ACT_SOCKET);
+    if (request.act && vouch) {
+      socket = await vouchSocket(vouch);
+      env.AGENTS_USER_ACT_SOCKET = socket.path;
+    }
+    const forwarded = Boolean(env.AGENTS_USER_ACT_SOCKET);
     if (request.act && !forwarded) env.AGENTS_USER_ACT = request.act;
     const { stdout } = await run(args, { env, ...(request.act && forwarded ? { input: `${request.act}\n` } : {}) });
     const line = stdout.trim().split("\n").at(-1) ?? "";
@@ -157,6 +164,7 @@ export async function runAction(program: string, request: ActionRequest, run: Co
     }
     return answer.result && typeof answer.result === "object" ? answer.result as Record<string, unknown> : {};
   } finally {
+    socket?.close();
     if (folder) fs.rmSync(folder, { recursive: true, force: true });
   }
 }

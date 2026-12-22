@@ -4,11 +4,12 @@
 // to the host, which runs the same commands the app would. In the app nothing here runs: the app
 // hands the page its record and takes its actions, as before.
 //
-// What only the app can do (open an agent, a terminal or a pane beside; a transcript) is an extra:
-// without the app those controls do nothing, and the page says so instead of failing quietly. The
-// user's own acts still need the app's act (src/app-control/send.ts): a page alone reads, and its
-// sends are refused with the CLI's words until a client that can vouch for the user carries one.
-import { APP_HANDLERS, PAGE_ENTRIES, appHandler } from "./bridge";
+// What only an app can do (open an agent, a terminal or a pane beside; a transcript) is an extra:
+// without one those controls do nothing, and the page says so instead of failing quietly. The
+// user's own acts still need an app's act (src/app-control/user-act.ts): a page alone reads, and its
+// sends are refused with the CLI's words. The iPhone app shows these pages through its ssh tunnel
+// (HOSTED_APP in bridge.ts): it gives the acts, and goes to the other pages its own way.
+import { APP_HANDLERS, HOSTED_APP, PAGE_ENTRIES, appHandler } from "./bridge";
 import { useRecordPage, type RecordPageData } from "./record-page";
 import { useThreadsList, type ThreadsList } from "./threads-list";
 
@@ -18,9 +19,18 @@ function pageKind(): string | null {
   return typeof location === "undefined" ? null : new URLSearchParams(location.search).get("page");
 }
 
+/** The token of a host that started again under the page. */
+let renewed: string | null = null;
+
+export function renewToken(token: string): void {
+  renewed = token;
+  try { sessionStorage.setItem(TOKEN_KEY, token); } catch { /* the page keeps it */ }
+}
+
 /** The host's token: in the address's hash (never sent to a server), kept for the tab's reloads. */
 export function hostToken(): string | null {
   if (typeof location === "undefined") return null;
+  if (renewed) return renewed;
   const given = new URLSearchParams(location.hash.slice(1)).get("token");
   try {
     if (given) sessionStorage.setItem(TOKEN_KEY, given);
@@ -35,6 +45,21 @@ export function isHosted(): boolean {
   if (typeof location === "undefined" || typeof window === "undefined") return false;
   if (!/^https?:$/.test(location.protocol) || appHandler(APP_HANDLERS.record)) return false;
   return ["record", "subagents", "threads"].includes(pageKind() ?? "") && hostToken() !== null;
+}
+
+/** The app a hosted page is in (the iPhone's), when there is one: it answers what it is asked. */
+function hostedApp(): { postMessage: (body: unknown) => Promise<unknown> } | undefined {
+  return appHandler(HOSTED_APP.handler as never) as { postMessage: (body: unknown) => Promise<unknown> } | undefined;
+}
+
+/** Asks the app for something a page cannot do itself; undefined with no app, or when it failed. */
+async function askApp(body: Record<string, unknown>): Promise<unknown> {
+  try { return await hostedApp()?.postMessage(body); } catch { return undefined; }
+}
+
+/** Opens a web page a chip names, from a page with no Mac app around it. */
+export function openHostedLink(url: string): void {
+  if (/^https?:/i.test(url)) window.open(url, "_blank");
 }
 
 export interface HostReply { ok: boolean; error?: { code: string; message: string }; [key: string]: unknown }
@@ -76,23 +101,38 @@ function go(page: string, task?: string): void {
   location.assign(`${location.pathname}?${params.toString()}${location.hash}`);
 }
 
+/** Goes to another page: the app's own way when it is in one, else in this page's place. */
+function goTo(page: "record" | "threads" | "subagents", task?: string): void {
+  if (!hostedApp()) { go(page, task); return; }
+  void askApp({ ask: "open", action: page, ...(task ? { task } : {}) }).then((took) => { if (took !== true) go(page, task); });
+}
+
 /** What the user does on a hosted page: the host runs it, or the page goes to another page. */
 export function hostedAct(body: Record<string, unknown>, request = hostRequest): void {
   const action = typeof body.action === "string" ? body.action : "";
   const record = typeof body.task === "string" && body.task ? body.task : ownRecord();
   if (action === "earlier") { void request({ op: "earlier", record }).then(refresh, () => {}); return; }
-  if (action === "record") { go("record", record === "coordinator" ? undefined : record); return; }
-  if (action === "subagents") { go("subagents", record === "coordinator" ? undefined : record); return; }
+  if (action === "record") { goTo("record", record === "coordinator" ? undefined : record); return; }
+  if (action === "subagents") { goTo("subagents", record === "coordinator" ? undefined : record); return; }
   if (!(action in NOT_DONE)) {
-    notice("This needs Agents Next: open the page there to see the agent itself.");
+    void askApp({ ...body, ask: "open", record }).then((took) => {
+      if (took !== true) notice("This needs Agents Next: open the page there to see the agent itself.");
+    });
     return;
   }
-  void request({ ...body, op: "action", action, record }).then((reply) => {
+  const asked = { ...body, op: "action", action, record };
+  void (hostedApp() ? vouched(asked).then((given) => request(given)) : request(asked)).then((reply) => {
     if (reply.ok) { refresh(); return; }
     if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${reply.error?.message ?? "the host said no"}`, body.cid);
   }, (error: unknown) => {
     if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${error instanceof Error ? error.message : String(error)}`, body.cid);
   });
+}
+
+/** The request with the app's one-time act for it. */
+async function vouched(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const act = await askApp({ ask: "act", action: body.action });
+  return typeof act === "string" && act ? { ...body, act } : body;
 }
 
 let version: unknown;
@@ -117,7 +157,14 @@ async function load(): Promise<void> {
   if (!reply.ok) return;
   version = reply.version;
   if (reply.same) return;
-  useRecordPage.setState({ data: reply.page as RecordPageData }, true);
+  useRecordPage.setState({ data: throughThisPage(reply.page as RecordPageData) }, true);
+}
+
+/** The page's own address for its host's lookups: the host names where it listens on its
+ *  computer, and a tunnel may have brought the page here under another port. */
+export function throughThisPage(page: RecordPageData): RecordPageData {
+  if (!page.host) return page;
+  return { ...page, host: { ...page.host, url: location.origin, token: hostToken() ?? page.host.token } };
 }
 
 /** The lines that change what this page shows: its own record's, and what every page shows of the
@@ -140,16 +187,47 @@ function follow(): void {
     const href = link?.getAttribute("href") ?? "";
     if (!/^agents-(thread|coordinator):/.test(href)) return;
     event.preventDefault();
-    if (href.startsWith("agents-coordinator:")) { go("record"); return; }
+    if (href.startsWith("agents-coordinator:")) { goTo("record"); return; }
     const task = decodeURIComponent(href.replace(/^agents-thread:/, ""));
-    if (task) go("record", task); else go("threads");
+    if (task) goTo("record", task); else goTo("threads");
   }, true);
-  const events = new EventSource(`/api/record/events?token=${encodeURIComponent(hostToken() ?? "")}`);
-  events.onmessage = (message) => {
-    try {
-      if (concernsPage(JSON.parse(message.data as string), record, threads)) refresh();
-    } catch { /* not a line of the contract */ }
+  let events: EventSource | undefined;
+  const listen = () => {
+    events?.close();
+    events = new EventSource(`/api/record/events?token=${encodeURIComponent(hostToken() ?? "")}`);
+    events.onmessage = (message) => {
+      try {
+        if (concernsPage(JSON.parse(message.data as string), record, threads)) refresh();
+      } catch { /* not a line of the contract */ }
+    };
   };
+  listen();
+  // The host started again (a phone back from the background): the same page under a new token.
+  (window as unknown as Record<string, unknown>)[HOSTED_APP.reconnected] = (token: unknown) => {
+    if (typeof token !== "string" || !token) return false;
+    renewToken(token);
+    listen();
+    refresh();
+    return true;
+  };
+  (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
+}
+
+/** The page's top went out of sight by this much: the room is added above its first line, and what
+ *  is in sight stays where it is. A page too short to scroll cannot hold it there, so its lines go
+ *  to their new place as the keyboard moves, in its time. */
+export function coverTop(height: unknown, milliseconds: unknown = 0): void {
+  if (typeof height !== "number" || !(height >= 0)) return;
+  const scroll = document.querySelector<HTMLElement>(".scroll");
+  const lines = scroll?.querySelector<HTMLElement>(":scope > .col");
+  const place = () => lines?.lastElementChild?.getBoundingClientRect().top ?? 0;
+  const before = place();
+  const below = scroll ? scroll.scrollHeight - scroll.scrollTop : 0;
+  document.documentElement.style.setProperty("--covered-top", `${height}px`);
+  if (scroll) scroll.scrollTop = scroll.scrollHeight - below;
+  const moved = place() - before;
+  if (Math.abs(moved) < 1 || typeof milliseconds !== "number" || milliseconds <= 0) return;
+  lines?.animate([{ transform: `translateY(${-moved}px)` }, { transform: "none" }], { duration: milliseconds, easing: "cubic-bezier(0.38, 0.7, 0.125, 1)" });
 }
 
 if (isHosted()) follow();

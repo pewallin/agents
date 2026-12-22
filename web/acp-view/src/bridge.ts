@@ -60,6 +60,22 @@ export const PAGE_ENTRIES = {
   applyActivity: "__agentsNextApplyActivity",
 } as const;
 
+/** What the iPhone app and a page a record host serves talk through (record-host-client.ts): the
+ *  page is the host's own there, and the app around it has only what a page alone cannot do. The
+ *  Mac and Windows apps have none of these, so they are no part of BRIDGE_VERSION. */
+export const HOSTED_APP = {
+  /** With a reply: { ask: "act" } is a one-time act for what the user just did (src/record-host/
+   *  vouch.ts); { ask: "open", action, task?, run?, … } goes to another page, an agent or a pane,
+   *  true when the app took it. */
+  handler: "agentsNextHosted",
+  /** The app calls it when the page's host started again: its new token. The page keeps what it
+   *  shows and what is written in its field, and follows the new host. */
+  reconnected: "__agentsNextHostReconnected",
+  /** The app calls it as the keyboard comes and goes: how many points of the page's top are out of
+   *  sight, since the page rides on the keyboard whole. They are added above its first line. */
+  coveredTop: "__agentsNextCoveredTop",
+} as const;
+
 /** Events the app dispatches on the page's window. */
 export const PAGE_EVENTS = {
   quote: "agents-next-quote",

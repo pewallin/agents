@@ -40,6 +40,7 @@ import { makePageSize } from "./fold";
 import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, optionTarget, slashDraft, viewCommandPicks, viewCommands, type Choice, type SlashCommand, type ViewCommandId } from "./slash";
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
+import { openHostedLink } from "./record-host-client";
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
@@ -3633,7 +3634,10 @@ function RecordWithLive() {
       rawURL: (path) => `${host.url}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(host.token)}`,
       open: (target, options) => {
         // A web page or ticket opens by the app's link rule, as a link in a terminal does.
-        if (target.kind === "url" || target.kind === "ticket") { postToApp(APP_HANDLERS.link, { href: target.url, gesture: linkGesture(options) }); return; }
+        if (target.kind === "url" || target.kind === "ticket") {
+          if (!postToApp(APP_HANDLERS.link, { href: target.url, gesture: linkGesture(options) })) openHostedLink(target.url);
+          return;
+        }
         if (target.kind === "bead" || target.kind === "commit") return;
         openChip(target, options, () => {});
       },

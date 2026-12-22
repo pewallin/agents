@@ -202,7 +202,7 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
    padding: running text, code, tables, the steps and your messages all end at the same edge,
    and the field below takes the same width (Peter, 2026-12-08: your bubbles end where the
    agent's text does). */
-.col { max-width: calc(var(--measure-px) + 26px * 2); margin: 0 auto; padding: 22px 26px var(--dock-space, 150px); display: flex; flex-direction: column; gap: 14px; }
+.col { max-width: calc(var(--measure-px) + 26px * 2); margin: 0 auto; padding: calc(22px + var(--covered-top, 0px)) 26px var(--dock-space, 150px); display: flex; flex-direction: column; gap: 14px; }
 .col > * { flex-shrink: 0; }
 .empty, .notice { color: var(--dim); }
 .coordinator-intro { display: flex; flex-direction: column; gap: 8px; max-width: 62ch; }
@@ -589,7 +589,7 @@ th, td { overflow-wrap: break-word; }
   .review { border-left: 0; }
 }
 @media (max-width: 520px) {
-  .col { padding: 20px 16px var(--dock-space, 150px); }
+  .col { padding: calc(20px + var(--covered-top, 0px)) 16px var(--dock-space, 150px); }
   .dock { padding: 0 10px 10px; }
 }
 

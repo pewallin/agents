@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PAGE_ENTRIES } from "./bridge";
-import { concernsPage, hostedAct, isHosted, type HostReply } from "./record-host-client";
+import { HOSTED_APP, PAGE_ENTRIES } from "./bridge";
+import { concernsPage, hostedAct, isHosted, throughThisPage, type HostReply } from "./record-host-client";
 
 describe("a record page with no app around it", () => {
   const notices: Array<[string, unknown]> = [];
@@ -46,10 +46,58 @@ describe("a record page with no app around it", () => {
     ]);
   });
 
-  it("says that the app's own extras need the app, and asks the host nothing for them", () => {
+  /** The iPhone app around the page, answering with `answer`. */
+  function inApp(answer: (body: Record<string, unknown>) => unknown): Array<Record<string, unknown>> {
+    const asked: Array<Record<string, unknown>> = [];
+    (window as unknown as Record<string, unknown>).webkit = { messageHandlers: { [HOSTED_APP.handler]: { postMessage: async (body: Record<string, unknown>) => { asked.push(body); return answer(body); } } } };
+    return asked;
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("carries the app's one-time act with what the user does, and none with a read", async () => {
+    let acts = 0;
+    const asked = inApp((body) => (body.ask === "act" ? `act-${acts += 1}` : false));
+    const requests: Array<Record<string, unknown>> = [];
+    const request = async (body: Record<string, unknown>): Promise<HostReply> => { requests.push(body); return { ok: true }; };
+    hostedAct({ action: "send", text: "Trim them", cid: "s1" }, request);
+    hostedAct({ action: "resolve", task: "b" }, request);
+    hostedAct({ action: "earlier" }, request);
+    await settled();
+    expect(asked).toEqual([{ ask: "act", action: "send" }, { ask: "act", action: "resolve" }]);
+    expect(requests).toEqual(expect.arrayContaining([
+      { action: "send", text: "Trim them", cid: "s1", op: "action", record: "a", act: "act-1" },
+      { action: "resolve", task: "b", op: "action", record: "b", act: "act-2" },
+      { op: "earlier", record: "a" },
+    ]));
+  });
+
+  it("goes to another page and to an agent the app's way, and in its own place when the app does not", async () => {
+    const asked = inApp((body) => body.action !== "subagents");
+    hostedAct({ action: "record", task: "b" });
+    hostedAct({ action: "open-agent", run: "r1", task: "a" });
+    hostedAct({ action: "subagents", task: "a" });
+    await settled();
+    expect(asked).toEqual([
+      { ask: "open", action: "record", task: "b" },
+      { ask: "open", action: "open-agent", run: "r1", task: "a", record: "a" },
+      { ask: "open", action: "subagents", task: "a" },
+    ]);
+    expect(notices).toEqual([]);
+    expect(location.assign).toHaveBeenCalledTimes(1);
+    expect(location.assign).toHaveBeenCalledWith(expect.stringContaining("page=subagents"));
+  });
+
+  it("asks its lookups of the address it came from, whatever port its host listens on", () => {
+    vi.stubGlobal("location", { origin: "http://127.0.0.1:50100", hash: "#token=t", search: "", protocol: "http:" });
+    const page = { host: { url: "http://127.0.0.1:61000", token: "old", cwd: "/p" } } as Parameters<typeof throughThisPage>[0];
+    expect(throughThisPage(page).host).toEqual({ url: "http://127.0.0.1:50100", token: "t", cwd: "/p" });
+  });
+
+  it("says that the app's own extras need the app, and asks the host nothing for them", async () => {
     const request = vi.fn();
     hostedAct({ action: "open-agent", run: "r1" }, request);
     hostedAct({ action: "transcript", run: "r1" }, request);
+    await settled();
     expect(request).not.toHaveBeenCalled();
     expect(notices.map(([text]) => text)).toEqual([
       "This needs Agents Next: open the page there to see the agent itself.",

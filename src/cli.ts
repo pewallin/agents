@@ -139,7 +139,7 @@ if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watc
     const tailAt = words.indexOf("--tail");
     const tail = tailAt >= 0 ? Number(words[tailAt + 1]) : 0;
     const { resolve } = await import("node:path");
-    await (await import("./record-host/serve.js")).runProjectHost(resolve(program), tail > 0 ? { tail: Math.floor(tail) } : {});
+    await (await import("./record-host/serve.js")).runProjectHost(resolve(program), { ...(tail > 0 ? { tail: Math.floor(tail) } : {}), vouch: words.includes("--vouch") });
     process.exit(0);
   }
   if (args[1] === "watch") {

@@ -1,7 +1,8 @@
-// `agents project host --program <dir> [--tail N]`: the record host alone, for a client that has no
-// app in between (a browser, later the phone through its ssh tunnel). It prints one line, where it
-// listens and its token ({type: "host", url, token, cwd, contract}), then follows the project's
-// records itself, and ends when its stdin does, as the record stream does.
+// `agents project host --program <dir> [--tail N] [--vouch]`: the record host alone, for a client
+// with no app in between (a browser, or the phone through its ssh tunnel). It prints one line, where
+// it listens and its token ({type: "host", url, token, cwd, contract}), then follows the project's
+// records itself, and ends when its stdin does, as the record stream does. With --vouch the client
+// that started it answers for the user's own acts over the same stdio (vouch.ts).
 import fs from "node:fs";
 import path from "node:path";
 import { wellFormedJSON } from "../app-control/record.js";
@@ -9,21 +10,24 @@ import { watchStep } from "../app-control/record-watch.js";
 import { RECORD_CONTRACT } from "./contract.js";
 import { startRecordHost } from "./loopback.js";
 import { PAGE_ENTRIES } from "./store.js";
+import { ClientVouch, lines } from "./vouch.js";
 
-export async function runProjectHost(program: string, options: { tail?: number; intervalMs?: number } = {}): Promise<void> {
+export async function runProjectHost(program: string, options: { tail?: number; intervalMs?: number; vouch?: boolean } = {}): Promise<void> {
   if (!fs.existsSync(path.join(program, "program.json"))) {
     process.stdout.write(`${JSON.stringify({ ok: false, error: { code: "unknownProgram", message: `No project at ${program}.` } })}\n`);
     process.exit(2);
   }
   let folder: string | undefined;
   try { folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder; } catch { /* the home folder then */ }
-  const host = await startRecordHost(program, { cwd: folder || process.env.HOME || "/" });
+  const client = options.vouch ? new ClientVouch((line) => { process.stdout.write(`${JSON.stringify(line)}\n`); }) : undefined;
+  const host = await startRecordHost(program, { cwd: folder || process.env.HOME || "/", ...(client ? { vouch: client.verify } : {}) });
   const line = { type: "host", record: "", url: host.url, token: host.token, cwd: host.cwd };
   host.store.take(line);
   process.stdout.write(`${JSON.stringify({ ...line, contract: RECORD_CONTRACT })}\n`);
   if (!process.stdin.isTTY) {
     process.stdin.on("end", () => process.exit(0));
     process.stdin.on("error", () => process.exit(0));
+    if (client) process.stdin.on("data", lines((line) => client.take(line)));
     process.stdin.resume();
   }
   process.stdout.on("error", () => process.exit(0));

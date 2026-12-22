@@ -24,7 +24,9 @@
 //
 // Nothing here can do more than the CLI already lets its caller do: an action runs the same
 // `agents project …` command the app runs, and the user's own acts still need the app's act
-// (AGENTS_USER_ACT, requireUserAct): a host never vouches for the user by itself.
+// (AGENTS_USER_ACT, requireUserAct): a host never vouches for the user by itself. A client with no
+// app on this computer (the phone) starts the host with --vouch and answers for its acts itself
+// (vouch.ts).
 
 /** The contract's version: 1 is the first. */
 export const RECORD_CONTRACT = 1;
