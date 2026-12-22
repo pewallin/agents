@@ -280,7 +280,7 @@ export function FieldAttachments({ attachments, remove }: { attachments: Attachm
 export function MicButton({ dictation, sending }: { dictation: Composer["dictation"]; sending: boolean }) {
   if (!dictation.available) return null;
   return (
-    <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
+    <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " failed" : ""}`} type="button"
       aria-label={dictation.state === "recording" ? "Stop dictating" : "Dictate"}
       title={dictation.error ?? (dictation.state === "recording" ? "Stop dictating (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
       disabled={dictation.state === "transcribing"}
