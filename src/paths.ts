@@ -85,6 +85,13 @@ export function getProductHome(env: NodeJS.ProcessEnv = process.env): string {
   return join(getSharedAgentsHome(env), env.AGENTS_PRODUCT_DIRNAME || DEFAULT_PRODUCT_DIRNAME);
 }
 
+/** The folder of an app instance that is not the user's own (a test's AGENTS_HOME,
+ *  AGENTS_SHARED_HOME or AGENTS_PRODUCT_DIRNAME); undefined for the ordinary one. */
+export function privateInstanceHome(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const own = resolve(homeOf(env), DEFAULT_SHARED_FOLDER, DEFAULT_PRODUCT_DIRNAME);
+  return [getProductHome(env), resolveAgentsHome(env)].find((folder) => resolve(folder) !== own);
+}
+
 function resolveSharedAgentsHome(): string {
   return getSharedAgentsHome();
 }
