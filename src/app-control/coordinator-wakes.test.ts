@@ -1,4 +1,3 @@
-// @ts-nocheck
 // What wakes a coordinator, and how soon its lines go in (Peter's work Mac, 2026-12-19).
 import fs from "node:fs";
 import os from "node:os";

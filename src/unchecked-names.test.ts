@@ -35,12 +35,7 @@ describe("the sources the build does not check", () => {
 // The files the build still does not check. A file leaves this list when it is typed and never
 // comes back, and a new one is typed from the start: the build then fails on a wrong type in it.
 const UNCHECKED = [
-  "app-control/app-commands.test.ts",
-  "app-control/consent.test.ts",
-  "app-control/coordinator-wakes.test.ts",
   "app-control/home.ts",
-  "app-control/questions.test.ts",
-  "app-control/web-page.test.ts",
 ];
 
 describe("the files the build does not check", () => {

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // What an agent sees of a web pane's page: agents app web read|snapshot|console|eval|picked.
 
 import fs from "node:fs";

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Questions for the user: recorded beside the coordinator's, answered by the user's prompt, kept
 // when the pane closes.
 
