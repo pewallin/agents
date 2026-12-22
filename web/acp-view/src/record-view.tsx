@@ -523,15 +523,14 @@ export function AppAskCards({ requests, data }: { requests: PermissionRequest[];
 
 /** How a message of the user's went, in its time's place under the bubble (Peter, 2026-12-18): a
  *  sign for steered or queued with its word on hover, beside the time on hover; "Not sent" in words,
- *  with why when the app said, Retry (asks the app again under a new id) and Remove. The room is
+ *  with why when the app said, Retry (asks again under the same id, which is never recorded twice) and Remove. The room is
  *  the time's, so nothing moves as the mark comes or goes. */
 function YouFoot({ item, mark }: { item: Extract<PageItem, { kind: "you" }>; mark: YouMark }) {
   const resend = () => {
     const send = usePendingSends.getState().sends.find((entry) => entry.id === item.id);
     if (!send?.body) return;
-    const cid = sendID();
-    usePendingSends.setState((state) => ({ sends: [...state.sends.filter((entry) => entry.id !== send.id), { ...send, id: cid, at: new Date().toISOString(), failed: undefined }] }));
-    act({ ...send.body, cid });
+    usePendingSends.setState((state) => ({ sends: [...state.sends.filter((entry) => entry.id !== send.id), { ...send, at: new Date().toISOString(), failed: undefined }] }));
+    act({ ...send.body, cid: send.id });
   };
   const remove = () => usePendingSends.setState((state) => ({ sends: state.sends.filter((entry) => entry.id !== item.id) }));
   if (mark.kind === "unsent") {

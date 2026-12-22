@@ -125,7 +125,9 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
     if (reply.ok) { refresh(); return; }
     if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${reply.error?.message ?? "the host said no"}`, body.cid);
   }, (error: unknown) => {
-    if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${error instanceof Error ? error.message : String(error)}`, body.cid);
+    // A fetch the computer never answered is a TypeError whose words are the browser's ("Load failed").
+    const why = error instanceof TypeError ? "no answer" : error instanceof Error ? error.message : String(error);
+    if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${why}`, body.cid);
   });
 }
 

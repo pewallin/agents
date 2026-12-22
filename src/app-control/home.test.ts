@@ -207,6 +207,14 @@ exec '${real}' "$@"
     expect(requeue).toMatchObject({ text: expect.stringContaining("Kör linten också"), event: { kind: "message", from: "user", thread: "ph-03" } });
   });
 
+  it("records a message asked for twice under one id once: a page that never heard the answer asks again", async () => {
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    const first = await deliverToRecord(program, "ph-03", "Use A4", { supervise: () => {}, cid: "c-1" });
+    expect(await deliverToRecord(program, "ph-03", "Use A4", { supervise: () => {}, cid: "c-1" })).toMatchObject({ message: first.message, delivered: true, already: true });
+    expect(readRecord(recordDir(program, "ph-03")).filter((entry) => entry.kind === "message")).toHaveLength(1);
+  });
+
   it("copies a screenshot the user sent into the record and hands the agent its path", async () => {
     // Peter, 2026-12-05: pasting a screenshot on a project's page did nothing.
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });

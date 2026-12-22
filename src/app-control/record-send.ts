@@ -238,6 +238,10 @@ interface RecordDelivery {
 export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
+  // The page asks again with the same id when it never heard how the first time went (the
+  // connection broke): what the record has already is not sent twice.
+  const had = cid ? readRecord(dir).find((entry) => "cid" in entry && entry.cid === cid) : undefined;
+  if (had) return { message: had.id, delivered: true, already: true };
   // Refused before anything is recorded: the page keeps what was written, marked not sent, with why.
   if (!effectiveSettings(program, task || undefined).agent) fail(2, "noAgent", `${NO_AGENT}.`);
   ensureSharedCLI();
