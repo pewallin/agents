@@ -187,8 +187,12 @@ describe("a coordinator's pane", () => {
     // An answer to the user's own message is never quiet, whatever it ends on.
     await h.hostedPrompt('<agents-event kind="message" from="user" words="verbatim">Hur går det? [ends on the mark] · read /p/u.md</agents-event>');
     expect(readThread(program).at(-1)).not.toHaveProperty("quiet");
+    // A wake whose turn posted and then ended on "·" said something: it is no quiet turn.
+    appendEntry(program, { kind: "post", text: "Inloggningen är klar." });
+    await h.hostedPrompt('<agents-event kind="wake" thread="login" from="agents" words="data">Worker login is done [ends on the mark] · read /p/n.md</agents-event>');
+    expect(readThread(program).at(-1)).not.toHaveProperty("quiet");
     const ends = readRecord(program).filter((entry) => entry.kind === "turn" && entry.phase === "end").map((entry) => (entry as { outcome?: string }).outcome);
-    expect(ends).toEqual(["quiet", "ok"]);
+    expect(ends).toEqual(["quiet", "ok", "ok"]);
   }, 20_000);
 
   it("takes the agent's open question as answered once a turn has ended on the user's answer in words", async () => {

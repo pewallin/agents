@@ -461,6 +461,13 @@ export class HostDiagnostics {
   }
 }
 
+/** Whether a record has a post or a question to the user since a turn began: a turn that said
+ *  something and then ended on "·" (as agents end every turn once told to) is no quiet turn. */
+function saidSince(dir: string, startedAt: Date): boolean {
+  const from = startedAt.getTime() - 2_000;
+  return readRecord(dir).some((entry) => (entry.kind === "post" || (entry.kind === "card" && entry.ask !== "permission" && !entry.terminal)) && Date.parse(entry.at) >= from);
+}
+
 export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
   const diagnostics = new HostDiagnostics();
   const log = (message: string) => { diagnostics.log(message); options.log?.(message); };
@@ -482,7 +489,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // notifies, whatever its last message says (Kiro narrates even when told to end empty).
     // Quiet hides only a turn a wake began: an answer to the user's own message always shows (a
     // Kiro that answered the user and then ran `agents quiet` hid its answer, 2026-12-02).
-    const quietMarked = takeTurnQuiet(program, turn.startedAt) || endsOnQuietMark(turn.reply);
+    const quietMarked = takeTurnQuiet(program, turn.startedAt) || (endsOnQuietMark(turn.reply) && !saidSince(recordDir(program), turn.startedAt));
     const quiet = quietMarked && woke !== undefined && woke.from !== "user";
     if (quietMarked && !quiet) log("the coordinator ended a turn the user's message began with agents quiet; its answer shows");
     const marked = takeTurnNotify(program, turn.startedAt);
@@ -752,7 +759,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // A thread that ended a turn with `agents quiet`: nothing for the user, so no ask to post and no
     // reminder. Only a turn something other than the user's own message began (as for a coordinator).
     if (!quiet && options.ownThread?.()) {
-      const marked = takeTurnQuiet(dir, turn.startedAt) || endedOnMark;
+      const marked = takeTurnQuiet(dir, turn.startedAt) || (endedOnMark && !saidSince(dir, turn.startedAt));
       const woke = parseEnvelopeLine(turn.prompt);
       quiet = marked && woke !== undefined && woke.from !== "user";
       if (marked && !quiet) log("the thread ended a turn the user's message began with agents quiet; it is asked for its answer");

@@ -1195,6 +1195,33 @@ describe("the agents' home", () => {
     expect(readRuns(bdir)[0].why).toMatch(/rested/);
   });
 
+  it("does not remind a coordinator's first wake after a rest of the user's message an earlier run answered", () => {
+    const cdir = recordDir(program);
+    const reminders: string[] = [];
+    const remind = (_uuid: string, text: string) => reminders.push(text);
+    const first = startSubagent(program, undefined, { command: "cat", agent: "claude" });
+    const at = (seconds: number) => new Date(Date.now() - 600_000 + seconds * 1000);
+    appendEntry(cdir, { kind: "message", from: "user", text: "Starta en tråd" }, at(0));
+    appendEntry(cdir, { kind: "turn", run: first.run, phase: "start" }, at(1));
+    appendEntry(cdir, { kind: "post", text: "Jag startade tråden." }, at(5));
+    appendEntry(cdir, { kind: "turn", run: first.run, phase: "end", outcome: "ok" }, at(6));
+    homeTick(program, remind);
+    restSubagent(program, undefined, "rested after 30 minutes idle");
+    // A thread's report wakes it in a new run, which goes on in its session; it ends without a post.
+    const second = startSubagent(program, undefined, { command: "cat", agent: "claude" });
+    appendEntry(cdir, { kind: "turn", run: second.run, phase: "start" }, at(100));
+    appendEntry(cdir, { kind: "turn", run: second.run, phase: "end", outcome: "ok" }, at(104));
+    homeTick(program, remind);
+    expect(reminders).toEqual([]);
+    // A message of the user's after that rest is still theirs to be answered.
+    appendEntry(cdir, { kind: "message", from: "user", text: "Hur går det?" }, at(200));
+    appendEntry(cdir, { kind: "turn", run: second.run, phase: "start" }, at(201));
+    appendEntry(cdir, { kind: "turn", run: second.run, phase: "end", outcome: "ok" }, at(205));
+    homeTick(program, remind);
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]).toMatch(/The user wrote to you/);
+  });
+
   it("compacts a large hosted coordinator before it rests, then rests it once that has ended", () => {
     const dir = recordDir(program);
     const started = startSubagent(program, undefined, { command: "cat", agent: "claude" });
