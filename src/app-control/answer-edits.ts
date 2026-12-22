@@ -1,4 +1,3 @@
-// @ts-nocheck
 // An agent edits one of its own earlier posts (Projects and Threads, "Editing an answer"): the
 // coordinator or a thread corrects what the user read, in place, as in Claude's project threads.
 // The edit is an `edit` entry in the record that holds the post (record.ts, shownPosts): the page
@@ -21,11 +20,12 @@ import { fail } from "./output.js";
 import { ownCoordinationRecord } from "./program.js";
 import { ownRecordDir } from "./own-record.js";
 import { oneLine } from "./processes.js";
-import { appendEntry, readRecord, shownCards, shownPosts } from "./record.js";
+import { appendEntry, readRecord, shownCards, shownPosts, type RecordEntry } from "./record.js";
 import { readQuestion, writeQuestion } from "./questions.js";
 import { ensureSupervisor, writeOwnReport } from "./supervisor-control.js";
 import { shellQuote } from "./launch.js";
 import { getSharedCLIPath as sharedCLIPath } from "../paths.js";
+import type { CommandOf, PaneRecord } from "./types.js";
 
 export const EDIT_TEXT_LIMIT = 64 * 1024;
 
@@ -33,26 +33,36 @@ export const EDIT_TEXT_LIMIT = 64 * 1024;
  *  _emphasis_, ~~struck~~), and whitespace runs as one space. An agent quotes what it sees, not
  *  the backticks it wrote (Peter's work Mac, 2026-12-08: "None of your 11 posts holds" a line that
  *  was there with a path in backticks). */
-export function answerKey(text) {
+export function answerKey(text: unknown) {
   return String(text || "").replace(/[`*_~]+/g, "").replace(/\s+/g, " ").trim();
 }
 
+/** A post as an edit finds it. */
+export interface AgentAnswer { post: string; at: string; text: string }
+/** A question to the user as an edit finds it: `post` is its card's entry, `card` its question's id. */
+export interface AgentQuestion extends AgentAnswer { card: string; open: boolean; question: boolean }
+/** The post or question an edit names (pickAnswer), or why it names none. */
+type PickedAnswer =
+  | { error: string; answer?: undefined; number?: undefined; question?: undefined }
+  | { answer: AgentAnswer; number: number; question?: undefined; error?: undefined }
+  | { answer: AgentQuestion; question: true; number?: undefined; error?: undefined };
+
 /** The posts an agent wrote to the user in its record, oldest first, as the user reads them now
  *  (an edited one with its new text). */
-export function agentAnswers(dir) {
+export function agentAnswers(dir: string): AgentAnswer[] {
   return shownPosts(readRecord(dir)).map((post) => ({ post: post.id, at: post.at, text: post.text }));
 }
 
 /** The agent's questions to the user in its record, oldest first, as the user reads them now:
  *  `open` while the user has not answered it (nor a newer question taken its place). */
-export function agentQuestions(dir) {
+export function agentQuestions(dir: string): AgentQuestion[] {
   return shownCards(readRecord(dir))
     .filter((card) => card.ask === "question" && !card.terminal)
     .map((card) => ({ post: card.id, card: card.card, at: card.at, text: card.text, open: card.open, question: true }));
 }
 
 /** How the agent's posts and open question start, for an edit that named none of them. */
-function startsOf(answers, questions) {
+function startsOf(answers: AgentAnswer[], questions: AgentQuestion[]) {
   const posts = answers.slice(-5).map((answer) => `${answers.indexOf(answer) + 1} "${oneLine(answerKey(answer.text), 60)}"`);
   const open = questions.find((question) => question.open);
   return [
@@ -64,11 +74,11 @@ function startsOf(answers, questions) {
 /** Which post an edit is for: the latest that holds `match` (any case, any spacing), else the
  *  `turn`th (1 the first, -1 the latest), else the latest. `match` also finds the agent's open
  *  question to the user (`questions`, agentQuestions), the newer of the two when both hold it. */
-export function pickAnswer(answers, { match, turn } = {}, questions = []) {
+export function pickAnswer(answers: AgentAnswer[], { match, turn }: { match?: unknown; turn?: unknown } = {}, questions: AgentQuestion[] = []): PickedAnswer {
   if (match !== undefined && match !== true) {
     const wanted = answerKey(match).toLowerCase();
     if (!wanted) return { error: "--match needs words from the post or question." };
-    const holds = (item) => answerKey(item.text).toLowerCase().includes(wanted);
+    const holds = (item: AgentAnswer) => answerKey(item.text).toLowerCase().includes(wanted);
     const post = answers.findLastIndex(holds);
     const question = questions.findLast((item) => item.open && holds(item));
     if (question && (post < 0 || String(question.at) >= String(answers[post].at))) return { answer: question, question: true };
@@ -96,7 +106,7 @@ export function pickAnswer(answers, { match, turn } = {}, questions = []) {
 
 /** The line that wakes a coordinator when one of its threads edits an answer (`number` its post's;
  *  none for its open question). */
-export function threadEditEvent(program, task, number, text) {
+export function threadEditEvent(program: string, task: string, number: number | undefined, text: string) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const summary = `Worker ${task} edited ${number === undefined ? "its open question" : `its post ${number}`} to the user: "${preview}"`;
   return {
@@ -106,14 +116,26 @@ export function threadEditEvent(program, task, number, text) {
   };
 }
 
+interface AnswerEdit {
+  program: string;
+  dir: string;
+  record: PaneRecord;
+  answers: AgentAnswer[];
+  questions?: AgentQuestion[];
+  text: string;
+  match?: unknown;
+  turn?: unknown;
+  at?: Date;
+}
+
 /**
  * Records an edit of one of the agent's posts, or of its open question. `dir` is the record that
  * holds them, `record` the pane's coordination record, `answers` its posts (agentAnswers),
  * `questions` its questions (agentQuestions). A thread's edit wakes its coordinator.
  */
-export function editAnswer({ program, dir, record, answers, questions = [], text, match, turn, at = new Date() }) {
+export function editAnswer({ program, dir, record, answers, questions = [], text, match, turn, at = new Date() }: AnswerEdit) {
   const picked = pickAnswer(answers, { match, turn }, questions);
-  if (picked.error) return { error: picked.error };
+  if (picked.error !== undefined) return { error: picked.error };
   const { answer, number, question } = picked;
   // The edit names the entry it changes: a post's, or the question's card.
   const edit = appendEntry(dir, { kind: "edit", post: answer.post, text }, at);
@@ -127,7 +149,7 @@ export function editAnswer({ program, dir, record, answers, questions = [], text
   return { ...done, woke: true };
 }
 
-function editText(command) {
+function editText(command: CommandOf<"agent-edit">) {
   const params = command.params;
   if (params.file !== undefined) {
     try { return fs.readFileSync(path.resolve(String(params.file)), "utf8"); } catch { fail(2, "fileUnavailable", `Could not read ${params.file}.`); }
@@ -135,7 +157,7 @@ function editText(command) {
   return command.text;
 }
 
-export async function runAgentEdit(command) {
+export async function runAgentEdit(command: CommandOf<"agent-edit">) {
   const params = command.params;
   const record = ownCoordinationRecord(params, "agents edit");
   const dir = ownRecordDir(record);
@@ -146,7 +168,7 @@ export async function runAgentEdit(command) {
   if (Buffer.byteLength(text) > EDIT_TEXT_LIMIT) fail(64, "usage", `The new text is over ${EDIT_TEXT_LIMIT / 1024} KB.`);
   const answers = agentAnswers(dir);
   const done = editAnswer({ program, dir, record, answers, questions: agentQuestions(dir), text, match: params.match, turn: params.turn });
-  if (done.error) fail(2, "noAnswer", done.error);
+  if (done.error !== undefined) fail(2, "noAnswer", done.error);
   // The thread's row says its open question in its report's line.
   if (done.question && record.reportState === "ask-user") writeOwnReport(record, "ask-user", oneLine(text));
   if (done.woke) ensureSupervisor(program);
@@ -158,7 +180,7 @@ export async function runAgentEdit(command) {
       ...(record.task ? { task: record.task } : {}),
       edited: done.question
         ? { question: done.question, was: oneLine(done.original, 120), at: done.edit.at }
-        : { post: done.edit.post, number: done.number, of: answers.length, was: oneLine(done.original, 120), at: done.edit.at },
+        : { post: (done.edit as Extract<RecordEntry, { kind: "edit" }>).post, number: done.number, of: answers.length, was: oneLine(done.original, 120), at: done.edit.at },
       next: done.question
         ? "The user sees the new question where the old one was, marked edited; nobody is notified. It still waits on their answer."
         : "The user sees the new text where that post was, marked edited; nobody is notified. A new result or question still goes in a new post, so the user sees it at the bottom.",

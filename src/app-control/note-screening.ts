@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Notes a coordinator reads to know what goes on in its threads (a thread's post, the user's
 // message there) are screened by a cheap model before they may start a turn of its own (Peter,
 // 2026-12-20: "can these wakes run on a cheap model that decides whether the real coordinator
@@ -40,20 +39,20 @@ export const SCREEN_TIMEOUT_MS = 90_000;
 export { NOTE_WAKES };
 
 /** How the project takes its threads' notes (program.json noteWakes): "screen" unless it says. */
-export function noteWakes(program) {
+export function noteWakes(program: string) {
   return noteSettings(program).mode;
 }
 
 /** Kiro's cheapest Haiku among the models this account offers (`--list-models --format json`). */
-export function kiroScreenModel(list) {
-  const models = Array.isArray(list?.models) ? list.models : [];
+export function kiroScreenModel(list: { models?: unknown } | undefined): string | undefined {
+  const models: Array<{ model_id?: string; rate_multiplier?: number }> = Array.isArray(list?.models) ? list.models : [];
   const haiku = models
     .filter((model) => /haiku/i.test(String(model?.model_id ?? "")))
     .sort((a, b) => (Number(a.rate_multiplier) || 1) - (Number(b.rate_multiplier) || 1));
   return haiku[0]?.model_id;
 }
 
-let kiroModel;
+let kiroModel: string | undefined;
 function cachedKiroModel() {
   if (kiroModel !== undefined) return kiroModel || undefined;
   try {
@@ -67,14 +66,14 @@ function cachedKiroModel() {
 /** Whether this kiro-cli takes `--workspace-trust`: added in Kiro CLI 3.11.0. An older one refuses
  *  the whole command for it, and every screening failed (Peter's work Mac, kiro-cli 2.21.4,
  *  2026-12-21; the mini's 3.8.1 too). `version` is what `kiro-cli --version` printed. */
-export function kiroTakesWorkspaceTrust(version) {
+export function kiroTakesWorkspaceTrust(version: string) {
   const match = String(version || "").match(/(\d+)\.(\d+)\.(\d+)/);
   if (!match) return false;
   const [major, minor] = [Number(match[1]), Number(match[2])];
   return major > 3 || (major === 3 && minor >= 11);
 }
 
-let kiroVersion;
+let kiroVersion: string | undefined;
 function cachedKiroVersion() {
   if (kiroVersion !== undefined) return kiroVersion;
   try {
@@ -90,7 +89,7 @@ function cachedKiroVersion() {
  * it cannot here. Claude Code's Haiku; Kiro's cheapest Haiku. Codex, Copilot and the others have
  * no screening yet: their notes wake as before.
  */
-export function screenCommand(agent, prompt, model = undefined, kiro = cachedKiroModel, kiroCLIVersion = cachedKiroVersion) {
+export function screenCommand(agent: string, prompt: string, model: string | undefined = undefined, kiro = cachedKiroModel, kiroCLIVersion = cachedKiroVersion) {
   if (agent === "claude") {
     return { command: "claude", args: ["-p", "--model", model || "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", prompt] };
   }
@@ -105,7 +104,7 @@ export function screenCommand(agent, prompt, model = undefined, kiro = cachedKir
   return undefined;
 }
 
-export function screenPrompt(digest, notes) {
+export function screenPrompt(digest: string | undefined, notes: string[]) {
   return [
     "You screen notes for the coordinator of a project. The coordinator is a costly agent that leads several threads (worker agents), each with a task of its own, and talks with the user. Waking it costs a turn with its whole context, so wake it only when a note calls for it to act now:",
     "- the note changes the project's plan, or what another thread should do;",
@@ -127,7 +126,7 @@ export function screenPrompt(digest, notes) {
 
 /** WAKE or HOLD from the model's answer (whichever it says first), with its reason; nothing when
  *  it said neither. */
-export function parseVerdict(text) {
+export function parseVerdict(text: string) {
   const match = String(text || "").match(/\b(WAKE|HOLD)\b\s*[:\-–]?\s*([^\n]*)/);
   if (!match) return undefined;
   return { verdict: match[1] === "WAKE" ? "wake" : "hold", why: oneLine(match[2] || "", 160) };
@@ -135,14 +134,14 @@ export function parseVerdict(text) {
 
 /** What a screening said and used: Claude's JSON result (its text, tokens and cost), or Kiro's text
  *  with the credits line it ends on. Numbers only in `usage` (turn-usage.ts TurnUsage). */
-export function screeningAnswer(agent, stdout) {
+export function screeningAnswer(agent: string, stdout: string) {
   const text = String(stdout || "").replace(/\x1b\[[0-9;]*m/g, "");
   if (agent === "claude") {
     let json;
     try { json = JSON.parse(text.trim()); } catch { json = undefined; }
     if (json && typeof json === "object") {
       const usage = json.usage ?? {};
-      const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+      const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
       const model = Object.keys(json.modelUsage ?? {})[0];
       return {
         text: typeof json.result === "string" ? json.result : "",
@@ -160,9 +159,19 @@ export function screeningAnswer(agent, stdout) {
   return { text, usage: credits ? { agent: "kiro", credits: Number(credits[1]), source: "kiro-output", read: true } : { agent: agent || "unknown", read: false, why: "its answer said no credits" } };
 }
 
+/** What a screening said ("wake", "hold", or nothing it could be read as), why, and what it used. */
+export interface Screening { verdict?: string; why?: string; usage?: unknown }
+
+/** What a test puts in place of the model, the log and the digest. */
+interface ScreeningParts {
+  run?: (agent: string, prompt: string, options: { model?: string }) => Promise<Screening | undefined> | Screening | undefined;
+  log?: (line: string) => void;
+  digest?: (program: string) => string | undefined;
+}
+
 /** Runs the screening; answers its verdict, or nothing when it could not (the notes then wake),
  *  and what it used. */
-export function runScreening(agent, prompt, { model = undefined, timeout = SCREEN_TIMEOUT_MS, command = screenCommand } = {}) {
+export function runScreening(agent: string, prompt: string, { model = undefined, timeout = SCREEN_TIMEOUT_MS, command = screenCommand }: { model?: string; timeout?: number; command?: typeof screenCommand } = {}): Promise<Screening> {
   const how = command(agent, prompt, model);
   if (!how) return Promise.resolve({ verdict: undefined, why: `${agent || "its agent"} cannot screen notes` });
   return new Promise((resolve) => {
@@ -179,14 +188,14 @@ export function runScreening(agent, prompt, { model = undefined, timeout = SCREE
  *  code, or its timeout. The error's message starts with the whole command line, prompt and all, and
  *  a log line cut from it never said why (Peter's work Mac, 2026-12-21: Kiro failed every
  *  screening, and the log showed only its arguments). */
-export function screeningFailure(command, error, stderr) {
+export function screeningFailure(command: string, error: Error & { killed?: boolean; code?: string | number | null }, stderr: string) {
   const said = String(stderr || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((line) => line.trim()).filter(Boolean).at(-1);
   const how = error?.killed ? "timed out" : typeof error?.code === "number" ? `exited ${error.code}` : typeof error?.code === "string" ? error.code : "failed";
   return oneLine(`${command} ${how}${said ? `: ${said}` : ""}`, 200);
 }
 
 /** One screening's line in <program>/screenings.jsonl, for `agents project usage`. */
-export function noteScreening(program, line) {
+export function noteScreening(program: string, line: Record<string, unknown>) {
   try {
     fs.appendFileSync(path.join(program, SCREENINGS_FILE), `${JSON.stringify({ at: new Date().toISOString(), kind: "screen", ...line })}\n`);
   } catch { /* a report only */ }
@@ -203,7 +212,7 @@ const screening = new Set();
  * the supervisor's loop: those that need it now go in, the rest wait for its next line. Off for the
  * project, or with no screening here, they go in now as before. Every verdict is logged.
  */
-export function screenNotes(program, uuid, names, { run = runScreening, log = (_line) => {}, digest = threadsDigest } = {}) {
+export function screenNotes(program: string, uuid: string, names: string[], { run = runScreening, log = (_line) => {}, digest = threadsDigest }: ScreeningParts = {}): Promise<Screening | undefined> {
   const fresh = names.filter((name) => !screening.has(`${uuid}/${name}`));
   if (fresh.length === 0) return Promise.resolve(undefined);
   const { mode, agent, model } = noteSettings(program);
@@ -213,7 +222,7 @@ export function screenNotes(program, uuid, names, { run = runScreening, log = (_
   }
   for (const name of fresh) screening.add(`${uuid}/${name}`);
   const dir = path.join(program, ".queue", uuid);
-  const notes = fresh.map((name) => readQueued(path.join(dir, name))?.summary).filter(Boolean);
+  const notes = fresh.map((name) => readQueued(path.join(dir, name))?.summary).filter((summary): summary is string => Boolean(summary));
   let threads;
   try { threads = digest(program); } catch { threads = undefined; }
   const began = Date.now();

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // agents post (`agents post`, the MCP tool post): what the user reads, short and in their language,
 // on the page of the thread or coordinator that posts it (threads rework, M2). A turn that posts
 // nothing shows only its work line. `--notify waiting|done|failed` asks the app to notify the user
@@ -15,17 +14,18 @@ import { requestID } from "./app-socket.js";
 import { fail } from "./output.js";
 import { ownCoordinationRecord } from "./program.js";
 import { ownRecordDir } from "./own-record.js";
-import { appendEntry, plainLine } from "./record.js";
+import { appendEntry, plainLine, type NotifyReason } from "./record.js";
 import { enqueueThreadNote } from "./messages.js";
 import { COORDINATOR_ADDRESS } from "./home.js";
 import { ensureSupervisor } from "./supervisor-control.js";
+import type { CommandOf } from "./types.js";
 
 export const POST_NOTIFY = ["waiting", "done", "failed"];
 
 /** A post's text as the agent meant it: an agent that escapes its line breaks for the shell
  *  (Kiro writes `agents post "A\n\nB"`) gets paragraphs, not a literal "\n". Only a text with no
  *  line break of its own is taken so. */
-export function postText(value) {
+export function postText(value: unknown) {
   const text = String(value || "").trim();
   return !text.includes("\n") && /\\n/.test(text) ? text.replace(/(?:\\r)?\\n/g, "\n").replace(/\\t/g, "\t").trim() : text;
 }
@@ -39,8 +39,8 @@ export const USER_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 /** Files a post carries (a plan, a report the user decides on, Peter 2026-12-04), or the user's
  *  message (a pasted screenshot): copied into the record as they are now, so it keeps what was
  *  shown when the files change later. Answers their paths in the record. */
-export function attachFiles(dir, files, { maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
-  const list = [].concat(files || []).filter((file) => file !== undefined && file !== true).map(String);
+export function attachFiles(dir: string, files: unknown, { maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
+  const list = ([] as unknown[]).concat(files || []).filter((file) => file !== undefined && file !== true).map(String);
   if (list.length === 0) return [];
   const sources = list.map((file) => {
     const source = path.resolve(file);
@@ -63,7 +63,7 @@ export function attachFiles(dir, files, { maxBytes = ATTACHMENT_MAX_BYTES } = {}
   });
 }
 
-export function runAgentPost(command) {
+export function runAgentPost(command: CommandOf<"agent-post">) {
   const record = ownCoordinationRecord(command.params, "agents post");
   const dir = ownRecordDir(record);
   if (!dir) fail(2, "notInProject", "Only a project's coordinator and its threads post; this agent is neither.");
@@ -74,7 +74,7 @@ export function runAgentPost(command) {
   if (command.params.status === true) fail(64, "usage", "agents post --status needs the status: --status \"<where the thread stands, a few words>\".");
   const status = command.params.status === undefined ? "" : plainLine(postText(command.params.status));
   const files = attachFiles(dir, command.params.attach);
-  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) });
+  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify: notify as NotifyReason } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) });
   // A thread's post is news its coordinator should know of (Peter, 2026-12-08), as a note that
   // goes in with its next line, or by itself a little later: never a turn of its own at once.
   if (record.task && record.program) {

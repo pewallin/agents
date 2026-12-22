@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Starting a spawned agent: its view, startup checks, recovery and lock.
 
 import fs from "node:fs";
@@ -15,12 +14,16 @@ import { sleep } from "./placement.js";
 import { processTable } from "./processes.js";
 import { readJSON, taskPaths } from "./program.js";
 import { getRuntimeTempDir } from "../paths.js";
+import type { CodedError, CommandParams, PaneRecord, PaneRef, TaskMeta } from "./types.js";
+
+/** What briefInViewLaunch needs of a planned launch. */
+interface ViewLaunchPlan { agent: string; argv: string[] }
 
 // A hand-off agent that starts in its ACP view: `acp-session` starts it with no TUI and gives the
 // brief to its host, which prompts the agent with it over ACP. The TUI command keeps the brief
 // for the agent that starts in its terminal after all; without the brief, it is the command the
 // TUI takes the session back with.
-export function briefInViewLaunch(launchPlan, prompt, pane) {
+export function briefInViewLaunch(launchPlan: ViewLaunchPlan, prompt: string, pane: PaneRef) {
   const promptArgs = promptArgsForAgent(launchPlan.agent, prompt);
   const tuiArgv = launchPlan.argv.slice(0, launchPlan.argv.length - promptArgs.length);
   const handOffAgent = acpViewAgentOf(launchPlan.argv[0])?.registryId;
@@ -28,7 +31,7 @@ export function briefInViewLaunch(launchPlan, prompt, pane) {
   fs.writeFileSync(briefFile, prompt, { mode: 0o600 });
   return {
     shell: shellCommand([
-      agentsCLI(), "acp-session", "--agent", handOffAgent,
+      agentsCLI(), "acp-session", "--agent", handOffAgent!,
       "--tui", shellCommand(tuiArgv),
       "--first-tui", shellCommand(launchPlan.argv),
       "--first-prompt-file", briefFile,
@@ -42,24 +45,27 @@ export function acpPromptSupported() {
   return acpViewAgents().length > 0;
 }
 
+/** What a host did with a line: steered, offered or prompted, and its id for the prompt. */
+export interface HostPrompt { state: string; promptId?: string }
+
 // A line for an agent whose pane's host holds its session (a hand-off agent in its ACP view): the
 // host prompts the agent with it, as typing it into the TUI would, once the agent's turn ends.
 // True when the host took it.
 // A line for the agent of a pane whose ACP host holds its session. With steer, into its running
 // turn where it can take that: the host's answer says how (steered, offered in its steer inbox,
 // or queued as its next prompt). False when the host did not take it.
-export function promptHosted(paneID, text, steer = false) {
+export function promptHosted(paneID: string, text: string, steer = false): HostPrompt | false {
   if (!acpPromptSupported()) return false;
   const result = spawnSync(agentsCLI(), ["acp-prompt", "--pane", paneID, ...(steer ? ["--steer"] : [])], { input: text, encoding: "utf8", timeout: 45000 });
   if (result.status !== 0) return false;
-  let answer = {};
+  let answer: Partial<HostPrompt> = {};
   try { answer = JSON.parse(String(result.stdout || "").trim().split("\n").pop() || "{}"); } catch { /* an older CLI */ }
   return { state: answer.state || (steer ? "steered" : "prompted"), promptId: answer.promptId };
 }
 
 // The pane's ACP view host, from the metadata the agents CLI writes for it (the rule of the app's
 // WorkspacePaneRuntimeMetadata): <AGENTS_TMP_DIR or AGENTS_HOME/runtime/tmp>/acp-session/pane-N.json.
-export function acpViewHost(paneID) {
+export function acpViewHost(paneID: string) {
   const tmp = getRuntimeTempDir();
   const number = String(paneID).replace(/^%/, "");
   if (!/^\d+$/.test(number)) return undefined;
@@ -74,7 +80,7 @@ export function acpViewHost(paneID) {
 }
 
 // Tells the pane's ACP view what was typed into its terminal. Nothing happens without a view.
-export function announceToView(paneID, text) {
+export function announceToView(paneID: string, text: string) {
   const host = acpViewHost(paneID);
   if (!host) return;
   // The token goes to curl on stdin, not on its command line.
@@ -86,7 +92,7 @@ export function announceToView(paneID, text) {
   });
 }
 
-export function hostsSession(paneID) {
+export function hostsSession(paneID: string) {
   return tmuxPaneOption(paneID, "@agents_acp_hosted") === "1";
 }
 
@@ -95,7 +101,7 @@ export function hostsSession(paneID) {
 // first seconds the pane stays when its agent ends: the spawn sees that, keeps what the agent
 // printed and its exit status, and fails with them. --startup-wait 0 returns once the command
 // is typed.
-export function startupWaitMs(params) {
+export function startupWaitMs(params: CommandParams) {
   const seconds = params["startup-wait"] !== undefined
     ? Number(params["startup-wait"])
     : Number(process.env.AGENTS_APP_STARTUP_WAIT_MS) / 1000;
@@ -105,11 +111,11 @@ export function startupWaitMs(params) {
 // The pane's processes, by pid: its own process and every process beneath it. The shell the
 // launch is typed into is one of them: the pane's own, or a shell a terminal proxy such as Kiro's
 // kiro-cli-term runs beneath it on a terminal of its own (2026-10-29).
-export function paneProcesses(paneRef) {
-  const pid = Number(runTMux(["display-message", "-p", "-t", paneIDFromRef(paneRef), "#{pane_pid}"]));
+export function paneProcesses(paneRef: PaneRef) {
+  const pid = Number(runTMux(["display-message", "-p", "-t", paneIDFromRef(paneRef)!, "#{pane_pid}"]));
   if (!pid) return undefined;
   const table = processTable();
-  const processes = new Map();
+  const processes = new Map<number, string>();
   const queue = [pid];
   for (let index = 0; index < queue.length; index += 1) {
     const entry = table.byPid.get(queue[index]);
@@ -124,20 +130,35 @@ export function paneProcesses(paneRef) {
 // read the launch is then the agent, or a process the agent became. Each process from before
 // still there as it was means no shell ran the launch: a `cd` failed, or the shell was busy.
 // Processes that came since do not count: a proxy's shell may run hooks at its prompt.
-export function launchReplacedShell(before, now) {
+export function launchReplacedShell(before: Map<number, string>, now: Map<number, string>) {
   return [...before].some(([pid, args]) => now.get(pid) !== args);
 }
 
-export async function watchAgentStartup(paneRef, waitMs, before) {
-  const paneID = paneIDFromRef(paneRef);
+/** The pane as tmux says it while the agent starts: gone, or whether its program ended and how. */
+interface PaneEnd { gone?: boolean; dead?: boolean; status?: string; signal?: string; current?: string }
+
+/** How an agent's first seconds went. */
+export interface StartupResult {
+  checked: boolean;
+  started: boolean;
+  afterMs: number;
+  reason?: string;
+  exitStatus?: number;
+  signal?: number;
+  output?: string;
+  command?: string;
+}
+
+export async function watchAgentStartup(paneRef: PaneRef, waitMs: number, before: Map<number, string> | undefined) {
+  const paneID = paneIDFromRef(paneRef)!;
   const started = Date.now();
-  const look = () => {
+  const look = (): PaneEnd => {
     const line = runTMux(["display-message", "-p", "-t", paneID, "#{pane_id}\t#{pane_dead}\t#{pane_dead_status}\t#{pane_dead_signal}\t#{pane_current_command}"]);
     if (!line || line.split("\t")[0] !== paneID) return { gone: true };
     const [, dead, status, signal, current] = line.split("\t");
     return { dead: dead === "1", status, signal, current };
   };
-  const ended = state => {
+  const ended = (state: PaneEnd): StartupResult => {
     const output = state.gone ? "" : (runTMux(["capture-pane", "-p", "-J", "-t", paneID, "-S", "-60"]) || "");
     return {
       checked: true,
@@ -174,10 +195,17 @@ export async function watchAgentStartup(paneRef, waitMs, before) {
   }
 }
 
+interface FailedStart {
+  planned: { harness: { agent?: string; model?: string }; launch: { command: string } };
+  command: { prompt: string };
+  launchCommand: string;
+  cwd?: string;
+}
+
 // An agent that did not start leaves its error where it can be read again, and its pane goes. The
 // spawn is run again with the same harness and model.
-export function failStartup(newPane, startup, { planned, command, launchCommand, cwd }) {
-  const paneID = paneIDFromRef(newPane);
+export function failStartup(newPane: string, startup: StartupResult, { planned, command, launchCommand, cwd }: FailedStart) {
+  const paneID = paneIDFromRef(newPane)!;
   const lines = [
     `# ${planned.harness.agent || "agent"} did not start in ${paneID}`,
     "",
@@ -214,14 +242,14 @@ export function failStartup(newPane, startup, { planned, command, launchCommand,
 
 // How to finish a spawn whose pane exists but whose agent did not start: the same spawn, run into
 // that pane instead of a new one.
-export function spawnRecovery(newPane, command, launchCommand, cwd) {
+export function spawnRecovery(newPane: string, command: { prompt: string }, launchCommand: string, cwd: string | undefined) {
   return shellCommand([
     "agents", "spawn", command.prompt, "--no-parent", "--into", newPane,
     "--launch-command", launchCommand, ...(cwd ? ["--cwd", cwd] : []), "--json",
   ]);
 }
 
-export async function acquireSpawnLock(paneID) {
+export async function acquireSpawnLock(paneID: string) {
   const dir = path.join(runtimeDirectory(), "spawn-locks");
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, `${String(paneID).replace(/[^A-Za-z0-9]/g, "_")}.lock`);
@@ -232,7 +260,7 @@ export async function acquireSpawnLock(paneID) {
       process.on("exit", release);
       return release;
     } catch (error) {
-      if (error.code !== "EEXIST") throw error;
+      if ((error as CodedError).code !== "EEXIST") throw error;
     }
     try {
       // A spawn takes seconds; a lock this old belongs to one that died.
@@ -251,7 +279,7 @@ export async function acquireSpawnLock(paneID) {
 // workers and types queued lines into an agent's prompt once it is idle.
 
 // A worker has a task; a worker promoted to coordinator of its own workers keeps its parent.
-export function isWorkerRecord(record) {
+export function isWorkerRecord(record: PaneRecord) {
   return Boolean(record.task) && (record.role === "worker" || Boolean(record.parent));
 }
 
@@ -259,9 +287,9 @@ export function isWorkerRecord(record) {
 // they report to it, and it reports the task as a whole to its coordinator. It starts them only
 // once the user agreed (`--approved`); a sub-worker starts none. Returns undefined for a
 // coordinator, else { parentTask, coordinator }: the worker's task and its own coordinator's uuid.
-export function subWorkerLead(leader, params, records, verb) {
+export function subWorkerLead(leader: PaneRecord | undefined, params: CommandParams, records: PaneRecord[], verb: string) {
   if (!leader || leader.role !== "worker" || !leader.task) return undefined;
-  const meta = leader.program ? readJSON(taskPaths(leader.program, leader.task).meta, {}) : {};
+  const meta = leader.program ? readJSON<TaskMeta>(taskPaths(leader.program, leader.task).meta, {}) : {} as TaskMeta;
   const lead = leader.parent ? records.find(record => record.uuid === leader.parent) : undefined;
   const above = meta.parentTask || (lead?.role === "worker" ? lead.task : undefined);
   if (above) {

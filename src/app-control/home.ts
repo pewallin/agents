@@ -28,6 +28,7 @@ import { screenErrorLine, screenState } from "./delivery.js";
 import { effectiveSettings, restCompaction } from "./agent-settings.js";
 import { sameAgent } from "../agent-registry.js";
 import { resumesAt, resumeWhen, RESUME_TRIES, standingFailure } from "./resume.js";
+import type { SubagentStart } from "./types.js";
 
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
@@ -236,7 +237,7 @@ export function runningSubagent(program, task) {
  * again. Records the run and answers it with its window and pane. `command` is the agent's TUI
  * command ("kiro-cli", "claude"); `start` and `why` say why it began (subagents page).
  */
-export function startSubagent(program, task, { command, agent, start = "fresh", why } = {}) {
+export function startSubagent(program: string, task: string | undefined, { command, agent, start = "fresh", why }: SubagentStart = {}) {
   const home = ensureHome(program);
   const dir = recordDir(program, task || undefined);
   const run = newRunID();

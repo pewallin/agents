@@ -1,4 +1,3 @@
-// @ts-nocheck
 // `agents send --forward <id>`: a coordinator passes the user's own message from the project chat on
 // to a thread (Peter, 2026-12-06: "Peter (ordagrant): …" bubbles read as the coordinator retelling
 // him). The CLI copies the words from the coordinator's record by the message's id, never from what
@@ -8,9 +7,9 @@
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import { fail } from "./output.js";
-import { liveEntries, readRecord, recordDir } from "./record.js";
+import { liveEntries, readRecord, recordDir, type ForwardedMessage, type RecordEntry } from "./record.js";
 
-let cachedName;
+let cachedName: string | undefined;
 
 /** The user's first name as the Mac knows it (`id -F`: "Peter Wallin" → "Peter"), else none. */
 export function userFirstName() {
@@ -27,13 +26,16 @@ export function userFirstName() {
   return cachedName || undefined;
 }
 
+/** An entry that may hold the user's own words. */
+type UsersEntry = Extract<RecordEntry, { kind: "message" | "answer" }>;
+
 /** The user's message in the project chat (the coordinator's record) with id `id` ("last": their
  *  latest): a message they wrote, or their answer to a question there. */
-export function forwardedMessage(program, id, name = userFirstName()) {
+export function forwardedMessage(program: string, id: string, name = userFirstName()): ForwardedMessage {
   if (!program) fail(2, "noProgram", "agents send --forward passes on a message of the project's chat; this pane belongs to no project. Nothing was sent.");
-  const theirs = (candidate) => candidate && ((candidate.kind === "message" && candidate.from === "user") || candidate.kind === "answer") && (candidate.text || candidate.files?.length);
+  const theirs = (candidate: RecordEntry | undefined): candidate is UsersEntry => Boolean(candidate && ((candidate.kind === "message" && candidate.from === "user") || candidate.kind === "answer") && (candidate.text || candidate.files?.length));
   const entries = liveEntries(readRecord(recordDir(program, undefined)));
-  const entry = id === "last" ? entries.filter(theirs).at(-1) : entries.find((candidate) => candidate.id === id || candidate.cid === id);
+  const entry = id === "last" ? entries.filter(theirs).at(-1) : entries.find((candidate) => candidate.id === id || (candidate as UsersEntry).cid === id);
   if (!theirs(entry)) fail(2, "messageUnavailable", `No message of the user's in the project chat has id ${id}; nothing was sent. --forward takes the id="m-…" of the line that brought their message, or last.`, { messageId: id });
   return {
     id: entry.id,
@@ -46,8 +48,8 @@ export function forwardedMessage(program, id, name = userFirstName()) {
 
 /** What the agent gets: the user's words as they wrote them (their files as `@<path>` lines), each
  *  message in turn, then what the coordinator adds. */
-export function forwardText(forwarded, added) {
-  const words = [].concat(forwarded).map((message) => {
+export function forwardText(forwarded: ForwardedMessage | ForwardedMessage[], added: string | undefined) {
+  const words = ([] as ForwardedMessage[]).concat(forwarded).map((message) => {
     const who = message.name ? `${message.name} (the user)` : "the user";
     return [
       `Forwarded from the project chat: ${who} wrote this, word for word:`,

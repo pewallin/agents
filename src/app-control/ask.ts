@@ -1,4 +1,3 @@
-// @ts-nocheck
 // agents ask, cancelling messages and typing queued lines.
 
 import fs from "node:fs";
@@ -21,6 +20,7 @@ import { ensureSupervisor, writeOwnReport } from "./supervisor-control.js";
 import { parseDuration } from "./watch.js";
 import { postText } from "./post.js";
 import { isCoordinatorAddress } from "./home.js";
+import type { CommandOf, CommandParams, MessageRecord, PaneRecord } from "./types.js";
 
 // Exit status of an `agents ask` whose answer did not come in time: not a failure, the answer comes
 // in the prompt.
@@ -28,7 +28,7 @@ export const ASK_TIMEOUT_STATUS = 4;
 export const ASK_DEFAULT_TIMEOUT_MS = 50000;
 export const ASK_MAX_TIMEOUT_MS = 10 * 60 * 1000;
 
-export async function runAgentAsk(command) {
+export async function runAgentAsk(command: CommandOf<"agent-ask">) {
   const params = command.params;
   const text = postText(command.text);
   const line = oneLine(text);
@@ -63,7 +63,7 @@ export async function runAgentAsk(command) {
       // Claimed by the answer, which then waits on a dead ask: it is queued instead.
     }
   };
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.once(signal, () => {
       giveUp();
       process.exit(128 + ({ SIGINT: 2, SIGTERM: 15, SIGHUP: 1 }[signal]));
@@ -110,14 +110,14 @@ export async function runAgentAsk(command) {
   return {
     id: requestID("cli"),
     ok: true,
-    result: { questionId: id, answered: true, task: record.task, from: question.answer.from, answer: question.answer.text, file: question.answer.file, messageId: question.answer.messageId },
+    result: { questionId: id, answered: true, task: record.task, from: question.answer!.from, answer: question.answer!.text, file: question.answer!.file, messageId: question.answer!.messageId },
   };
 }
 
 // `agents ask --user`: a question for the person the worker works for. The app shows it on the
 // worker's row and in Needs you; the worker ends its turn, and the question closes with the user's
 // next prompt in its pane or view.
-export function askUser(params, line, text = line) {
+export function askUser(params: CommandParams, line: string, text = line) {
   const record = ownCoordinationRecord(params, "agents ask --user");
   if (!record.task || !record.program) {
     fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agents spawn' ask with agents ask --user; ask the user in your reply.`);
@@ -143,8 +143,8 @@ export function askUser(params, line, text = line) {
 // be taken back: its record notes that cancellation was asked for, and nothing is removed.
 export const REACHED_STATES = new Set(["typing", "delivered", "uncertain", "steering", "steered", "acknowledged", "answered", "begun", "notTaken"]);
 
-export function cancelMessage(program, record, why) {
-  const view = state => ({ messageId: record.id, cancelled: state === "cancelled", state });
+export function cancelMessage(program: string, record: MessageRecord, why: string) {
+  const view = (state: string | undefined) => ({ messageId: record.id, cancelled: state === "cancelled", state });
   const cancel = () => {
     const done = writeMessageRecord(program, record, "cancelled", why, { cancelledAt: new Date().toISOString(), supersededBy: /^superseded by /.test(why) ? why.slice(14) : undefined });
     // A cancelled question is withdrawn; a cancelled answer leaves its question open again.
@@ -189,19 +189,28 @@ export function cancelMessage(program, record, why) {
     }
   }
   if (record.state === "notSent") return cancel();
-  if (REACHED_STATES.has(record.state) || record.state === "offered") {
+  if (REACHED_STATES.has(record.state as string) || record.state === "offered") {
     const at = new Date().toISOString();
-    writeMessageRecord(program, record, record.state, `cancellation requested (${why}); it had reached the agent already, so nothing was removed`, { cancellationRequested: at });
+    writeMessageRecord(program, record, record.state as string, `cancellation requested (${why}); it had reached the agent already, so nothing was removed`, { cancellationRequested: at });
     return { ...view(record.state), cancellationRequested: at };
   }
   // undelivered, or a state this CLI does not know: nothing to take back.
   return view(record.state);
 }
 
+/** What the sender sees of its message: what its record says, and what it waits on while queued. */
+interface DeliveryView extends Pick<MessageRecord, "mode" | "state" | "updatedAt" | "harness" | "turnId" | "reason" | "replyTo" | "late" | "supersedes" | "supersededBy" | "cancellationRequested"> {
+  messageId: string;
+  to?: string;
+  wakes?: boolean;
+  waiting?: string;
+  waitingSince?: string;
+}
+
 // What `agents send` and `agents delivery` show of a record.
-export function deliveryView(record) {
+export function deliveryView(record: MessageRecord | undefined) {
   if (!record) return undefined;
-  const view = { messageId: record.id, mode: record.mode, state: record.state, to: record.task || record.pane, updatedAt: record.updatedAt };
+  const view: DeliveryView = { messageId: record.id, mode: record.mode, state: record.state, to: record.task || record.pane, updatedAt: record.updatedAt };
   if (record.harness) view.harness = record.harness;
   if (record.turnId) view.turnId = record.turnId;
   if (record.reason) view.reason = record.reason;
@@ -222,7 +231,7 @@ export function deliveryView(record) {
 }
 
 /** The line with the text of the message file it names under it, for a host's prompt. */
-export function withMessageText(line) {
+export function withMessageText(line: string) {
   const file = /· read (\S+\.md)<\/agents-event>/.exec(line)?.[1];
   if (!file) return line;
   let text;
@@ -236,7 +245,7 @@ export function withMessageText(line) {
 // at once never type the same line, and its record says `typing` before a key is sent: a CLI that
 // dies while typing leaves `typing` behind, which the next supervisor marks uncertain instead of
 // typing it again. True when the line was typed.
-export function typeQueuedLines(program, uuid, record, names, reminder) {
+export function typeQueuedLines(program: string, uuid: string, record: PaneRecord, names: string[], reminder: string | undefined) {
   const dir = path.join(program, ".queue", uuid);
   // Looked at again as it is now, whatever its state was said to be: what is typed into a question,
   // with its Enter, answers it, and only the user does that.
@@ -280,7 +289,7 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
   const fresh = !hosted && !readAgentStateForPane(record.paneID)?.ts;
   // A host takes a prompt of many lines: the messages go with their line, so the agent need not
   // read a file outside its folder (Kiro asks leave for each new file it reads there).
-  const prompted = hosted ? promptHosted(record.paneID, withMessageText(line)) : undefined;
+  const prompted: ReturnType<typeof promptHosted> | undefined = hosted ? promptHosted(record.paneID, withMessageText(line)) : undefined;
   const typed = hosted ? Boolean(prompted) : runTMux(["send-keys", "-t", record.paneID, "-l", line]) !== undefined;
   if (typed && !hosted) {
     // The pane's ACP view (a Codex sharing its session live) shows the line with the turn it
@@ -294,7 +303,7 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
   if (typed) {
     keepSent(program, uuid, {
       paneID: record.paneID,
-      promptId: prompted?.promptId,
+      promptId: prompted ? prompted.promptId : undefined,
       mark: lineMark(line),
       ...(fresh ? { fresh } : {}),
       queued: claimed.filter(item => !item.name.endsWith(RIDER_SUFFIX)).map(({ name, entry }) => ({ name, entry, tries: entry.tries })),
@@ -324,9 +333,9 @@ export function typeQueuedLines(program, uuid, record, names, reminder) {
 // reached the prompt, so it is set aside as uncertain, never typed a second time.
 export const STALE_CLAIM_MS = 60000;
 
-export function settleStaleClaims(program, uuid) {
+export function settleStaleClaims(program: string, uuid: string) {
   const dir = path.join(program, ".queue", uuid);
-  let names = [];
+  let names: string[] = [];
   try {
     names = fs.readdirSync(dir).filter(name => name.endsWith(".sending"));
   } catch {

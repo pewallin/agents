@@ -137,6 +137,17 @@ export interface MessageRecord {
   line?: string;
   reason?: string;
   question?: boolean;
+  /** The question it answers. */
+  replyTo?: string;
+  supersedes?: string;
+  supersededBy?: string;
+  /** An answer to a question that was closed when it came. */
+  late?: boolean;
+  /** False for a rider: it starts no turn of its own. */
+  wake?: boolean;
+  cancelledAt?: string;
+  /** When it was cancelled though it had reached its agent. */
+  cancellationRequested?: string;
   createdAt?: string;
   updatedAt?: string;
   turnId?: string;
@@ -208,13 +219,14 @@ export interface Question {
   text: string;
   askedAt: string;
   state: "open" | "answered" | "closed";
+  editedAt?: string;
   blocking?: boolean;
   answer?: QuestionAnswer & { at: string };
   closedAt?: string;
   closedReason?: string;
 }
 
-export interface QuestionAnswer { via?: string; from?: string; messageId?: string; text?: string }
+export interface QuestionAnswer { via?: string; from?: string; messageId?: string; text?: string; file?: string }
 
 /** A reminder or a watch, as .watches/<id>.json keeps it (watch.ts); times in ms. */
 export type Watch = Reminder | CommandWatch | PollWatch;
@@ -248,3 +260,16 @@ export interface PollWatch extends WatchBase {
 
 /** The shell a watch started, as it was when it started: only that one may be stopped. */
 export interface WatchProcess { id: string; pid?: number; pgid?: number; lstart?: string }
+
+/** What the supervisor keeps of a worker between its ticks, as .run/workers.json has it. */
+export interface TrackedWorker {
+  status?: string;
+  /** Its last sign of life (ms). */
+  activityAt?: number;
+  /** When a line it was given proved not begun on (ms). */
+  notTakenAt?: number;
+  [field: string]: unknown;
+}
+
+/** How a subagent starts (home.ts, startSubagent): its TUI command, and why it began. */
+export interface SubagentStart { command?: string; agent?: string; start?: "fresh" | "continued" | "replaced"; why?: string }

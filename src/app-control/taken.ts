@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Whether an agent took a line it was given (Peter, 2026-12-01: "lita på att agenter mottagit
 // meddelanden (börjat jobba)"). Typing it, or a host having it, says nothing: the agent may be hung,
 // may refuse it, or may have left it in its prompt. A delivered line is kept, in
@@ -14,6 +13,7 @@ import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { shellQuote } from "./launch.js";
 import { sharedCLIPath } from "./briefs.js";
 import { readJSON, writeFileAtomic } from "./program.js";
+import type { PaneRecord, QueuedMessage } from "./types.js";
 
 // How long an agent has to begin on a line (AGENTS_APP_TAKEN_MS in tests).
 export function takenMs() {
@@ -27,37 +27,74 @@ const HOST_GONE_MS = 15 * 1000;
 // How many times a line the host says its agent refused is sent again.
 export const MAX_TRIES = 3;
 
-function sentDirectory(program, uuid) {
+/** What was given to an agent, until it works on it: which prompt or typed line, and the queue
+ *  files it came from. */
+export interface SentLine {
+  at: number;
+  paneID: string;
+  /** Its host's id for the prompt; none for a typed line. */
+  promptId?: string;
+  /** The message file a typed line names (lineMark). */
+  mark?: string;
+  /** The agent had not shown itself yet. */
+  fresh?: boolean;
+  /** Its mark was seen on the pane's screen. */
+  seen?: boolean;
+  queued: Array<{ name: string; entry: QueuedMessage; tries?: number }>;
+}
+
+/** What is known of an agent when a line's fate is asked. */
+interface AgentSigns {
+  status?: string;
+  hook?: string;
+  screen?: string;
+  sessionFile?: (paneID: string) => { file?: string } | undefined;
+  prompt?: (paneID: string, route: string) => any;
+  now?: number;
+}
+
+/** New Project's goal as .run/goal.json keeps it. */
+export interface KeptGoal {
+  at: number;
+  text: string;
+  start?: { text: string; summary: string };
+  messageId?: string;
+  panePid?: number;
+  /** Its agent's host said it did not take it. */
+  refused?: boolean;
+}
+
+function sentDirectory(program: string, uuid: string) {
   return path.join(program, ".run", "sent", uuid);
 }
 
 // Keeps what was just given to an agent. `queued` are the queue files' names and contents.
-export function keepSent(program, uuid, { paneID, promptId, queued, mark, fresh }, now = Date.now()) {
+export function keepSent(program: string, uuid: string, { paneID, promptId, queued, mark, fresh }: Omit<SentLine, "at">, now = Date.now()) {
   const id = `${now}-${process.pid}`;
   writeFileAtomic(path.join(sentDirectory(program, uuid), `${id}.json`), `${JSON.stringify({ at: now, paneID, promptId, queued, mark, fresh })}\n`);
 }
 
 // What waits to be taken, by agent: [{ uuid, file, sent }].
-export function sentLines(program) {
+export function sentLines(program: string) {
   const root = path.join(program, ".run", "sent");
-  let uuids = [];
+  let uuids: string[] = [];
   try {
     uuids = fs.readdirSync(root);
   } catch {
     return [];
   }
   return uuids.flatMap(uuid => {
-    let names = [];
+    let names: string[] = [];
     try {
       names = fs.readdirSync(path.join(root, uuid)).filter(name => name.endsWith(".json")).sort();
     } catch {
       return [];
     }
-    return names.map(name => ({ uuid, file: path.join(root, uuid, name), sent: readJSON(path.join(root, uuid, name), undefined) }));
+    return names.map(name => ({ uuid, file: path.join(root, uuid, name), sent: readJSON<SentLine | undefined>(path.join(root, uuid, name), undefined) }));
   });
 }
 
-export function dropSent(file) {
+export function dropSent(file: string) {
   fs.rmSync(file, { force: true });
   try {
     fs.rmdirSync(path.dirname(file));
@@ -68,7 +105,7 @@ export function dropSent(file) {
 
 // Puts refused lines back as they were queued, each with how often it was tried. False when they
 // were tried enough.
-export function requeue(program, uuid, sent) {
+export function requeue(program: string, uuid: string, sent: SentLine) {
   const tries = Math.max(0, ...sent.queued.map(item => Number(item.tries) || 0)) + 1;
   if (tries >= MAX_TRIES) return false;
   for (const item of sent.queued) writeFileAtomic(path.join(program, ".queue", uuid, item.name), `${JSON.stringify({ ...item.entry, tries })}\n`);
@@ -76,18 +113,18 @@ export function requeue(program, uuid, sent) {
 }
 
 // The name of the file a line points at: in the line itself, and nowhere else.
-export function lineMark(line) {
+export function lineMark(line: string) {
   return String(line || "").match(/\d{8}T\d{6}-[0-9a-f]{4}\.md/)?.[0];
 }
 
 // Whether a line's mark is on a screen, however the TUI wraps, indents and frames what was typed.
-export function showsMark(text, mark) {
-  return Boolean(mark) && String(text || "").replace(/[\s│┃║|╭╮╰╯]+/g, "").includes(mark);
+export function showsMark(text: string | undefined, mark: string | undefined) {
+  return Boolean(mark) && String(text || "").replace(/[\s│┃║|╭╮╰╯]+/g, "").includes(mark as string);
 }
 
-function holdsMark(file, mark) {
+function holdsMark(file: string | undefined, mark: string | undefined) {
   try {
-    return Boolean(file && mark) && fs.readFileSync(file, "utf8").includes(mark);
+    return Boolean(file && mark) && fs.readFileSync(file as string, "utf8").includes(mark as string);
   } catch {
     return false;
   }
@@ -101,7 +138,7 @@ export const VANISHED_MS = 6 * 1000;
 // state, its screen's included; `hook` only what its hooks say; `screen` what its pane shows now.
 // A line given to an agent that had not shown itself yet (`fresh`: no hook, no session) may have gone
 // to a TUI that was only starting: its first hook, or a spinner on its screen, is then no turn.
-export function takenState(sent, { status, hook, screen, sessionFile = agentSessionFile, prompt = hostGet, now = Date.now() } = {}) {
+export function takenState(sent: SentLine, { status, hook, screen, sessionFile = agentSessionFile, prompt = hostGet, now = Date.now() }: AgentSigns = {}) {
   if (sent.promptId) {
     const answer = prompt(sent.paneID, `/api/prompt?id=${encodeURIComponent(sent.promptId)}`);
     if (answer?.state === "taken") return "taken";
@@ -122,7 +159,7 @@ export function takenState(sent, { status, hook, screen, sessionFile = agentSess
   if (holdsMark(file, sent.mark)) return "taken";
   // At work: it began.
   const asks = status === "attention" || status === "question";
-  const works = state => Boolean(state) && state !== "attention" && state !== "question" && !AT_PROMPT_STATES.has(state);
+  const works = (state: string | undefined) => Boolean(state) && state !== "attention" && state !== "question" && !AT_PROMPT_STATES.has(state as string);
   if (works(sent.fresh && !shown ? hook : status)) return "taken";
   // A turn shorter than a tick: its hooks reported, or its session was written to, since. Hooks count
   // in whole seconds. One that waits on the user began only if it did something since: a question
@@ -137,16 +174,16 @@ export function takenState(sent, { status, hook, screen, sessionFile = agentSess
 
 // New Project's goal, kept until a coordinator has begun on it (Peter, 2026-12-01): the agent may
 // never start, its pane may close with the line in its queue, and nobody else knows what it said.
-function goalFile(program) {
+function goalFile(program: string) {
   return path.join(program, ".run", "goal.json");
 }
 
-export function keepGoal(program, { text, start, messageId, panePid, at = Date.now() }) {
+export function keepGoal(program: string, { text, start, messageId, panePid, at = Date.now() }: Omit<KeptGoal, "at"> & { at?: number }) {
   writeFileAtomic(goalFile(program), `${JSON.stringify({ at, text, start, messageId, panePid })}\n`);
 }
 
 // Gives a coordinator the goal, after its start message when that came with it.
-export function giveGoal(program, record, { text, start }, now = Date.now()) {
+export function giveGoal(program: string, record: PaneRecord, { text, start }: Pick<KeptGoal, "text" | "start">, now = Date.now()) {
   if (start) enqueueMessage(program, record.uuid, start.text, start.summary, undefined, { lines: true, event: { kind: "start" }, at: now });
   // After the start, whichever millisecond it is: the two go in together, as the user's message.
   const messageId = enqueueMessage(program, record.uuid, `From the user: ${text}`, text, undefined, { lines: true, event: { kind: "message", from: "user" }, at: now + 1 });
@@ -155,7 +192,7 @@ export function giveGoal(program, record, { text, start }, now = Date.now()) {
 }
 
 // Whether the goal is on its way to an agent: in its queue, or given to it and not yet begun on.
-export function goalOnItsWay(program, uuid, goal) {
+export function goalOnItsWay(program: string, uuid: string, goal: KeptGoal) {
   return queueNames(program, uuid, ".txt").some(name => readQueued(path.join(program, ".queue", uuid, name))?.id === goal.messageId)
     || queueNames(program, uuid, ".sending").length > 0
     || sentLines(program).some(line => line.uuid === uuid && line.sent?.queued?.some(item => item.entry?.id === goal.messageId));
@@ -165,7 +202,7 @@ export function goalOnItsWay(program, uuid, goal) {
 // (it left at a question, or crashed), and after a minute where the host said it refused it. Never
 // to an agent that may have it.
 export const GOAL_AGAIN_MS = 60 * 1000;
-export function giveGoalAgain(program, record, now = Date.now()) {
+export function giveGoalAgain(program: string, record: PaneRecord, now = Date.now()) {
   const goal = keptGoal(program);
   if (!goal || !record?.uuid || goalOnItsWay(program, record.uuid, goal)) return false;
   if (goal.panePid === record.panePid && !(goal.refused && now - goal.at >= GOAL_AGAIN_MS)) return false;
@@ -174,26 +211,26 @@ export function giveGoalAgain(program, record, now = Date.now()) {
 }
 
 // That the host said no agent got it.
-export function noteGoalRefused(program, ids) {
+export function noteGoalRefused(program: string, ids: string[]) {
   const goal = keptGoal(program);
-  if (goal && ids.includes(goal.messageId)) writeFileAtomic(goalFile(program), `${JSON.stringify({ ...goal, refused: true })}\n`);
+  if (goal && ids.includes(goal.messageId as string)) writeFileAtomic(goalFile(program), `${JSON.stringify({ ...goal, refused: true })}\n`);
 }
 
-export function keptGoal(program) {
-  const goal = readJSON(goalFile(program), undefined);
+export function keptGoal(program: string) {
+  const goal = readJSON<KeptGoal | undefined>(goalFile(program), undefined);
   return goal && typeof goal.text === "string" && goal.text ? goal : undefined;
 }
 
 // `ids`: the messages an agent began on.
-export function dropGoal(program, ids) {
+export function dropGoal(program: string, ids: string[]) {
   const goal = keptGoal(program);
-  if (!goal || !ids.includes(goal.messageId)) return false;
+  if (!goal || !ids.includes(goal.messageId as string)) return false;
   fs.rmSync(goalFile(program), { force: true });
   return true;
 }
 
 // What its sender's coordinator is told of a worker that did not begin on a line.
-export function notTakenLine(task, refused, files) {
+export function notTakenLine(task: string, refused: boolean, files: string) {
   const cli = shellQuote(sharedCLIPath());
   const why = refused ? "its agent refused it three times" : "nothing shows that its agent began on it; it may have arrived, so it was not sent again";
   return `Worker ${task} has not taken a message: ${why}. Do not count on it having been read. Look at ${cli} status --json: if the worker works, leave it; if it does not, ${cli} respawn ${task} --replace --why "It took no messages" starts it again on its brief and report, and you send the message again${files ? ` (${files})` : ""}. Tell the user in one sentence.`;

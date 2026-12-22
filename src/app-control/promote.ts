@@ -1,4 +1,3 @@
-// @ts-nocheck
 // agent promote, protocol, adopt and respawn.
 
 import { appControlSkillDirectory } from "./self.js";
@@ -10,9 +9,10 @@ import { shellQuote } from "./launch.js";
 import { fail } from "./output.js";
 import { localPaneRef, runTMux } from "./panes.js";
 import { coordinatorProgram, ensurePaneUUID, ownCoordinationRecord, programLanguage, readJSON, recordedCoordinatorProgram, taskPaths } from "./program.js";
+import type { CommandOf, TaskMeta } from "./types.js";
 
 // The protocol again, for a coordinator that lost it: a hook after a compaction prints it.
-export async function runAgentProtocol(command) {
+export async function runAgentProtocol(command: CommandOf<"agent-protocol">) {
   const record = ownCoordinationRecord(command.params, "agents protocol");
   const protocol = protocolFile();
   if (!protocol) fail(1, "protocolUnavailable", `The agents-coordinator skill's coordinator.md is missing beside ${appControlSkillDirectory() || "the app's skill"}; reinstall the skills.`);
@@ -31,13 +31,13 @@ export async function runAgentProtocol(command) {
   };
 }
 
-export async function runAgentRespawn(command) {
+export async function runAgentRespawn(command: CommandOf<"agent-respawn">) {
   const params = command.params;
   const own = ownCoordinationRecord(params, "agents respawn");
   const program = params.program || own.program;
   if (!program) fail(2, "noProgram", "This pane belongs to no program; pass --program.");
   const files = taskPaths(program, command.task);
-  const meta = readJSON(files.meta, undefined);
+  const meta = readJSON<TaskMeta | undefined>(files.meta, undefined);
   if (!meta || !fs.existsSync(files.brief)) fail(2, "taskUnavailable", `No brief for task '${command.task}' in ${program}.`);
   if (params["dry-run"]) return { id: requestID("cli"), ok: true, result: { program, task: command.task, dryRun: true } };
   // A thread's subagent runs in the project's agents' home (threads rework): the one that runs

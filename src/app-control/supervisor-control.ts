@@ -25,7 +25,7 @@ export function processAlive(pid: number) {
 }
 
 /** What a supervisor says of itself every tick. */
-interface SupervisorBeat { pid?: number; version?: string; beatAt?: number }
+export interface SupervisorBeat { pid?: number; version?: string; beatAt?: number }
 
 // This CLI's code, so a supervisor started by an older one (the app updated while its workers
 // stayed open) gives way to the current code.

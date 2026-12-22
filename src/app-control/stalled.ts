@@ -13,6 +13,7 @@ import { sharedCLIPath } from "./briefs.js";
 import { oneLine } from "./processes.js";
 import { readJSON } from "./program.js";
 import { parseSessionLog, sessionLogPath } from "../session-log.js";
+import type { TrackedWorker } from "./types.js";
 
 // How long a working worker may be without a sign of life before its coordinator hears of it
 // (AGENTS_APP_STALLED_MS in tests).
@@ -103,7 +104,7 @@ export function savedWorkerField(key: string, value: unknown) {
 // How many minutes a working worker has been without a sign of life, as the supervisor saw it;
 // nothing while it is under two.
 export function quietMinutes(program: string, uuid: string, now = Date.now()) {
-  const tracked = uuid && readJSON<{ workers?: Record<string, TrackedActivity & { status?: string }> }>(path.join(program, ".run", "workers.json"), {}).workers?.[uuid];
+  const tracked = uuid && readJSON<{ workers?: Record<string, TrackedWorker> }>(path.join(program, ".run", "workers.json"), {}).workers?.[uuid];
   if (!tracked || tracked.status !== "working" || !tracked.activityAt) return undefined;
   const quiet = now - tracked.activityAt;
   return quiet >= QUIET_WORKER_MS ? Math.floor(quiet / 60000) : undefined;
