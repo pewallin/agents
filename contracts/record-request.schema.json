@@ -20,7 +20,7 @@
     "files": { "description": "send: files sent with them, a path or a pasted file's bytes.", "type": "array", "items": { "type": "object", "required": ["name"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "path": { "type": "string" }, "data": { "description": "base64", "type": "string" }, "mimeType": { "type": "string" } } } },
     "steer": { "description": "send: into the running turn.", "type": "boolean" },
     "card": { "description": "send: the card it answers.", "type": "string" },
-    "cid": { "description": "send: the page's id for this send, kept on its entry.", "type": "string" },
+    "cid": { "description": "the page's id for this press: a send keeps it on its entry; the app's notice of what it could not do names it.", "type": "string" },
     "target": { "description": "settings: coordinator, workers or thread.", "enum": ["coordinator", "workers", "thread"] },
     "agent": { "type": "string" },
     "model": { "type": "string" },

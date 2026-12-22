@@ -360,22 +360,131 @@ export function failedSends(sends: PendingSend[], why: string, cid?: string): Pe
   return sends.map((send) => (cid ? send.id === cid : !send.failed) ? { ...send, failed: why } : send);
 }
 
+/** A press on a page that the agents CLI does (a card's answer, Resolve and Reopen, a setting)
+ *  shows at once (Peter's rule: a press shows at once): the page is drawn as if the record had it
+ *  until it does. One the app says it could not do goes back, with its notice above the field;
+ *  one the record never shows goes back after PENDING_ACT_MS. `id` goes with the request (`cid`),
+ *  so the notice names it. */
+export interface PendingAct { id: string; at: string; body: Record<string, unknown> }
+export const usePendingActs = create<{ acts: PendingAct[] }>(() => ({ acts: [] }));
+export const PENDING_ACT_MS = 15_000;
+
+/** Whether a press is one the page shows before the record has it. */
+export function shownAtOnce(body: Record<string, unknown>): boolean {
+  return (body.action === "send" && typeof body.card === "string") || body.action === "resolve" || body.action === "reopen" || body.action === "settings";
+}
+
+/** The page as if the record had each press: an answer under its card, the thread resolved or
+ *  open, a setting chosen. Presses for another record are left out. */
+export function withPendingActs(data: RecordPageData, acts: PendingAct[]): RecordPageData {
+  let shown = data;
+  for (const pending of acts) {
+    const { body } = pending;
+    if ((typeof body.task === "string" && body.task ? body.task : undefined) !== data.task) continue;
+    if (body.action === "send" && typeof body.card === "string") {
+      if (shown.entries.some((entry) => entry.kind === "answer" && entry.card === body.card)) continue;
+      const card = shown.entries.find((entry) => entry.kind === "card" && entry.card === body.card);
+      if (!card) continue;
+      const said = typeof body.text === "string" ? body.text : "";
+      const answer: RecordEntry = { id: pending.id, at: pending.at, kind: "answer", card: body.card, from: "user", cid: pending.id, ...(card.ask === "permission" ? { choice: said } : { text: said }) };
+      shown = { ...shown, entries: [...shown.entries, answer] };
+    } else if (body.action === "resolve" || body.action === "reopen") {
+      const resolved = body.action === "resolve";
+      if ((shown.state === "resolved") !== resolved) shown = { ...shown, state: resolved ? "resolved" : "idle" };
+    } else if (body.action === "settings" && shown.settings) {
+      shown = { ...shown, settings: chosenSettings(shown.settings, body, Boolean(data.task)) };
+    }
+  }
+  return shown;
+}
+
+/** Settings with a choice made (`body`: a settings press), where the page shows it. */
+function chosenSettings(settings: RecordSettings, body: Record<string, unknown>, thread: boolean): RecordSettings {
+  const text = (key: string) => (typeof body[key] === "string" ? body[key] as string : undefined);
+  const chosen = (setting: AgentSetting): AgentSetting => {
+    let next = setting;
+    const agent = text("agent");
+    // The same agent named another way ("kiro-cli chat" for the profile's "kiro-cli") stays as the record says it.
+    if (agent && agentKey(agent) !== agentKey(setting.agent)) next = { ...next, agent, name: agentKey(agent) };
+    const model = text("model");
+    if (model) next = { ...next, model: model === "default" ? undefined : model };
+    const effort = text("effort");
+    if (effort) next = { ...next, effort: effort === "default" ? undefined : effort };
+    const approvals = text("approvals");
+    if (approvals && next.approvals) next = { ...next, approvals: { ...next.approvals, value: approvals } };
+    return next;
+  };
+  const target = text("target");
+  const rest = text("restCompact");
+  if (target === "workers") {
+    const workers = { ...chosen(settings.workers), follows: settings.workers.follows } as RecordSettings["workers"];
+    if (body.follow === true) workers.follows = true;
+    const restCompact = rest && settings.restCompact ? { ...settings.restCompact, workers: rest === "on" } : settings.restCompact;
+    return { ...settings, workers, ...(restCompact ? { restCompact } : {}) };
+  }
+  if ((target === "thread") !== thread) return settings;
+  if (thread && body.follow === true) {
+    const { workers } = settings;
+    return { ...settings, agent: workers.agent, name: workers.name, model: workers.model, effort: workers.effort, ...(workers.approvals ? { approvals: workers.approvals } : {}), follows: true, from: "workers" };
+  }
+  let next: RecordSettings = { ...settings, ...chosen(settings) };
+  if (thread && text("agent")) next = { ...next, follows: false, from: "thread" };
+  if (rest && next.restCompact) {
+    next = { ...next, restCompact: rest === "follow" ? { ...next.restCompact, on: next.restCompact.workers, from: "workers" } : { ...next.restCompact, on: rest === "on", ...(thread ? { from: "thread" as const } : {}) } };
+  }
+  if (!thread && next.notes) {
+    const wakes = text("noteWakes");
+    const screener = text("screenerAgent");
+    const screenerModel = text("screenerModel");
+    let notes = next.notes;
+    if (wakes === "screen" || wakes === "hold" || wakes === "always") notes = { ...notes, mode: wakes };
+    if (screener) notes = screener === "default" ? { ...notes, chosen: undefined } : { ...notes, chosen: screener, agent: screener };
+    if (screenerModel) notes = { ...notes, model: screenerModel === "default" ? undefined : screenerModel };
+    next = { ...next, notes };
+  }
+  return next;
+}
+
+/** The presses the record does not show yet and that have not waited too long: one whose page
+ *  the record already draws (its answer, its state, its setting) leaves. */
+export function settledActs(acts: PendingAct[], data: RecordPageData, now: number): PendingAct[] {
+  const drawn = (value: RecordPageData) => JSON.stringify({ state: value.state, settings: value.settings ?? null });
+  return acts.filter((pending) => {
+    if (now - Date.parse(pending.at) >= PENDING_ACT_MS) return false;
+    const { body } = pending;
+    if ((typeof body.task === "string" && body.task ? body.task : undefined) !== data.task) return true;
+    if (body.action === "send") return !data.entries.some((entry) => entry.kind === "answer" && entry.card === body.card);
+    return drawn(withPendingActs(data, [pending])) !== drawn(data);
+  });
+}
+
 /** What the app could not do for the page, said above its field until something else is. */
 export const useRecordNotice = create<{ text: string | null }>(() => ({ text: null }));
+
+/** What the app could not do for the page (`cid`: the press or send it is about, when the app
+ *  names it): said under a send's bubble, or above the field for anything else. */
+export function takeRecordNotice(text: string | null, cid?: unknown): void {
+  const said = typeof text === "string" && text.trim() ? text.trim().slice(0, 300) : null;
+  const { sends } = usePendingSends.getState();
+  // A press shown at once that the app could not do goes back, and its notice says so.
+  const { acts } = usePendingActs.getState();
+  if (typeof cid === "string" && acts.some((pending) => pending.id === cid)) {
+    usePendingActs.setState({ acts: acts.filter((pending) => pending.id !== cid) });
+    useRecordNotice.setState({ text: said });
+    return;
+  }
+  const named = typeof cid === "string" && sends.some((send) => send.id === cid) ? cid : undefined;
+  if (said && (named || (said.startsWith("Not sent") && sends.some((send) => !send.failed)))) {
+    usePendingSends.setState({ sends: failedSends(sends, said.replace(/^Not sent:?\s*/, ""), named) });
+    return;
+  }
+  useRecordNotice.setState({ text: said });
+}
 
 if (typeof window !== "undefined") {
   // `cid`: the send it is about, when the app names it. A send the app could not make is said under
   // its bubble, which stays with Send Again (failedSends), not above the field.
-  definePageEntry(PAGE_ENTRIES.recordNotice, (text: string | null, cid?: unknown) => {
-    const said = typeof text === "string" && text.trim() ? text.trim().slice(0, 300) : null;
-    const { sends } = usePendingSends.getState();
-    const named = typeof cid === "string" && sends.some((send) => send.id === cid) ? cid : undefined;
-    if (said && (named || (said.startsWith("Not sent") && sends.some((send) => !send.failed)))) {
-      usePendingSends.setState({ sends: failedSends(sends, said.replace(/^Not sent:?\s*/, ""), named) });
-      return;
-    }
-    useRecordNotice.setState({ text: said });
-  });
+  definePageEntry(PAGE_ENTRIES.recordNotice, takeRecordNotice);
   definePageEntry(PAGE_ENTRIES.applyRecord, (value: RecordPageData) => {
     useRecordPage.setState({ data: value }, true);
   });

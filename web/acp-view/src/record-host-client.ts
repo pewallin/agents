@@ -59,6 +59,7 @@ function ownRecord(): string {
 const NOT_DONE: Record<string, string> = {
   send: "Not sent", settings: "Not saved", stop: "Not stopped", switch: "Not switched", compact: "Not compacted",
   fresh: "Not started afresh", delete: "Not deleted", undelete: "Not undone", purge: "Not purged",
+  resolve: "Not resolved", reopen: "Not reopened",
 };
 
 function notice(text: string, cid?: unknown): void {
@@ -82,7 +83,7 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
   if (action === "earlier") { void request({ op: "earlier", record }).then(refresh, () => {}); return; }
   if (action === "record") { go("record", record === "coordinator" ? undefined : record); return; }
   if (action === "subagents") { go("subagents", record === "coordinator" ? undefined : record); return; }
-  if (!(action in NOT_DONE) && action !== "resolve" && action !== "reopen") {
+  if (!(action in NOT_DONE)) {
     notice("This needs Agents Next: open the page there to see the agent itself.");
     return;
   }

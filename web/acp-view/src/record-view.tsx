@@ -22,7 +22,7 @@ import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
 import { YouText } from "./you-text";
-import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, settledActs, shownAtOnce, PENDING_ACT_MS, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -58,6 +58,12 @@ function usePagePrepared(data: RecordPageData | null): boolean {
 
 /** Asks the app to act for the user; a page with no app around it asks its record host. */
 export function act(body: Record<string, unknown>): void {
+  // A card's answer, Resolve or a setting shows at once, before the agents CLI has done it.
+  if (body.cid === undefined && shownAtOnce(body)) {
+    const id = sendID();
+    usePendingActs.setState((state) => ({ acts: [...state.acts, { id, at: new Date().toISOString(), body }] }));
+    body = { ...body, cid: id };
+  }
   const app = appHandler(APP_HANDLERS.record);
   if (app) app.postMessage(body);
   else if (isHosted()) hostedAct(body);
@@ -1166,7 +1172,19 @@ function EarlierEntries({ scrollRef, count }: { scrollRef: React.RefObject<HTMLD
 
 /** A page from a record. `threads` is how many open threads the coordinator's top line counts. */
 export function RecordApp({ threads }: { threads?: number }) {
-  const data = useRecordPage((state) => state.data);
+  const recorded = useRecordPage((state) => state.data);
+  const acts = usePendingActs((state) => state.acts);
+  // What was pressed shows at once (withPendingActs); a press leaves once the record shows it,
+  // the app said it could not, or it waited PENDING_ACT_MS.
+  useEffect(() => {
+    if (!recorded || !acts.length) return;
+    const left = settledActs(acts, recorded, Date.now());
+    if (left.length !== acts.length) { usePendingActs.setState({ acts: left }); return; }
+    const due = Math.min(...left.map((pending) => Date.parse(pending.at) + PENDING_ACT_MS)) - Date.now();
+    const timer = setTimeout(() => usePendingActs.setState((state) => ({ acts: settledActs(state.acts, recorded, Date.now()) })), Math.max(0, due) + 20);
+    return () => clearTimeout(timer);
+  }, [recorded, acts]);
+  const data = useMemo(() => (recorded && acts.length ? withPendingActs(recorded, acts) : recorded), [recorded, acts]);
   const [now, setNow] = useState(() => Date.now());
   const sends = usePendingSends((state) => state.sends);
   // A send the record has leaves for its own (one the app could not make stays, marked: failedSends).
