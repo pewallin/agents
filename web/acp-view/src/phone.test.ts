@@ -13,13 +13,13 @@ describe("the app's bar over a page", () => {
       { task: "a", title: "A", state: "needs-you" }, { task: "b", title: "B", state: "failed" },
       { task: "c", title: "C", state: "working" }, { task: "d", title: "D", state: "resolved" },
     ] as unknown as RecordPageData["threads"] }));
-    expect(bar).toMatchObject({ project: "Recipe app", threads: 3, waiting: 2, agents: 0, brief: false, report: false });
+    expect(bar).toMatchObject({ project: "Recipe app", threads: 3, waiting: 2, agents: 0 });
     expect(bar.title).toBeUndefined();
     expect(bar.agent).toBeUndefined();
   });
 
-  it("says a thread's title and what its menu has to open", () => {
-    expect(pageBar(page({ task: "menu", title: "Plan the menu", brief: "Do it" }))).toMatchObject({ title: "Plan the menu", brief: true, report: false });
+  it("says a thread's title", () => {
+    expect(pageBar(page({ task: "menu", title: "Plan the menu" })).title).toBe("Plan the menu");
     expect(pageBar(page({ task: "menu" })).title).toBe("menu");
   });
 

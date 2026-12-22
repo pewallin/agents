@@ -1354,7 +1354,7 @@ samp,
 :root[data-phone] a[href] { -webkit-touch-callout: default; }
 :root[data-phone] .crumb-bar { display: none; }
 /* A short conversation stands on its field, as a long one's end does: the keyboard moves both. */
-:root[data-phone] .record-page .scroll > .col { box-sizing: border-box; min-height: 100%; justify-content: flex-end; }
+:root[data-phone] .record-page:not(.subagents-page) .scroll > .col { box-sizing: border-box; min-height: 100%; justify-content: flex-end; }
 :root[data-phone] .col { padding-left: 16px; padding-right: 16px; }
 :root[data-phone] .dock { padding: 0 8px 8px; }
 /* Return makes a new line and Send sends, so there are no keys to explain. */
@@ -1391,7 +1391,7 @@ samp,
 /* Only who ran it: a mark this small is no target for a finger. The agent opens from its thread. */
 :root[data-phone] .thread-agent { pointer-events: none; }
 :root[data-phone] :is(.pbtn, .record-card-options button, .post-foot button) { min-height: 36px; }
-:root[data-phone] .subagent-row { min-height: 44px; }
+:root[data-phone] .subagent-row { min-height: 44px; box-sizing: border-box; align-items: center; }
 /* A card's choices for a finger: none looks chosen before it is, and no key is named. */
 :root[data-phone] .choices { gap: 8px; margin: 2px 0 0; }
 :root[data-phone] .choice { min-height: 44px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--tint2); color: var(--fg); }

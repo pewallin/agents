@@ -32,13 +32,7 @@ export interface PageBar {
   agent?: { mark: string; name: string; run?: string };
   /** How many subagents run or have run. */
   agents: number;
-  /** What a thread's page has at its top to open. */
-  brief: boolean;
-  report: boolean;
 }
-
-/** The app's menu opens the brief or the report at the page's top (ThreadHead). */
-export const OPEN_HEAD = "agents-next-open-head";
 
 export function pageBar(data: RecordPageData): PageBar {
   const open = (data.threads ?? []).filter((thread) => thread.state !== "resolved");
@@ -53,8 +47,6 @@ export function pageBar(data: RecordPageData): PageBar {
     waiting: open.filter((thread) => thread.state === "needs-you" || thread.state === "failed").length,
     ...(latest && mark ? { agent: { mark, name: agentMarkName(latest.agent), ...(opens ? { run: opens } : {}) } } : {}),
     agents: data.runs.length,
-    brief: Boolean(data.brief),
-    report: Boolean(data.report),
   };
 }
 
@@ -66,8 +58,7 @@ export function usePageBar(data: RecordPageData | null, act: (body: Record<strin
   useEffect(() => {
     if (!PHONE) return;
     (window as unknown as Record<string, unknown>)[HOSTED_APP.act] = (action: unknown) => {
-      if (action === "brief" || action === "report") window.dispatchEvent(new CustomEvent(OPEN_HEAD, { detail: action }));
-      else if (typeof action === "string") act({ action, task });
+      if (typeof action === "string") act({ action, task });
     };
   }, [task]);
 }

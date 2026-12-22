@@ -5,7 +5,7 @@
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { hostedAct, isHosted } from "./record-host-client";
-import { OPEN_HEAD, PHONE, usePageBar } from "./phone";
+import { PHONE, usePageBar } from "./phone";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
@@ -182,19 +182,8 @@ function ThreadHead({ data }: { data: RecordPageData }) {
   const [open, setOpen] = useState<"brief" | "report" | null>(null);
   const report = data.report;
   const toggle = (which: "brief" | "report") => setOpen(open === which ? null : which);
-  const head = useRef<HTMLDivElement>(null);
-  // From the phone's menu: it opens where it stands, at the page's top.
-  useEffect(() => {
-    if (!PHONE) return;
-    const show = (event: Event) => {
-      setOpen((event as CustomEvent<"brief" | "report">).detail);
-      requestAnimationFrame(() => head.current?.scrollIntoView({ block: "start" }));
-    };
-    window.addEventListener(OPEN_HEAD, show);
-    return () => window.removeEventListener(OPEN_HEAD, show);
-  }, []);
   return (
-    <div ref={head} className={`record-head${open ? " open" : ""}`}>
+    <div className={`record-head${open ? " open" : ""}`}>
       <div className="record-head-rows">
         {data.brief && <button type="button" className="crumb-link" aria-expanded={open === "brief"} onClick={() => toggle("brief")}>{open === "brief" ? "Brief ‹" : "Brief ›"}</button>}
         {report && <button type="button" className="crumb-link" aria-expanded={open === "report"} onClick={() => toggle("report")}>{open === "report" ? "Report ‹" : "Report ›"}</button>}
