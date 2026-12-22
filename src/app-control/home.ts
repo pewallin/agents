@@ -97,11 +97,12 @@ export function followSettings(program: string, task: string | undefined, runnin
   const last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === running.run).at(-1);
   if (last?.phase === "start") {
     const activityAt = Number(runTMux(["display-message", "-p", "-t", running.pane, "#{window_activity}"])) * 1000 || undefined;
-    if (turnShowsLife(last, { activityAt, screen: () => runTMux(["capture-pane", "-p", "-t", running.pane]), sessionAt: sessionWrittenAt(run.agent, run.session) }, now)) {
+    const sessionAt = sessionWrittenAt(run.agent, run.session);
+    if (turnShowsLife(last, { activityAt, screen: () => runTMux(["capture-pane", "-p", "-t", running.pane]), sessionAt }, now)) {
       if (!run.switchAfterTurn) updateRun(dir, running.run, { switchAfterTurn: true });
       return "afterTurn";
     }
-    endSilentTurn(dir, running.run, activityAt);
+    endSilentTurn(dir, running.run, sessionAt ?? activityAt);
   }
   runTMux(["kill-window", "-t", running.window]);
   updateRun(dir, running.run, { endedAt: new Date(now).toISOString(), why: "switched to another agent" });
@@ -984,9 +985,11 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
     const afterTurn = readRuns(dir).find((entry) => entry.id === run);
     // A turn that shows no life is not waited on for a handover (turnShowsLife).
     let cut: Extract<RecordEntry, { kind: "message" }> | undefined;
-    if (afterTurn?.switchAfterTurn && last?.phase === "start" && !turnShowsLife(last, { activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]), sessionAt: sessionWrittenAt(afterTurn.agent, afterTurn.session) }, now)) {
+    const cutSessionAt = afterTurn?.switchAfterTurn && last?.phase === "start" ? sessionWrittenAt(afterTurn.agent, afterTurn.session) : undefined;
+    if (afterTurn?.switchAfterTurn && last?.phase === "start" && !turnShowsLife(last, { activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]), sessionAt: cutSessionAt }, now)) {
       cut = unansweredMessage(readRecord(dir), last);
-      endSilentTurn(dir, run, Number(activity) * 1000 || undefined);
+      // The session file is the last real sign: a TUI's turn timer keeps the window busy.
+      endSilentTurn(dir, run, cutSessionAt ?? (Number(activity) * 1000 || undefined));
       last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run).at(-1);
     }
     if (last?.phase !== "start" && (afterTurn?.switchAfterTurn || afterTurn?.restAfterTurn)) {

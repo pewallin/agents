@@ -458,6 +458,28 @@ describe("the agents' home", () => {
     expect(unansweredMessage(readRecord(dir), { at: new Date(Date.now() + 1000).toISOString() })).toBeUndefined();
   });
 
+  it("says a cut-off turn showed no life since its session was last written, not since its window last printed", () => {
+    const saved = process.env.COPILOT_HOME;
+    process.env.COPILOT_HOME = path.join(root, "copilot-cut");
+    try {
+      const dir = recordDir(program, "cutsince");
+      fs.mkdirSync(dir, { recursive: true });
+      writeSettings(program, { kind: "thread", task: "cutsince" }, { agent: "kiro-cli chat" });
+      const hung = startSubagent(program, "cutsince", { command: "cat", agent: "copilot" });
+      updateRun(dir, hung.run, { session: "s9" });
+      appendEntry(dir, { kind: "turn", run: hung.run, phase: "start", terminal: true } as never);
+      const file = path.join(root, "copilot-cut", "session-state", "s9", "events.jsonl");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "{}\n");
+      const wrote = new Date(2026, 11, 22, 0, 7).getTime() / 1000;
+      fs.utimesSync(file, wrote, wrote);
+      expect(followSettings(program, "cutsince", undefined, Date.now() + HANDOVER_SILENT_MS + 5000)).toBe("now");
+      expect(readRecord(dir).filter((entry) => entry.kind === "turn").at(-1)).toMatchObject({ outcome: "stopped", why: expect.stringMatching(/no sign of life since 00:07 /) });
+    } finally {
+      if (saved === undefined) delete process.env.COPILOT_HOME; else process.env.COPILOT_HOME = saved;
+    }
+  });
+
   it("does not wait for a turn in a terminal that shows no life before another agent takes over", () => {
     const dir = recordDir(program, "sl");
     fs.mkdirSync(dir, { recursive: true });
