@@ -8,9 +8,9 @@ import type { PaneRecord } from "./types.js";
 export const PARENT_WAKING_STATES = new Set(["done", "blocked", "ask-coordinator"]);
 export const SHELL_COMMANDS = new Set(["bash", "fish", "login", "nu", "sh", "tmux", "zsh"]);
 // An agent that ended its turn, with or without a question for the user, waits at its prompt.
-export const AT_PROMPT_STATES = new Set(["idle", "question"]);
+export const AT_PROMPT_STATES = new Set<string | undefined>(["idle", "question"]);
 // Report states that end when the worker works again.
-export const SETTLED_REPORTS = new Set(["done", "blocked", "ask-coordinator", "ask-user"]);
+export const SETTLED_REPORTS = new Set<string | undefined>(["done", "blocked", "ask-coordinator", "ask-user"]);
 export const COORDINATOR_ANSWER_PATIENCE_MS = 10 * 60 * 1000;
 
 // tmux names a pane's command after the leader of the process group in the terminal's foreground,

@@ -275,6 +275,26 @@ export interface TrackedWorker {
   activityAt?: number;
   /** When a line it was given proved not begun on (ms). */
   notTakenAt?: number;
+  task?: string;
+  uuid?: string;
+  /** Its coordinator, by uuid. */
+  parent?: string;
+  /** The agent session it runs. */
+  session?: string;
+  /** When its turn began, and when it was last given something to work on (ms). */
+  workingSince?: number;
+  inputAt?: number;
+  /** What its screen last showed as life (stalled.ts). */
+  seen?: string;
+  /** Ticks in a row it has waited at its prompt. */
+  promptTicks?: number;
+  /** Its provider makes it wait (a rate limit). */
+  waitsOut?: boolean;
+  /** It stands at a permission or a choice. */
+  waitsOnChoice?: boolean;
+  /** What its coordinator was sent of its silence and of its choice, taken back when over. */
+  stalledMessage?: string;
+  waitsMessage?: string;
   [field: string]: unknown;
 }
 

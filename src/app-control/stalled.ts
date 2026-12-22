@@ -27,7 +27,7 @@ export const QUIET_WORKER_MS = 2 * 60 * 1000;
 
 // What of a screen tells that an agent does something: not its working line, whose clock and
 // spinner go on while nothing else does.
-export function signOfLife(text: string) {
+export function signOfLife(text: string | undefined) {
   return String(text || "").split("\n").filter(line => !SCREEN_WORKING.test(line)).join("\n").replace(/\d+/g, "0");
 }
 
@@ -64,7 +64,7 @@ export interface TrackedActivity {
 interface ActivityLook {
   now: number;
   paneID: string;
-  text: string;
+  text?: string;
   agent?: string;
   session?: string;
   deliveredAt?: number;
@@ -111,7 +111,7 @@ export function quietMinutes(program: string, uuid: string, now = Date.now()) {
 }
 
 // What a worker last did, as its session log has it: its last step, or the last words it wrote.
-export function lastStep(agent: string, session: string) {
+export function lastStep(agent: string | undefined, session: string | undefined) {
   const file = logOf(agent, session);
   if (!file) return undefined;
   try {

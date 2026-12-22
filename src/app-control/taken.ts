@@ -38,6 +38,8 @@ export interface SentLine {
   mark?: string;
   /** The agent had not shown itself yet. */
   fresh?: boolean;
+  /** Enter was pressed once more for it. */
+  entered?: boolean;
   /** Its mark was seen on the pane's screen. */
   seen?: boolean;
   queued: Array<{ name: string; entry: QueuedMessage; tries?: number }>;
@@ -211,7 +213,7 @@ export function giveGoalAgain(program: string, record: PaneRecord, now = Date.no
 }
 
 // That the host said no agent got it.
-export function noteGoalRefused(program: string, ids: string[]) {
+export function noteGoalRefused(program: string, ids: Array<string | undefined>) {
   const goal = keptGoal(program);
   if (goal && ids.includes(goal.messageId as string)) writeFileAtomic(goalFile(program), `${JSON.stringify({ ...goal, refused: true })}\n`);
 }
@@ -222,7 +224,7 @@ export function keptGoal(program: string) {
 }
 
 // `ids`: the messages an agent began on.
-export function dropGoal(program: string, ids: string[]) {
+export function dropGoal(program: string, ids: Array<string | undefined>) {
   const goal = keptGoal(program);
   if (!goal || !ids.includes(goal.messageId as string)) return false;
   fs.rmSync(goalFile(program), { force: true });
@@ -230,10 +232,10 @@ export function dropGoal(program: string, ids: string[]) {
 }
 
 // What its sender's coordinator is told of a worker that did not begin on a line.
-export function notTakenLine(task: string, refused: boolean, files: string) {
+export function notTakenLine(task: string, refused: boolean) {
   const cli = shellQuote(sharedCLIPath());
   const why = refused ? "its agent refused it three times" : "nothing shows that its agent began on it; it may have arrived, so it was not sent again";
-  return `Worker ${task} has not taken a message: ${why}. Do not count on it having been read. Look at ${cli} status --json: if the worker works, leave it; if it does not, ${cli} respawn ${task} --replace --why "It took no messages" starts it again on its brief and report, and you send the message again${files ? ` (${files})` : ""}. Tell the user in one sentence.`;
+  return `Worker ${task} has not taken a message: ${why}. Do not count on it having been read. Look at ${cli} status --json: if the worker works, leave it; if it does not, ${cli} respawn ${task} --replace --why "It took no messages" starts it again on its brief and report, and you send the message again. Tell the user in one sentence.`;
 }
 
 // What the user is told when it is the coordinator that did not: nobody else can.

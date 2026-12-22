@@ -1,12 +1,11 @@
-// @ts-nocheck
 // A program's supervisor: delivering messages and watching agents.
 
 import fs from "node:fs";
 import path from "node:path";
 import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
-import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
-import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeSummary } from "./messages.js";
+import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord, type DeliveryNote, type WatchedScreen } from "./delivery.js";
+import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeSummary, type WaitingLine } from "./messages.js";
 import { fail } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -35,6 +34,7 @@ import { RESUME_SUMMARY } from "../turn-usage.js";
 import { lastStep, noteActivity, savedWorkerField, stalledLine, stalledMs } from "./stalled.js";
 import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
 import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState } from "./taken.js";
+import type { CodedError, CommandOf, CommandParams, PaneRecord, Question, TaskMeta, TaskReport, TrackedWorker } from "./types.js";
 
 // When a line still in a prompt gets its Enter once more.
 export const ENTER_AGAIN_MS = 8000;
@@ -51,12 +51,12 @@ export const DRAFT_HOLD_MS = 10 * 60 * 1000;
 // answer undefined.
 /** Whether the user answered a card in this thread's record within the last five minutes. */
 const ANSWERED_LATELY_MS = 5 * 60 * 1000;
-function answeredLatelyIn(program, task, now) {
+function answeredLatelyIn(program: string, task: string, now: number) {
   const since = new Date(now - ANSWERED_LATELY_MS).toISOString();
   return readRecord(recordDir(program, task)).some(entry => entry.kind === "answer" && entry.at >= since);
 }
 
-export async function appRequestIfRunning(method, params) {
+export async function appRequestIfRunning(method: string, params: CommandParams) {
   const currentSocketPath = socketPath();
   if (!fs.existsSync(currentSocketPath)) return undefined;
   try {
@@ -73,17 +73,20 @@ export async function appRequestIfRunning(method, params) {
 }
 
 // Without an answer the screen check alone decides.
-export function appInputState(paneID) {
+export function appInputState(paneID: string) {
   return appRequestIfRunning("surface.input_state", { pane: localPaneRef(paneID) });
 }
 
-export function userIsWriting(input) {
+/** What the app knows of the user's typing in a pane. */
+interface AppInput { secondsSinceInput?: number; mayHaveDraft?: boolean }
+
+export function userIsWriting(input: AppInput | undefined) {
   if (typeof input?.secondsSinceInput !== "number") return false;
   const quietMs = input.secondsSinceInput * 1000;
   return quietMs < USER_QUIET_MS || (input.mayHaveDraft === true && quietMs < DRAFT_HOLD_MS);
 }
 
-export function supervisorLog(message) {
+export function supervisorLog(message: string) {
   process.stdout.write(`${new Date().toISOString()} ${message}\n`);
 }
 
@@ -92,28 +95,28 @@ export const TURN_END_TICKS = 2;
 // The supervisor looks once every TICK_MS.
 export const TICK_MS = 2000;
 // When lines last reached the agent with this @agents_uuid.
-export function deliveredAt(program, uuid) {
+export function deliveredAt(program: string, uuid: string) {
   if (!uuid) return 0;
-  return Date.parse(readJSON(deliveryFile(program, uuid), {}).deliveredAt || "") || 0;
+  return Date.parse(readJSON<Partial<DeliveryNote>>(deliveryFile(program, uuid), {}).deliveredAt || "") || 0;
 }
 
 // When the user's own words last went in alone (a thread's reply field), as the last delivery.
-export function userDeliveredAt(program, uuid) {
+export function userDeliveredAt(program: string, uuid: string) {
   if (!uuid) return 0;
-  const record = readJSON(deliveryFile(program, uuid), {});
+  const record = readJSON<Partial<DeliveryNote>>(deliveryFile(program, uuid), {});
   return record.byUser ? Date.parse(record.deliveredAt || "") || 0 : 0;
 }
 
 // When the user last sent a prompt from a pane's ACP view, as its host noted it.
-export function viewPromptAt(paneID) {
+export function viewPromptAt(paneID: string) {
   const file = acpHostPromptPath(acpHostMetadataPath(acpHostRuntimeTempDir(), paneID));
-  return Date.parse(readJSON(file, {}).at || "") || 0;
+  return Date.parse(readJSON<{ at?: string }>(file, {}).at || "") || 0;
 }
 
 // When the user last gave a worker input: typing in its pane (as the app saw it) or a prompt from
 // its ACP view. Typing on iOS or in a tmux client of one's own is not seen. `submitted`: only input
 // that was sent (the last key sent the prompt), not a draft still being written.
-export async function userInputAt(record, { submitted = false } = {}) {
+export async function userInputAt(record: PaneRecord, { submitted = false } = {}) {
   const input = await appInputState(record.paneID);
   const sent = !submitted || input?.mayHaveDraft !== true;
   const typed = sent && typeof input?.secondsSinceInput === "number" ? Date.now() - input.secondsSinceInput * 1000 : 0;
@@ -122,14 +125,14 @@ export async function userInputAt(record, { submitted = false } = {}) {
 
 // The user answered their open questions of a worker when they sent it input after asking and its
 // agent took it: it works, or its hooks reported since (a turn too short for a tick to see).
-export async function userAnswerAt(record, status) {
+export async function userAnswerAt(record: PaneRecord, status: string | undefined) {
   const userAt = await userInputAt(record, { submitted: true });
   if (!userAt) return 0;
   const reportedAt = (Number(readAgentStateForPane(record.paneID)?.ts) || 0) * 1000;
   return status === "working" || reportedAt >= userAt - 1000 ? userAt : 0;
 }
 
-export async function runSupervisor(command) {
+export async function runSupervisor(command: CommandOf<"agent-supervise">) {
   const program = command.params.program;
   if (!program) fail(64, "usage", "agents supervise requires --program.");
   const runDir = path.join(program, ".run");
@@ -151,18 +154,18 @@ export async function runSupervisor(command) {
   // replaces it): one that started afresh took a turn under way for new work, and the end of that
   // turn for a stop. Another tmux server (a restart, a restore) starts afresh: its panes are new.
   const stateFile = path.join(runDir, "workers.json");
-  const saved = readJSON(stateFile, {});
+  const saved = readJSON<{ server?: string; workers?: Record<string, TrackedWorker> }>(stateFile, {});
   let server = runTMux(["display-message", "-p", "#{pid}"]);
-  const workers = new Map(saved.server === server ? Object.entries(saved.workers || {}) : []);
+  const workers = new Map<string, TrackedWorker>(saved.server === server ? Object.entries(saved.workers || {}) : []);
   let savedState = "";
   // What each task's coordinator was last told of (a silence, a start that never began): kept
   // across tmux servers too, so nothing is told twice.
   const notifiedFile = path.join(runDir, "notified.json");
-  const panes = new Map();
+  const panes = new Map<string, WatchedScreen>();
   let quietTicks = 0;
   let quietCheckedAt = 0;
   let unreachableTicks = 0;
-  const agentOf = task => String(effectiveSettings(program, task).agent || "").trim().split(/\s+/)[0] || undefined;
+  const agentOf = (task?: string) => String(effectiveSettings(program, task).agent || "").trim().split(/\s+/)[0] || undefined;
   for (;;) {
     if (Number(readFileOr(pidFile, "").trim()) !== process.pid) {
       supervisorLog("another supervisor took over; exiting");
@@ -192,7 +195,7 @@ export async function runSupervisor(command) {
     }
     const programWorkers = records.filter(record => record.program === program && isWorkerRecord(record));
     const queueDir = path.join(program, ".queue");
-    let queued = [];
+    let queued: string[] = [];
     try {
       queued = fs.readdirSync(queueDir).filter(name => !name.startsWith("."));
     } catch {
@@ -202,9 +205,9 @@ export async function runSupervisor(command) {
       .map(uuid => ({ uuid, record: records.find(record => record.uuid === uuid) }));
     const watched = [...new Set([
       ...programWorkers.map(record => record.paneID),
-      ...targets.filter(target => target.record).map(target => target.record.paneID),
-      ...sentLines(program).map(line => records.find(record => record.uuid === line.uuid)?.paneID).filter(Boolean),
-    ])];
+      ...targets.map(target => target.record?.paneID),
+      ...sentLines(program).map(line => records.find(record => record.uuid === line.uuid)?.paneID),
+    ])].filter((paneID): paneID is string => Boolean(paneID));
     // The program's coordinators are asked about too, for the sessions that lead it.
     const coordinators = records.filter(record => record.program === program && record.role === "coordinator" && !record.dead && !watched.includes(record.paneID));
     const statuses = agentStatuses([...watched, ...coordinators.map(record => record.paneID)]);
@@ -227,17 +230,17 @@ export async function runSupervisor(command) {
       const previous = panes.get(paneID) || {};
       panes.set(paneID, { text, hash, stableTicks: hash && hash === previous.hash ? (previous.stableTicks || 0) + 1 : 0, deliveredAt: previous.deliveredAt || 0 });
     }
-    const statusOf = paneID => effectiveStatus(statuses.get(paneID)?.status, panes.get(paneID), { hosted: () => hostsSession(paneID) });
-    const notified = readJSON(notifiedFile, {});
+    const statusOf = (paneID: string) => effectiveStatus(statuses.get(paneID)?.status, panes.get(paneID), { hosted: () => hostsSession(paneID) });
+    const notified = readJSON<Record<string, any>>(notifiedFile, {});
     let notifiedChanged = false;
 
     // Questions for the user, read once a tick.
-    const questions = programWorkers.length > 0 ? questionsByTask(program) : new Map();
+    const questions = programWorkers.length > 0 ? questionsByTask(program) : new Map<string, Question[]>();
     // What each thread's running subagent does: its answers, silences, questions and turns.
     for (const record of programWorkers) {
       const status = statusOf(record.paneID);
       const key = record.uuid || record.paneID;
-      const tracked = workers.get(key) || { status: undefined, workingSince: 0 };
+      const tracked: TrackedWorker = workers.get(key) || { status: undefined, workingSince: 0 };
       tracked.task = record.task;
       tracked.uuid = record.uuid;
       // Every session the worker runs, as its hooks name it: its first, a /clear, a resumed copy.
@@ -248,7 +251,7 @@ export async function runSupervisor(command) {
       }
       // A pane a tmux restore brought back without its thread's title gets it again.
       if (!record.title) {
-        const title = readJSON(taskPaths(program, record.task).meta, {}).title;
+        const title = readJSON<TaskMeta>(taskPaths(program, record.task).meta, {}).title;
         if (title) {
           setPaneOption(localPaneRef(record.paneID), "@agents_title", title);
           notifyApp(record.sessionName);
@@ -256,7 +259,7 @@ export async function runSupervisor(command) {
       }
       // A coordinator that took over is the parent from now on.
       tracked.parent = record.parent;
-      const report = readJSON(taskPaths(program, record.task).reportJSON, undefined);
+      const report = readJSON<TaskReport | undefined>(taskPaths(program, record.task).reportJSON, undefined);
       const own = lastWorkerReport(report);
       // When the worker last reported, or was started. report.json keeps it where a tmux restore
       // drops the pane's @agents_report_at.
@@ -265,7 +268,7 @@ export async function runSupervisor(command) {
       const settled = SETTLED_REPORTS.has(own?.state);
       // The user's prompt answers their open questions: each leaves their list, and the worker's
       // row says progress again (by "user") once none is open. No report is needed for it.
-      let answered = [];
+      let answered: Question[] = [];
       if ((questions.get(record.task) || []).some(question => question.state === "open" && isUserQuestion(question))) {
         answered = answerUserQuestions(program, record, await userAnswerAt(record, status));
         if (answered.length > 0) {
@@ -358,7 +361,7 @@ export async function runSupervisor(command) {
           supervisorLog(`${record.task} waits on a choice; the user answers its cards`);
         } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent) {
           const pane = panes.get(record.paneID);
-          const choice = screenState(pane?.text) === "choice" ? screenChoiceText(pane.text) : undefined;
+          const choice = screenState(pane?.text) === "choice" ? screenChoiceText(pane!.text) : undefined;
           tracked.waitsMessage = enqueueMessage(program, record.parent, waitsLine(record.task, choice), `Worker ${record.task} waits for a permission`, undefined, { event: { kind: "wake", thread: record.task } });
           supervisorLog(`${record.task} waits on a choice`);
         }
@@ -379,7 +382,7 @@ export async function runSupervisor(command) {
           workers.set(key, tracked);
           continue;
         }
-        const reportedThisTurn = reportedAt >= tracked.workingSince - 1000;
+        const reportedThisTurn = reportedAt >= tracked.workingSince! - 1000;
         // A worker that ended its turn on a watch or reminder of its own waits; that wakes it.
         const waitsOnWatch = readWatches(program).some(watch => watch.target === record.uuid)
           // So does one that leads sub-workers still at work: their reports wake it.
@@ -410,7 +413,7 @@ export async function runSupervisor(command) {
       workers.delete(key);
       // A question for the user stays open: the thread waits on it until they answer it in the
       // reopened thread, or close the thread.
-      closeOpenQuestions(program, tracked.uuid, "its pane closed", { keepUser: true });
+      closeOpenQuestions(program, tracked.uuid!, "its pane closed", { keepUser: true });
       // What waits to be told of it as it was (its silence, its permission) says nothing now: a
       // respawned thread's coordinator would take it for the new worker's.
       for (const id of [tracked.stalledMessage, tracked.waitsMessage]) if (id && tracked.parent) dropQueued(program, tracked.parent, id);
@@ -449,7 +452,7 @@ export async function runSupervisor(command) {
     for (const { uuid, file, sent } of sentAll) {
       const record = records.find(candidate => candidate.uuid === uuid);
       if (!sent || !Array.isArray(sent.queued)) { dropSent(file); continue; }
-      const mark = (state, detail) => { for (const item of sent.queued) updateMessageRecord(program, item.entry?.id, state, detail); };
+      const mark = (state: string, detail: string) => { for (const item of sent.queued) updateMessageRecord(program, item.entry?.id, state, detail); };
       if (!record || record.dead) {
         // A record's line goes back to its queue, and from there to the subagent that runs it next.
         if (recordOfAddress(program, uuid) && requeue(program, uuid, sent)) mark("queued", "its agent went before it took it; the next one gets it");
@@ -462,11 +465,11 @@ export async function runSupervisor(command) {
         sent.seen = true;
         writeFileAtomic(file, `${JSON.stringify(sent)}\n`);
       }
-      const taken = takenState(sent, { status: statusOf(record.paneID), hook: HOOK_STATES.has(statuses.get(record.paneID)?.status) ? statuses.get(record.paneID).status : undefined, screen: panes.get(record.paneID)?.text });
+      const taken = takenState(sent, { status: statusOf(record.paneID), hook: HOOK_STATES.has(statuses.get(record.paneID)?.status) ? statuses.get(record.paneID)!.status : undefined, screen: panes.get(record.paneID)?.text });
       if (taken === "taken" || taken === "unknown") {
         if (taken === "taken") mark("begun", "its agent works on it");
         // An agent nothing is known of has it, unless it stands at a question.
-        if (taken === "taken" || !["attention", "question"].includes(statusOf(record.paneID))) dropGoal(program, sent.queued.map(item => item.entry?.id));
+        if (taken === "taken" || !["attention", "question"].includes(statusOf(record.paneID)!)) dropGoal(program, sent.queued.map(item => item.entry?.id));
         dropSent(file);
         continue;
       }
@@ -510,7 +513,7 @@ export async function runSupervisor(command) {
       const riders = promoteDueRiders(program, uuid, now);
       pending += riders.waiting;
       if (riders.screen.length > 0) screenNotes(program, uuid, riders.screen, { log: supervisorLog });
-      let messages = [];
+      let messages: string[] = [];
       try {
         messages = fs.readdirSync(dir).filter(name => name.endsWith(".txt")).sort();
       } catch {
@@ -528,34 +531,34 @@ export async function runSupervisor(command) {
         const entries = all.map(name => ({ name, entry: readQueued(path.join(dir, name)) }));
         // Its old start and the reminders of its old turns are that subagent's own.
         // The coordinator's threads' digest is that one's too: the one that runs gets its own when it starts.
-        const stale = ({ entry }) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
+        const stale = ({ entry }: WaitingLine) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
         for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
         const moving = entries.filter(item => !stale(item));
         // Its agent is out of usage: what agents sent it waits in its queue until it goes on by itself.
-        if (moving.length > 0 && !moving.some(({ entry }) => entry.event?.from === "user") && holdsForLimit(program, owner.task, agentOf(owner.task), now)) continue;
+        if (moving.length > 0 && !moving.some(({ entry }) => entry!.event?.from === "user") && holdsForLimit(program, owner.task, agentOf(owner.task), now)) continue;
         if (moving.length > 0) {
-          const starts = owner.task ? ({ entry }) => entry.event?.kind === "message" : ({ entry }) => startsRestedCoordinator(entry, now);
+          const starts = owner.task ? ({ entry }: WaitingLine) => entry!.event?.kind === "message" : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
           const target = subagentFor(program, owner.task, { start: moving.some(starts) });
           if (target && target !== uuid) {
             fs.mkdirSync(path.join(queueDir, target), { recursive: true });
             // Another supervisor (one starting while this one ends) may have moved a line first.
             for (const { name } of moving) {
-              try { fs.renameSync(path.join(dir, name), path.join(queueDir, target, name)); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+              try { fs.renameSync(path.join(dir, name), path.join(queueDir, target, name)); } catch (error) { if ((error as CodedError)?.code !== "ENOENT") throw error; }
             }
             supervisorLog(`moved ${moving.length} line(s) for ${owner.task || "the coordinator"} to ${target}`);
           } else if (target) {
             // It hands over once its turn ends: what waits goes to the one after it.
             pending += moving.length;
-            noteDelivery(program, uuid, record?.paneID, { queued: moving.length, waiting: "its agent hands over to another once its turn ends" }, now);
+            noteDelivery(program, uuid, record?.paneID as string, { queued: moving.length, waiting: "its agent hands over to another once its turn ends" }, now);
           } else if (!owner.task) {
             // Threads' notes wait for a coordinator to start for them: this supervisor waits too.
-            pending += moving.filter(({ entry }) => entry.due && !entry.held).length;
+            pending += moving.filter(({ entry }) => entry!.due && !entry!.held).length;
           } else {
             const undelivered = path.join(program, ".queue", ".undelivered");
             fs.mkdirSync(undelivered, { recursive: true });
             for (const { name } of moving) {
               updateMessageRecord(program, readQueued(path.join(dir, name))?.id, "undelivered", "nothing runs its thread to take it");
-              try { fs.renameSync(path.join(dir, name), path.join(undelivered, `${uuid}-${name}`)); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+              try { fs.renameSync(path.join(dir, name), path.join(undelivered, `${uuid}-${name}`)); } catch (error) { if ((error as CodedError)?.code !== "ENOENT") throw error; }
             }
           }
         }
@@ -619,13 +622,13 @@ export async function runSupervisor(command) {
     // New Project's goal, while no agent has begun on it and the coordinator's pane is there.
     const lead = records.find(record => record.program === program && record.role === "coordinator" && !record.task);
     const goalWaits = lead && keptGoal(program) ? 1 : 0;
-    if (goalWaits && !lead.dead && paneRunsAgent(lead).ok && giveGoalAgain(program, lead, now)) {
+    if (lead && goalWaits && !lead.dead && paneRunsAgent(lead).ok && giveGoalAgain(program, lead, now)) {
       supervisorLog(`gave the goal again to the coordinator in ${lead.paneID}: no agent had begun on it`);
     }
     const offered = followOffers(program, records);
     // The agents' home (threads rework, step 2): rest, reminders, a subagent that died mid-turn.
-    const homeRunning = homeTick(program, (uuid, text) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note", own: true } }), now, statuses,
-      (uuid, text, summary, task) => enqueueMessage(program, uuid, text, summary, undefined, { event: { kind: "wake", thread: task } }));
+    const homeRunning = homeTick(program, (uuid: string, text: string) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note", own: true } }), now, statuses as any,
+      ((uuid: string, text: string, summary: string, task: string) => enqueueMessage(program, uuid, text, summary, undefined, { event: { kind: "wake", thread: task } })) as any);
     // Those whose agent stopped on something that passes go on by themselves once it has.
     const resuming = resumeTick(program, {
       agentOf,

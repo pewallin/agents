@@ -40,7 +40,6 @@ const UNCHECKED = [
   "app-control/coordinator-wakes.test.ts",
   "app-control/home.ts",
   "app-control/questions.test.ts",
-  "app-control/supervisor.ts",
   "app-control/web-page.test.ts",
 ];
 

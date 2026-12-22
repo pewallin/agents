@@ -139,7 +139,7 @@ export function closedReportState(report: TaskReport | undefined) {
 // option the app shows) without waking anyone.
 // `entryState`: the history entry's own state where it says more than the report's ("reopened");
 // `history: false` adds none (a reopen already says why).
-export function setWorkerReportState(program: string, record: PaneRecord, state: string, note: string, by = "supervisor", { entryState = state, history = true } = {}) {
+export function setWorkerReportState(program: string, record: PaneRecord, state: string, note: string | undefined, by = "supervisor", { entryState = state, history = true } = {}) {
   const files = taskPaths(program, record.task);
   const report = readJSON<TaskReport | undefined>(files.reportJSON, undefined);
   if (report) {

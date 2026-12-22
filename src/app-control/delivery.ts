@@ -83,13 +83,13 @@ export function screenChoiceText(text: string | undefined) {
 export interface WatchedScreen { text?: string; hash?: string; stableTicks?: number; deliveredAt?: number }
 
 // The states a hook reports; anything else (nothing, or "unknown") leaves it to the screen.
-export const HOOK_STATES = new Set(["working", "idle", "question", "attention", "compacting"]);
+export const HOOK_STATES = new Set<string | undefined>(["working", "idle", "question", "attention", "compacting"]);
 
 // The agent's state: its hooks first, else its screen. A harness whose hooks say nothing of a
 // permission it asks (Codex) reads "working" while its screen stands still on the choice: there the
 // screen decides. Not in a pane whose host holds the session, whose terminal only retells it. A prompt counts as idle once the screen
 // has stood still for two polls, so a turn that only paused is not taken for its end.
-export function effectiveStatus(hookStatus: string | undefined, pane: WatchedScreen | undefined, { hosted = () => false } = {}) {
+export function effectiveStatus(hookStatus: string | undefined, pane: WatchedScreen | undefined, { hosted = () => false }: { hosted?: () => boolean } = {}) {
   if (hookStatus === "working" && (pane?.stableTicks as number) >= 2 && screenState(pane!.text) === "choice" && !hosted()) return "attention";
   if (HOOK_STATES.has(hookStatus as string)) return hookStatus;
   switch (screenState(pane?.text)) {
