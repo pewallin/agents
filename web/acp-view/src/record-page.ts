@@ -732,7 +732,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
 
   type Work = Extract<PageItem, { kind: "work" }>;
-  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; failed?: boolean; during?: Group; taken?: string }
+  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; /** The run its message was first given to, when another took it up after a failure. */ firstRun?: string; failed?: boolean; during?: Group; taken?: string }
   const groups: Group[] = [];
   let running: Group | undefined;
   let pending: Group | undefined;
@@ -840,6 +840,13 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           // The group's row: the one its opener showed already, taken over in place.
           // It counts from when its message was taken up, as its row did before the turn started.
           group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: waitedFrom(group) ?? entry.at, turnAt: entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
+          // The session that failed is not the one that goes on: the quiet line comes under the
+          // failure, where the new one took the message up, not over the message the old one had.
+          const line = again && again.run !== entry.run ? sessionLine(runs, again.run, entry.run, entry.at) : undefined;
+          if (line) {
+            group.firstRun ??= group.run;
+            group.content.push({ kind: "event", id: `${entry.id}-session`, at: entry.at, text: line });
+          }
           group.run = entry.run;
           running = group;
         } else {
@@ -978,14 +985,14 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     if (!shown.length) continue;
     // Where another session than the one before goes on, a quiet line says so over the first the
     // user sees of it. A start that failed has its run in its failure only.
-    const run = group.run ?? group.content.flatMap((item) => (item.kind === "failure" && item.run ? [item.run] : []))[0];
+    const run = group.firstRun ?? group.run ?? group.content.flatMap((item) => (item.kind === "failure" && item.run ? [item.run] : []))[0];
     const first = shown[0];
     // From when its message was taken up: one that waited for the turn before, from that turn's end.
     const at = group.work?.startedAt ?? (first.kind === "work" ? first.startedAt : first.at);
     const line = run ? sessionLine(runs, before, run, at) : group === pending && !group.taken && group.openers.length ? sessionAhead(runs, settings, before, at) : undefined;
     if (line) items.push({ kind: "event", id: `${group.id}-session`, at, text: line, ...(run ? {} : { ahead: true }) });
     items.push(...shown);
-    before = run ?? before;
+    before = group.run ?? run ?? before;
   }
   // A failure the user has written past is history: it stays, said quietly (the same row, only
   // its tone changes; nothing goes or moves). A login is past once a turn began after it (the

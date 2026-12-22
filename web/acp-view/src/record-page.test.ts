@@ -1067,6 +1067,16 @@ describe("the line where a new session goes on (Peter, 2026-12-21)", () => {
     expect(lines(pageItems(entries, [{ ...later, start: "continued", session: "s1" }, claude]))).toEqual([]);
   });
 
+  it("comes under the failure when a new session takes up the message the last one failed on", () => {
+    const failed = { id: "r1", agent: "claude", start: "fresh", session: "s1", startedAt: T(1), endedAt: T(3), why: "the user started it afresh" };
+    const entries = [...first, asked("c2", 2), e("turn", { run: "r1", phase: "start" }, T(2, 1)), e("turn", { run: "r1", phase: "end", outcome: "failed", why: "limit" }, T(2, 5)), ...turn("r2", 3), asked("c3", 4), ...turn("r2", 4)];
+    const items = pageItems(entries, [{ id: "r2", agent: "claude", start: "fresh", session: "s2", startedAt: T(3) }, failed]);
+    expect(items.map((item) => item.kind)).toEqual(["you", "post", "work", "you", "failure", "event", "post", "work", "you", "post", "work"]);
+    expect(lines(items)).toEqual([`New Claude session at ${clock(T(3, 2))}, started afresh`]);
+    // The same session tried again: no line.
+    expect(lines(pageItems(entries, [{ id: "r2", agent: "claude", start: "continued", session: "s1", startedAt: T(3) }, { ...failed, why: "the user wrote" }]))).toEqual([]);
+  });
+
   it("waits, for a session a wake began, until that session shows something", () => {
     const runs = [{ id: "r3", agent: "claude", start: "continued", session: "s2", startedAt: T(9) }, { id: "r2", agent: "claude", start: "fresh", session: "s2", startedAt: T(7), endedAt: T(8) }, { ...claude, freshNext: true }];
     const quiet = [e("turn", { run: "r2", phase: "start", woke: true }, T(7)), e("turn", { run: "r2", phase: "end", outcome: "quiet" }, T(7, 5))];
