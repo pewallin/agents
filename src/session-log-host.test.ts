@@ -182,6 +182,7 @@ rl.on("line", (line) => {
     const step = (status, content) => { update(id, { sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think", status: "in_progress" }); update(id, { sessionUpdate: "tool_call_update", toolCallId: "c1", status, ...(content ? { content: [{ type: "content", content: { type: "text", text: content } }] } : {}) }); };
     if (text === "/compact" && process.env.COMPACT === "limit") update(id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "You've hit your session limit" } });
     else if (text === "/compact" && process.env.COMPACT === "failed") step("failed", "Compaction failed: the API is overloaded");
+    else if (text === "/compact" && process.env.COMPACT === "silent") step("completed");
     else if (text === "/compact") { step("completed"); update(id, { sessionUpdate: "usage_update", used: 14000, size: 1000000 }); }
     else { update(id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "·" } }); update(id, { sessionUpdate: "usage_update", used: 200000, size: 1000000, cost: { amount: costs.shift(), currency: "USD" } }); }
     send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
@@ -374,6 +375,8 @@ describe.skipIf(!hasTmux)("a home subagent's host loading its session again", ()
     const ok = await compact("run-ok", "ok");
     expect(ok.end).toMatchObject({ outcome: "compacted", usage: { read: false, why: expect.stringMatching(/next turn/) } });
     expect(ok.after.usage).toMatchObject({ cost: { amount: 0.3 }, costWith: "compaction" });
+    // One that says nothing of its size afterwards leaves no size, and what the session had cost still counts.
+    expect((await compact("run-silent", "silent")).after.usage).toMatchObject({ cost: { amount: 0.3 }, costWith: "compaction" });
     const limit = await compact("run-limit", "limit");
     expect(limit.end).toMatchObject({ outcome: "compact-failed", why: "You've hit your session limit" });
     expect(limit.after.usage?.costWith).toBeUndefined();

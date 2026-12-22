@@ -628,6 +628,10 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  module loads beside the host (it reads the agents' files), so the host's start waits on none
    *  of it. */
   let usageAtStart: { cost?: number; kiroTurns?: number; afterCompaction?: boolean } = {};
+  /** What the session had cost when a compaction took usage.json, and its size with it. */
+  let costHeld: { session: string; cost: { amount: number; currency: string } } | undefined;
+  const sessionCost = (dir: string, sessionId: string) =>
+    keptCost(dir, runOf(sessionId), sessionId) ?? (costHeld?.session === sessionId ? costHeld.cost : undefined);
   let acpTurnTokens: { tokens: import("./turn-usage.js").TurnTokens; model?: string } | undefined;
   let usageReaders: typeof import("./turn-usage.js") | undefined;
   void import("./turn-usage.js").then((module) => { usageReaders = module; }).catch(() => undefined);
@@ -640,8 +644,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     if (!usageReaders || !sessionId || !turnStartedAt) return undefined;
     try {
       const agent = usageReaders.agentKind(usageAgent());
-      const run = runOf(sessionId);
-      const kept = keptCost(dir, run, sessionId);
+      const kept = sessionCost(dir, sessionId);
       // The agent's cost is its session's running total: the turn's is the change. Where the total
       // before the turn is not known, neither is the turn's; one that is less has begun again.
       const before = usageAtStart.cost;
@@ -750,7 +753,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const fresh = known?.start !== "continued" && !turns.some((entry) => entry.run === runOf(sessionId));
     const ended = turns.filter((entry) => entry.phase === "end").at(-1);
     usageAtStart = {
-      cost: keptCost(dir, runOf(sessionId), sessionId)?.amount ?? (fresh ? 0 : undefined),
+      cost: sessionCost(dir, sessionId)?.amount ?? (fresh ? 0 : undefined),
       // Claude says a compaction's cost only with its next turn's.
       ...(ended?.outcome === "compacted" && !ended.usage?.cost ? { afterCompaction: true } : {}),
     };
@@ -830,7 +833,11 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       // its size since: they go until it says it again.
       try {
         const usage = JSON.parse(readFileSync(join(dir, "usage.json"), "utf8")) as { at?: string };
-        if (!failed && (!usage.at || Date.parse(usage.at) <= turn.startedAt.getTime())) rmSync(join(dir, "usage.json"), { force: true });
+        if (!failed && (!usage.at || Date.parse(usage.at) <= turn.startedAt.getTime())) {
+          const cost = sessionCost(dir, turn.sessionId);
+          if (cost) costHeld = { session: turn.sessionId, cost };
+          rmSync(join(dir, "usage.json"), { force: true });
+        }
       } catch { /* none */ }
       const compactUsage = turnUsageNow(dir, turn.sessionId);
       lastTurnEndedAt = Date.now();
@@ -941,7 +948,7 @@ ${ENVELOPE_CLOSE}`);
     // Claude reports its cost with a turn's result only: the updates between keep the run's last
     // cost, as the ACP view does, so the field's figures never lose it while a turn runs (and
     // the row beside them never shifts).
-    const kept = cost ?? keptCost(dir, run, sessionId);
+    const kept = cost ?? sessionCost(dir, sessionId);
     // The context more than halved from a large size in the same run: the agent compacted it (by
     // its own rule near the limit: Copilot in the background, Pi, Kiro), which only Claude's and
     // Codex's steps say. A coordinator then gets its threads' digest again (reseedThreads).
