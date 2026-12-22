@@ -55,8 +55,15 @@ export function compactPrompt(prompt: unknown): { instructions: string } | undef
   if (!Array.isArray(prompt) || prompt.length !== 1) return undefined;
   const block = prompt[0] as { type?: unknown; text?: unknown };
   if (block?.type !== "text" || typeof block.text !== "string") return undefined;
-  const match = /^\/compact(?:\s+([\s\S]*))?$/.exec(block.text.trim());
+  const match = COMPACT_PROMPT.exec(block.text.trim());
   return match ? { instructions: (match[1] ?? "").trim() } : undefined;
+}
+
+const COMPACT_PROMPT = /^\/compact(?:\s+([\s\S]*))?$/;
+
+/** Whether a turn's prompt was "/compact": that turn is the compaction, whoever asked for it. */
+export function asksToCompact(prompt: string): boolean {
+  return COMPACT_PROMPT.test(prompt.trim());
 }
 
 function compactCommand(way: CompactionWay): Command {

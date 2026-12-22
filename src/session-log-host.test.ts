@@ -379,4 +379,20 @@ describe.skipIf(!hasTmux)("a home subagent's host loading its session again", ()
     expect(limit.after.usage?.costWith).toBeUndefined();
     expect((await compact("run-failed", "failed")).end).toMatchObject({ outcome: "compact-failed", why: "the API is overloaded" });
   });
+
+  it("ends a turn as itself when Compact was pressed in it, and the compaction after it as that", async () => {
+    const { record, prompt } = await claudeHost("run-busy", [1, 1.3]);
+    expect(await host!.startHostedSession()).toBe("fake-1");
+    const mark = join(record, "compacting.json");
+    // Pressed a moment into the turn, before it ends.
+    writeFileSync(mark, JSON.stringify({ run: "run-busy", at: new Date(Date.now() + 60_000).toISOString() }));
+    expect(await prompt(line)).toMatchObject({ outcome: "quiet" });
+    expect(existsSync(mark)).toBe(true);
+    expect(await prompt("/compact")).toMatchObject({ outcome: "compacted" });
+    expect(existsSync(mark)).toBe(false);
+    // One that never came does not stand in the way of the next.
+    writeFileSync(mark, JSON.stringify({ run: "run-busy", at: "2026-12-22T10:00:00.000Z" }));
+    expect(await prompt(line)).toMatchObject({ outcome: "quiet" });
+    expect(existsSync(mark)).toBe(false);
+  });
 });

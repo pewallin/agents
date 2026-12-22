@@ -24,7 +24,7 @@ import { AcpPlanRecorder, readPlanFile, threadStepsPath, type PlanStep } from ".
 import { acpHostEndedPath, acpHostMetadataPath, acpHostPlanPath, acpHostPromptPath } from "./acp-host-paths.js";
 import { isOwnRecord } from "./coordinator-record.js";
 import { KiroSteering } from "./kiro-steering.js";
-import { AcpCompaction, COMPACTION_TITLE, compactionWay } from "./acp-compaction.js";
+import { AcpCompaction, asksToCompact, COMPACTION_TITLE, compactionWay } from "./acp-compaction.js";
 import type { StateUsage } from "./scanner-state-runtime.js";
 import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader, type TerminalQuestion } from "./terminal-question.js";
@@ -744,9 +744,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const opened = parseEnvelopeLine(prompt);
     const woke = opened?.from === "agents" && (opened.kind === "note" || opened.kind === "wake");
     // Why it began, and where its usage starts from (turn-usage.ts).
-    let compacting: { by?: string } | undefined;
-    try { compacting = JSON.parse(readFileSync(join(dir, COMPACTING_FILE), "utf8")) as { by?: string }; } catch { compacting = undefined; }
-    const cause = usageReaders?.turnCause(prompt, { compacting });
+    const cause = usageReaders?.turnCause(prompt, asksToCompact(prompt) ? { compacting: compactionAsked(dir) } : {});
     acpTurnTokens = undefined;
     const turns = readRecord(dir).filter((entry) => entry.kind === "turn");
     const fresh = known?.start !== "continued" && !turns.some((entry) => entry.run === runOf(sessionId));
@@ -761,6 +759,10 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     }
     appendEntry(dir, { kind: "turn", run: runOf(sessionId), phase: "start", ...(woke ? { woke: true } : {}), ...(cause ? { cause } : {}) });
     workSteps.reset();
+  };
+  /** The compaction asked for of the record's agent (by the page, or before a rest), until it is done. */
+  const compactionAsked = (dir: string): { by?: string; at?: string } | undefined => {
+    try { return JSON.parse(readFileSync(join(dir, COMPACTING_FILE), "utf8")) as { by?: string; at?: string }; } catch { return undefined; }
   };
   const ownTurnEnd = (turn: SessionLogTurn) => {
     try {
@@ -805,11 +807,13 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       const usage = options.sessionUsage?.(turn.sessionId);
       if (usage?.contextTokens || usage?.spend !== undefined) noteUsage(turn.sessionId, usage.contextTokens ?? 0, usage.contextMax, usage.spend !== undefined ? { amount: usage.spend, currency: usage.spendUnit ?? "" } : undefined);
     } catch { /* the page's warning only */ }
-    // The page's Compact: housekeeping, said quietly whichever way it went, never a failed turn.
-    let compacting: { at?: string } | undefined;
-    try { compacting = JSON.parse(readFileSync(join(dir, COMPACTING_FILE), "utf8")) as { at?: string }; } catch { compacting = undefined; }
-    if (compacting) {
-      rmSync(join(dir, COMPACTING_FILE), { force: true });
+    // A compaction: housekeeping, said quietly whichever way it went, never a failed turn. Its prompt
+    // tells it, not the mark: Compact pressed while a turn runs waits for that turn's end, which was
+    // then taken for the compaction's (the user's own question ended as "Not compacted", unanswered).
+    // The mark stays for the compaction still to come; an older one's never came.
+    const compacts = asksToCompact(turn.prompt);
+    if (compacts || Date.parse(compactionAsked(dir)?.at ?? "") < turn.startedAt.getTime()) rmSync(join(dir, COMPACTING_FILE), { force: true });
+    if (compacts) {
       // An agent may end the turn as any other and have compacted nothing: at its usage limit Claude
       // did so in 0.4 s, and the page said Compacted over a context as large as before (2026-12-22).
       const claude = /^claude/.test(usageAgent());
@@ -826,7 +830,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
       // its size since: they go until it says it again.
       try {
         const usage = JSON.parse(readFileSync(join(dir, "usage.json"), "utf8")) as { at?: string };
-        if (!failed && (!usage.at || !compacting.at || usage.at <= compacting.at)) rmSync(join(dir, "usage.json"), { force: true });
+        if (!failed && (!usage.at || Date.parse(usage.at) <= turn.startedAt.getTime())) rmSync(join(dir, "usage.json"), { force: true });
       } catch { /* none */ }
       const compactUsage = turnUsageNow(dir, turn.sessionId);
       lastTurnEndedAt = Date.now();

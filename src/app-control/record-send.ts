@@ -256,7 +256,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // card went from under him).
   const picked = card?.ask === "permission" && !files.length && (card.options ?? []).includes(text);
   if (card?.ask === "permission" && (picked || steer)) {
-    appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text } : {}) });
+    appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text, ...(cid ? { cid } : {}) } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
   }
   // A resolved thread that is written to is open again (it reopens by itself).
@@ -282,7 +282,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const steered = from === "user" && steer && running ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
   const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
-  const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text) : [];
+  const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { ...mark, ...kept }) : [];
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept });
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
   // its text is the whole of what the agent got.

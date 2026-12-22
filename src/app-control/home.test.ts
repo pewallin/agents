@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, REST_COMPACT_WARM_MS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
+import { writeQuestion } from "./questions.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { resumeLaunch } from "./record-resume.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, workCutOff } from "./record-send.js";
@@ -213,6 +214,21 @@ exec '${real}' "$@"
     const first = await deliverToRecord(program, "ph-03", "Use A4", { supervise: () => {}, cid: "c-1" });
     expect(await deliverToRecord(program, "ph-03", "Use A4", { supervise: () => {}, cid: "c-1" })).toMatchObject({ message: first.message, delivered: true, already: true });
     expect(readRecord(recordDir(program, "ph-03")).filter((entry) => entry.kind === "message")).toHaveLength(1);
+  });
+
+  it("records an answer to a thread's question with its id and files, so one asked for again is not a second message", async () => {
+    const dir = recordDir(program, "ph-03");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
+    writeQuestion(program, { id: "q1", task: "ph-03", from: "u-1", to: "user", text: "Which port?", askedAt: "2026-12-22T10:00:00.000Z", blocking: false, state: "open" });
+    appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Which port?" });
+    const picture = path.join(program, "ports.png");
+    fs.writeFileSync(picture, "png");
+    const send = () => deliverToRecord(program, "ph-03", "8080", { supervise: () => {}, cid: "c-9", files: [picture] });
+    expect(await send()).toMatchObject({ message: "q1", delivered: true });
+    expect(await send()).toMatchObject({ delivered: true, already: true });
+    const said = readRecord(dir).filter((entry) => entry.kind === "message" || entry.kind === "answer");
+    expect(said).toEqual([expect.objectContaining({ kind: "answer", card: "q1", text: "8080", cid: "c-9", files: [expect.stringContaining("ports")] })]);
   });
 
   it("copies a screenshot the user sent into the record and hands the agent its path", async () => {
