@@ -120,7 +120,7 @@ describe("a thread's record", () => {
   });
 
   it("strips Markdown and links to plain text", () => {
-    expect(plainLine("## Rubrik\n- [PI-758](https://x.atlassian.net/browse/PI-758) `code` _kursiv_ (https://x.y)")).toBe("Rubrik PI-758 code kursiv");
+    expect(plainLine("## Rubrik\n- [AB-758](https://x.atlassian.net/browse/AB-758) `code` _kursiv_ (https://x.y)")).toBe("Rubrik AB-758 code kursiv");
   });
 });
 

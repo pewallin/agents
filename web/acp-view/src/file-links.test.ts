@@ -6,7 +6,7 @@ import { linkedPath, rehypeFileLinks } from "./paths";
 
 describe("links to files in the agent's text", () => {
   it("knows a file from its address", () => {
-    expect(linkedPath("vuln-jira-triage/report.md")).toBe("vuln-jira-triage/report.md");
+    expect(linkedPath("shop-export-check/report.md")).toBe("shop-export-check/report.md");
     expect(linkedPath("/Users/p/notes%20old.md")).toBe("/Users/p/notes old.md");
     expect(linkedPath("file:///Users/p/a%20b.md")).toBe("/Users/p/a b.md");
     expect(linkedPath("~/notes.md")).toBe("~/notes.md");
@@ -29,11 +29,11 @@ describe("links to files in the agent's text", () => {
 
   it("shows them where the link filter said [blocked], and still blocks a script", () => {
     const html = renderToStaticMarkup(createElement(Markdown, {
-      text: "- [Ariels lista (vuln-jira-triage)](vuln-jira-triage/report.md)\n- [TH-3826](file:///Users/p/th3826/report.md)\n- [site](https://example.com)\n- [bad](javascript:alert(1))",
+      text: "- [Robins lista (shop-export-check)](shop-export-check/report.md)\n- [AB-1042](file:///Users/p/ab1042/report.md)\n- [site](https://example.com)\n- [bad](javascript:alert(1))",
       streaming: false,
     }));
-    expect(html).toContain("Ariels lista (vuln-jira-triage)");
-    expect(html).toContain("TH-3826");
+    expect(html).toContain("Robins lista (shop-export-check)");
+    expect(html).toContain("AB-1042");
     expect(html).toContain('data-path="https://example.com/"');
     expect(html.match(/\[blocked\]/g)).toHaveLength(1);
     expect(html).not.toContain("javascript:");

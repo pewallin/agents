@@ -117,16 +117,16 @@ test("only task directories are threads, and a thread without times takes its fo
   assert.ok(Date.parse(listed[0].updatedAt) > Date.parse("2026-01-01"), listed[0].updatedAt);
 });
 
-// Peter's thread list at work (2026-11-12): titles that were the brief's first line, "Goal: …".
+// Titles that were the brief's first line, "Goal: …".
 test("a title made from a brief drops its label and stops at the first clause, eight words at most", () => {
-  assert.equal(derivedTitle("Goal: follow-up after Peter merged all 11 MRs from the Medium triage (2026-11-10 ~16:14 CET). Verify, …"), "Follow-up after Peter merged all 11 MRs from");
-  assert.equal(derivedTitle("Goal (phase 1 of a larger triage): build one complete, deduplicated inventory of all MEDIUM and LOW vuln…"), "Build one complete, deduplicated inventory of all MEDIUM");
+  assert.equal(derivedTitle("Goal: follow-up after Robin merged all 11 MRs from the export work (2026-01-10 ~16:14 CET). Verify, …"), "Follow-up after Robin merged all 11 MRs from");
+  assert.equal(derivedTitle("Goal (phase 1 of a larger cleanup): build one complete, deduplicated inventory of all BLUE and GREEN butt…"), "Build one complete, deduplicated inventory of all BLUE");
   assert.equal(derivedTitle("Task: fix the Safari export button; keep the old path for Chrome"), "Fix the Safari export button");
   assert.equal(derivedTitle("Mål: gör om README — kortare och tydligare"), "Gör om README");
   assert.equal(derivedTitle("objective: add a restore test for Kiro. Then pin it."), "Add a restore test for Kiro");
   assert.equal(derivedTitle("Uppgift (fas 2): mät kallstarten"), "Mät kallstarten");
   assert.deepEqual(titleWarning("Fix Safari export button"), {});
-  assert.equal(titleWarning("Follow up after Peter merged all eleven MRs from the triage").titleLong, true);
+  assert.equal(titleWarning("Follow up after Robin merged all eleven MRs from the export work").titleLong, true);
 });
 
 test("a removed thread or program is deleted and leaves the list", () => {

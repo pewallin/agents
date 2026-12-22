@@ -3704,7 +3704,7 @@
     {
       "id": "setting.agents.ticketLinks",
       "title": "Ticket links",
-      "summary": "Reads the setting, or changes it to the value given: a line per tracker, its prefixes and then its address with {id}, such as TH WT https://example.atlassian.net/browse/{id}; empty for none.",
+      "summary": "Reads the setting, or changes it to the value given: a line per tracker, its prefixes and then its address with {id}, such as AB CD https://example.atlassian.net/browse/{id}; empty for none.",
       "subject": "setting",
       "args": [
         {

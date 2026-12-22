@@ -1,4 +1,4 @@
-// Ticket ids in prose (`TH-1234`) as chips, by the rules the user set in Agents Next (Settings ›
+// Ticket ids in prose (`AB-1234`) as chips, by the rules the user set in Agents Next (Settings ›
 // Agents › Ticket Links, or `agents app setting agents.ticketLinks --value …`). The app hands
 // them to the page in its look (ACPViewLook.tickets in AgentsAppCore); nothing about a tracker is
 // built in. An id is linked as written, only as a word of its own, and never in code or inside a
@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from "react";
 
 export interface TicketRule {
-  /** What the id starts with (`TH-`), matched as written. */
+  /** What the id starts with (`AB-`), matched as written. */
   prefix: string;
   /** An http(s) address with {id} (the whole id) or {number} (its digits). */
   url: string;
@@ -31,8 +31,8 @@ export interface TicketToken { start: number; end: number; id: string; href: str
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The ticket ids in a run of prose, with the address each opens. An id is a word of its own:
- *  no letter, digit or path character joins it on either side, so `TH-12-fix`, `src/TH-12` and
- *  `MATH-12` (for TH-) are not ids. */
+ *  no letter, digit or path character joins it on either side, so `AB-12-fix`, `src/AB-12` and
+ *  `CRAB-12` (for AB-) are not ids. */
 export function ticketTokens(text: string, rules: readonly TicketRule[]): TicketToken[] {
   if (rules.length === 0 || !text) return [];
   const found: TicketToken[] = [];
@@ -51,7 +51,7 @@ export function ticketTokens(text: string, rules: readonly TicketRule[]): Ticket
   return found.sort((a, b) => a.start - b.start);
 }
 
-/** The ticket a text is, whole (`TH-12` in backticks), or undefined. */
+/** The ticket a text is, whole (`AB-12` in backticks), or undefined. */
 export function wholeTicket(text: string, rules: readonly TicketRule[]): TicketToken | undefined {
   const tokens = ticketTokens(text, rules);
   return tokens.length === 1 && tokens[0].start === 0 && tokens[0].end === text.length ? tokens[0] : undefined;
