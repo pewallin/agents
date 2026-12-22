@@ -11,7 +11,7 @@ import { shellQuote } from "./launch.js";
 import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
 import { fail } from "./output.js";
-import { paneExit, runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
+import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
 import { paneRetry, retryText } from "./rate-limit.js";
@@ -326,12 +326,6 @@ export function restAfterTurn(program, task, why) {
   if (last?.phase === "start") updateRun(dir, running.run, { restAfterTurn: why });
   else restSubagent(program, task, why);
   return true;
-}
-
-/** Whether a pane is a subagent in the agents' home (it carries its run): what the CLI must not
- *  kill-pane, since its record would not know it ended (restAfterTurn rests it). */
-export function isHomeSubagentPane(pane) {
-  return Boolean(pane && runTMux(["show-options", "-p", "-q", "-v", "-t", pane, RUN_OPTION]));
 }
 
 /** A start that failed: said in the record, where the page shows it in place (M3). */
@@ -859,8 +853,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       // Said on its page with how it ended and the last it printed, in its turn or not: a
       // subagent that ended by itself is something the user may need to know.
       if (!readRuns(dir).find((entry) => entry.id === run)?.endedAt) {
-        const exitStatus = deadStatus || paneExit(pane).status;
-        const status = exitStatus && exitStatus !== "0" ? ` with exit status ${exitStatus}` : "";
+        const status = deadStatus && deadStatus !== "0" ? ` with exit status ${deadStatus}` : "";
         const words = lastWords(pane);
         const why = `${agentName(agent)} ended${status}${words ? `: ${words}` : ""}`;
         // Gone before it began any turn, soon after its start: its start failed, whatever woke it.

@@ -133,14 +133,6 @@ describe("the user's message among the threads' notes", () => {
 });
 
 describe("a wake line", () => {
-  it("says that the agent died in its turn, not that it stopped", () => {
-    expect(wakeSummary("cart", "ended")).toBe("Worker cart's agent ended in its turn");
-    const line = wakeLine("/p", "cart", "stopped", "Half way", undefined, { ended: true });
-    expect(line).toMatch(/ended in the middle of it/);
-    expect(line).toMatch(/agents'? send --to cart/);
-    expect(line).not.toMatch(/stopped without a report/);
-  });
-
   it("names the first of several messages too long to name together", () => {
     const program = fs.mkdtempSync(path.join(os.tmpdir(), "wake-"));
     fs.mkdirSync(path.join(program, "messages"));

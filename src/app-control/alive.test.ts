@@ -39,7 +39,6 @@ test("a turn that shows no sign of life for ten minutes, and one that never bega
   const silent = dead({ tracked: { status: "working", activityAt: now - 25 * 60_000 } });
   assert.deepEqual([silent?.kind, silent?.text], ["silent", "No sign of life for 25 minutes."]);
   assert.equal(dead({ tracked: { status: "working", activityAt: now - 3 * 3600_000 } })?.text, "No sign of life for 3 hours.");
-  assert.equal(dead({ tracked: { status: "idle", notBegunAt: now - 1000 } })?.kind, "not-begun");
   assert.equal(dead({ state: "stopped", tracked: { status: "idle", notTakenAt: now - 1000 } })?.text, "It has not begun on a message.");
   assert.equal(dead({ tracked: { status: "working", notTakenAt: now - 1000, activityAt: now } }), undefined);
 });

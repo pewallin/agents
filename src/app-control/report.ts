@@ -3,7 +3,6 @@ import { appendEntry, recordDir } from "./record.js";
 // agents report, status, wait and close.
 
 import path from "node:path";
-import { inHome } from "./home.js";
 import { requestID } from "./app-socket.js";
 import { postText } from "./post.js";
 import { sharedCLIPath, taskRows, writeStatusFile, writeTaskReport } from "./briefs.js";
@@ -11,7 +10,7 @@ import { deliveryState } from "./delivery.js";
 import { shellQuote } from "./launch.js";
 import { coordinatorReminder, enqueueMessage, memoryBytes, wakeLine, wakeSummary, whenText } from "./messages.js";
 import { fail } from "./output.js";
-import { localPaneRef, runTMuxRequired, setPaneOption } from "./panes.js";
+import { localPaneRef, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
 import { PARENT_WAKING_STATES, oneLine } from "./processes.js";
 import { coordinationPaneRecords, notifyApp, ownCoordinationRecord, readJSON, taskPaths } from "./program.js";
@@ -22,7 +21,7 @@ import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
 import { threadState } from "./threads.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
-import { doneAt as lastDoneAt, markResolved, reopenedAfterDone, reportStateOf, resolvesOnClose, updateTaskMeta } from "./threads.js";
+import { doneAt as lastDoneAt, markResolved, reopenedAfterDone, reportStateOf, resolvesOnClose } from "./threads.js";
 
 export async function runAgentReport(command) {
   const params = command.params;
@@ -190,11 +189,10 @@ export function statusRows(records, program, filter) {
       subWorkers: subs.length
         ? { total: subs.length, working: subs.filter(candidate => (statuses.get(candidate.paneID)?.status || "unknown") === "working").length }
         : undefined,
-      // A subagent in the agents' home is its thread, not a pane the user has: no pane id for a
-      // coordinator to copy into what the user reads ("(%61)"), and no null a coordinator reads as
-      // "its pane is gone" (it respawned a working thread over that): it says the subagent runs.
-      pane: inHome(record.paneID) ? undefined : localPaneRef(record.paneID),
-      subagent: inHome(record.paneID) ? "running" : undefined,
+      // Its subagent is its thread, not a pane the user has: no pane id for a coordinator to copy
+      // into what the user reads ("(%61)"), and no null a coordinator reads as "its pane is gone"
+      // (it respawned a working thread over that): it says the subagent runs.
+      subagent: "running",
       agent: statuses.get(record.paneID)?.status || "unknown",
       contextUsed: statuses.get(record.paneID)?.contextUsed,
       dead: deadState({
@@ -236,7 +234,6 @@ export function statusRow(task, program, report, live) {
     // The worker that started this sub-worker, and a worker's own sub-workers.
     under: live.under,
     subWorkers: live.subWorkers,
-    pane: live.pane,
     // A thread in the agents' home: "running" (its subagent is there) or "resting" (the next
     // message to it starts one). Never a reason to respawn it.
     subagent: live.subagent,
@@ -394,8 +391,6 @@ export async function runAgentClose(command) {
     // by anyone else is resolved; an unfinished one stays open, stopped, to reopen later.
     if (resolvesOnClose(report) && closer === "coordinator") {
       resting.push(record.task);
-      // The supervisor sees this pane go: it is the coordinator's close, not the user's.
-      if (record.uuid) updateTaskMeta(program, record.task, meta => ({ ...meta, closedPane: record.uuid }));
     } else if (resolvesOnClose(report)) resolved.push(record.task);
     if (report.state !== "done") {
       report.state = closedReportState(report);
@@ -405,11 +400,10 @@ export async function runAgentClose(command) {
     }
     // A question for the user stays: the thread still waits on it.
     closeOpenQuestions(program, record.uuid, "its pane was closed", { keepUser: true });
-    // A subagent in the agents' home rests once the turn it is in ends, so its last words reach
+    // Its subagent rests once the turn it is in ends, so its last words reach
     // its page and its record says it ended (a kill-pane left it "failed: window closed").
-    const { isHomeSubagentPane, restAfterTurn } = await import("./home.js");
-    if (isHomeSubagentPane(record.paneID)) restAfterTurn(program, record.task, "its coordinator closed it");
-    else runTMuxRequired(["kill-pane", "-t", record.paneID], "tmux kill-pane");
+    const { restAfterTurn } = await import("./home.js");
+    restAfterTurn(program, record.task, "its coordinator closed it");
     if (resolved.includes(record.task)) markResolved(program, record.task, undefined, { kind: "done", who: closer });
   }
   if (targets.length > 0) {

@@ -42,7 +42,7 @@ export function silenceText(ms) {
  *   gone       it has no pane, and nobody closed it on purpose
  *   ended      its agent ended by itself; its pane is there
  *   silent     its turn runs, and nothing in it has moved for ten minutes
- *   not-begun  it was started and never began, or did not begin on a message
+ *   not-begun  it did not begin on a message
  * `state` is threadState's. `record` is its pane, `tracked` what the supervisor keeps of it.
  */
 export function deadState({ state, record, report, resolved, tracked, now = Date.now(), ended = hostEnded, hosted = hostsSession, runsAgent = paneRunsAgent }) {
@@ -63,7 +63,6 @@ export function deadState({ state, record, report, resolved, tracked, now = Date
   if (tracked?.status === "working" && tracked.activityAt && now - tracked.activityAt >= stalledMs()) {
     return { kind: "silent", text: `No sign of life for ${silenceText(now - tracked.activityAt)}.`, since: iso(tracked.activityAt) };
   }
-  if (tracked?.status !== "working" && tracked?.notBegunAt) return { kind: "not-begun", text: "It has not begun its work.", since: iso(tracked.notBegunAt) };
   if (tracked?.status !== "working" && tracked?.notTakenAt) return { kind: "not-begun", text: "It has not begun on a message.", since: iso(tracked.notTakenAt) };
   return undefined;
 }

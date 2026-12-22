@@ -53,17 +53,6 @@ export function runTMux(args) {
   return result.stdout.trim();
 }
 
-// How a dead pane's program ended. tmux calls the pane dead when its terminal closes, which can be
-// a moment before it has the program's exit status: one with neither status nor signal is asked
-// again, for at most half a second (a server that never tells, such as psmux, gives neither).
-export function paneExit(pane) {
-  for (let tries = 0; ; tries++) {
-    const [status, signal] = (runTMux(["display-message", "-p", "-t", pane, "#{pane_dead_status}\t#{pane_dead_signal}"]) || "\t").split("\t");
-    if (status || signal || tries === 10) return { status: status || "", signal: signal || "" };
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-  }
-}
-
 export function runTMuxRequired(args, action) {
   const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
   if (result.status === 0) return result.stdout.trim();

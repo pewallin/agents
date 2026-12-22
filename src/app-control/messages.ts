@@ -422,10 +422,6 @@ export function pruneMessages(dir) {
   }
 }
 
-// A done or blocked line carries the gist, not the findings: the worker tells the user those in
-// its own pane, and the coordinator's context stays free for the whole.
-export const WAKE_DETAIL_LIMIT = 200;
-
 // What every delivery to a coordinator ends with, so the role outlasts a long or compacted
 // conversation; while the program's MEMORY.md is over its cap, the reminder to shorten it.
 export function coordinatorReminder(program) {
@@ -479,13 +475,9 @@ export function whenText(ms) {
 }
 
 // A line that wakes a coordinator stands on its own: what happened, to which task, and where the
-// details are, so it needs no lookup to act on. `context.done`: the worker's own done report, for a stop or close after it that new input
-// started. The line keeps it, so the coordinator does not take a finished task for an unfinished one.
+// details are, so it needs no lookup to act on.
 export function wakeLine(program, task, event, detail, parentUUID, context = {}) {
   const files = taskPaths(program, task);
-  const done = context.done
-    ? `It had reported done at ${whenText(Date.parse(context.done.at))}: "${oneLine(context.done.line, WAKE_DETAIL_LIMIT)}" `
-    : "";
   switch (event) {
   // Its report line whole (one short line); one the worker wrote longer goes on in its report,
   // and the wake says so: nothing a coordinator must act on is cut away unseen.
@@ -496,25 +488,6 @@ export function wakeLine(program, task, event, detail, parentUUID, context = {})
   // The question whole, as the worker wrote it.
   case "ask-coordinator":
     return `Worker ${task} asks you: ${String(detail || "").trim()}\n\nAnswer with: ${parentUUID ? shellQuote(sharedCLIPath()) : appControlCommandText()} send "<answer>" --to ${task}${context.questionId ? ` --reply-to ${context.questionId}` : ""}`;
-  case "stopped":
-    if (context.ended) {
-      return `Worker ${task} did not finish its turn: its agent's process ended in the middle of it. What it was running may go on or have ended, but nobody hears of it any more. Its session is kept: a message to it (${shellQuote(sharedCLIPath())} send --to ${task}) starts it again where it was; ask what it has and has not done. Tell the user in one sentence. Brief and report: ${files.dir}/`;
-    }
-    if (done && context.stands) {
-      return `Worker ${task} worked on new input after its done report and ended its turn without a new report, so its done stands and the thread is done again. ${done}${detail ? `Its last reply began: "${oneLine(detail, 400)}" ` : "It left no reply text. "}If the input asked for work it has not finished, send it what is left; otherwise it resolves as done. Brief and report: ${files.dir}/`;
-    }
-    if (done) {
-      return `Worker ${task} worked on new input after its done report and stopped without reporting on it. ${done}${detail ? `Its last reply began: "${oneLine(detail, 400)}" ` : "It left no reply text. "}Brief and report: ${files.dir}/`;
-    }
-    return detail
-      ? `Worker ${task} stopped without a report. Its last reply began: "${oneLine(detail, 400)}" Brief and report: ${files.dir}/`
-      : `Worker ${task} stopped without a report and left no reply text. Brief and report: ${files.dir}/`;
-  case "closed":
-    if (done) {
-      return `Worker ${task}'s pane closed while it worked on new input after its done report, without reporting on that. ${done}Brief and report: ${files.dir}/`;
-    }
-    return `Worker ${task}'s pane closed before it reported done (last state: ${detail}). Brief and report: ${files.dir}/`;
-
   default:
     return `Worker ${task}: ${detail}`;
   }
@@ -526,32 +499,15 @@ export function wakeSummary(task, event) {
   case "done": return `Worker ${task} is done`;
   case "blocked": return `Worker ${task} is blocked`;
   case "ask-coordinator": return `Worker ${task} asks you`;
-  case "stopped": return `Worker ${task} stopped without a report`;
-  case "ended": return `Worker ${task}'s agent ended in its turn`;
-  case "closed": return `Worker ${task}'s pane closed`;
-  case "not-begun": return `Worker ${task} has not begun`;
   case "not-taken": return `Worker ${task} has not taken a message`;
   case "stalled": return `Worker ${task} has gone quiet`;
   default: return `Worker ${task}`;
   }
 }
 
-// A worker that never began its work: started minutes ago, no report, never seen at work, and
-// its screen standing still (a login, a trust or hooks question, a view whose agent never took the
-// brief). `screen` is the end of what its pane shows.
-export function notBegunLine(task, paneID, minutes, status, screen) {
-  const state = status ? `its agent reads ${status}` : "its agent reports no state";
-  // The pane's id is for commands, never for the user: the line names the thread only.
-  void paneID;
-  const shows = screen ? ` Its screen ends with: "${screen}"` : " Its screen shows nothing.";
-  return `Worker ${task} has not begun its work: ${minutes} minutes after it was started it has not reported, nothing shows it at work, and its screen has not changed (${state}).${shows} Tell the user what stops it, naming the thread by its title; they can answer it in the thread's terminal, and your queued lines reach the worker once it is at its prompt. If it cannot start, \`agents respawn ${task} --replace\` starts it again.`;
-}
-
-export function waitsLine(task, paneID, choice, { home = false } = {}) {
-  // A thread in the agents' home asks on its page: a card the user answers there (Needs you lists it).
-  if (home) return `Worker ${task} waits for a permission or a choice${choice ? `: "${choice}"` : ""}. It is a card on the thread's page, where the user answers it; Needs you lists it. Tell the user only if they may not know; do not answer it yourself unless the user told you to.`;
-  void paneID;
-  return `Worker ${task} waits for a permission or a choice in its terminal${choice ? `: "${choice}"` : ""}. Tell the user what it asks, naming the thread by its title; they answer it there. Do not answer it yourself unless the user told you to.`;
+// A thread asks on its page: a card the user answers there (Needs you lists it).
+export function waitsLine(task, choice) {
+  return `Worker ${task} waits for a permission or a choice${choice ? `: "${choice}"` : ""}. It is a card on the thread's page, where the user answers it; Needs you lists it. Tell the user only if they may not know; do not answer it yourself unless the user told you to.`;
 }
 
 // The worker's own last report that handed its task back: done, blocked or a question.

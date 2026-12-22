@@ -27,13 +27,37 @@ jobs:
     env:
       # tmux writes anything but ASCII as "_" without a UTF-8 locale.
       LANG: ${{ matrix.os == 'ubuntu-latest' && 'C.UTF-8' || 'en_US.UTF-8' }}
+      TMUX_VERSION: "3.8"
+      TMUX_SHA256: e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Install tmux
-        run: if [ "$RUNNER_OS" = macOS ]; then brew install tmux jq; else sudo apt-get update && sudo apt-get install -y tmux jq sqlite3; fi
+      - name: Install tmux and jq (macOS)
+        if: runner.os == 'macOS'
+        run: brew install tmux jq
+      # Ubuntu's tmux 3.4 now and then loses the exit status of a pane whose program ended (about
+      # one in ten), which the tests of a failed start need. Agents Next bundles 3.8.
+      - name: Keep the built tmux
+        if: runner.os == 'Linux'
+        id: tmux
+        uses: actions/cache@v4
+        with:
+          path: ~/tmux
+          key: tmux-${{ env.TMUX_VERSION }}-${{ runner.os }}
+      - name: Install tmux and jq (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq sqlite3 libevent-dev libncurses-dev bison
+          if [ ! -x ~/tmux/bin/tmux ]; then
+            curl -fsSL --retry 3 -o /tmp/tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"
+            echo "$TMUX_SHA256  /tmp/tmux.tar.gz" | sha256sum -c
+            mkdir /tmp/tmux-src && tar xzf /tmp/tmux.tar.gz -C /tmp/tmux-src --strip-components 1
+            (cd /tmp/tmux-src && ./configure --prefix="$HOME/tmux" && make -j4 && make install) > /tmp/tmux-build.txt 2>&1 || { tail -40 /tmp/tmux-build.txt; exit 1; }
+          fi
+          echo "$HOME/tmux/bin" >> "$GITHUB_PATH"
       - run: npm ci
       - run: npm test

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, isHomeSubagentPane, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
@@ -579,8 +579,6 @@ describe("the agents' home", () => {
     fs.writeFileSync(path.join(files, "report.json"), JSON.stringify({ task: "k", state: "done", line: "Done.", outputs: [], history: [{ at: new Date().toISOString(), state: "done", line: "Done." }] }));
     const k = startSubagent(program, "k", { command: "cat", agent: "kiro-cli" });
     const dir = recordDir(program, "k");
-    expect(isHomeSubagentPane(k.pane)).toBe(true);
-    expect(isHomeSubagentPane(tmux("list-panes", "-t", "work", "-F", "#{pane_id}"))).toBe(false);
     // It reported done in its turn and writes on: its coordinator resolves it meanwhile.
     appendEntry(dir, { kind: "turn", run: k.run, phase: "start" });
     await runAgentResolve({ tasks: ["k"], params: { program } });

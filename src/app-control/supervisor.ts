@@ -5,28 +5,26 @@ import fs from "node:fs";
 import path from "node:path";
 import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
-import { writeStatusFile, writeTaskReport } from "./briefs.js";
 import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenChoiceText, screenState, updateMessageRecord } from "./delivery.js";
-import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, enqueueThreadEvent, notBegunLine, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeLine, wakeSummary } from "./messages.js";
+import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, dropQueued, enqueueMessage, queueNames, readQueued, turnDriver, usersTurn, waitsLine, wakeSummary } from "./messages.js";
 import { fail } from "./output.js";
 import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
-import { AT_PROMPT_STATES, COORDINATOR_ANSWER_PATIENCE_MS, SETTLED_REPORTS, oneLine, paneRunsAgent } from "./processes.js";
+import { AT_PROMPT_STATES, COORDINATOR_ANSWER_PATIENCE_MS, SETTLED_REPORTS, paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";
 import { answerUserQuestions, closeOpenQuestions, isUserQuestion, questionsByTask } from "./questions.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { acpHostMetadataPath, acpHostPromptPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
-import { closedReportState, lastWorkerReport, setWorkerReportState } from "./report.js";
+import { lastWorkerReport, setWorkerReportState } from "./report.js";
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
-import { hostEnded } from "./alive.js";
 import { screenNotes } from "./note-screening.js";
-import { doneAt, markResolved, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, resolvesOnClose, threadsEpoch } from "./threads.js";
+import { doneAt, markUnresolved, recordCoordinatorSession, recordTaskSession, reopenedAfterDone, threadsEpoch } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
 import { processWatches, readWatches } from "./watch.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
-import { handsOver, homeTick, inHome, recordOfAddress } from "./home.js";
+import { handsOver, homeTick, recordOfAddress } from "./home.js";
 import { paneRetry } from "./rate-limit.js";
 import { readRecord, recordDir } from "./record.js";
 import { subagentFor } from "./record-send.js";
@@ -92,13 +90,6 @@ export function supervisorLog(message) {
 export const TURN_END_TICKS = 2;
 // The supervisor looks once every TICK_MS.
 export const TICK_MS = 2000;
-// How long a worker may sit after its start, its screen still half that time, before its
-// coordinator hears it has not begun (AGENTS_APP_NOT_BEGUN_MS in tests).
-export function notBegunMs() {
-  const ms = Number(process.env.AGENTS_APP_NOT_BEGUN_MS);
-  return Number.isFinite(ms) && ms > 0 ? ms : 2 * 60 * 1000;
-}
-
 // When lines last reached the agent with this @agents_uuid.
 export function deliveredAt(program, uuid) {
   if (!uuid) return 0;
@@ -164,8 +155,8 @@ export async function runSupervisor(command) {
   let server = runTMux(["display-message", "-p", "#{pid}"]);
   const workers = new Map(saved.server === server ? Object.entries(saved.workers || {}) : []);
   let savedState = "";
-  // The stop each task's coordinator was last told of, by the report and the input it followed:
-  // kept across tmux servers too, so nothing is told twice.
+  // What each task's coordinator was last told of (a silence, a start that never began): kept
+  // across tmux servers too, so nothing is told twice.
   const notifiedFile = path.join(runDir, "notified.json");
   const panes = new Map();
   let quietTicks = 0;
@@ -242,15 +233,13 @@ export async function runSupervisor(command) {
 
     // Questions for the user, read once a tick.
     const questions = programWorkers.length > 0 ? questionsByTask(program) : new Map();
-    // Wake the parent when a worker stops without reporting, or its pane goes away unfinished.
+    // What each thread's running subagent does: its answers, silences, questions and turns.
     for (const record of programWorkers) {
       const status = statusOf(record.paneID);
       const key = record.uuid || record.paneID;
       const tracked = workers.get(key) || { status: undefined, workingSince: 0 };
       tracked.task = record.task;
       tracked.uuid = record.uuid;
-      // A thread's subagent in the agents' home: it speaks through its record, never its pane.
-      const home = tracked.home ?? (tracked.home = inHome(record.paneID));
       // Every session the worker runs, as its hooks name it: its first, a /clear, a resumed copy.
       const session = statuses.get(record.paneID);
       if (session?.sessionId && session.agent && session.sessionId !== tracked.session) {
@@ -364,13 +353,13 @@ export async function runSupervisor(command) {
         // In work the user drives in this pane, they see what it asks already.
         if (waitsOnChoice && !tracked.waitsOnChoice && record.parent && await turnDriver(program, record, report) === "user") {
           supervisorLog(`${record.task} waits on a choice in a turn the user drives`);
-        } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent && home && answeredLatelyIn(program, record.task, now)) {
+        } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent && answeredLatelyIn(program, record.task, now)) {
           // The user answers this thread's cards as they come: they are there, and see this one.
           supervisorLog(`${record.task} waits on a choice; the user answers its cards`);
         } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent) {
           const pane = panes.get(record.paneID);
           const choice = screenState(pane?.text) === "choice" ? screenChoiceText(pane.text) : undefined;
-          tracked.waitsMessage = enqueueMessage(program, record.parent, waitsLine(record.task, record.paneID, choice, { home }), `Worker ${record.task} waits for a permission`, undefined, { event: { kind: "wake", thread: record.task } });
+          tracked.waitsMessage = enqueueMessage(program, record.parent, waitsLine(record.task, choice), `Worker ${record.task} waits for a permission`, undefined, { event: { kind: "wake", thread: record.task } });
           supervisorLog(`${record.task} waits on a choice`);
         }
         // Answered before its coordinator could be told: it is not told of a wait that is over.
@@ -380,32 +369,8 @@ export async function runSupervisor(command) {
         }
         tracked.waitsOnChoice = waitsOnChoice;
       }
-      // A worker that never began: `agents spawn` saw its process start, but it sits on something
-      // the screen rules do not know (a login, a trust or hooks question, a view whose agent never
-      // took the brief) and would otherwise stay "started" with nobody told. Only a thread that
-      // never reported: a reopened one may rightly wait at its prompt.
-      if (status === "working") {
-        tracked.began = true;
-        // Its thread says so no more (alive.ts).
-        delete tracked.notBegunAt;
-        delete tracked.notTakenAt;
-      }
-      const startedAt = record.reportAt * 1000;
-      const still = panes.get(record.paneID);
-      if (!tracked.began && !tracked.waitsOnChoice && record.parent && record.reportState === "started"
-          && startedAt > 0 && now - startedAt >= notBegunMs() && (still?.stableTicks || 0) * TICK_MS >= notBegunMs() / 2
-          && !(report?.history || []).some(entry => !entry.by)) {
-        const episode = `${record.uuid || record.paneID}:${record.reportAt}`;
-        if (notified[`${record.task}#not-begun`] !== episode) {
-          const screen = oneLine(String(still?.text || "").split("\n").map(line => line.trim()).filter(Boolean).slice(-6).join(" / "), 400);
-          enqueueMessage(program, record.parent, notBegunLine(record.task, record.paneID, Math.round((now - startedAt) / 60000), status, screen), wakeSummary(record.task, "not-begun"), undefined, { event: { kind: "wake", thread: record.task } });
-          supervisorLog(`${record.task} has not begun its work`);
-          notified[`${record.task}#not-begun`] = episode;
-          notifiedChanged = true;
-        }
-        tracked.notBegunAt = now;
-        tracked.began = true;
-      }
+      // It works: its thread no longer says that it has not begun on a message (alive.ts).
+      if (status === "working") delete tracked.notTakenAt;
       // A turn ends when the agent has waited at its prompt for TURN_END_TICKS ticks in a row: a
       // state that flickers to idle and back mid-turn is no stop. A state nobody can tell
       // (undefined) changes nothing.
@@ -423,11 +388,6 @@ export async function runSupervisor(command) {
           // Or with lines on their way to its prompt, such as the watch it waited on: they go on
           // with its turn, whose end is looked at then.
           || queueNames(program, record.uuid, ".txt").length > 0;
-        // After done, blocked or a question, a turn is new work only when new input started it.
-        const newWork = !settled || (tracked.inputAt || 0) > reportedAt;
-        // One line per stop: the same report and the same input make the same stop, however
-        // often the agent stops again or the supervisor starts anew.
-        const episode = `${reportedAt}:${tracked.inputAt || 0}`;
         // A round after done (a reopen: a message, the user's prompt) that its worker ended at its
         // prompt without a report brings no new result: its done stands, and the thread is done
         // again. Before, it stayed reopened with nobody to end it, and its coordinator's resolve
@@ -439,31 +399,8 @@ export async function runSupervisor(command) {
           record.reportState = "done";
           supervisorLog(`${record.task}: its done stands`);
         }
-        // A thread in the agents' home tells through its record (a post, a report, a failure the
-        // home says): a turn that ended without a report is no event for its coordinator.
-        if (home) {
-          // Nothing to tell.
-        } else if (!reportedThisTurn && !waitsOnWatch && newWork && record.parent) {
-          if (notified[record.task] !== episode) {
-            const done = own?.state === "done" ? own : undefined;
-            const preview = statuses.get(record.paneID)?.responsePreview;
-            // Its agent died in that turn: its coordinator is told so, not that it chose to stop.
-            const ended = Boolean(hostEnded(record.paneID));
-            // A turn the user drove in the pane: they saw it end, and the coordinator gets a note.
-            if (await turnDriver(program, record, report) === "user") {
-              // The worker's answer to the user, as one line of its thread (Peter, 2026-11-27).
-              enqueueThreadEvent(program, record.parent, record.task, "worker", preview);
-              supervisorLog(`${record.task} answered the user; its coordinator gets a line of it`);
-            } else {
-              enqueueMessage(program, record.parent, wakeLine(program, record.task, "stopped", preview, undefined, { done, ended, stands }), wakeSummary(record.task, ended ? "ended" : "stopped"), undefined, { event: { kind: "wake", thread: record.task } });
-              supervisorLog(`${record.task} stopped without a report`);
-            }
-            notified[record.task] = episode;
-            notifiedChanged = true;
-          } else {
-            supervisorLog(`${record.task} stopped again without a report; its coordinator was told`);
-          }
-        }
+        // A turn that ended without a report is no event for its coordinator: a thread tells
+        // through its record (a post, a report, a failure the home says).
       }
       if (status !== undefined) tracked.status = status;
       workers.set(key, tracked);
@@ -477,37 +414,8 @@ export async function runSupervisor(command) {
       // What waits to be told of it as it was (its silence, its permission) says nothing now: a
       // respawned thread's coordinator would take it for the new worker's.
       for (const id of [tracked.stalledMessage, tracked.waitsMessage]) if (id && tracked.parent) dropQueued(program, tracked.parent, id);
-      // A respawned task already runs in a new pane.
-      if (programWorkers.some(record => record.task === tracked.task)) continue;
-      // A thread's subagent in the agents' home that went (it rested, was replaced, its thread was
-      // resolved) leaves its thread as it is: the next message starts another, and a subagent that
-      // ended in a turn is told by the home (tellFailures). No "closed" for its coordinator.
-      if (tracked.home) continue;
-      const files = taskPaths(program, tracked.task);
-      const report = readJSON(files.reportJSON, { task: tracked.task, line: "Closed without a report.", outputs: [], history: [] });
-      const own = lastWorkerReport(report);
-      const done = own?.state === "done" ? own : undefined;
-      // `agents close` marks what it closes in the report first.
-      const closedOnPurpose = ["done", "closed"].includes(report.state);
-      // Closed after done, with no input since: the task was finished.
-      const inputAt = Math.max(tracked.inputAt || 0, deliveredAt(program, tracked.uuid));
-      const unfinished = !done || inputAt > (Date.parse(done.at) || 0);
-      if (!closedOnPurpose && unfinished && tracked.parent) {
-        enqueueMessage(program, tracked.parent, wakeLine(program, tracked.task, "closed", report.state || "started", undefined, { done }), wakeSummary(tracked.task, "closed"), undefined, { event: { kind: "wake", thread: tracked.task } });
-        supervisorLog(`${tracked.task} closed`);
-      }
-      if (!closedOnPurpose) {
-        report.state = closedReportState(report);
-        report.updatedAt = new Date().toISOString();
-        report.history = [...(report.history || []), { at: report.updatedAt, state: report.state, line: "Its pane closed.", by: "supervisor" }].slice(-50);
-        writeTaskReport(files, report);
-        writeStatusFile(program);
-      }
-      // The user closed the tab of a done thread: they looked at the work, nothing is left. An
-      // unfinished one stays open, stopped. (Panes gone with their tmux server never get here.)
-      // A pane its coordinator closed after done rests instead (agents close).
-      const closedByCoordinator = tracked.uuid && readJSON(files.meta, {}).closedPane === tracked.uuid;
-      if (resolvesOnClose(report) && !unfinished && !closedByCoordinator) markResolved(program, tracked.task, undefined, { kind: "done", who: "user" });
+      // Its thread stays as it is: the next message starts another subagent, and one that ended in
+      // a turn is told by the home (homeTick). No "closed" for its coordinator.
     }
     // Threads quiet for two days: their coordinator is woken once to resolve those that are over (P8).
     if (now - quietCheckedAt >= QUIET_CHECK_MS) {
