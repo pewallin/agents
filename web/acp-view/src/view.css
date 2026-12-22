@@ -1099,6 +1099,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
    changes) over duration-fast, ease-out, never ease-in; nothing moves that is under the pointer. */
 .record-item.arrive { animation: arrive var(--duration-base) ease-out both; }
 .record-item.kind-you.arrive { animation: arrive-you var(--duration-fast) ease-out both; }
+/* A question is read the moment it comes: it only fades in, where it stays. */
+.record-item.kind-card.arrive { animation: fade-in var(--duration-base) ease-out both; }
 @keyframes arrive-you { from { opacity: 0; transform: translateY(2px); } }
 @keyframes fade-in { from { opacity: 0; } }
 .record-page .txt.flip { animation: fade-in var(--duration-fast) ease-out both; }
@@ -1113,7 +1115,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-item.folding { overflow: hidden; opacity: 0; pointer-events: none;
   transition: height var(--duration-fast) ease-out, margin-top var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .record-item.arrive, .record-item.kind-you.arrive, .record-page .txt.flip, .record-page .brief-body, .record-page .record-work[open] > :not(summary),
+  .record-item.arrive, .record-item.kind-you.arrive, .record-item.kind-card.arrive, .record-page .txt.flip, .record-page .brief-body, .record-page .record-work[open] > :not(summary),
   .subagents-page .subagent-row, .keys-line, .context-warning, .note-line { animation: none; }
   .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .wk-mark { transition: none; }
 }

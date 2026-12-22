@@ -615,7 +615,7 @@ export type PageItem =
   | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[] }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
-  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string }
+  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string; /** Its question to the user stands in its place (seenItems). */ asks?: true }
   /** `ahead`: a new session's line over a message no turn has taken up yet (sessionAhead). */
   | { kind: "event"; id: string; at: string; text: string; ahead?: boolean }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
@@ -989,6 +989,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   for (const group of groups) {
     const open = group.cards.findLast((card) => card.kind === "card" && !card.answered);
     if (group.work?.working && open) group.work.waiting = open.at;
+    if (group.work?.working && open?.kind === "card" && open.ask === "question" && !open.terminal) group.work.asks = true;
   }
   const items: PageItem[] = [];
   let before: string | undefined;
@@ -1033,6 +1034,15 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
 }
 
 const attachedOf = ({ files, sources }: { files?: string[]; sources?: string[] }) => (files?.length ? { files, ...(sources ? { sources } : {}) } : {});
+
+/** What of the page is drawn: a turn's row goes when the turn ends, and gives its place to an open
+ *  question as soon as that comes. The question says itself that the thread waits, and its turn
+ *  as a rule ends a second or two later: the row stood over it until then, and what is above the
+ *  question dropped by a line as it went (2026-12-22). A permission keeps the row, for its turn
+ *  goes on in it once the user has answered. */
+export function seenItems(items: PageItem[]): PageItem[] {
+  return items.filter((item) => item.kind !== "work" || (item.working && !item.asks));
+}
 
 /** A file its agent attaches again (a proposal it goes on working on) shows once, under the latest
  *  post or question that has it: the ones before it would show older versions of the same file

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -108,9 +108,10 @@ describe("a page from the record", () => {
       e("card", { card: "q2", ask: "question", text: "Och index?" }),
     ];
     const items = pageItems(entries);
-    // The question answered stays where it was asked; the answer opens the turn it starts (its
-    // row working), and the open card waits under it.
+    // The question answered stays where it was asked; the answer opens the turn it starts, and the
+    // open card waits under it, in the place of that turn's row.
     expect(items.map((item) => item.kind)).toEqual(["card", "you", "work", "card"]);
+    expect(seenItems(items).map((item) => item.kind)).toEqual(["card", "you", "card"]);
     expect(items[0]).toMatchObject({ card: "q1", answered: true });
     expect(items[1]).toMatchObject({ text: "Ja" });
     expect(items[3]).toMatchObject({ card: "q2" });
@@ -420,14 +421,25 @@ describe("an answered permission", () => {
 });
 
 describe("the turn under way", () => {
-  it("is last, under what its agent posted in it, with only an open card below", () => {
-    const items = pageItems([
-      e("message", { from: "user", text: "kör" }, "2026-12-04T09:00:00.000Z"),
-      e("turn", { run: "r1", phase: "start" }, "2026-12-04T09:00:01.000Z"),
-      e("post", { text: "Jag börjar." }, "2026-12-04T09:00:05.000Z"),
-      e("card", { card: "c1", ask: "question", text: "Vilken?" }, "2026-12-04T09:00:06.000Z"),
-    ]);
-    expect(items.map((item) => item.kind)).toEqual(["you", "post", "work", "card"]);
+  const turn = [
+    e("message", { from: "user", text: "kör" }, "2026-12-04T09:00:00.000Z"),
+    e("turn", { run: "r1", phase: "start" }, "2026-12-04T09:00:01.000Z"),
+    e("post", { text: "Jag börjar." }, "2026-12-04T09:00:05.000Z"),
+  ];
+
+  it("is last, under what its agent posted in it, with only an open permission below", () => {
+    const items = pageItems([...turn, e("card", { card: "c1", ask: "permission", text: "May it: ls?", options: ["Yes", "No"] }, "2026-12-04T09:00:06.000Z")]);
+    expect(seenItems(items).map((item) => item.kind)).toEqual(["you", "post", "work", "card"]);
+  });
+
+  it("gives its row's place to a question when it comes, so nothing on the page moves as the turn ends", () => {
+    const asked = [...turn, e("card", { card: "c1", ask: "question", text: "Vilken?" }, "2026-12-04T09:00:06.000Z")];
+    const shown = (items: PageItem[]) => seenItems(items).map((item) => item.kind);
+    expect(shown(pageItems(asked))).toEqual(["you", "post", "card"]);
+    const ended = pageItems([...asked, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-04T09:00:08.000Z")]);
+    expect(shown(ended)).toEqual(["you", "post", "card"]);
+    // How long the turn worked is still known, for the time under its post.
+    expect([...workedForPosts(ended).values()].map((worked) => worked.text)).toEqual(["Worked 8s"]);
   });
 });
 
@@ -609,6 +621,8 @@ describe("the order of a page as things arrive in any order", () => {
     keepsOrder(steps);
     expect(steps[2].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work"]);
     expect(steps[3].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1"]);
+    // Drawn, the question has the row's place, and nothing over the answer goes or comes.
+    expect(steps.slice(3).map((items) => seenItems(items).map((item) => item.id))).toEqual([["c1", "c3", "k1"], ["c1", "c3", "k1", "c4"], ["c1", "c3", "k1", "c4", "g-c4-work"]]);
     expect(steps[4].map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1", "c4"]);
     expect(steps.at(-1)!.map((item) => item.id)).toEqual(["c1", "c3", "g-c1-work", "k1", "c4", "g-c4-work"]);
     // The question stays as what the agent asked, whole; nothing is drawn over the answer.
