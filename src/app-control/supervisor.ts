@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { effectiveStatus, paneContent, type WatchedScreen } from "./delivery.js";
-import { enqueueMessage } from "./messages.js";
+import { enqueueMessage, queueNames, RIDER_SUFFIX } from "./messages.js";
 import { fail } from "./output.js";
 import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -14,13 +14,13 @@ import { readAgentStateForPane } from "./agent-state.js";
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
 import { followOffers } from "./steer.js";
 import { recordCoordinatorSession } from "./threads.js";
-import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
+import { agentStatuses, cliVersion, ensureSupervisor, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
 import { emptyQueues, queuedAddresses, type QueueTarget } from "./supervisor-queue.js";
 import { followSentLines } from "./supervisor-sent.js";
 import { followWorkers } from "./supervisor-workers.js";
 import { supervisorLog, type SupervisorTick } from "./supervisor-tick.js";
 import { deliveredAt } from "./user-input.js";
-import { processWatches } from "./watch.js";
+import { processWatches, readWatches } from "./watch.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
 import { homeTick } from "./home.js";
@@ -80,6 +80,7 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
       return;
     }
     beat();
+    const queued = queuedNames(program);
     // Without an answer from tmux no pane is known gone or new: nothing is decided this tick.
     const records = reachPanes(supervision);
     if (!records) {
@@ -95,12 +96,33 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
       idleTicks = await superviseOnce(supervision, records) ? 0 : idleTicks + 1;
       if (idleTicks >= IDLE_TICKS) {
         supervisorLog("no workers, watches or queued lines; exiting");
-        fs.rmSync(pidFile, { force: true });
+        endUnlessNew(program, pidFile, { queued, panes: records.map(record => record.uuid) });
         return;
       }
     }
     await sleep(TICK_MS);
   }
+}
+
+/** What waits for the supervisor by name: every queued line and note, and every watch. */
+function queuedNames(program: string) {
+  return [
+    ...queuedAddresses(program).flatMap(uuid => [".txt", RIDER_SUFFIX].flatMap(suffix => queueNames(program, uuid, suffix)).map(name => `${uuid}/${name}`)),
+    ...readWatches(program).map(watch => watch.id),
+  ];
+}
+
+/** Ends a supervisor with nothing left to look after. What came while it took its last look saw it
+ *  run, and started no other: such a line waited for the next command. So its pid file goes first,
+ *  and a supervisor is started for what its last look (`seen`) did not have. */
+export function endUnlessNew(program: string, pidFile: string, seen: { queued: string[]; panes: string[] }, start = ensureSupervisor) {
+  if (Number(readFileOr(pidFile, "").trim()) !== process.pid) return;
+  fs.rmSync(pidFile, { force: true });
+  const came = queuedNames(program).some(name => !seen.queued.includes(name))
+    || coordinationPaneRecords().some(record => record.program === program && !seen.panes.includes(record.uuid));
+  if (!came) return;
+  supervisorLog("something came as it ended; another supervisor takes it");
+  start(program);
 }
 
 /** One tick. Whether anything is left to look after. */
