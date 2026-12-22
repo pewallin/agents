@@ -297,7 +297,7 @@ export function withThreadTitles(program: string | undefined, text: string) {
   });
 }
 
-export function deliveryLine(program: string, entries: QueuedMessage[], reminder: string | undefined) {
+export function deliveryLine(program: string, entries: QueuedMessage[], reminder?: string) {
   // What the CLI and agents say, never the user's own words, names a thread with its title too.
   entries = entries.map((entry) => entry.event?.from === "user" || messageEvent(entry.event).words === "verbatim"
     ? entry

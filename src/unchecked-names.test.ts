@@ -44,15 +44,7 @@ const UNCHECKED = [
   "app-control/main.ts",
   "app-control/mcp.ts",
   "app-control/questions.test.ts",
-  "app-control/record-delete.ts",
-  "app-control/record-resume.ts",
-  "app-control/record-send.ts",
-  "app-control/report.ts",
-  "app-control/send.ts",
-  "app-control/spawn.ts",
-  "app-control/steer.ts",
   "app-control/supervisor.ts",
-  "app-control/thread-commands.ts",
   "app-control/web-page.test.ts",
 ];
 

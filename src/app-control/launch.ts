@@ -292,7 +292,7 @@ export function agentProfile(id: string) {
 /** An agent's command line, what wraps it for its ACP view, and the whole as a shell runs it. */
 export interface AgentLaunch { argv: string[]; via?: string; shell: string }
 
-export function renderLaunchCommand(launch: AgentLaunch, cwd: string | undefined) {
+export function renderLaunchCommand(launch: Pick<AgentLaunch, "shell">, cwd: string | undefined) {
   const command = `exec ${launch.shell}`;
   return cwd ? `cd ${shellQuote(cwd)} && ${command}` : command;
 }

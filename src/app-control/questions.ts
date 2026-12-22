@@ -161,7 +161,7 @@ export function answerQuestion(program: string, question: Question, target: Pane
 // before that is answered, and once none is open the worker's report says progress again. The
 // questions answered; none when there was nothing to answer.
 // By task, not pane: a thread reopened in a new pane answers what was asked in its old one.
-export function answerUserQuestions(program: string, record: PaneRecord, userAt: number, text?: string) {
+export function answerUserQuestions(program: string, record: Pick<PaneRecord, "task"> & Partial<PaneRecord>, userAt: number, text?: string) {
   if (!record?.task || !userAt) return [];
   const at = new Date().toISOString();
   const answered = (questionsByTask(program).get(record.task) || [])
@@ -172,8 +172,8 @@ export function answerUserQuestions(program: string, record: PaneRecord, userAt:
   }
   if (answered.length === 0) return [];
   const open = (questionsByTask(program).get(record.task) || []).some(item => item.state === "open");
-  if (ANSWERABLE_REPORTS.has(record.reportState) && !open) {
-    setWorkerReportState(program, record, "progress", "The user answered.", "user");
+  if (ANSWERABLE_REPORTS.has(record.reportState as string) && !open) {
+    setWorkerReportState(program, record as PaneRecord, "progress", "The user answered.", "user");
     record.reportState = "progress";
   }
   return answered;

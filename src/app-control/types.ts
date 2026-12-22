@@ -146,6 +146,10 @@ export interface MessageRecord {
   /** False for a rider: it starts no turn of its own. */
   wake?: boolean;
   cancelledAt?: string;
+  /** The file that holds it, when it was too long for its line. */
+  file?: string;
+  /** The Codex thread it was steered into. */
+  threadId?: string;
   /** When it was cancelled though it had reached its agent. */
   cancellationRequested?: string;
   createdAt?: string;

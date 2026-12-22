@@ -65,7 +65,10 @@ export function promptHosted(paneID: string, text: string, steer = false): HostP
 
 // The pane's ACP view host, from the metadata the agents CLI writes for it (the rule of the app's
 // WorkspacePaneRuntimeMetadata): <AGENTS_TMP_DIR or AGENTS_HOME/runtime/tmp>/acp-session/pane-N.json.
-export function acpViewHost(paneID: string) {
+/** Where a pane's ACP view host listens, and the token it asks for. */
+export interface ViewHost { url: string; token: string }
+
+export function acpViewHost(paneID: string): ViewHost | undefined {
   const tmp = getRuntimeTempDir();
   const number = String(paneID).replace(/^%/, "");
   if (!/^\d+$/.test(number)) return undefined;

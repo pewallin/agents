@@ -1,4 +1,3 @@
-// @ts-nocheck
 // `agents send <task> --from user --program <dir> "<text>"` (threads rework, step 2, M3): writing is
 // enough to wake a thread. The user's message lands in the record at once; then the CLI delivers it
 // to the thread's running subagent in the agents' home (queued for its prompt), or starts one there
@@ -16,33 +15,34 @@ import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts } from "./record.js";
+import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./send.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
-import { acpViewHost, hostsSession, promptHosted } from "./spawn-support.js";
+import { approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
+import { acpViewHost, hostsSession, promptHosted, type ViewHost } from "./spawn-support.js";
 import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
 import { resumeLaunch } from "./record-resume.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
 import { spawnSync } from "node:child_process";
 import { sameAgent } from "../agent-registry.js";
+import type { MessageRequeue, TaskMeta } from "./types.js";
 
 /** How many of the record's latest entries a fresh subagent is given. */
 export const FRESH_ENTRIES = 20;
 
 /** The command a record's subagents start with: the coordinator's, the workers' or the thread's own
  *  agent, with its model and effort (agent-settings.ts). */
-export function recordAgent(program, task) {
+export function recordAgent(program: string, task: string | undefined) {
   return effectiveSettings(program, task || undefined).command;
 }
 
 /** What a fresh subagent starts from: its brief, the record's recent entries and the memory. */
-export function freshPrompt(program, task) {
+export function freshPrompt(program: string, task: string | undefined) {
   const dir = recordDir(program, task || undefined);
   // What Delete From Here cut is not told again (Peter, 2026-12-11: it must leave the context).
   const entries = liveEntries(readRecord(dir));
@@ -92,7 +92,7 @@ export function freshPrompt(program, task) {
 }
 
 /** Whether a JSONL file's first entry is older than `at` (or `at` is none and the file has one). */
-function startedBefore(file, at) {
+function startedBefore(file: string, at: string | undefined) {
   let line;
   try {
     line = fs.readFileSync(file, "utf8").split("\n").find((text) => text.trim());
@@ -110,7 +110,7 @@ function startedBefore(file, at) {
  * else. A card no longer open (answered elsewhere, or its question went with its turn) takes no
  * answer, and the pick never becomes a message: "Yes" on a permission is no word to the agent.
  */
-export async function answerCard(program, task, card, choice) {
+export async function answerCard(program: string, task: string | undefined, card: string, choice: string) {
   const dir = recordDir(program, task || undefined);
   const open = openCard(liveEntries(readRecord(dir)));
   if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
@@ -124,10 +124,13 @@ export async function answerCard(program, task, card, choice) {
  * waits for it, which a start moved over from the subagent before it (startSubagent). Queued after
  * those, the user's message went in alone, without the start that says what it is for.
  */
-export function enqueueStart(program, uuid, task) {
+export function enqueueStart(program: string, uuid: string, task: string | undefined) {
   const waiting = queueNames(program, uuid, ".txt").map((name) => Number(name.split("-")[0])).filter((at) => Number.isFinite(at) && at > 0);
   enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task || undefined }, ...(waiting.length ? { at: Math.min(...waiting) - 1 } : {}) });
 }
+
+/** Whether subagentFor starts one when none runs, and why; the rest is what a test puts in place. */
+interface SubagentWanted { start?: boolean; starter?: typeof startSubagent; resume?: typeof resumeLaunch; why?: string }
 
 /**
  * The subagent of a record to give something (the coordinator: a thread's report, question,
@@ -136,7 +139,7 @@ export function enqueueStart(program, uuid, task) {
  * starts for it (in its last session, else fresh from the record and the memory, as a message to it
  * would). Undefined when none runs and none starts.
  */
-export function subagentFor(program, task, { start = false, starter = startSubagent, resume = resumeLaunch, why = undefined } = {}) {
+export function subagentFor(program: string, task: string | undefined, { start = false, starter = startSubagent, resume = resumeLaunch, why = undefined }: SubagentWanted = {}) {
   const running = runningSubagent(program, task);
   if (running && followSettings(program, task, running) !== "now") return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
   if (!start) return undefined;
@@ -162,7 +165,7 @@ export function subagentFor(program, task, { start = false, starter = startSubag
 }
 
 /** The project's coordinator to tell something: subagentFor its record. */
-export function coordinatorFor(program, options = {}) {
+export function coordinatorFor(program: string, options: SubagentWanted = {}) {
   return subagentFor(program, undefined, options);
 }
 
@@ -174,7 +177,7 @@ export function coordinatorFor(program, options = {}) {
  *  state ("steered", "acknowledged", "offered", "queued", "prompted"), or undefined when nothing
  *  took it. `requeue`: what goes into the agent's queue if an offer is withdrawn (its turn ended
  *  before it took it), so the words are never lost. */
-export async function steerIntoTurn(program, pane, text, summary, task, requeue = undefined) {
+export async function steerIntoTurn(program: string, pane: string, text: string, summary: string, task: string | undefined, requeue: MessageRequeue | undefined = undefined) {
   const line = deliveryLine(program, [{ summary, text, event: { kind: "message", from: "user", thread: task || undefined } }]);
   const file = /· read (\S+\.md)<\/agents-event>/.exec(line)?.[1];
   let body = "";
@@ -201,19 +204,36 @@ export async function steerIntoTurn(program, pane, text, summary, task, requeue 
 
 /** A message of the user's as its line names it: their own words (a view of the subagent draws
  *  the line as their bubble, so never "Message from the user"). */
-function userSummary(text) {
+function userSummary(text: string) {
   return String(text || "").replace(/\s+/g, " ").trim() || "Message from the user";
 }
 
 /** What the agent is given of the files sent with a message: each as `@<path>` on a line of its
  *  own, as a queued message in the ACP view carries its attachments (views draw them as such). */
-export function withAttached(text, files) {
-  return files.length ? `${text}\n\n${files.map((file) => `@${file}`).join("\n")}` : text;
+export function withAttached(text: string, files: string[]) {
+  return files.length ? `${text}\n\n${files.map((file: string) => `@${file}`).join("\n")}` : text;
+}
+
+/** Who a message to a record is from and how it goes in; the rest is what a test puts in place. */
+interface RecordDelivery {
+  via?: string;
+  from?: "user" | "agent" | "coordinator";
+  who?: string;
+  /** The page's own id for what it sent. */
+  cid?: string;
+  files?: string[];
+  forwarded?: ForwardedMessage[];
+  /** Into the turn under way, where its agent can take it. */
+  steer?: boolean;
+  start?: typeof startSubagent;
+  supervise?: (program: string) => unknown;
+  steerTurn?: typeof steerIntoTurn;
+  resume?: typeof resumeLaunch;
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export async function deliverToRecord(program, task, text, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch } = {}) {
+export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   ensureSharedCLI();
@@ -232,7 +252,7 @@ export async function deliverToRecord(program, task, text, { via = "app", from =
     if (picked) return { message: card.card, delivered: true, permission: true };
   }
   // A resolved thread that is written to is open again (it reopens by itself).
-  if (task && fs.existsSync(path.join(program, "tasks", task, "task.json")) && readJSON(path.join(program, "tasks", task, "task.json"), {})?.resolved) {
+  if (task && fs.existsSync(path.join(program, "tasks", task, "task.json")) && readJSON<TaskMeta>(path.join(program, "tasks", task, "task.json"), {})?.resolved) {
     threadsModule.markUnresolved(program, task, from === "user" ? "user" : from);
   }
   // The page's own id for what it sent (its bubble's), and whether it went into the turn under way:
@@ -253,8 +273,8 @@ export async function deliverToRecord(program, task, text, { via = "app", from =
   const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined } };
   const steered = from === "user" && steer && running ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
-  const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered) ? { steer: true } : {}) };
-  const answered = question ? answerUserQuestions(program, { task }, Date.now(), text) : [];
+  const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
+  const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text) : [];
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept });
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
   // its text is the whole of what the agent got.
@@ -319,9 +339,9 @@ export async function deliverToRecord(program, task, text, { via = "app", from =
  * runs; one that ended goes on in its session when no other agent runs the thread now; else the
  * one that runs the thread now.
  */
-export function openAgent(program, task, runID, { start = startSubagent, resume = resumeLaunch } = {}) {
+export function openAgent(program: string, task: string | undefined, runID: string, { start = startSubagent, resume = resumeLaunch } = {}) {
   const listing = runTMux(["list-windows", "-a", "-F", "#{window_id}\t#{pane_id}\t#{@agents_run}\t#{pane_dead}"]) || "";
-  const live = (id) => listing.split("\n").map((line) => line.split("\t")).find(([, , run, dead]) => run === id && dead !== "1");
+  const live = (id: string) => listing.split("\n").map((line) => line.split("\t")).find(([, , run, dead]) => run === id && dead !== "1");
   const found = live(runID);
   if (found) return { run: runID, window: found[0], pane: found[1] };
   const dir = recordDir(program, task || undefined);
@@ -342,9 +362,9 @@ export function openAgent(program, task, runID, { start = startSubagent, resume 
   return { run: started.run, window: started.window, pane: started.pane, resumed: resumed.session };
 }
 
-export async function runOpenAgent(args) {
+export async function runOpenAgent(args: string[]) {
   const words = [...args];
-  const flag = (name) => { const at = words.indexOf(`--${name}`); return at < 0 ? undefined : words[at + 1]; };
+  const flag = (name: string) => { const at = words.indexOf(`--${name}`); return at < 0 ? undefined : words[at + 1]; };
   const program = flag("program");
   const run = flag("run");
   if (!program || !run) fail(64, "usage", "agents subagent-window --program <dir> [--task <task>] --run <id> --wake");
@@ -352,9 +372,9 @@ export async function runOpenAgent(args) {
   return { id: `cli-${Date.now()}`, ok: true, result: openAgent(path.resolve(program), flag("task"), run) };
 }
 
-export async function runRecordSend(args) {
+export async function runRecordSend(args: string[]) {
   const words = [...args];
-  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const flag = (name: string) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
   const program = flag("program");
   const from = flag("from");
   const card = flag("card");
@@ -392,7 +412,7 @@ export async function runRecordSend(args) {
 
 /** The page's Compact: the running subagent compacts its session (its host turns "/compact" into
  *  what its agent does for it, acp-compaction.ts). Nothing is said on the page: its turn shows. */
-export function compactSubagent(program, task) {
+export function compactSubagent(program: string, task: string | undefined) {
   const running = runningSubagent(program, task);
   if (!running) fail(2, "notRunning", "No subagent runs for it now: its next run starts with what it knew.");
   const mark = path.join(recordDir(program, task || undefined), COMPACTING_FILE);
@@ -408,7 +428,7 @@ const AFRESH = "you started it afresh";
 
 /** The page's Start fresh: the running subagent rests and a new one starts in a new session, told
  *  where the thread stands (its brief, its record's end, the memory), as a fresh run is. */
-export function startAfresh(program, task, { start = startSubagent, supervise = ensureSupervisor, now = Date.now() } = {}) {
+export function startAfresh(program: string, task: string | undefined, { start = startSubagent, supervise = ensureSupervisor, now = Date.now() } = {}) {
   // Pressed twice, at once or from two pages: one start in 30 seconds (the mark is taken with
   // O_EXCL, so two at the same moment cannot both have it).
   const dir = recordDir(program, task || undefined);
@@ -435,7 +455,7 @@ export { programLanguage, shownPosts };
 
 /** `agents resolve <task> --program <dir> [--reopen]` (threads rework, D3): the user resolves a
  *  thread (its subagent rests at once) or reopens it. From the app only (AGENTS_USER_ACT). */
-export async function runRecordResolve(args) {
+export async function runRecordResolve(args: string[]) {
   const words = [...args];
   const at = words.indexOf("--program");
   const program = at >= 0 ? words.splice(at, 2)[1] : undefined;
@@ -461,9 +481,9 @@ export async function runRecordResolve(args) {
  * with a goal, its coordinator starts in the project's agents' home with it, marked as the agent's
  * words, never the user's. The user opens it from the picker; nothing on screen changes.
  */
-export async function runProjectNew(args) {
+export async function runProjectNew(args: string[]) {
   const words = [...args];
-  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const flag = (name: string) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
   const name = flag("name");
   const folder = path.resolve(flag("folder") || process.cwd());
   const goal = flag("goal")?.trim();
@@ -482,7 +502,7 @@ export async function runProjectNew(args) {
 
 /** A model or effort for a subagent that runs now, through its ACP host: from its next turn, where
  *  its agent lets the session change it. Answers what the host said, or why it could not. */
-export function setRunningSetting(pane, settings, { host = undefined } = {}) {
+export function setRunningSetting(pane: string, settings: Record<string, unknown>, { host = undefined }: { host?: ViewHost } = {}) {
   const view = host ?? acpViewHost(String(pane));
   if (!view) return { applied: false, why: "no host" };
   const result = spawnSync("curl", ["-s", "-m", "20", "-K", "-", "-X", "POST", "-H", "Content-Type: application/json",
@@ -499,7 +519,7 @@ export function setRunningSetting(pane, settings, { host = undefined } = {}) {
   }
 }
 
-function threadTasks(program) {
+function threadTasks(program: string) {
   try {
     return fs.readdirSync(path.join(program, "tasks")).filter((task) => fs.existsSync(path.join(program, "tasks", task, "task.json")));
   } catch {
@@ -518,9 +538,9 @@ function threadTasks(program) {
  * message goes to the new one. A model or effort is also set on a subagent running the same agent
  * now, from its next turn. From the app only.
  */
-export async function runProjectSet(args) {
+export async function runProjectSet(args: string[]) {
   const words = [...args];
-  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const flag = (name: string) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
   const program = flag("program");
   const thread = flag("thread");
   const agent = flag("agent");
@@ -554,7 +574,7 @@ export async function runProjectSet(args) {
     await requireUserAct();
     const dir = path.resolve(program);
     if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
-    const target = thread ? { kind: "thread", task: thread } : workers ? { kind: "workers" } : { kind: "coordinator" };
+    const target: SettingsTarget = thread ? { kind: "thread", task: thread } : workers ? { kind: "workers" } : { kind: "coordinator" };
     let rest;
     try {
       rest = writeRestCompaction(dir, target, restCompact === "follow" ? undefined : restCompact === "on");
@@ -569,7 +589,7 @@ export async function runProjectSet(args) {
   await requireUserAct();
   const dir = path.resolve(program);
   if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
-  const target = thread ? { kind: "thread", task: thread } : workers ? { kind: "workers" } : { kind: "coordinator" };
+  const target: SettingsTarget = thread ? { kind: "thread", task: thread } : workers ? { kind: "workers" } : { kind: "coordinator" };
   // What each record runs before and after: a record whose agent stays gets the model and effort now.
   const affected = thread ? [thread] : workers ? threadTasks(dir).filter((task) => !threadOwnChoice(dir, task)) : [undefined, ...threadTasks(dir).filter((task) => !threadOwnChoice(dir, task) && !workersOwnChoice(dir))];
   const before = new Map(affected.map((task) => [task ?? "coordinator", effectiveSettings(dir, task)]));
@@ -597,10 +617,10 @@ export async function runProjectSet(args) {
       continue;
     }
     if (!was) continue;
-    const change = {};
+    const change: { model?: string; effort?: string; approvals?: string } = {};
     if (was.model !== now.model && now.model) change.model = now.model;
     if (was.effort !== now.effort && now.effort) change.effort = now.effort;
-    const level = (settings) => settings.approvals ?? approvalsOf(settings.agent);
+    const level = (settings: EffectiveSettings) => settings.approvals ?? approvalsOf(settings.agent);
     if (level(was) !== level(now) && level(now)) change.approvals = level(now);
     if (Object.keys(change).length === 0) continue;
     const running = runningSubagent(dir, task);
@@ -615,15 +635,15 @@ export async function runProjectSet(args) {
  * coordinator's or a thread's running subagent stops, through its ACP host (session/cancel), as
  * Stop in the ACP view does. Fails with why when nothing runs or the host holds no turn.
  */
-export async function runProjectStop(args) {
+export async function runProjectStop(args: string[]) {
   const words = [...args];
-  const flag = (name) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
+  const flag = (name: string) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
   const program = flag("program");
   const thread = flag("thread");
   if (!program) fail(64, "usage", "agents project stop --program <dir> [--thread <task>]");
   await requireUserAct();
   const stopped = stopRecord(path.resolve(program), thread);
-  if (!stopped.stopped) fail(2, "notStopped", stopped.why);
+  if (!stopped.stopped) fail(2, "notStopped", stopped.why!);
   return { id: requestID("cli"), ok: true, result: stopped };
 }
 
@@ -634,11 +654,11 @@ export async function runProjectStop(args) {
  * or an internal error) kept Peter's pages on "working" with a Stop that answered "not in a turn
  * it can stop from here" (2026-12-21), and nothing on the page could end it.
  */
-export function stopRecord(program, task, { host = undefined, keys = (pane) => runTMux(["send-keys", "-t", pane, "Escape"]) } = {}) {
+export function stopRecord(program: string, task: string | undefined, { host = undefined, keys = (pane: string) => runTMux(["send-keys", "-t", pane, "Escape"]) }: { host?: ViewHost; keys?: (pane: string) => unknown } = {}) {
   const running = runningSubagent(program, task);
   if (!running) return { stopped: false, why: "Nothing runs here to stop." };
   const dir = recordDir(program, task || undefined);
-  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
+  const last = readRecord(dir).filter((entry): entry is Extract<RecordEntry, { kind: "turn" }> => entry.kind === "turn" && entry.run === running.run).at(-1);
   const open = last?.phase === "start";
   const view = host ?? acpViewHost(String(running.pane));
   let code;
@@ -653,8 +673,8 @@ export function stopRecord(program, task, { host = undefined, keys = (pane) => r
   }
   if (open) {
     // The host holds no turn (or there is none): the turn is its terminal's, or one nothing runs.
-    if (last.terminal) keys(String(running.pane));
-    appendEntry(dir, { kind: "turn", run: running.run, phase: "end", outcome: "stopped", ...(last.terminal ? { terminal: true } : {}), why: "stopped from its page" });
+    if (last!.terminal) keys(String(running.pane));
+    appendEntry(dir, { kind: "turn", run: running.run, phase: "end", outcome: "stopped", ...(last!.terminal ? { terminal: true } : {}), why: "stopped from its page" });
     return { stopped: true, run: running.run };
   }
   if (!view) return { stopped: false, why: "Its agent could not be reached to stop it. Open Terminal and stop it there." };

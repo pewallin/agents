@@ -235,7 +235,7 @@ export function coordinatorLeads(candidate: PaneRecord) {
 // A new program for a folder, named after it. Never one the folder already has: a folder may have
 // several projects, and which of them a coordinator leads is only ever said (its pane's option,
 // --program), so a new coordinator does not take an old project over (Projects in the column, B1).
-export function newProgram(where: ProjectPlace) {
+export function newProgram(where: ProjectPlace & { name?: string }) {
   const base = slug(path.basename(where.folder)) || "default";
   for (let suffix = 1; ; suffix += 1) {
     const program = path.join(programsRoot(), suffix === 1 ? base : `${base}-${suffix}`);

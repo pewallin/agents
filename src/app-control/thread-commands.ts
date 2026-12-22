@@ -1,4 +1,3 @@
-// @ts-nocheck
 // agents resolve, agents reopen and agents remove: a thread is finished, taken up again, or taken
 // out of the list.
 
@@ -14,20 +13,21 @@ import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { isWorkerRecord } from "./spawn-support.js";
 import { isFinished, notDoneReason } from "./thread-state.js";
-import { markResolved, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta } from "./threads.js";
+import { markResolved, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta, type NewOutcome } from "./threads.js";
 import { oneLine } from "./processes.js";
 import { lookUpPane } from "./pane-lookup.js";
+import type { CommandOf, CommandParams, TaskMeta, TaskReport } from "./types.js";
 
 // The program a thread command acts on: --program (the app names it), else the program of the
 // agent that runs the command.
-function commandProgram(params, commandName) {
+function commandProgram(params: CommandParams, commandName: string) {
   if (params.program) return { program: path.resolve(params.program) };
   const own = ownCoordinationRecord(params, commandName);
   if (!own.program) fail(2, "noProgram", "This pane belongs to no program; pass --program.");
   return { program: own.program, own };
 }
 
-function knownTask(program, task) {
+function knownTask(program: string, task: string) {
   const files = taskPaths(program, task);
   if (!fs.existsSync(files.meta)) fail(2, "taskUnavailable", `No task '${task}' in ${program}.`);
   return files;
@@ -35,7 +35,7 @@ function knownTask(program, task) {
 
 // How a thread ends (B1): done, dropped with a line on why, or replaced by another thread. A done
 // thread resolves as done; an unfinished one only with --dropped or --replaced-by.
-export function resolveOutcome(program, task, params, who) {
+export function resolveOutcome(program: string, task: string, params: CommandParams, who: string): NewOutcome {
   const report = readJSON(taskPaths(program, task).reportJSON, undefined);
   if (params["replaced-by"] !== undefined) {
     const by = String(params["replaced-by"]);
@@ -50,7 +50,7 @@ export function resolveOutcome(program, task, params, who) {
 }
 
 // A sub-worker ends with the thread it was part of: done with a done one, dropped otherwise.
-function subWorkerOutcome(outcome, task) {
+function subWorkerOutcome(outcome: NewOutcome, task: string) {
   return { kind: outcome.kind === "done" ? "done" : "dropped", why: `part of ${task}`, who: outcome.who };
 }
 
@@ -58,7 +58,7 @@ function subWorkerOutcome(outcome, task) {
 // (and its sub-workers). The coordinator resolves a thread itself when nothing is left for anyone;
 // the page shows it quietly, and a message or event for it opens it again (Peter, 2026-12-04: no
 // card asking the user to close it).
-export async function runAgentResolve(command) {
+export async function runAgentResolve(command: CommandOf<"agent-resolve">) {
   const params = command.params;
   const { program, own } = commandProgram(params, "agents resolve");
   for (const task of command.tasks) knownTask(program, task);
@@ -73,7 +73,7 @@ export async function runAgentResolve(command) {
       : [];
     for (const pane of panes) {
       const files = taskPaths(program, pane.task);
-      const report = readJSON(files.reportJSON, { task: pane.task, line: "Closed without a report.", outputs: [], history: [] });
+      const report = readJSON<TaskReport>(files.reportJSON, { task: pane.task, line: "Closed without a report.", outputs: [], history: [] });
       if (report.state !== "done") {
         report.state = closedReportState(report);
         report.updatedAt = new Date().toISOString();
@@ -85,7 +85,7 @@ export async function runAgentResolve(command) {
       // Its subagent finishes the turn it is in (its last post, the end of its
       // turn), then rests: its supervisor rests a resolved thread's agent (home.ts homeTick).
       closed.push(pane.task);
-      markResolved(program, pane.task, undefined, pane.task === task ? outcomes.get(task) : subWorkerOutcome(outcomes.get(task), task));
+      markResolved(program, pane.task, undefined, pane.task === task ? outcomes.get(task) : subWorkerOutcome(outcomes.get(task)!, task));
       notifyApp(pane.sessionName);
     }
     closeUserQuestions(program, task, "its thread was resolved");
@@ -107,7 +107,7 @@ export async function runAgentResolve(command) {
 
 // Ends a program's agents: its coordinator and its threads, parked ones too. Only its agents: other
 // panes of the coordinator's session inherit its program too.
-function stopAgents(program) {
+function stopAgents(program: string) {
   const agents = coordinationPaneRecords().filter(record => record.program === program && !record.dead
     && (isWorkerRecord(record) || (record.role === "coordinator" && !record.task)));
   for (const record of agents) runTMuxRequired(["kill-pane", "-t", record.paneID], "tmux kill-pane");
@@ -117,7 +117,7 @@ function stopAgents(program) {
 // Archives a project (Projects in the column, D4): its agents stop and it is out of every list but
 // Archived; its memory, threads and conversations stay. `--undo` lists it again. The user's alone,
 // from the app.
-export async function runAgentArchive(command) {
+export async function runAgentArchive(command: CommandOf<"agent-archive">) {
   const params = command.params;
   await requireUserAct();
   if (!params.program || params.program === true) fail(64, "usage", "agents archive needs --program <dir>.");
@@ -137,7 +137,7 @@ export async function runAgentArchive(command) {
 // removed: a thread with a pane is resolved first, a program is removed once no coordinator leads
 // it and none of its threads has a pane. A whole program is named only by --program, never by the
 // pane that runs the command.
-export async function runAgentRemove(command) {
+export async function runAgentRemove(command: CommandOf<"agent-remove">) {
   const params = command.params;
   if (command.tasks.length === 0 && !params.program) fail(64, "usage", "agents remove needs task names, or --program <dir> to remove a whole program.");
   const { program } = commandProgram(params, "agents remove");
@@ -177,7 +177,7 @@ export async function runAgentRemove(command) {
 
 // Names a thread in the user's words: task.json's title, and the title its live pane shows. Any
 // thread of the program, open or resolved.
-export function setThreadTitle(program, task, title) {
+export function setThreadTitle(program: string, task: string, title: string | undefined) {
   updateTaskMeta(program, task, meta => ({ ...meta, title }));
   const record = coordinationPaneRecords().find(candidate => candidate.program === program && candidate.task === task && isWorkerRecord(candidate));
   if (record) {
@@ -187,7 +187,7 @@ export function setThreadTitle(program, task, title) {
   return record;
 }
 
-export async function runAgentTitle(command) {
+export async function runAgentTitle(command: CommandOf<"agent-title">) {
   const params = command.params;
   const { program } = commandProgram(params, "agents title");
   knownTask(program, command.task);
@@ -197,19 +197,19 @@ export async function runAgentTitle(command) {
 }
 
 // Which thread the pane the user names is (agents pane %27): the thread, or that it is none.
-export function runAgentPane(command) {
+export function runAgentPane(command: CommandOf<"agent-pane">) {
   const { program } = commandProgram(command.params, "agents pane");
   return { id: requestID("cli"), ok: true, result: lookUpPane(program, command.pane) };
 }
 
 // A program's name in the user's words, 2-4 words from their goal ("Security triage").
-export function programNameOf(text) {
+export function programNameOf(text: string) {
   const name = String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
   if (!name) fail(64, "usage", "agents name needs a name, e.g. agent name \"Security triage\".");
   return name;
 }
 
-export async function runAgentName(command) {
+export async function runAgentName(command: CommandOf<"agent-name">) {
   const params = command.params;
   const { program } = commandProgram(params, "agents name");
   const name = programNameOf(command.name);
@@ -223,14 +223,14 @@ export async function runAgentName(command) {
 // session whose transcript is on disk, else start a worker again on its brief and report (agent
 // respawn), else nothing to start: the brief and report are there to read. Every step makes the
 // thread open again.
-export async function runAgentReopen(command, currentSocketPath) {
+export async function runAgentReopen(command: CommandOf<"agent-reopen">, currentSocketPath?: string) {
   const params = command.params;
   if (params.coordinator) fail(64, "usage", "A project opens from the app's picker; its coordinator starts when someone writes to it.");
   const { program, own } = commandProgram(params, "agents reopen");
   const files = knownTask(program, command.task);
   // --title names the thread as it opens again.
   if (params.title !== undefined && !params["dry-run"]) setThreadTitle(program, command.task, threadTitle(params.title));
-  const meta = readJSON(files.meta, {});
+  const meta = readJSON<TaskMeta>(files.meta, {});
   // A done thread taken up again says so, with who and why; its done stays as an earlier round.
   if (!params["dry-run"] && (meta.resolved || isFinished(readJSON(files.reportJSON, undefined)))) {
     const who = closerOf(own);

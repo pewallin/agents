@@ -282,7 +282,7 @@ export function derivedTitle(line: string) {
 }
 
 // A title the coordinator gives that says too much: `titleLong` and a one-line hint in its result.
-export function titleWarning(title: string) {
+export function titleWarning(title: string | undefined) {
   if (!title) return {};
   const words = String(title).trim().split(/\s+/).filter(Boolean).length;
   return words > TITLE_WORDS

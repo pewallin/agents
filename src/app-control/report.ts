@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { appendEntry, recordDir } from "./record.js";
 // agents report, status, wait and close.
 
@@ -22,8 +21,9 @@ import { deadState, trackedWorker } from "./alive.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
 import { doneAt as lastDoneAt, lastWorkerReport, reopenedAfterDone, reportStateOf } from "./thread-state.js";
 import { markResolved, resolvesOnClose } from "./threads.js";
+import type { CommandOf, PaneRecord, TaskMeta, TaskReport, TaskRow } from "./types.js";
 
-export async function runAgentReport(command) {
+export async function runAgentReport(command: CommandOf<"agent-report">) {
   const params = command.params;
   // The report's line is one short line; a longer text is never cut away: the whole of it is the
   // report's details, and the line says where it goes on (a worker's question to its coordinator
@@ -46,9 +46,9 @@ export async function runAgentReport(command) {
     details = String(params.details);
   }
   if (cut) details = details ? `${whole}\n\n${details}` : whole;
-  const { files, rendered } = writeOwnReport(record, state, line, { outputs: [].concat(params.output || []), details });
+  const { files, rendered } = writeOwnReport(record, state, line, { outputs: ([] as string[]).concat(params.output || []), details });
   // The thread's record keeps each report as an entry, for the coordinator (threads rework, M2).
-  const outputs = [].concat(params.output || []).map(String);
+  const outputs = ([] as string[]).concat(params.output || []).map(String);
   appendEntry(recordDir(record.program, record.task), { kind: "report", text: details ? `${line}\n\n${details}` : line, ...(outputs.length ? { outputs } : {}), ...(state === "done" || state === "blocked" ? { state } : {}) });
   // A finished task has no questions left to answer: a late answer comes as a late reply.
   // The user's own questions stay: done may well wait on their choice.
@@ -88,9 +88,9 @@ export async function runAgentReport(command) {
 // it (a PR's body updated, CI green). A worker refused for that kept its update to itself, and
 // later left a reopened thread without the done its coordinator then could not resolve it without
 // (Peter's work computer, 2026-12-14). Any other report is refused (doneAlready).
-export async function requireReopenAfterDone(record, state) {
+export async function requireReopenAfterDone(record: PaneRecord, state: string) {
   const files = taskPaths(record.program, record.task);
-  const report = readJSON(files.reportJSON, undefined);
+  const report = readJSON<TaskReport | undefined>(files.reportJSON, undefined);
   const own = lastWorkerReport(report);
   if (own?.state !== "done" || reopenedAfterDone(report)) return;
   const doneAt = lastDoneAt(report);
@@ -115,23 +115,23 @@ export async function requireReopenAfterDone(record, state) {
 export const BUSY_AGENT_STATES = new Set(["working", "compacting", "stalled", "pending"]);
 export const NEEDS_YOU_REPORTS = new Set(["ask-user", "blocked"]);
 
-export function workerStatus(agent, reportState) {
+export function workerStatus(agent: string | undefined, reportState: string | undefined) {
   if (agent === "closed") return "closed";
-  if (BUSY_AGENT_STATES.has(agent)) return "working";
-  if (agent === "attention" || agent === "question" || NEEDS_YOU_REPORTS.has(reportState)) return "needs you";
+  if (BUSY_AGENT_STATES.has(agent as string)) return "working";
+  if (agent === "attention" || agent === "question" || NEEDS_YOU_REPORTS.has(reportState as string)) return "needs you";
   return "idle";
 }
 
 // Whether a worker has nothing under way that could have died: it waits on the user, or it is
 // idle after its done.
-function restsOrWaits(agent, reportState) {
+function restsOrWaits(agent: string | undefined, reportState: string | undefined) {
   const status = workerStatus(agent || "unknown", reportState);
   return status === "needs you" || (status !== "working" && reportState === "done");
 }
 
 // The state a task's report keeps when its pane closes: done when the worker's own last report
 // was done, closed otherwise.
-export function closedReportState(report) {
+export function closedReportState(report: TaskReport | undefined) {
   return lastWorkerReport(report)?.state === "done" ? "done" : "closed";
 }
 
@@ -139,9 +139,9 @@ export function closedReportState(report) {
 // option the app shows) without waking anyone.
 // `entryState`: the history entry's own state where it says more than the report's ("reopened");
 // `history: false` adds none (a reopen already says why).
-export function setWorkerReportState(program, record, state, note, by = "supervisor", { entryState = state, history = true } = {}) {
+export function setWorkerReportState(program: string, record: PaneRecord, state: string, note: string, by = "supervisor", { entryState = state, history = true } = {}) {
   const files = taskPaths(program, record.task);
-  const report = readJSON(files.reportJSON, undefined);
+  const report = readJSON<TaskReport | undefined>(files.reportJSON, undefined);
   if (report) {
     report.state = state;
     report.updatedAt = new Date().toISOString();
@@ -156,9 +156,9 @@ export function setWorkerReportState(program, record, state, note, by = "supervi
 // Work after done is a visible reopen: an entry in the report's history ({ state: "reopened",
 // by, line }) that keeps the done before it as an earlier round. `by` is who reopened it (user,
 // coordinator, worker); `line` why. Nothing else changes: the worker's next turn or report does.
-export function recordReopen(program, task, by, line) {
+export function recordReopen(program: string, task: string, by: string, line: string) {
   const files = taskPaths(program, task);
-  const report = readJSON(files.reportJSON, undefined);
+  const report = readJSON<TaskReport | undefined>(files.reportJSON, undefined);
   if (!report) return undefined;
   const at = new Date().toISOString();
   // Reopened is work under way again: the report says so, as the supervisor's reopen does.
@@ -170,16 +170,40 @@ export function recordReopen(program, task, by, line) {
   return report;
 }
 
-export function statusRows(records, program, filter) {
+/** Which of a program's threads a listing has: by their pane while they run, else by their folder. */
+interface RowFilter { live: (record: PaneRecord) => boolean; closed: (row: TaskRow) => boolean }
+
+/** What a row says that the report does not: what its agent does now, and what waits for it. */
+interface LiveRow {
+  queued?: number;
+  riding?: number;
+  waiting?: string;
+  waitingSince?: string;
+  deliveredAt?: string;
+  title?: string;
+  under?: string;
+  subWorkers?: { total: number; working: number };
+  subagent?: string;
+  agent?: string;
+  contextUsed?: number;
+  dead?: string;
+  quietMinutes?: number;
+  reportState?: string;
+  question?: ReturnType<typeof questionView>;
+  openQuestions?: number;
+  resolved?: string;
+}
+
+export function statusRows(records: PaneRecord[], program: string, filter: RowFilter) {
   const live = records.filter(record => record.program === program && record.task);
   const statuses = agentStatuses(live.map(record => record.paneID));
-  const rows = [];
+  const rows: Array<ReturnType<typeof statusRow>> = [];
   const seen = new Set();
   for (const record of live.filter(filter.live)) {
     seen.add(record.task);
-    const meta = readJSON(taskPaths(program, record.task).meta, {});
+    const meta = readJSON<TaskMeta>(taskPaths(program, record.task).meta, {});
     const under = meta.parentTask;
-    const report = readJSON(taskPaths(program, record.task).reportJSON, undefined);
+    const report = readJSON<TaskReport | undefined>(taskPaths(program, record.task).reportJSON, undefined);
     const questions = questionsOf(program, record.uuid);
     const subs = live.filter(candidate => record.uuid && candidate.parent === record.uuid);
     rows.push(statusRow(record.task, program, report, {
@@ -214,7 +238,7 @@ export function statusRows(records, program, filter) {
 }
 
 // Rows leave out paths: every report is at <program>/tasks/<task>/report.md.
-export function statusRow(task, program, report, live) {
+export function statusRow(task: string, program: string, report: TaskReport | undefined, live: LiveRow) {
   return {
     // The thread's title in the user's words, where the coordinator gave one; `about` otherwise.
     // First in its row: what a coordinator names the thread by to the user. Its task came first,
@@ -261,18 +285,18 @@ export function statusRow(task, program, report, live) {
 // The first line of a task's brief: enough for a coordinator to see which worker fits a follow-up.
 // A line that is a worker's prompt rather than what the task is about ("ROLE: worker. You were
 // started by a coordinator…"): a brief that holds one says nothing by it.
-export function isRoleLine(line) {
+export function isRoleLine(line: string | undefined) {
   return /^(\[agents\]\s*)?ROLE:/i.test(String(line || "").trim());
 }
 
-export function briefSummary(program, task) {
+export function briefSummary(program: string, task: string) {
   const text = readFileOr(taskPaths(program, task).brief, "");
   const body = text.split(/^## Brief\s*$/m)[1] || "";
   const first = body.split("\n").map(line => line.trim().replace(/^[-*#>\s]+/, "")).find(line => line && !line.startsWith("## ") && !isRoleLine(line));
   return first ? oneLine(first, 140) : undefined;
 }
 
-export async function runAgentStatus(command) {
+export async function runAgentStatus(command: CommandOf<"agent-status">) {
   const params = command.params;
   const own = ownCoordinationRecord(params, "agents status");
   const records = coordinationPaneRecords();
@@ -289,10 +313,10 @@ export async function runAgentStatus(command) {
     const { threadsDigest } = await import("./threads.js");
     return { id: requestID("cli"), ok: true, result: { program, overview: threadsDigest(program) ?? "No thread is open, and you have no open question to the user." } };
   }
-  const filter = params.all || own.role === "coordinator"
-    ? { live: record => record.role !== "coordinator", closed: () => true }
+  const filter: RowFilter = params.all || own.role === "coordinator"
+    ? { live: (record: PaneRecord) => record.role !== "coordinator", closed: () => true }
     : {
-      live: record => Boolean(own.uuid) && record.parent === own.uuid,
+      live: (record: PaneRecord) => Boolean(own.uuid) && record.parent === own.uuid,
       closed: row => Boolean(own.uuid) && row.meta.parentUUID === own.uuid,
     };
   return {
@@ -310,7 +334,7 @@ export async function runAgentStatus(command) {
   };
 }
 
-export async function runAgentWait(command) {
+export async function runAgentWait(command: CommandOf<"agent-wait">) {
   const params = command.params;
   const until = params.until || "all";
   if (!["all", "any"].includes(until)) fail(64, "usage", "agents wait --until must be 'all' or 'any'.");
@@ -323,8 +347,8 @@ export async function runAgentWait(command) {
   const startedAt = Date.now();
   for (;;) {
     const records = coordinationPaneRecords();
-    const filter = {
-      live: record => wanted ? wanted.has(record.task) : own.role === "coordinator" ? record.role !== "coordinator" : Boolean(own.uuid) && record.parent === own.uuid,
+    const filter: RowFilter = {
+      live: (record: PaneRecord) => wanted ? wanted.has(record.task) : own.role === "coordinator" ? record.role !== "coordinator" : Boolean(own.uuid) && record.parent === own.uuid,
       closed: row => wanted ? wanted.has(row.task) : own.role === "coordinator" || (Boolean(own.uuid) && row.meta.parentUUID === own.uuid),
     };
     const rows = statusRows(records, program, filter);
@@ -352,7 +376,7 @@ export async function runAgentWait(command) {
 
 // Who closes or resolves a thread, for its outcome: the coordinator or a worker that runs the
 // command, else (the app, by --program) the user.
-export function closerOf(own) {
+export function closerOf(own: Partial<Pick<PaneRecord, "role" | "task">> | undefined) {
   if (!own) return "user";
   if (own.role === "coordinator") return "coordinator";
   return own.task ? "worker" : "user";
@@ -360,13 +384,13 @@ export function closerOf(own) {
 
 // Closes worker panes the coordinator is finished with. Briefs and reports stay in the program
 // directory, so `agents status --all` still lists the tasks and `agents respawn` can bring one back.
-export async function runAgentClose(command) {
+export async function runAgentClose(command: CommandOf<"agent-close">) {
   const params = command.params;
   const own = ownCoordinationRecord(params, "agents close");
   const program = params.program || own.program;
   if (!program) fail(2, "noProgram", "This pane has no workers.");
   const records = coordinationPaneRecords().filter(record => record.program === program && isWorkerRecord(record));
-  let targets;
+  let targets: PaneRecord[];
   if (command.tasks.length > 0) {
     const missing = command.tasks.filter(task => !records.some(record => record.task === task));
     if (missing.length > 0) fail(2, "taskUnavailable", `No live worker has task: ${missing.join(", ")}.`);
@@ -378,12 +402,12 @@ export async function runAgentClose(command) {
   const subWorkers = records.filter(record => record.parent && !targets.includes(record)
     && targets.some(target => target.uuid && target.uuid === record.parent));
   targets = [...targets, ...subWorkers];
-  const resolved = [];
-  const resting = [];
+  const resolved: string[] = [];
+  const resting: string[] = [];
   const closer = closerOf(own);
   for (const record of targets) {
     const files = taskPaths(program, record.task);
-    const report = readJSON(files.reportJSON, { task: record.task, line: "Closed without a report.", outputs: [], history: [] });
+    const report = readJSON<TaskReport>(files.reportJSON, { task: record.task, line: "Closed without a report.", outputs: [], history: [] });
     // A done thread its coordinator closes rests: it stays ready for review in Threads, and a
     // message wakes it; only the user resolves it (closing its tab, or agents resolve). One closed
     // by anyone else is resolved; an unfinished one stays open, stopped, to reopen later.

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { inHome, startSubagent } from "./home.js";
 import { freshPrompt, recordAgent } from "./record-send.js";
 import { appendEntry, recordDir } from "./record.js";
@@ -17,10 +16,11 @@ import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSou
 import { enqueueMessage } from "./messages.js";
 import { createPaneThroughApp, waitForExecutableShell, waitForPaneAddressable } from "./placement.js";
 import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, resolveCoordinatorProgram, taskPaths, uniqueTaskName } from "./program.js";
-import { acpPromptSupported, acquireSpawnLock, briefInViewLaunch, failStartup, paneProcesses, spawnRecovery, startupWaitMs, subWorkerLead, watchAgentStartup } from "./spawn-support.js";
+import { acpPromptSupported, acquireSpawnLock, briefInViewLaunch, failStartup, paneProcesses, spawnRecovery, startupWaitMs, subWorkerLead, watchAgentStartup, type StartupResult } from "./spawn-support.js";
 import { ensureSupervisor } from "./supervisor-control.js";
+import type { CommandOf, CommandParams } from "./types.js";
 
-export async function runAgentSpawn(command, currentSocketPath) {
+export async function runAgentSpawn(command: CommandOf<"agent-spawn">, currentSocketPath: string) {
   const params = command.params;
   const requestedPlacement = (params.placement || "auto").toLowerCase();
   const axis = (params.axis || "horizontal").toLowerCase();
@@ -40,7 +40,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
   // Spawns from one parent take turns until the brief is written, so that threads started
   // together never take the same task name.
   const releaseSpawnLock = parentPane && !params["dry-run"] && !params.into
-    ? await acquireSpawnLock(paneIDFromRef(parentPane))
+    ? await acquireSpawnLock(paneIDFromRef(parentPane)!)
     : () => {};
   const records = parentPane ? coordinationPaneRecords() : [];
   // A pane tmux does not know cannot be a parent; the spawn then fails on the source pane, or is a dry run.
@@ -89,7 +89,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
   try {
     launchAgent = agentNameFromLaunchCommand(launchCommand);
   } catch (error) {
-    fail(1, "launchParseFailed", error.message);
+    fail(1, "launchParseFailed", (error as Error).message);
   }
   const stateAgent = state?.agent ? normalizeAgentName(state.agent) : undefined;
   const explicitModel = params.model;
@@ -101,13 +101,13 @@ export async function runAgentSpawn(command, currentSocketPath) {
   const title = task ? threadTitle(params.title) : undefined;
   const language = task ? coordinatorLanguage(params, parentRecord) : undefined;
   const prompt = task
-    ? workerPrompt(task, taskFiles, parentRecord, language)
+    ? workerPrompt(task, taskFiles!, parentRecord!, language)
     : command.prompt;
   let launchPlan;
   try {
     launchPlan = buildNewAgentArgv(launchCommand, prompt, { model, explicitModel });
   } catch (error) {
-    fail(1, "launchParseFailed", error.message);
+    fail(1, "launchParseFailed", (error as Error).message);
   }
   const launch = agentLaunch(launchPlan.argv);
   const argv = launch.argv;
@@ -160,16 +160,16 @@ export async function runAgentSpawn(command, currentSocketPath) {
   // The brief is on disk before the worker starts, so it can always be read again or respawned.
   let parentUUID;
   if (task) {
-    parentUUID = ensurePaneUUID(parentRecord);
-    coordinatorProgram(parentRecord, params.program, records);
-    if (!parentRecord.role) setPaneOption(localPaneRef(parentRecord.paneID), "@agents_role", "coordinator");
-    writeBrief(program, task, command.prompt, parentRecord, language);
+    parentUUID = ensurePaneUUID(parentRecord!);
+    coordinatorProgram(parentRecord!, params.program, records);
+    if (!parentRecord!.role) setPaneOption(localPaneRef(parentRecord!.paneID), "@agents_role", "coordinator");
+    writeBrief(program, task, command.prompt, parentRecord!, language);
     // A home thread's command is what its settings say (a model of its own is in them, never here).
     const homeCommand = homeThread ? recordAgent(program, task) : undefined;
     writeTaskMeta(program, task, { launchCommand: homeCommand || launchCommand, cwd, parentUUID, ...(sub ? { parentTask: sub.parentTask } : {}), ...(explicitModel && !homeThread ? { model: explicitModel } : {}), ...(title ? { title } : {}) });
     // A thread's subagent runs in the project's agents' home, without the app (threads rework):
     // nothing appears on screen. Only a project's coordinator, which runs there, starts threads.
-    if (!inHome(parentRecord.paneID)) {
+    if (!inHome(parentRecord!.paneID)) {
       releaseSpawnLock();
       fail(2, "notInHome", "Threads start only from a project's coordinator, which runs in the project's agents' home. To make a project, run `agents project new --name <name> --goal \"<goal>\"`; to start an agent that is no thread, add --no-parent.");
     }
@@ -185,15 +185,15 @@ export async function runAgentSpawn(command, currentSocketPath) {
     // judgement of whether to post (Peter, 2026-12-09: a quiet turn started one unseen).
     if (!sub) appendEntry(recordDir(program), { kind: "started", task, ...(title ? { title } : {}) });
     const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
-    enqueueMessage(program, uuid, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task } });
+    enqueueMessage(program, uuid!, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task } });
     ensureSupervisor(program);
     return { id: requestID("cli"), ok: true, result: { task, program, title, home: started.home, run: started.run, placement: "home", agent: threadCommand.split(/\s+/)[0], ...(note ? { note } : {}) } };
   }
 
   // An agent that is no thread (--no-parent): a pane of its own, placed by the app.
   const token = readToken(currentSocketPath);
-  let newPane;
-  let spawnID;
+  let newPane: string;
+  let spawnID: string | undefined;
   if (intoPane) {
     newPane = intoPane;
   } else {
@@ -202,7 +202,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
       "controls list"
     );
     const controlID = placement === "tab" ? "pane.new-tab" : "pane.split";
-    const invokeParams = placement === "tab"
+    const invokeParams: CommandParams = placement === "tab"
       ? { id: controlID, pane: sourcePane }
       : { id: controlID, pane: sourcePane, axis };
     // An agent with an ACP view: the app marks its pane when Settings › Agents › Open agents in
@@ -213,7 +213,7 @@ export async function runAgentSpawn(command, currentSocketPath) {
       && controlHasArgument(descriptors, controlID, "acpAgent")) {
       invokeParams.acpAgent = true;
     }
-    ({ newPane, spawnID } = await createPaneThroughApp(currentSocketPath, token, descriptors, controlID, invokeParams));
+    ({ newPane, spawnID } = await createPaneThroughApp(currentSocketPath, token, descriptors, controlID, invokeParams) as { newPane: string; spawnID?: string });
   }
   setFailureContext({ newPane, spawnID, recovery: spawnRecovery(newPane, command, launchCommand, cwd) });
   releaseSpawnLock();
@@ -236,9 +236,9 @@ export async function runAgentSpawn(command, currentSocketPath) {
     ),
     "surface send-text"
   );
-  const startup = startupWait > 0 ? await watchAgentStartup(newPane, startupWait, before) : { checked: false };
+  const startup = startupWait > 0 ? await watchAgentStartup(newPane, startupWait, before) : { checked: false } as Partial<StartupResult>;
   if (startup.started === false) {
-    failStartup(newPane, startup, { planned, command, launchCommand, cwd });
+    failStartup(newPane, startup as StartupResult, { planned, command, launchCommand, cwd });
   }
   // The app shows a pane it marked to open in the ACP view in its view from the start: the
   // shell the launch is typed into, and the terminal message of an agent that starts in the
