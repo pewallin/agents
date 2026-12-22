@@ -389,10 +389,10 @@ export function threadEntry(program: string, row: TaskRow, transcriptOf: Transcr
   };
 }
 
-// The listing's words for a state: a thread at rest is "stopped", and one its worker reported
-// blocked needs the user (what it waits on says it is a blocker).
+// The listing's words for a state: a thread at rest is "stopped". One its worker reported blocked
+// stays blocked: its coordinator unblocks it or asks the user, so it is no "needs-you" of its own.
 function listedState(state: ThreadState) {
-  return state === "idle" ? "stopped" : state === "blocked" ? "needs-you" : state;
+  return state === "idle" ? "stopped" : state;
 }
 
 function waitingOnCard(entries: RecordEntry[]) {
@@ -402,7 +402,6 @@ function waitingOnCard(entries: RecordEntry[]) {
 
 // What a thread without an open card waits on the user with, as its worker's report says.
 function waitingOnReport(state: ThreadState, report: ThreadReport | undefined, line: string | undefined) {
-  if (state === "blocked") return { kind: "blocker", text: line || "Blocked", since: report?.updatedAt };
   if (state === "needs-you") return { kind: "question", text: line || "A question for you", since: report?.updatedAt };
   return undefined;
 }
@@ -537,6 +536,7 @@ export const DIGEST_THREADS = 30;
 const DIGEST_GROUPS = [
   ["waiting", "Waiting on the user"],
   ["asks-you", "Asking you"],
+  ["blocked", "Blocked, yours to unblock (ask the user only what only they can do)"],
   ["failed", "Failed"],
   ["working", "Working"],
   ["done", "Done, not resolved yet"],
@@ -571,8 +571,9 @@ export function threadsDigest(program: string) {
       : asking
         ? `asks you: "${oneLine(plainLine(asking.text), 160)}" (answer: agents send "<answer>" --to ${row.task} --reply-to ${asking.id})`
         : [state === "blocked" ? "blocked" : undefined, line?.replace(/\.$/, ""), post ? `last post ${String(post.at).slice(0, 16).replace("T", " ")}` : undefined].filter(Boolean).join("; ");
-    const group = card || state === "needs-you" || state === "blocked" ? "waiting"
+    const group = card || state === "needs-you" ? "waiting"
       : asking ? "asks-you"
+      : state === "blocked" ? "blocked"
       : state === "failed" || state === "working" || state === "done" ? state
       : "idle";
     items.push({ group, at: entries.at(-1)?.at ?? row.meta.createdAt ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}"${said ? `: ${oneLine(said, 260)}` : ""}` });
