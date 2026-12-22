@@ -97,7 +97,7 @@ describe("a thread edits its own post", () => {
   it("says in its wake line which thread and post, with the start of the new text", () => {
     const event = threadEditEvent("/p", "fix", 2, `Ny text ${"x".repeat(400)}`);
     expect(event.summary).toMatch(/^Worker fix edited its post 2 to the user: "Ny text x+…"$/);
-    expect(event.text).toMatch(/end your turn with \S*agents quiet/);
+    expect(event.text).toContain('end your turn with only "·".');
   });
 });
 

@@ -87,7 +87,7 @@ export function freshPrompt(program: string, task: string | undefined) {
     recent.length ? `The thread so far (latest ${recent.length} entries):\n${recent.join("\n")}` : "Nothing has been said in the thread yet.",
     // The coordinator's threads, which its own record does not have: it starts knowing them.
     task ? undefined : threadsModule.threadsDigest(program),
-    `Say what the user should read with \`${sharedCLIPath()} post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with `" + sharedCLIPath() + " agent quiet`"}. ${languageReminder(program)}`,
+    `Say what the user should read with \`${sharedCLIPath()} post "<text>"\` (short, their language); ${task ? `report to the coordinator with \`${sharedCLIPath()} report "<text>" [--done]\`` : "end a turn a wake began that tells them nothing with only \"·\" as its text"}. ${languageReminder(program)}`,
   ].filter(Boolean).join("\n\n");
 }
 

@@ -40,7 +40,7 @@ describe("a thread's note for its coordinator", () => {
     expect(notes[0].event).toMatchObject({ kind: "thread", thread: "lamp-fix", from: "worker:lamp-fix" });
     // The post and the user's message there are only for knowing; the question is not.
     expect(notes.map((note) => note.held)).toEqual([true, undefined, true]);
-    expect(notes[0].text).toContain("quiet");
+    expect(notes[0].text).toContain('only "·"');
     // Not yet due: they wait, and keep a supervisor.
     expect(promoteDueRiders(program, COORDINATOR, now + 1000)).toEqual({ promoted: 0, waiting: 3, screen: [] });
     // The question is due first and goes in; the others ride with it.

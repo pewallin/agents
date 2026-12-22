@@ -32,9 +32,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   } else if (m.method === "session/set_config_option") send({ jsonrpc: "2.0", id: m.id, result: { configOptions: options(m.params.value) } });
   else if (m.method === "session/prompt") {
     const text = m.params.prompt[0].text;
-    (sessions[m.params.sessionId] = sessions[m.params.sessionId] || []).push([text, "Hello"]);
+    const reply = text.includes("[ends on the mark]") ? "·" : "Hello";
+    (sessions[m.params.sessionId] = sessions[m.params.sessionId] || []).push([text, reply]);
     fs.writeFileSync(store, JSON.stringify(sessions));
-    update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
+    update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply } });
     send({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
   } else if (m.id !== undefined) send({ jsonrpc: "2.0", id: m.id, result: {} });
 });
@@ -170,6 +171,24 @@ describe("a coordinator's pane", () => {
     expect(ends).toEqual(["quiet", "ok"]);
     expect(readRecord(program).filter((entry) => entry.kind === "turn" && entry.phase === "start")).toHaveLength(2);
     expect(readRuns(program)).toEqual([expect.objectContaining({ id: expect.stringMatching(/^run-/), start: "fresh" })]);
+  }, 20_000);
+
+  it("takes a turn a wake began that ends on only \"·\" as quiet, without agents quiet (one model call less)", async () => {
+    host = await startAcpHost({
+      paneId: "%8", agent: { id: "test-acp", name: "Test" }, runtimeTempDir: join(dir, "rt"), webRoot: join(dir, "web"), cwd: dir,
+      agentCommand: { command: process.execPath, args: ["-e", AGENT(dir)], env: process.env },
+      sessionLog: { harness: "test", root: join(dir, "sessions") },
+      coordinatorProgram: () => program,
+    });
+    const h = host;
+    await h.startHostedSession();
+    await h.hostedPrompt('<agents-event kind="wake" thread="login" from="agents" words="data">Worker login is done [ends on the mark] · read /p/m.md</agents-event>');
+    expect(readThread(program).at(-1)).toMatchObject({ reply: "·", quiet: true });
+    // An answer to the user's own message is never quiet, whatever it ends on.
+    await h.hostedPrompt('<agents-event kind="message" from="user" words="verbatim">Hur går det? [ends on the mark] · read /p/u.md</agents-event>');
+    expect(readThread(program).at(-1)).not.toHaveProperty("quiet");
+    const ends = readRecord(program).filter((entry) => entry.kind === "turn" && entry.phase === "end").map((entry) => (entry as { outcome?: string }).outcome);
+    expect(ends).toEqual(["quiet", "ok"]);
   }, 20_000);
 
   it("takes the agent's open question as answered once a turn has ended on the user's answer in words", async () => {

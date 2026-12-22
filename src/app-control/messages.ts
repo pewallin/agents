@@ -209,8 +209,8 @@ export function threadEvent(program: string, task: string, by: string, text: str
     // What the user writes in a thread is for that thread: the coordinator is told so that it
     // knows, and acts only when asked or when it changes the project's plan.
     text: by === "user"
-      ? `${summary}. It is for that thread; you are told so that you know. ${whole}. Act only when they ask you or it changes the project's plan; otherwise end your turn with ${shellQuote(sharedCLIPath())} quiet.`
-      : `${summary}. ${whole}. If it changes nothing for you, end your turn with ${shellQuote(sharedCLIPath())} quiet.`,
+      ? `${summary}. It is for that thread; you are told so that you know. ${whole}. Act only when they ask you or it changes the project's plan; otherwise end your turn with only "·".`
+      : `${summary}. ${whole}. If it changes nothing for you, end your turn with only "·".`,
     event: { kind: "thread", thread: task, from: by === "user" ? "agents" : `worker:${task}` },
   };
 }
@@ -222,7 +222,7 @@ export function enqueueWorkerWrote(program: string, coordinatorUUID: string, tas
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const summary = `Worker ${task} wrote to the user while still working: "${preview}"`;
   const whole = `Its whole turn: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
-  const body = `${summary}. It is not a post: its page shows it only while the worker works. If it needs the user (an answer, a decision, something they must do), tell them in your own words with agents post; otherwise end your turn with ${shellQuote(sharedCLIPath())} quiet. ${whole}.`;
+  const body = `${summary}. It is not a post: its page shows it only while the worker works. If it needs the user (an answer, a decision, something they must do), tell them in your own words with agents post; otherwise end your turn with only "·". ${whole}.`;
   return enqueueMessage(program, coordinatorUUID, body, summary, undefined, { event: { kind: "thread", thread: task, from: `worker:${task}` } });
 }
 
@@ -245,7 +245,7 @@ export function threadNote(program: string, task: string, kind: string, text: st
   const whole = `The whole thread: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json`;
   return {
     summary,
-    text: `${summary}. For you to know: it is that thread's, and the user answers it there. Step in only when it changes the plan, repeats another thread's work, or another thread or you already have what it asks; otherwise post nothing, and end a turn this note began with ${shellQuote(sharedCLIPath())} quiet. ${whole}.`,
+    text: `${summary}. For you to know: it is that thread's, and the user answers it there. Step in only when it changes the plan, repeats another thread's work, or another thread or you already have what it asks; otherwise post nothing, and end a turn this note began with only "·". ${whole}.`,
     event: { kind: "thread", thread: task, from: `worker:${task}` },
   };
 }
@@ -430,7 +430,7 @@ export function pruneMessages(dir: string) {
 export function coordinatorReminder(program: string) {
   const protocol = protocolFile();
   const memory = memoryReminder(program);
-  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, short but never clipped, a short paragraph per thing with blank lines between and your question last, name each thread by its whole title (the page links it) instead of retelling its details, give a status of several threads as lists (done, in progress, waiting on you) from \`agents status --overview\`, and leave solutions to the workers. A turn that tells the user something ends with that answer; a turn that tells them nothing (a wake that needs nothing from them) ends with \`${shellQuote(sharedCLIPath())} quiet\` and then only "·" (hidden), never both, and never a line saying that you stay quiet. A turn that acts (starts a thread, takes over a handover, holds something back) is never quiet: it posts one line at once. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
+  return `(Reminder: you coordinate. Delegate new work to workers, write to the user in plain sentences that lead with the outcome, short but never clipped, a short paragraph per thing with blank lines between and your question last, name each thread by its whole title (the page links it) instead of retelling its details, give a status of several threads as lists (done, in progress, waiting on you) from \`agents status --overview\`, and leave solutions to the workers. The user sees only what you post, never your turn's text: a turn that tells them something posts it with \`agents post\`; a turn that tells them nothing (a wake that needs nothing from them) ends with only "·" as its text (a quiet end: nothing of it shows, nobody is notified), never both, and never a line saying that you stay quiet. A turn that acts (starts a thread, takes over a handover, holds something back) is never quiet: it posts one line at once. ${languageReminder(program)}${protocol ? ` Protocol: ${protocol}` : ""})${memory ? ` ${memory}` : ""}`;
 }
 
 // The project's language as every reminder says it; while the project has none, how to set it.

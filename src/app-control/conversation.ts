@@ -262,6 +262,16 @@ export function takeTurnQuiet(program: string, startedAt: Date): boolean {
   return Number.isFinite(at) && at >= startedAt.getTime() - 2_000;
 }
 
+/** The mark a quiet turn ends on: "·" as the last line of its text. A turn ends quiet by writing
+ *  only that, as `agents quiet` ends it (2026-12-22: the call to `agents quiet` and the "·" after it
+ *  were two model calls of the whole context for a wake that needed nothing; one does). */
+export const QUIET_MARK = "·";
+
+export function endsOnQuietMark(reply: string | undefined): boolean {
+  const lines = String(reply ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  return lines.at(-1) === QUIET_MARK;
+}
+
 /** The value of NOTIFY_OPTION for a turn that notifies: JSON in ASCII (\u escapes), since a tmux
  *  client in a locale without UTF-8 stores other letters as "_". */
 export function notifyOptionValue(turn: string | undefined, at: string, notify: TurnNotify): string {

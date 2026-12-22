@@ -123,7 +123,8 @@ describe("the project keeps the user's language", () => {
     setProgramLanguage(program, "Swedish");
     expect(programLanguage(program)).toBe("Swedish");
     expect(coordinatorReminder(program)).toContain("Write to the user in Swedish.");
-    expect(coordinatorReminder(program)).toContain("agents quiet");
+    expect(coordinatorReminder(program)).toContain('ends with only "·" as its text');
+    expect(coordinatorReminder(program)).toContain("posts it with `agents post`");
     expect(workerReminder({ task: "a", program })).toContain("Write to the user in Swedish.");
   });
 });
@@ -195,8 +196,7 @@ describe("quiet threads wake their coordinator (P8)", () => {
   it("say how to resolve it, or to leave it open", () => {
     const line = quietThreadLine(program, "quiet", "Bygg tjänsteskelett", 3, "Halfway there");
     expect(line).toMatch(/^Thread quiet \("Bygg tjänsteskelett"\) has had no activity for 3 days\. Its last report: "Halfway there"\./);
-    expect(line).toContain("end your turn with ");
-    expect(line).toContain("agents quiet");
+    expect(line).toContain('end your turn with only "·".');
   });
 });
 
@@ -321,7 +321,7 @@ describe("a thread posts only what is for the user (Peter, 2026-12-16)", () => {
     const text = workerGuideLines(program, "agents-app-control").join("\n");
     expect(text).not.toMatch(/Every turn of yours ends with a post/);
     expect(text).not.toMatch(/never instead of it/);
-    expect(text).toMatch(/posts nothing: it ends with `agents-app-control quiet`/);
+    expect(text).toMatch(/posts nothing: it ends with only "·" as its text/);
     expect(text).toMatch(/Never post your report again in other words/);
     expect(text).toMatch(/report\s+done or blocked, the user needs it too/);
   });
