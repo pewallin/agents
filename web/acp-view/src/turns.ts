@@ -232,6 +232,21 @@ export function ranQuiet(turn: Pick<Turn, "steps">): boolean {
   return turn.steps.some((step) => step.type === "tool" && isQuietCall(step.call));
 }
 
+/** The mark a turn in a project ends on when it needs nothing from the user: "·" as the last line of
+ *  its text (src/app-control/conversation.ts QUIET_MARK, endsOnQuietMark). */
+const QUIET_MARK_END = /(?:^|\n)[ \t]*·\s*$/;
+
+/** The answer without the quiet mark it ends on: the mark is for the CLI, not for the reader. An
+ *  answer of only the mark is none at all. The same array when it ends on no mark. */
+export function withoutQuietMark(answer: Turn["answer"]): Turn["answer"] {
+  let end = answer.length - 1;
+  while (end >= 0 && !answer[end].text.trim() && !answer[end].images?.length) end--;
+  const last = answer[end];
+  if (!last || !QUIET_MARK_END.test(last.text)) return answer;
+  const text = last.text.replace(QUIET_MARK_END, "").trimEnd();
+  return [...answer.slice(0, end), ...(text || last.images?.length ? [{ ...last, text }] : [])];
+}
+
 /** A shell command's parts, split where one command ends and the next begins, outside quotes. */
 function commandParts(command: string): string[] {
   const parts: string[] = [];
@@ -570,8 +585,10 @@ export function stepsSince(steps: Step[], from: string | undefined): Step[] {
  *  in the place of the one before (Peter, 2026-12-19: the first stayed while newer ones came);
  *  `writing` while it is the answer being written. */
 export function latestSaid(turn: Pick<Turn, "steps" | "answer">, from?: string): { id: string; text: string; writing: boolean } | undefined {
-  const answer = turn.answer.map((item) => item.text).join("").trim();
-  if (answer) return { id: turn.answer[0].id, text: answer, writing: true };
+  // Read where agents of a project write, so the mark a quiet turn ends on is no text of it.
+  const said = withoutQuietMark(turn.answer);
+  const answer = said.map((item) => item.text).join("").trim();
+  if (answer) return { id: said[0].id, text: answer, writing: true };
   const steps = stepsSince(turn.steps, from);
   for (let index = steps.length - 1; index >= 0; index--) {
     const step = steps[index];

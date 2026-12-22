@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutQuietMark, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -394,6 +394,27 @@ describe("a coordinator's quiet turn", () => {
     expect(isQuietCall(call("Run", "execute", { command: "echo quiet" }))).toBe(false);
     expect(isQuietCall(call("Run", "execute", { command: "agents quiet" }, "failed"))).toBe(false);
     expect(ranQuiet({ steps: [{ type: "remark", id: "r", text: "Nothing for Peter" }, { type: "tool", id: "t", call: call("Run", "execute", { command: "agents quiet" }) }] })).toBe(true);
+  });
+});
+
+describe("the mark a quiet turn ends on", () => {
+  const agent = (id: string, text: string) => ({ type: "agent" as const, id, text });
+  it("is no part of the answer, and an answer of only the mark is none", () => {
+    expect(withoutQuietMark([agent("a", "·")])).toEqual([]);
+    expect(withoutQuietMark([agent("a", "\n · \n")])).toEqual([]);
+    expect(withoutQuietMark([agent("a", "Two files are done.\n\n·")])).toEqual([agent("a", "Two files are done.")]);
+    expect(withoutQuietMark([agent("a", "Two files are done."), agent("b", "·"), agent("c", " ")])).toEqual([agent("a", "Two files are done.")]);
+  });
+
+  it("leaves a mark that ends no line of its own, or comes before more text", () => {
+    for (const text of ["Waiting. ·", "·\nDone.", "Done."]) {
+      const answer = [agent("a", text)];
+      expect(withoutQuietMark(answer)).toBe(answer);
+    }
+  });
+
+  it("does not show as the latest text under Working", () => {
+    expect(latestSaid({ steps: [{ type: "remark", id: "r", text: "Now the logs." }], answer: [agent("a", "·")] })).toEqual({ id: "r", text: "Now the logs.", writing: false });
   });
 });
 

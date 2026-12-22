@@ -27,7 +27,7 @@ import { applyUpdate, attention, emptySession, reduce, shownMessage, type Permis
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { drawnFrom, earlierFrom, trimmedFrom } from "./drawn-turns";
-import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, ranQuiet, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, ranQuiet, withoutQuietMark, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { ApprovalsIcon, changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, SentAttachments, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
@@ -921,17 +921,24 @@ function SentMessage({ user }: { user: NonNullable<Turn["user"]> }) {
 }
 
 /** One turn; drawn again only when its props change (a streamed chunk changes the last turn). */
-const TurnView = memo(function TurnView({ turn, last, working, cwd }: { turn: Turn; last: boolean; working: boolean; cwd: string }) {
+const TurnView = memo(function TurnView({ turn: written, last, working, cwd }: { turn: Turn; last: boolean; working: boolean; cwd: string }) {
   const streaming = last && working;
   const stopped = useSession((s) => s.stoppedTurns?.includes(turn.id) ?? false);
+  // In a project's agent, and in any turn the agents' messages began, the "·" a quiet turn ends on is
+  // a mark for the CLI: it does not show, and a turn of only that has no answer.
+  const inProject = useCoordination((state) => state.role !== undefined);
+  const delivery = useMemo(() => (written.user ? parseDelivery(written.user.text) : null), [written.user]);
+  const woken = Boolean(delivery && delivery.from !== "user");
+  const turn = useMemo(() => {
+    const answer = inProject || woken ? withoutQuietMark(written.answer) : written.answer;
+    return answer === written.answer ? written : { ...written, answer };
+  }, [written, inProject, woken]);
   const answerText = useMemo(() => turn.answer.map((item) => item.text).join("\n"), [turn.answer]);
   const { level } = useContext(DetailContext);
   // A turn a wake or message of the agents began that answers nothing (a coordinator's wake that
   // needs nothing from you): not shown at Results, one quiet row at Steps (Peter, 2026-11-23); in
   // a coordinator's pane not at all, as it is woken for every message in its threads (2026-11-27).
   const coordinator = useCoordination((state) => state.role === "coordinator");
-  const delivery = turn.user ? parseDelivery(turn.user.text) : null;
-  const woken = Boolean(delivery && delivery.from !== "user");
   // A coordinator's turn a wake began that it ended with `agents quiet` leaves no trace, whatever
   // its answer says (Peter, 2026-12-02), and one a wake began shows only once it ended with an
   // answer, so a turn that goes quiet never shows at all while it runs. An answer to the user's
