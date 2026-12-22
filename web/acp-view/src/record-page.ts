@@ -624,7 +624,8 @@ export type PageItem =
       /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
       tool?: AskedToolCall; kinds?: string[]; agent?: string }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean;
-      trouble?: { kind: string; resetsAt?: string }; /** When it goes on by itself (ISO). */ goesOnAt?: string }
+      trouble?: { kind: string; resetsAt?: string }; /** When it goes on by itself (ISO). */ goesOnAt?: string;
+      /** Past: when a turn began after it, whose, and whether that one failed too. */ wentOn?: { at: string; agent?: string; failed?: true } }
   | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string }
   /** What Delete From Here cut, as one quiet line in its place; Undo while nothing happened since. */
   | { kind: "deleted"; id: string; at: string; text: string; why?: string; undo: boolean };
@@ -758,6 +759,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
    *  and goes on in its group, with a Working row. It ran as an unseen wake's turn, with the
    *  failure last on the page and the Stop button on (Peter's work Mac, 2026-12-10). */
   let failedGroup: Group | undefined;
+  /** The agent that failed was just started to go on by itself: its next turn is that one. */
+  let resumed = false;
   // When the turn before ended: a message that waited for it is worked on from then, not from
   // when it was sent (its row would count the wait, then jump back when its turn starts).
   let lastEndAt: string | undefined;
@@ -775,13 +778,13 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         // A group a turn took while it ran is over: what is written after it opens its own, at the
         // end (Peter, 2026-12-08: his message went into a group from an hour before, above a post).
         if (pending?.taken) pending = undefined;
-        failedGroup = undefined;
         pending ??= open(entry.cid ?? entry.id);
         pending.openers.push(item);
         // Written while a turn ran: an agent that takes it into that turn starts none for it.
         if (running && !running.work?.woken) pending.during ??= running;
       }
     };
+    if (entry.kind === "notice" && entry.resumed) resumed = true;
     switch (entry.kind) {
       case "message":
         // Another agent's words (its coordinator's, or the goal of the agent that made the project)
@@ -847,13 +850,19 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           if (pending?.taken && Date.parse(entry.at) - Date.parse(pending.taken) >= NO_AGENT_MS) pending = undefined;
           // A line sent again after its message's turn failed: that message's turn goes on, under
           // the failure, said as past.
-          const again = !entry.woke && !pending ? failedGroup : undefined;
+          // One that goes on by itself (resume.ts) does the same, though the CLI's note began it: the
+          // user sees that it works again on what it stopped at, not nothing until it posts.
+          const again = resumed || (!entry.woke && !pending) ? failedGroup : undefined;
+          const woke = Boolean(entry.woke) && !again;
           failedGroup = undefined;
-          const group = (!entry.woke && pending) || again || open(entry.id);
-          if (!entry.woke) pending = undefined;
+          resumed = false;
+          const group = again || (!woke && pending) || open(entry.id);
+          if (!woke && group === pending) pending = undefined;
           // The group's row: the one its opener showed already, taken over in place.
-          // It counts from when its message was taken up, as its row did before the turn started.
-          group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: waitedFrom(group) ?? entry.at, turnAt: entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
+          // It counts from when its message was taken up, as its row did before the turn started;
+          // after a failure, which says how long that took, from its own start: the hours it waited
+          // for its limit are no work.
+          group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: (again ? undefined : waitedFrom(group)) ?? entry.at, turnAt: entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
           // The session that failed is not the one that goes on: the quiet line comes under the
           // failure, where the new one took the message up, not over the message the old one had.
           const line = again && again.run !== entry.run ? sessionLine(runs, again.run, entry.run, entry.at) : undefined;
@@ -946,7 +955,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   if (pending && running && running !== pending && running.work?.working && !pending.taken && !pending.work) {
     pending.openers = pending.openers.map((item) => (item.kind === "you" ? { ...item, mark: { kind: "queued" } } : item));
   }
-  if (pending && !pending.work && (work.waitsSince !== undefined || work.stale === "unbegun" || work.stale === "no-agent")) {
+  // Behind a turn whose row shows (one that went on by itself), it only waits: one row works.
+  const shownRow = running !== undefined && running !== pending && running.work?.working && !running.work.woken;
+  if (pending && !pending.work && !shownRow && (work.waitsSince !== undefined || work.stale === "unbegun" || work.stale === "no-agent")) {
     pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: work.waitsSince ?? waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
   // The notice that stands about a subagent: what keeps the work from going on.
@@ -1017,11 +1028,26 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // go on by itself is not past for what other agents wrote since: that waits with it.
   const wentAgain = new Set(entries.flatMap((entry, index) => entry.kind === "turn" && entry.phase === "end" && (entry.outcome === "failed" || entry.outcome === "interrupted")
     && entries.slice(index + 1).some((later) => later.kind === "turn" && later.phase === "start" && (entry.login || !later.woke) || later.kind === "notice" && later.resumed) ? [entry.id] : []));
+  /** The turn that began after a failure: from then on its agent works again. */
+  const wentOnFrom = (id: string) => {
+    const turns = entries.slice(entries.findIndex((entry) => entry.id === id) + 1).filter((entry) => entry.kind === "turn");
+    const start = turns.findIndex((entry) => entry.phase === "start");
+    if (start < 0) return undefined;
+    const { at, run } = turns[start];
+    const end = turns[start + 1];
+    const agent = agentOf(run);
+    return { at, ...(agent ? { agent } : {}), ...(end?.phase === "end" && (end.outcome === "failed" || end.outcome === "interrupted") ? { failed: true as const } : {}) };
+  };
   const last = goesOnAt ? items.findLast((item) => item.kind === "failure") : undefined;
   if (last?.kind === "failure") last.goesOnAt = goesOnAt!;
   for (const [index, item] of items.entries()) {
-    if (item === last) continue;
-    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "forwarded" || later.kind === "post") || wentAgain.has(item.id))) item.past = true;
+    // The user's own words take over at once: they do not wait for the time it was to go on.
+    if (item === last && !items.slice(index + 1).some((later) => later.kind === "you")) continue;
+    if (item.kind === "failure" && (items.slice(index + 1).some((later) => later.kind === "you" || later.kind === "relay" || later.kind === "forwarded" || later.kind === "post") || wentAgain.has(item.id))) {
+      item.past = true;
+      const wentOn = wentOnFrom(item.id);
+      if (wentOn) item.wentOn = wentOn;
+    }
   }
   // A thread resolved now says so in the bar over its field, not also as a line at its end.
   if (lastResolve?.kind === "event" && lastResolve.text === "Resolved") items.splice(items.indexOf(lastResolve), 1);
@@ -1187,19 +1213,34 @@ function whenOf(at: string, now: number): string {
   return `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${clockOf(at)}`;
 }
 
+/** What a failure says once it is past: that it was, and when the work went on; no full stop, for
+ *  its session's link ends the line. What an agent says of its limit ("resets 5:20pm") is about a
+ *  time that has been, so it is in the line's tooltip and its session (Peter, 2026-12-22: the
+ *  error stood as if it still held once his usage was back). */
+function pastFailureText(item: Extract<PageItem, { kind: "failure" }>, who: string, failed: string, now: number): string {
+  const limit = item.trouble?.kind === "usage" ? `${who} stopped at its usage limit` : item.trouble?.kind === "throttled" ? `${who} was held back by its provider` : undefined;
+  const { wentOn } = item;
+  if (!wentOn) return limit ?? failed;
+  const day = new Date(wentOn.at).toDateString() === new Date(now).toDateString() ? "at" : "on";
+  const did = `${wentOn.failed ? "tried again" : "went on"} ${day} ${whenOf(wentOn.at, now)}`;
+  const other = wentOn.agent && wentOn.agent !== item.agent ? agentLabel(wentOn.agent) : undefined;
+  if (!limit) return `${failed}. ${other ?? "It"} ${did}`;
+  return other ? `${limit}, and ${other} ${did}` : `${limit} and ${did}`;
+}
+
 /** What the failure box says: "Claude failed after 4m: <why>. Write to go on." A turn the user
  *  stopped is no failure: it is the quiet "Stopped" line. */
 export function failureText(item: Extract<PageItem, { kind: "failure" }>, now = Date.now()): string {
   const who = item.agent ? agentLabel(item.agent) : "The agent";
   // Not the work failing: the agent wants its login made again, and nothing goes on until then.
-  if (item.login) return item.past ? `${who} was not logged in.` : `${who} is not logged in, so it cannot go on. Log in, and its turn goes on by itself.`;
+  if (item.login) return item.past ? `${who} was not logged in` : `${who} is not logged in, so it cannot go on. Log in, and its turn goes on by itself.`;
   const minutes = item.ms !== undefined ? Math.round(item.ms / 60_000) : 0;
   const took = minutes >= 1 ? ` after ${minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`}` : "";
   // Its own words, without its name again before them and with one full stop.
   const said = (item.why ?? (item.outcome === "interrupted" ? "it ended unexpectedly" : "it could not go on"));
   const why = (said.startsWith(`${who}: `) ? said.slice(who.length + 2) : said).replace(/\.$/, "");
   const failed = `${who} failed${took}: ${why}.`;
-  if (item.past) return failed;
+  if (item.past) return pastFailureText(item, who, failed.slice(0, -1), now);
   if (item.goesOnAt) {
     return Date.parse(item.goesOnAt) > now ? `${failed} It goes on by itself at ${whenOf(item.goesOnAt, now)}, or when you write.` : `${failed} It goes on by itself in a moment.`;
   }
