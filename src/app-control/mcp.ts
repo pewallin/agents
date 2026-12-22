@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The agents MCP server: the coordination commands as MCP tools.
 
 import { appControlArgv } from "./self.js";
@@ -9,10 +8,11 @@ import { agentStateDirectory } from "./agent-state.js";
 import { ASK_TIMEOUT_STATUS } from "./ask.js";
 import { feedbackEnabled, recordFailure } from "./feedback.js";
 import { localPaneRef, runTMux, runsUnderDetachedCodex } from "./panes.js";
-import { processTable } from "./processes.js";
+import { processTable, type ProcessEntry, type ProcessTable } from "./processes.js";
 import { readJSON } from "./program.js";
 import { cliVersion } from "./supervisor-control.js";
 import { processIdentity } from "./watch.js";
+import type { CommandError, CommandOf } from "./types.js";
 
 // The MCP server: the coordination commands of an agent as tools, for harnesses whose shell
 // cannot run them (Codex's sandbox denies tmux and ~/.agents) and agents that prefer tools. Each
@@ -26,7 +26,7 @@ import { processIdentity } from "./watch.js";
 // keep each pane's Codex session; without a match the call is refused, and `as` names the agent.
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 
-export function isSharedCodexDaemon(entry) {
+export function isSharedCodexDaemon(entry: ProcessEntry) {
   return /(^|[\s/])codex\s+app-server\b/.test(entry.args) && /\s--managed-daemon\b/.test(entry.args);
 }
 
@@ -34,9 +34,9 @@ export function isSharedCodexDaemon(entry) {
 // without a TUI (as pewallin/agents's codex-shared-app-server.ts tells them).
 export const CODEX_NON_TUI = new Set(["app-server", "exec", "e", "review", "mcp", "mcp-server", "exec-server", "login", "logout", "apply", "a", "cloud", "sandbox", "debug", "features", "completion", "doctor", "update"]);
 
-export function isSharedCodexClient(entry) {
+export function isSharedCodexClient(entry: ProcessEntry) {
   const tokens = String(entry.args || "").trim().split(/\s+/);
-  let rest;
+  let rest: string[] | undefined;
   if (path.basename(tokens[0] || "") === "codex") rest = tokens.slice(1);
   else if (["node", "bun", "env"].includes(path.basename(tokens[0] || "")) && path.basename(tokens[1] || "") === "codex") rest = tokens.slice(2);
   if (!rest) return false;
@@ -44,11 +44,21 @@ export function isSharedCodexClient(entry) {
   return !rest.some(token => token === "--no-daemon" || token === "--remote" || token.startsWith("--remote="));
 }
 
+/** What names the agent a call comes from: the server's own process tree, or Codex's thread. */
+interface Caller {
+  table: ProcessTable;
+  pid: number;
+  /** A pane's process id to its pane. */
+  panes: Map<number, string>;
+  threadId?: string;
+  threadPane: (threadId: string) => string | undefined;
+}
+
 // Which pane an MCP server serves: { paneID, via }, { refused } or {} (the tree names no pane;
 // the CLI's own fallbacks decide). `panes` maps a pane's process id to its pane; `threadPane`
 // looks up a Codex thread id.
-export function identifyMCPCaller({ table, pid, panes, threadId, threadPane }) {
-  const chain = [];
+export function identifyMCPCaller({ table, pid, panes, threadId, threadPane }: Caller): { paneID?: string; via?: string; refused?: string } {
+  const chain: ProcessEntry[] = [];
   let paneID;
   const seen = new Set();
   for (let current = table.byPid.get(pid); current && !seen.has(current.pid); current = table.byPid.get(current.ppid)) {
@@ -73,24 +83,24 @@ export function identifyMCPCaller({ table, pid, panes, threadId, threadPane }) {
 // The live pane whose Codex runs the thread, by the agents hooks' state files (codex-<pane>.json
 // keeps the session id, which is the thread id): one pane only, which runs a Codex on the
 // shared daemon now, and whose record is no older than that Codex.
-export function codexPaneOfThread(threadId, panes, table) {
+export function codexPaneOfThread(threadId: string, panes: Map<number, string>, table: ProcessTable) {
   const stateDir = agentStateDirectory();
-  let names = [];
+  let names: string[] = [];
   try {
     names = fs.readdirSync(stateDir).filter(name => /^codex-%\d+\.json$/.test(name));
   } catch {
     return undefined;
   }
   const byPane = new Map([...panes].map(([pid, paneID]) => [paneID, pid]));
-  const matches = [];
+  const matches: string[] = [];
   for (const name of names) {
-    const state = readJSON(path.join(stateDir, name), undefined);
+    const state = readJSON<{ externalSessionId?: string; ts?: number } | undefined>(path.join(stateDir, name), undefined);
     if (state?.externalSessionId !== threadId) continue;
     const paneID = name.slice("codex-".length, -".json".length);
     const panePid = byPane.get(paneID);
     if (!panePid) continue;
-    const clients = [];
-    const walk = (pid, depth) => {
+    const clients: ProcessEntry[] = [];
+    const walk = (pid: number, depth: number) => {
       const entry = table.byPid.get(pid);
       if (entry && isSharedCodexClient(entry)) clients.push(entry);
       if (depth < 6) for (const child of table.children.get(pid) || []) walk(child, depth + 1);
@@ -273,10 +283,14 @@ export function mcpTools(env = process.env) {
   return feedbackEnabled(env) ? [...tools, MCP_FEEDBACK_TOOL] : tools;
 }
 
+/** The command line a tool call runs, or why it is refused. `app`: one of the app's commands;
+ *  `text`: it answers words, not JSON. */
+interface ToolCommand { argv?: string[]; error?: string; app?: boolean; text?: boolean }
+
 // The CLI arguments of a tool call, or a usage error.
-export function mcpArguments(name, input) {
+export function mcpArguments(name: string | undefined, input: Record<string, any> | undefined): ToolCommand {
   const args = input || {};
-  const text = value => (value === undefined || value === null ? undefined : String(value));
+  const text = (value: unknown) => (value === undefined || value === null ? undefined : String(value));
   switch (name) {
   case "post":
     return { argv: ["post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : []), ...[].concat(args.attach || []).flatMap((file) => ["--attach", String(file)])] };
@@ -351,7 +365,7 @@ export function mcpArguments(name, input) {
 }
 
 // Commands whose words come as a positional argument on the command line, by the argument's name.
-const APP_POSITIONAL = {
+const APP_POSITIONAL: Record<string, string> = {
   "surface.send-text": "text",
   "surface.send-key": "key",
   "surface.run": "text",
@@ -361,10 +375,10 @@ const APP_POSITIONAL = {
   "pending": "id",
 };
 // Flags that stand alone on those command lines (no value).
-const APP_FLAGS = { "surface.send-text": ["submit"], "web.read": ["html"], "pane.new-tab": ["dry-run"], "pane.split": ["dry-run"] };
+const APP_FLAGS: Record<string, string[]> = { "surface.send-text": ["submit"], "web.read": ["html"], "pane.new-tab": ["dry-run"], "pane.split": ["dry-run"] };
 
 // `agents app ...` for an app_run call: {command, args, subject, wait_seconds}.
-export function appRunArguments(input) {
+export function appRunArguments(input: Record<string, any>): ToolCommand {
   const raw = input.command === undefined || input.command === null ? "" : String(input.command).trim();
   const id = raw.replace(/^agents\s+app\s+/, "").replace(/\s+/, ".").replace(/\s+/g, "-");
   if (!/^[a-z][a-z0-9-]*(\.[a-zA-Z0-9.-]+)?$/.test(id)) return { error: "command is a command id such as pane.split (app_help lists them)." };
@@ -418,8 +432,8 @@ export function appRunArguments(input) {
   return { argv: ["app", ...words, ...positional, ...flags], app: true };
 }
 
-export function runCLIChild(argv, env) {
-  return new Promise(resolve => {
+export function runCLIChild(argv: string[], env: NodeJS.ProcessEnv) {
+  return new Promise<{ status: number | null; stdout: string; stderr: string }>(resolve => {
     const [command, ...commandArgs] = appControlArgv();
     const child = spawn(command, [...commandArgs, ...argv, "--json"], { env, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
@@ -430,14 +444,19 @@ export function runCLIChild(argv, env) {
   });
 }
 
-export async function mcpToolCall(params, serverAs) {
+/** A tool call as the harness sends it, Codex's thread with it. */
+interface ToolCall { name?: string; arguments?: Record<string, any>; _meta?: { threadId?: string; "x-codex-turn-metadata"?: { thread_id?: string } } }
+/** A JSON-RPC line from the harness; one without an id is a notification. */
+interface RPCRequest { id?: string | number | null; method?: string; params?: ToolCall & { protocolVersion?: string } }
+
+export async function mcpToolCall(params: ToolCall | undefined, serverAs: string | undefined) {
   const name = params?.name;
   const input = params?.arguments || {};
   const { argv, error, app, text: answersText } = mcpArguments(name, input);
-  const answer = (payload, isError) => ({ content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload) }], ...(isError ? { isError: true } : {}) });
+  const answer = (payload: unknown, isError: boolean) => ({ content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload) }], ...(isError ? { isError: true } : {}) });
   // A call refused here fails like a command: kept for the agent's feedback while that is collected.
-  const refuse = (code, message) => {
-    let failure = { code, message };
+  const refuse = (code: string, message: string) => {
+    let failure: CommandError = { code, message };
     try {
       const invitation = recordFailure(failure, [`${name} (MCP tool)`, JSON.stringify(input)]);
       if (invitation) failure = { ...failure, feedback: invitation };
@@ -446,7 +465,7 @@ export async function mcpToolCall(params, serverAs) {
   };
   if (error) return refuse("usage", error);
   const as = input.as || serverAs;
-  const identity = [];
+  const identity: string[] = [];
   // An app command acts as the pane the agent runs in (its own pane, and the actor the app's
   // consent goes by), which the environment names; `--pane` is what it acts on. Help needs no one.
   const appTool = app || answersText;
@@ -457,7 +476,7 @@ export async function mcpToolCall(params, serverAs) {
     const panes = mcpPanes();
     const table = processTable();
     const threadId = params?._meta?.threadId || params?._meta?.["x-codex-turn-metadata"]?.thread_id;
-    const caller = identifyMCPCaller({ table, pid: process.pid, panes, threadId, threadPane: id => codexPaneOfThread(id, panes, table) });
+    const caller = identifyMCPCaller({ table, pid: process.pid, panes, threadId, threadPane: (id: string) => codexPaneOfThread(id, panes, table) });
     if (caller.refused) return refuse("identityUnavailable", caller.refused);
     appPane = caller.paneID;
   } else if (as && name !== "report_feedback") {
@@ -466,9 +485,9 @@ export async function mcpToolCall(params, serverAs) {
     const panes = mcpPanes();
     const table = processTable();
     const threadId = params?._meta?.threadId || params?._meta?.["x-codex-turn-metadata"]?.thread_id;
-    const caller = identifyMCPCaller({ table, pid: process.pid, panes, threadId, threadPane: id => codexPaneOfThread(id, panes, table) });
+    const caller = identifyMCPCaller({ table, pid: process.pid, panes, threadId, threadPane: (id: string) => codexPaneOfThread(id, panes, table) });
     if (caller.refused) return refuse("identityUnavailable", caller.refused);
-    if (caller.paneID) identity.push("--pane", localPaneRef(caller.paneID));
+    if (caller.paneID) identity.push("--pane", localPaneRef(caller.paneID)!);
   }
   // The pane named above, never one an inherited environment names: the shared daemon's is
   // another agent's.
@@ -482,7 +501,7 @@ export async function mcpToolCall(params, serverAs) {
     delete env.AGENTS_USER_ACT;
     if (appPane) env.AGENTS_APP_TMUX_PANE_ID = appPane;
   }
-  const result = await runCLIChild([...argv, ...identity], env);
+  const result = await runCLIChild([...argv!, ...identity], env);
   if (answersText) {
     const helpText = result.stdout.trim();
     return answer(helpText || (result.stderr || `agents exited with ${result.status}`).trim(), result.status !== 0 || !helpText);
@@ -499,10 +518,10 @@ export async function mcpToolCall(params, serverAs) {
   return answer(parsed, parsed.ok === false);
 }
 
-export async function runMCPServer(command) {
+export async function runMCPServer(command: CommandOf<"mcp">) {
   const serverAs = command.params.as;
-  const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
-  const handle = async message => {
+  const send = (message: unknown) => process.stdout.write(`${JSON.stringify(message)}\n`);
+  const handle = async (message: RPCRequest) => {
     if (message.id === undefined || message.id === null) return; // A notification.
     switch (message.method) {
     case "initialize":
@@ -524,7 +543,7 @@ export async function runMCPServer(command) {
       try {
         return send({ jsonrpc: "2.0", id: message.id, result: await mcpToolCall(message.params, serverAs) });
       } catch (error) {
-        return send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: "failed", message: error.message } }) }], isError: true } });
+        return send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: "failed", message: (error as Error).message } }) }], isError: true } });
       }
     default:
       return send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: `Method not found: ${message.method}` } });

@@ -71,7 +71,7 @@ export function readAsk(currentSocketPath: string, token: string, askID: string)
 }
 
 // Waits for the user's answer to an ask, reading it every half second until `seconds` ran out.
-export async function awaitAnswer(currentSocketPath: string, token: string, response: CommandResponse, seconds: number, { read = readAsk, nap = sleep, now = Date.now, every = 500 } = {}) {
+export async function awaitAnswer(currentSocketPath: string, token: string, response: CommandResponse, seconds: number, { read = readAsk, nap = sleep, now = Date.now, every = 500 } = {}): Promise<CommandResponse> {
   const ask = pendingAsk(response);
   if (!ask) return response;
   const deadline = now() + seconds * 1000;

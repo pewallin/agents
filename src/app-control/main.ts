@@ -1,4 +1,3 @@
-// @ts-nocheck
 // `agents app ...` and an agent's own verbs (`agents post ...`): run one command.
 
 import { runAgentSteps } from "./steps.js";
@@ -26,7 +25,7 @@ import { runAgentRemind, runAgentWatch } from "./watch.js";
 
 // `agents app ...`: drive the app. The agent verbs moved to the top level (`agents post`); an old
 // form answers `moved` with the new one.
-export async function runApp(argv) {
+export async function runApp(argv: string[]) {
   setCommandArgv(["app", ...argv]);
   const moved = movedAppCommand(argv);
   if (moved) fail(64, "moved", moved.message, { try: moved.try });
@@ -34,12 +33,12 @@ export async function runApp(argv) {
 }
 
 // `agents <verb> ...`: an agent's own work and its threads (post, report, ask, send, spawn, ...).
-export async function runAgentCommand(argv) {
+export async function runAgentCommand(argv: string[]) {
   setCommandArgv(argv);
   await runCommand(["agent", ...argv]);
 }
 
-async function runCommand(argv) {
+async function runCommand(argv: string[]) {
   const command = parseCommand(argv);
   const currentSocketPath = socketPath();
   if (command.kind === "help") {
@@ -90,7 +89,7 @@ async function runCommand(argv) {
     outputResponse(await runAgentSpawn(command, currentSocketPath));
   }
   if (command.kind === "agent-respawn") {
-    outputResponse(await runAgentRespawn(command, currentSocketPath));
+    outputResponse(await runAgentRespawn(command));
   }
   if (command.kind === "agent-report") {
     outputResponse(await runAgentReport(command));

@@ -36,13 +36,9 @@ describe("the sources the build does not check", () => {
 // comes back, and a new one is typed from the start: the build then fails on a wrong type in it.
 const UNCHECKED = [
   "app-control/app-commands.test.ts",
-  "app-control/app-commands.ts",
-  "app-control/command.ts",
   "app-control/consent.test.ts",
   "app-control/coordinator-wakes.test.ts",
   "app-control/home.ts",
-  "app-control/main.ts",
-  "app-control/mcp.ts",
   "app-control/questions.test.ts",
   "app-control/supervisor.ts",
   "app-control/web-page.test.ts",

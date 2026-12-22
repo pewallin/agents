@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Parsing a command line into the command to run.
 
 import fs from "node:fs";
@@ -8,14 +7,15 @@ import { helpTopics } from "./app-commands.js";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
 import { fail, usage } from "./output.js";
 import { AGENT_VERBS, appCommandIDs, appNouns, CLI_COMMANDS, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
+import type { AgentCommand, CommandOf, CommandParams } from "./types.js";
 
 // Flags that never take a value, wherever they stand: `--approved "<brief>"` keeps its brief, `--user
 // "<question>"` its question.
 export const VALUELESS_OPTIONS = new Set(["approved", "user"]);
 
-export function parseOptions(tokens, booleanOptions = new Set(), repeatableOptions = new Set()) {
-  const positional = [];
-  const params = {};
+export function parseOptions(tokens: string[], booleanOptions = new Set(), repeatableOptions = new Set()) {
+  const positional: string[] = [];
+  const params: CommandParams = {};
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     if (token === "--json") {
@@ -53,7 +53,7 @@ export function parseOptions(tokens, booleanOptions = new Set(), repeatableOptio
 // text by: a coordinator's guide calls the spawn text the brief, and `agents spawn --brief "<…>"`
 // was refused as having no prompt (Peter's work computer, 2026-12-14), as `agents ask --user --file
 // <file>` was as having no question. Answers undefined when none is given.
-export function verbText(verb, positional, params, named) {
+export function verbText(verb: string, positional: string[], params: CommandParams, named?: string) {
   // A brief's file by its name (--brief-file), as agents write it: the same as --file (Copilot
   // tried it on Peter's work Mac and got "needs the brief" though it had given one, 2026-12-17/18).
   if (named && params[`${named}-file`] !== undefined) {
@@ -80,7 +80,7 @@ export function verbText(verb, positional, params, named) {
   return positional.length > 0 ? positional.join(" ") : undefined;
 }
 
-export function rejectExtraArguments(commandName, tokens) {
+export function rejectExtraArguments(commandName: string, tokens: string[]) {
   const { positional, params } = parseOptions(tokens);
   if (positional.length > 0 || Object.keys(params).length > 0) {
     fail(64, "usage", `${commandName} does not accept additional arguments.`);
@@ -88,7 +88,7 @@ export function rejectExtraArguments(commandName, tokens) {
 }
 
 // `help [<topic>|<noun> <verb>]`, or --help after a command: help for that command alone.
-function helpRequest(argv) {
+function helpRequest(argv: string[]): CommandOf<"help"> | undefined {
   if (argv[0] === "help") return { kind: "help", topic: argv.slice(1).filter(token => !token.startsWith("-")).join(".") || undefined };
   if (!argv.includes("--help") && !argv.includes("-h")) return undefined;
   const words = argv.filter(token => !token.startsWith("-"));
@@ -98,20 +98,20 @@ function helpRequest(argv) {
 }
 
 // Quote a word for a shell command line an agent can paste back.
-function shellWord(word) {
+function shellWord(word: string) {
   return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${String(word).replace(/'/g, "'\\''")}'`;
 }
-function commandLine(words) {
+function commandLine(words: string[]) {
   return words.map(shellWord).join(" ");
 }
 
 // The command an agent's verb runs since the commands moved (`agents post`, was `agents app agent
 // post`), for an `agents app ...` command line that names an old form; undefined for any other.
 // The old forms are not kept: they answer `moved` with the new form to run (no compatibility).
-export function movedAppCommand(argv) {
+export function movedAppCommand(argv: string[]): { try: string; message: string } | undefined {
   const [command, subcommand, ...rest] = argv;
   const words = argv.filter(token => token !== "--json");
-  const moved = (form, why) => ({ try: commandLine(form), message: `${why} Run: ${commandLine(form)}` });
+  const moved = (form: string[], why: string) => ({ try: commandLine(form), message: `${why} Run: ${commandLine(form)}` });
   if (command === "agent" && subcommand) return moved(["agents", ...words.slice(1)], `\`agents app agent ${subcommand}\` is now \`agents ${subcommand}\`.`);
   if (command === "agent") return moved(["agents", "--help"], "The agent commands are now `agents <verb>`.");
   if (command === "feedback" || command === "mcp") return moved(["agents", ...words], `\`agents app ${command}\` is now \`agents ${command}\`.`);
@@ -140,7 +140,7 @@ export function movedAppCommand(argv) {
 }
 
 // The app's commands that took the catalog's names (contracts/commands.json), by their old form.
-const RENAMED_COMMANDS = {
+const RENAMED_COMMANDS: Record<string, string> = {
   "workspace tab": "pane new-tab",
   "workspace split": "pane split",
   "workspace create-local-tab": "pane new-tab",
@@ -157,7 +157,7 @@ const RENAMED_COMMANDS = {
   "surface read-text": "surface read",
 };
 
-export function parseCommand(argv) {
+export function parseCommand(argv: string[]): AgentCommand {
   const [command, subcommand, ...rest] = argv;
   if (!command) {
     process.stdout.write(`${usage()}\n`);
@@ -280,7 +280,7 @@ export function parseCommand(argv) {
   // What an agent sees of a web pane's page (WebPageControls in the app).
   if (command === "web" && ["read", "snapshot", "console", "eval"].includes(subcommand)) {
     const { positional, params } = parseOptions(rest, new Set(["html"]));
-    const allowed = { read: ["pane", "html", "max"], snapshot: ["pane", "path"], console: ["pane", "limit"], eval: ["pane", "file", "script", "wait"] }[subcommand];
+    const allowed = { read: ["pane", "html", "max"], snapshot: ["pane", "path"], console: ["pane", "limit"], eval: ["pane", "file", "script", "wait"] }[subcommand]!;
     const extra = Object.keys(params).filter(name => !allowed.includes(name));
     if (extra.length > 0) fail(64, "usage", `web ${subcommand} takes ${allowed.map(name => `--${name}`).join(", ")}, not --${extra[0]}.`);
     if (subcommand === "eval") {
@@ -371,7 +371,7 @@ export function parseCommand(argv) {
       fail(64, "usage", "pane split does not accept positional arguments.");
     }
     if (params.direction !== undefined) {
-      const axis = { right: "horizontal", down: "vertical" }[String(params.direction).toLowerCase()];
+      const axis = ({ right: "horizontal", down: "vertical" } as Record<string, string>)[String(params.direction).toLowerCase()];
       if (!axis) fail(64, "usage", `--direction is right or down; got '${params.direction}'.`);
       delete params.direction;
       params.axis = axis;

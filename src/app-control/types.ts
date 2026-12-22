@@ -98,31 +98,34 @@ export type CodedError = Error & { code?: string; connected?: boolean };
 
 /** A command as the CLI read it from its command line (command.ts): what it runs, with the words
  *  that came without an option's name, and its options. */
-export type AgentCommand = { params: CommandParams } & (
+export type AgentCommand =
   | { kind: "help"; topic?: string }
-  | { kind: "feedback"; happened: string }
-  | { kind: "pending"; ask: string }
-  | { kind: "activity" | "ls" | "review" | "workspace-new" | "surface-run" | "mcp" }
-  | { kind: "invoke"; controlID: string }
-  | { kind: "socket"; method: string; wait?: string }
-  | { kind: "workspace-placement"; placement: "tab" | "split" }
-  | { kind: "agent-spawn"; prompt: string }
-  | { kind: "agent-respawn" | "agent-title"; task: string; title?: string }
-  | { kind: "agent-reopen"; task: string; why: string }
-  | { kind: "agent-report" | "agent-ask" | "agent-notify" | "agent-post" | "agent-edit" | "agent-send" | "agent-remind"; text: string }
-  | { kind: "agent-wait" | "agent-close" | "agent-resolve" | "agent-remove"; tasks: string[] }
-  | { kind: "agent-status" | "agent-quiet" | "agent-archive" | "agent-protocol" | "agent-supervise" }
-  | { kind: "agent-language"; language: string }
-  | { kind: "agent-steps"; steps: string[] }
-  | { kind: "agent-name"; name: string }
-  | { kind: "agent-pane"; pane: string }
-  | { kind: "agent-delivery"; id: string }
-  | { kind: "agent-watch"; label: string }
-);
+  | { kind: "ls" }
+  | { params: CommandParams } & (
+    | { kind: "feedback"; happened: string }
+    | { kind: "pending"; ask: string }
+    | { kind: "invoke"; controlID: string }
+    | { kind: "socket"; method: string; wait?: string }
+    | { kind: "workspace-placement"; placement: "tab" | "split" }
+    | { kind: "agent-spawn"; prompt: string }
+    | { kind: "agent-respawn"; task: string }
+    | { kind: "agent-title"; task: string; title: string }
+    | { kind: "agent-reopen"; task: string; why: string }
+    | { kind: "agent-language"; language: string }
+    | { kind: "agent-steps"; steps: string[] }
+    | { kind: "agent-name"; name: string }
+    | { kind: "agent-pane"; pane: string }
+    | { kind: "agent-delivery"; id: string }
+    | { kind: "agent-watch"; label: string }
+    | Each<"agent-report" | "agent-ask" | "agent-notify" | "agent-post" | "agent-edit" | "agent-send" | "agent-remind", { text: string }>
+    | Each<"agent-wait" | "agent-close" | "agent-resolve" | "agent-remove", { tasks: string[] }>
+    | Each<"activity" | "review" | "workspace-new" | "surface-run" | "mcp" | "agent-status" | "agent-quiet" | "agent-archive" | "agent-protocol" | "agent-supervise">
+  );
+/** One command for each of the kinds, so that a check of `kind` leaves the one it names. */
+type Each<Kind, Words = object> = Kind extends string ? { kind: Kind } & Words : never;
 
 /** The command of one kind, as what runs it takes it. */
-export type CommandOf<Kind extends AgentCommand["kind"]> = OfKind<AgentCommand, Kind>;
-type OfKind<Command, Kind> = Command extends { kind: infer Kinds } ? Kind extends Kinds ? Command & { kind: Kind } : never : never;
+export type CommandOf<Kind extends AgentCommand["kind"]> = Extract<AgentCommand, { kind: Kind }>;
 
 /** Where a message to an agent stands (delivery.ts says what each state means). */
 export interface MessageRecord {

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The app as an agent drives it: what is open (`ls`), help per command, and controls that act on
 // the agent's own pane unless told otherwise, say which pane they made and wait for a close.
 
@@ -12,6 +11,7 @@ import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef, paneOfProcessTree, runTMux, runsUnderDetachedCodex } from "./panes.js";
 import { sleep } from "./placement.js";
 import { nearestAppCommand, unknownCommand } from "./verbs.js";
+import type { CommandParams, ControlDescriptor } from "./types.js";
 
 // The pane this command runs in, or undefined outside every pane (then the app's focused pane is
 // the target, as it is for a person at a terminal of their own).
@@ -43,27 +43,30 @@ const NEEDS_NAMED_PANE = new Set(["surface.send-text", "surface.send-key", "surf
 const ANSWERS_JSON = new Set(["web.read", "web.snapshot", "web.console", "web.eval", "web.picked"]);
 
 // "right" and "down" as the app says them: a split's axis.
-const DIRECTIONS = { right: "horizontal", down: "vertical" };
+const DIRECTIONS: Record<string, string> = { right: "horizontal", down: "vertical" };
+
+/** Where tmux has a pane: its session and its window. */
+interface PanePlace { session: string; windowID: string }
 
 function paneSet() {
   const output = runTMux(["list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{window_id}"]) || "";
-  const panes = new Map();
+  const panes = new Map<string, PanePlace>();
   for (const [paneID, session, windowID] of output.split(/\r?\n/).map(line => line.split("\t"))) {
     if (!paneID) continue;
     // A window the app shows is linked into its control session too: the user's session names it.
-    if (!panes.has(paneID) || panes.get(paneID).session.startsWith("_agents_next_")) panes.set(paneID, { session, windowID });
+    if (!panes.has(paneID) || panes.get(paneID)!.session.startsWith("_agents_next_")) panes.set(paneID, { session, windowID });
   }
   return panes;
 }
 
-async function waitForNewPane(before, timeoutMs = 4000) {
+async function waitForNewPane(before: Map<string, PanePlace>, timeoutMs = 4000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const after = paneSet();
     const added = [...after.keys()].filter(paneID => !before.has(paneID));
     if (added.length > 0) {
       const [paneID] = added;
-      const { session, windowID } = after.get(paneID);
+      const { session, windowID } = after.get(paneID)!;
       return { newPane: localPaneRef(paneID), workspace: windowID, session };
     }
     await sleep(100);
@@ -71,8 +74,8 @@ async function waitForNewPane(before, timeoutMs = 4000) {
   return undefined;
 }
 
-async function waitForPaneGone(pane, timeoutMs = 3000) {
-  const paneID = paneIDFromRef(pane);
+async function waitForPaneGone(pane: string, timeoutMs = 3000) {
+  const paneID = paneIDFromRef(pane)!;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (!paneSet().has(paneID)) return true;
@@ -82,7 +85,7 @@ async function waitForPaneGone(pane, timeoutMs = 3000) {
 }
 
 // The values the app expects: `%12` and `12` name local:%12; `right`/`down` a split.
-export function normalizeControlParams(controlID, params) {
+export function normalizeControlParams(controlID: string, params: CommandParams) {
   const result = { ...params };
   for (const name of ["pane", "tab-of", "beside"]) {
     if (typeof result[name] === "string" && /^%?\d+$/.test(result[name])) {
@@ -108,7 +111,7 @@ export function normalizeControlParams(controlID, params) {
   return result;
 }
 
-export async function invokeControl(currentSocketPath, controlID, rawParams) {
+export async function invokeControl(currentSocketPath: string, controlID: string, rawParams: CommandParams) {
   const token = readToken(currentSocketPath);
   const params = normalizeControlParams(controlID, rawParams);
   const waitSeconds = takeWaitSeconds(params);
@@ -121,7 +124,7 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
     const known = catalogCommand(controlID);
     const takesPane = known
       ? (known.args || []).some(argument => argument.name === "pane")
-      : ((await requestAppControl(currentSocketPath, token, "control.list", {}, "cli")).result || [])
+      : ((await requestAppControl(currentSocketPath, token, "control.list", {}, "cli")).result as ControlDescriptor[] | undefined || [])
           .find(control => control.id === controlID)?.arguments?.some(argument => argument.name === "pane");
     if (takesPane) params.pane = self;
   }
@@ -144,8 +147,8 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
   if (before && !/\bexisted=true\b/.test(result.output ?? "")) {
     const created = await waitForNewPane(before);
     if (created) {
-      const settled = SHOWS_PAGE.has(controlID) ? found => found.kind !== "terminal" : () => true;
-      Object.assign(result, created, await placeOf(currentSocketPath, token, created.newPane, settled));
+      const settled = SHOWS_PAGE.has(controlID) ? (found: StatePane) => found.kind !== "terminal" : () => true;
+      Object.assign(result, created, await placeOf(currentSocketPath, token, created.newPane!, settled));
     }
     else result.note = "No new pane: it opened in a pane that was there (a preview tab is reused), or is still opening. `agents app ls` shows the panes.";
   }
@@ -164,7 +167,7 @@ export async function invokeControl(currentSocketPath, controlID, rawParams) {
 }
 
 // The JSON a web page command answered in output, as its result.
-export function answeredJSON(result) {
+export function answeredJSON(result: Record<string, any>) {
   try {
     const answer = JSON.parse(result.output);
     if (answer && typeof answer === "object" && !Array.isArray(answer)) return answer;
@@ -176,11 +179,11 @@ export function answeredJSON(result) {
 
 // What a command did, as the agent-control spec's results say it (M4): the command, the panes it
 // made (`made`) and the subjects whose state it changed (`changed`), beside the command's own result.
-export function whatHappened(controlID, params, result) {
+export function whatHappened(controlID: string, params: CommandParams, result: Record<string, any>) {
   const made = result.newPane
     ? [{ ref: result.newPane, ...(result.kind ? { kind: result.kind } : {}), ...(result.workspace ? { workspace: result.workspace } : {}) }]
     : [];
-  const changed = {};
+  const changed: Record<string, object> = {};
   if (controlID === "pane.close" && params.pane) changed[params.pane] = { closed: result.closed === true };
   if (controlID === "workspace.rename" && params.pane && params.name !== undefined) changed[params.pane] = { workspaceName: params.name };
   // The app says how a zoom left the pane (`pane=local:%3 zoomed=true`).
@@ -189,13 +192,18 @@ export function whatHappened(controlID, params, result) {
   return { command: controlID, made, changed };
 }
 
+/** What the app has open, as `app.state` answers it. */
+interface AppState { sessions?: Array<{ name: string; workspaces?: StateWorkspace[] }> }
+interface StateWorkspace { id: string; name?: string; isNamed?: boolean; panes?: StatePane[] }
+interface StatePane { ref: string; kind?: string; tabOf?: string; isYou?: boolean }
+
 // Where the app shows a pane: its workspace (a tab's is that of the pane it shares a place with).
-async function placeOf(currentSocketPath, token, pane, settled = () => true) {
+async function placeOf(currentSocketPath: string, token: string, pane: string, settled: (found: StatePane, workspace: StateWorkspace) => unknown = () => true) {
   const deadline = Date.now() + 2000;
-  let last = {};
+  let last: { workspaceName?: string; [field: string]: unknown } = {};
   while (Date.now() < deadline) {
     const response = await requestAppControl(currentSocketPath, token, "app.state", {}, "cli");
-    for (const session of response.result?.sessions || []) {
+    for (const session of (response.result as AppState | undefined)?.sessions || []) {
       for (const workspace of session.workspaces || []) {
         const found = (workspace.panes || []).find(entry => entry.ref === pane);
         if (found) {
@@ -214,7 +222,7 @@ async function placeOf(currentSocketPath, token, pane, settled = () => true) {
 const SHOWS_PAGE = new Set(["file.open", "web.open"]);
 
 // `ls`: every session, workspace and pane, the caller's own pane marked.
-export async function listState(currentSocketPath) {
+export async function listState(currentSocketPath: string) {
   const token = readToken(currentSocketPath);
   const response = await requestAppControl(currentSocketPath, token, "app.state", {}, "cli");
   if (response.ok === false) {
@@ -224,7 +232,7 @@ export async function listState(currentSocketPath) {
     return response;
   }
   const self = ownPane();
-  const state = response.result;
+  const state: AppState = response.result;
   for (const session of state.sessions || []) {
     for (const workspace of session.workspaces || []) {
       for (const pane of workspace.panes || []) {
@@ -236,7 +244,7 @@ export async function listState(currentSocketPath) {
 }
 
 // `workspace new`: a workspace with a terminal, in a folder and with a name if given.
-export async function createWorkspace(currentSocketPath, params) {
+export async function createWorkspace(currentSocketPath: string, params: CommandParams) {
   const { name, ...rest } = params;
   const created = await invokeControl(currentSocketPath, "workspace.new", rest);
   if (created.ok === false || name === undefined) return created;
@@ -255,17 +263,17 @@ export async function createWorkspace(currentSocketPath, params) {
 }
 
 // `review`: the app's review of a repository's changes (the diff view), beside your pane.
-export async function openReview(currentSocketPath, params) {
+export async function openReview(currentSocketPath: string, params: CommandParams) {
   const { reviewFiles, reviewPage } = await import("../review-server.js");
   const cwd = path.resolve(params.cwd || process.cwd());
-  let url;
+  let url: string;
   try {
     url = await reviewPage({ cwd, base: params.base, commit: params.commit, paths: [].concat(params.path || []) });
   } catch (error) {
     fail(1, "reviewFailed", `No review of ${cwd}: ${error instanceof Error ? error.message : error}.`);
   }
   const placement = params.placement || (params.direction ? undefined : "split");
-  const open = { url, ...(placement ? { placement } : {}), ...(params.direction ? { direction: params.direction } : { axis: params.axis || "horizontal" }) };
+  const open: CommandParams = { url, ...(placement ? { placement } : {}), ...(params.direction ? { direction: params.direction } : { axis: params.axis || "horizontal" }) };
   if (params.pane) open.pane = params.pane;
   const response = await invokeControl(currentSocketPath, "web.open", open);
   if (response.ok === false) return response;
@@ -274,7 +282,7 @@ export async function openReview(currentSocketPath, params) {
   return { ...response, result: { ...response.result, cwd, shows: compared, files } };
 }
 
-const HELP = {
+const HELP: Record<string, string[]> = {
   ls: [
     "agents app ls --json",
     "Every session, its workspaces (tmux windows) and their panes: ref (what --pane takes), kind",
@@ -380,13 +388,13 @@ export function helpTopics() {
   return Object.keys(HELP);
 }
 
-export function topicHelp(topic) {
+export function topicHelp(topic: string) {
   return HELP[topic] ? HELP[topic].join("\n") : undefined;
 }
 
 // The app's commands as it lists them, or, while it is not running, from the catalog bundled with
 // agents (then nothing says what is disabled now).
-async function listedCommands(currentSocketPath) {
+async function listedCommands(currentSocketPath: string): Promise<{ offline?: boolean; error?: string; descriptors?: ControlDescriptor[] }> {
   if (!process.env.AGENTS_APP_TOKEN && !fs.existsSync(currentSocketPath)) {
     const descriptors = catalogDescriptors();
     if (descriptors.length) return { offline: true, descriptors };
@@ -400,10 +408,10 @@ async function listedCommands(currentSocketPath) {
 const OFFLINE_NOTE = "The app is not running: these are the commands of the catalog bundled with agents. Start Agents Next to run them.";
 
 // `help commands`: every command the app has, as an agent runs it.
-export async function commandsHelp(currentSocketPath) {
+export async function commandsHelp(currentSocketPath: string) {
   const listed = await listedCommands(currentSocketPath);
   if (listed.error) return `The app did not list its commands: ${listed.error}.`;
-  const rows = listed.descriptors.map(control => {
+  const rows = listed.descriptors!.map(control => {
     const dot = control.id.indexOf(".");
     const form = `agents app ${control.id.slice(0, dot)} ${control.id.slice(dot + 1)}`;
     return `${form.padEnd(48)} ${control.title}${control.summary ? `: ${control.summary}` : ""}${control.isEnabled === false && control.disabledReason ? ` (now: ${control.disabledReason})` : ""}`;
@@ -412,7 +420,7 @@ export async function commandsHelp(currentSocketPath) {
 }
 
 // `help <noun> <verb>`: the command as the app describes it.
-export async function controlHelp(currentSocketPath, controlID) {
+export async function controlHelp(currentSocketPath: string, controlID: string) {
   const listed = await listedCommands(currentSocketPath);
   const descriptors = listed.descriptors || [];
   const descriptor = descriptors.find(control => control.id === controlID);
