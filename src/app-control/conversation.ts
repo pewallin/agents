@@ -2,7 +2,7 @@
 // <program>/thread.jsonl, only appended, one JSON line each, written under <program>/thread.lock.
 //
 //   message  {kind, id, at, from: "user", via, text, replyTo?}   what the user wrote to the
-//            coordinator (`agents send --from user`, from the app)
+//            coordinator (on its page, or in its pane)
 //   turn     {kind, id, at, startedAt, agent, model?, session?, how: {start: fresh|continue, why?},
 //            wokeBy?, ms, summary?, steps (≤30 titles), reply, notify?: {why?, text}}   a
 //            coordinator run that ended: its answer is what the user reads; how it started is in

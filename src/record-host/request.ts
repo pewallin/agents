@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { outputResponse } from "../app-control/output.js";
-import { giveUserAct } from "../app-control/send.js";
+import { giveUserAct } from "../app-control/user-act.js";
 import { ActionError, actionArguments, type ActionRequest } from "./actions.js";
 import { RECORD_ACTIONS, answered, failed, parseRequest, recordName } from "./contract.js";
 import { readFrom } from "./store.js";

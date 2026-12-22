@@ -3,87 +3,28 @@
 import { editDistance } from "./verbs.js";
 import { appControlCommandText } from "./self.js";
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
 import { cancelMessage, deliveryView, typeQueuedLines } from "./ask.js";
 import { programDirectories } from "./coordinator.js";
 import { deliveryState, messageRecordFile, newMessageID, noteDelivery, pruneMessageRecords, readMessageRecord, writeMessageRecord } from "./delivery.js";
 import { shellQuote } from "./launch.js";
-import { deliveryReminder, enqueueMessage, enqueueRider, enqueueThreadEvent, queueNames, readQueued } from "./messages.js";
-import { appInputState, appRequestIfRunning, userIsWriting } from "./supervisor.js";
+import { deliveryReminder, enqueueMessage, enqueueRider, queueNames, readQueued } from "./messages.js";
+import { appInputState, userIsWriting } from "./supervisor.js";
 import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef } from "./panes.js";
 import { oneLine, paneRunsAgent } from "./processes.js";
 import { coordinationPaneRecords, ensurePaneUUID, ownCoordinationRecord, readJSON, slug, taskPaths, writeFileAtomic } from "./program.js";
 
-import { answerQuestion, answerUserQuestions, claimWaitingAsk, openQuestionsFor, questionView, readQuestion, writeQuestion } from "./questions.js";
+import { answerQuestion, claimWaitingAsk, openQuestionsFor, questionView, readQuestion, writeQuestion } from "./questions.js";
 import { hostsSession, isWorkerRecord, promptHosted } from "./spawn-support.js";
 import { confirmSteer, findSteered, followOffer, settleOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { agentStatuses, ensureSupervisor, readFileOr } from "./supervisor-control.js";
 import { isFinished } from "./thread-state.js";
 import { markUnresolved } from "./threads.js";
-import { appendThreadMessage } from "./conversation.js";
 import { appendEntry, recordDir } from "./record.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 
-// The app runs `agents send --from user` with a token of its own (AGENTS_USER_ACT) and confirms it
-// over its control socket; anything else that claims to be the user is refused.
-export async function requireUserAct() {
-  // On a remote host the app forwards a socket of its own over the command's ssh
-  // (AGENTS_USER_ACT_SOCKET), which answers only whether the act is one it gave. The act comes on
-  // stdin there, never in the environment or the command line, which others on the host can read
-  // (or in the request `agents project request` read from stdin: givenAct).
-  const forwarded = process.env.AGENTS_USER_ACT_SOCKET;
-  const act = forwarded ? givenAct ?? await firstLineOfStdin() : process.env.AGENTS_USER_ACT || "";
-  const answer = !act ? undefined
-    : forwarded ? await verifyOverSocket(forwarded, act).finally(() => { try { fs.unlinkSync(forwarded); } catch { /* sshd's to clean */ } })
-      : await appRequestIfRunning("user.act.verify", { act });
-  if (answer?.verified !== true) fail(2, "userActRefused", "Only Agents Next sends a message as the user's; nothing was sent.");
-}
-
-let givenAct: string | undefined;
-/** The act a command run in-process was given with its request (record-host/request.ts), which
- *  read stdin already: requireUserAct checks it over the forwarded socket as it would one read there. */
-export function giveUserAct(act: string) { givenAct = act; }
-
-/** The first line the app wrote on stdin (the act), or "" when none comes within a few seconds. */
-export function firstLineOfStdin(timeoutMs = 5000, input = process.stdin) {
-  return new Promise<string>((resolve) => {
-    let text = "";
-    const done = (value: string) => { clearTimeout(timer); input.removeListener("data", onData); input.removeListener("end", onEnd); input.pause?.(); resolve(value); };
-    const onData = (chunk: Buffer) => {
-      text += chunk.toString("utf8");
-      const end = text.indexOf("\n");
-      if (end >= 0) done(text.slice(0, end).trim());
-    };
-    const onEnd = () => done(text.trim());
-    const timer = setTimeout(() => done(""), timeoutMs);
-    input.on("data", onData);
-    input.on("end", onEnd);
-    input.resume?.();
-  });
-}
-
-/** Asks the app's act socket (one JSON line each way) whether `act` is one it gave. */
-export function verifyOverSocket(socketPath: string, act: string, timeoutMs = 5000) {
-  return new Promise<unknown>((resolve) => {
-    let settled = false;
-    let text = "";
-    const done = (value: unknown) => { if (!settled) { settled = true; clearTimeout(timer); socket.destroy(); resolve(value); } };
-    const socket = net.createConnection(socketPath);
-    const timer = setTimeout(() => done(undefined), timeoutMs);
-    socket.on("connect", () => socket.write(`${JSON.stringify({ act })}\n`));
-    socket.on("data", (chunk) => {
-      text += chunk.toString("utf8");
-      const end = text.indexOf("\n");
-      if (end < 0) return;
-      try { done(JSON.parse(text.slice(0, end))); } catch { done(undefined); }
-    });
-    socket.on("error", () => done(undefined));
-    socket.on("end", () => done(undefined));
-  });
-}
 import { closerOf, recordReopen } from "./report.js";
 import type { CommandOf, MessageRecord, PaneRecord, Question } from "./types.js";
 
@@ -99,9 +40,6 @@ export function isAgentUUIDText(value: unknown) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ""));
 }
 
-/** Who sends: an agent, by its pane, or the user, whom only the app vouches for. */
-type Sender = Partial<PaneRecord> & Pick<PaneRecord, "program" | "role"> & { fromUser?: boolean };
-
 export async function runAgentSend(command: CommandOf<"agent-send">) {
   const params = command.params;
   let raw: string | undefined = command.text;
@@ -111,19 +49,12 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     if (raw === undefined) fail(2, "fileUnavailable", `Could not read ${params.file}.`);
   }
   if (!params.to) fail(64, "usage", "agents send requires --to parent, --to <task> or --to <pane>.");
-  // The user's own words, from the app (a thread's reply field): only the app can vouch for them.
-  const fromUser = params.from === "user";
-  if (params.from !== undefined && !fromUser) fail(64, "usage", "agents send --from takes user, and only from Agents Next.");
-  if (fromUser) await requireUserAct();
-  if (fromUser && (!params.program || params.to === "parent")) fail(64, "usage", "agents send --from user needs --program and a task, pane or agent uuid in --to.");
-  const own: Sender = fromUser
-    ? { fromUser: true, role: "user", program: path.resolve(params.program), paneID: "the app" }
-    : ownCoordinationRecord(params, "agents send");
+  if (params.from !== undefined) fail(64, "usage", "agents send takes no --from: it sends as the agent whose pane it runs in.");
+  const own = ownCoordinationRecord(params, "agents send");
   // --forward: the user's own messages from the project chat, word for word from the coordinator's
   // record by id (forward.ts): the thread's page shows them as theirs, the agent reads them as
   // theirs with what the coordinator adds, and the page keeps the whole of what it got (Peter,
   // 2026-12-06: Claude's model, agent-agnostic, fully traceable).
-  if (params.forward !== undefined && fromUser) fail(64, "usage", "agents send --forward is a coordinator's; the user's own message needs none.");
   const forwarded = params.forward === undefined ? [] : [].concat(params.forward).map((id) => forwardedMessage(own.program, String(id)));
   if (forwarded.length) raw = forwardText(forwarded, raw);
   const records = coordinationPaneRecords();
@@ -135,7 +66,7 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     // line, and the supervisor starts one on it (Peter's work Mac, 2026-12-07: a worker was told
     // its coordinator's pane was gone and kept what it had to say in its report).
     const { isCoordinatorAddress } = await import("./home.js");
-    if ((!target || target.dead) && !fromUser && own.parent && own.program && !params["dry-run"] && isCoordinatorAddress(own.program, own.parent)) {
+    if ((!target || target.dead) && own.parent && own.program && !params["dry-run"] && isCoordinatorAddress(own.program, own.parent)) {
       if (!String(raw || "").trim()) fail(64, "usage", "agents send requires text or --file.");
       const id = params.id || newMessageID();
       const { line } = messageLine(own.program, own, { program: own.program }, raw, []);
@@ -166,7 +97,7 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     // for want of a pane.
     const program = own.program;
     const live = records.some((record) => record.task === params.to && !record.dead && record.program === program);
-    if (!fromUser && program && !live && !params["dry-run"] && fs.existsSync(path.join(program, "tasks", String(params.to), "task.json"))) {
+    if (program && !live && !params["dry-run"] && fs.existsSync(path.join(program, "tasks", String(params.to), "task.json"))) {
       const { deliverToRecord } = await import("./record-send.js");
       markUnresolved(program, String(params.to));
       const delivered = await deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own), ...(forwarded.length ? { forwarded } : {}) });
@@ -209,8 +140,8 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     } else {
       fail(2, "messageUnavailable", `No message has id ${params["reply-to"]}; nothing was sent.`);
     }
-  } else if (wake && !fromUser) {
-    const open = openQuestionsFor(program, target, own as PaneRecord);
+  } else if (wake) {
+    const open = openQuestionsFor(program, target, own);
     if (open.length === 1) question = open[0];
     if (open.length > 1) unthreaded = open.map(item => questionView(item));
   }
@@ -285,7 +216,7 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     // (`steer`), not a message waiting for the next (Peter, 2026-12-08: a Kiro thread answered the
     // coordinator's steered message in its turn, and the page said it had not begun on it). A steer
     // that was not sent leaves nothing; a retry of it writes it. `delivery` is its message record.
-    let paged = !(!fromUser && target.task && String(raw || "").trim() && fs.existsSync(path.join(recordDir(program, target.task), "runs.jsonl")));
+    let paged = !(target.task && String(raw || "").trim() && fs.existsSync(path.join(recordDir(program, target.task), "runs.jsonl")));
     const onPage = (steered = false) => {
       if (paged) return;
       paged = true;
@@ -303,12 +234,6 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     });
     const answered = (via: string) => {
       if (question) answerQuestion(program, question, target, { messageId: id, via, from: senderName(own) });
-      // The user's message to a worker's thread wakes its coordinator with a line of it (one
-      // message, one short line; Peter, 2026-11-27).
-      if (fromUser && target.task && target.parent && target.role !== "coordinator") {
-        enqueueThreadEvent(program, target.parent, target.task, "user", raw || line);
-        ensureSupervisor(program);
-      }
     };
 
     // A blocking `agents ask` that still waits takes the answer itself: the worker goes on in the
@@ -407,17 +332,8 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
       };
     }
 
-    // The user writing to a thread answers what it asked them; to a coordinator, it is a message of
-    // its conversation (conversation.ts).
-    const answeredUser = fromUser ? answerUserQuestions(program, target, Date.now(), raw) : [];
-    if (fromUser && target.role === "coordinator") appendThreadMessage(program, { text: raw || "", via: "app" });
-    // The record (threads rework, step 2): the user's message lands before delivery, in the
-    // coordinator's record or its thread's; an answer to the open card is that card's answer.
-    if (fromUser && (target.role === "coordinator" || target.task) && !answeredUser.length) {
-      appendEntry(recordDir(program, target.role === "coordinator" ? undefined : target.task), { kind: "message", from: "user", text: raw || "", via: "app" });
-    }
-    const summary = question || answeredUser.length ? `Answer from ${senderName(own)}` : late ? `Late reply from ${senderName(own)}` : `Message from ${senderName(own)}`;
-    enqueueMessage(program, targetUUID, line, summary, id, { lines: fromUser, event: { kind: question ? "answer" : "message", from: senderFrom(own), thread: target.task || own.task, replyTo: question?.id || late?.id || repliesTo } });
+    const summary = question ? `Answer from ${senderName(own)}` : late ? `Late reply from ${senderName(own)}` : `Message from ${senderName(own)}`;
+    enqueueMessage(program, targetUUID, line, summary, id, { event: { kind: question ? "answer" : "message", from: senderFrom(own), thread: target.task || own.task, replyTo: question?.id || late?.id || repliesTo } });
     const queuedRecord = writeMessageRecord(program, record, "queued", `for the prompt of pane ${target.paneID}`, { reason: undefined });
     answered("prompt");
     ensureSupervisor(program);
@@ -472,26 +388,21 @@ export function taskTarget(records: PaneRecord[], program: string | undefined, n
   fail(2, "taskUnavailable", `No live worker has task '${name}'; nothing was sent.${suggestion ? ` Did you mean '${suggestion}'?` : ""}${known}`, suggestion ? { suggestion } : undefined);
 }
 
-// Who a message is from, as its envelope says: the coordinator or a worker by its task. The
-// user is only ever named by the app (`--from user`).
-export function senderFrom(own: Sender) {
-  if (own.fromUser) return "user";
+// Who a message is from, as its envelope says: the coordinator or a worker by its task.
+export function senderFrom(own: PaneRecord) {
   if (own.role === "coordinator") return "coordinator";
   return own.task ? `worker:${own.task}` : "agents";
 }
 
-export function senderName(own: Sender) {
-  if (own.fromUser) return "the user";
+export function senderName(own: PaneRecord) {
   return own.task || (own.role === "coordinator" ? "coordinator" : `pane ${own.paneID}`);
 }
 
 // The line a message makes: inline, or for a long one a pointer to a file that keeps it word for word.
 // `leads` say what it answers or replaces: "From coordinator, answering your question "…": …".
-export function messageLine(program: string, own: Sender, target: Partial<Pick<PaneRecord, "task" | "program">>, raw: string | undefined, leads: string[] = []): { line: string; file?: string } {
+export function messageLine(program: string, own: PaneRecord, target: Partial<Pick<PaneRecord, "task" | "program">>, raw: string | undefined, leads: string[] = []): { line: string; file?: string } {
   const from = senderName(own);
   const head = [`From ${from}`, ...leads].join(", ");
-  // The user's own words go as they wrote them, line breaks and all: the delivery is a file anyway.
-  if (own.fromUser) return { line: `${head}: ${String(raw).trim()}` };
   const text = oneLine(raw, Number.MAX_SAFE_INTEGER);
   if (text.length <= INLINE_MESSAGE_LIMIT) return { line: `${head}: ${text}` };
   // Kept as written, line breaks too: the user's words reach the worker unchanged.

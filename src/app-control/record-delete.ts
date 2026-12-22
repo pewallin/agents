@@ -10,7 +10,7 @@ import path from "node:path";
 import { requestID } from "./app-socket.js";
 import { fail } from "./output.js";
 import { programMeta } from "./program.js";
-import { requireUserAct } from "./send.js";
+import { requireUserAct } from "./user-act.js";
 import { restSubagent, runningSubagent } from "./home.js";
 import { CONVERSATION_FILE, appendEntry, cutIndexes, liveEntries, readRecord, readRuns, recordDir, standingCuts, undoableCut, updateRun, withRecordLock, type CutCount, type RecordEntry } from "./record.js";
 import { dropQueued } from "./messages.js";

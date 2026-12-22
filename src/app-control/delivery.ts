@@ -138,7 +138,7 @@ export function noteDelivery(program: string, uuid: string, paneID: string, upda
   if (update.delivered) {
     next.deliveredAt = at;
     next.delivered += update.delivered;
-    // Only the user's own words went in (agents send --from user): a turn of the user's.
+    // Only the user's own words went in (agents project send): a turn of the user's.
     if (update.byUser) next.byUser = true;
     supervisorLog(`delivered ${update.delivered} message(s) to ${paneID}`);
   } else if (previous.byUser) {

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { PassThrough } from "node:stream";
-import { firstLineOfStdin, verifyOverSocket } from "./send.js";
+import { firstLineOfStdin, verifyOverSocket } from "./user-act.js";
 
 let dir: string;
 let server: net.Server | undefined;

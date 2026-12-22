@@ -1,11 +1,9 @@
-// `agents send <task> --from user --program <dir> "<text>"` (threads rework, step 2, M3): writing is
-// enough to wake a thread. The user's message lands in the record at once; then the CLI delivers it
+// `agents project send <task> --from user --program <dir> "<text>"` (threads rework, step 2, M3):
+// writing is enough to wake a thread. The user's message lands in the record at once; then the CLI delivers it
 // to the thread's running subagent in the agents' home (queued for its prompt), or starts one there
 // in the background and delivers it as that subagent's first line. A start that fails is a `turn
 // end failed` entry the page shows in place. Never through the app's controls, so it works while
 // the app is closed. Without a task it is the coordinator's.
-//
-// Today's `agents send --from user` stays what the app runs until step 3.
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
@@ -18,7 +16,7 @@ import * as threadsModule from "./threads.js";
 import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
-import { requireUserAct } from "./send.js";
+import { requireUserAct } from "./user-act.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
@@ -392,7 +390,7 @@ export async function runRecordSend(args: string[]) {
   if (compact) words.splice(words.indexOf("--compact"), 1);
   const fresh = words.includes("--fresh");
   if (fresh) words.splice(words.indexOf("--fresh"), 1);
-  if (from !== "user") fail(64, "usage", "agents send takes --from user: the user's message, from the app.");
+  if (from !== "user") fail(64, "usage", "agents project send takes --from user: the user's message, from the app.");
   // Only the app sends as the user (AGENTS_USER_ACT, checked over its socket).
   await requireUserAct();
   if (!program) fail(64, "usage", "agents send needs --program <dir>.");
@@ -402,7 +400,7 @@ export async function runRecordSend(args: string[]) {
     return { id: requestID("cli"), ok: true, result };
   }
   const text = rest.join(" ").trim();
-  if (!text && !files.length) fail(64, "usage", "agents send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
+  if (!text && !files.length) fail(64, "usage", "agents project send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
   const result = card
     ? await answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
     : await deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) });

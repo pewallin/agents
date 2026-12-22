@@ -8,7 +8,7 @@ import { threadTitle, writeStatusFile, writeTaskReport } from "./briefs.js";
 import { fail } from "./output.js";
 import { localPaneRef, runTMuxRequired, setPaneOption } from "./panes.js";
 import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths, writeFileAtomic } from "./program.js";
-import { requireUserAct } from "./send.js";
+import { requireUserAct } from "./user-act.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
 import { isWorkerRecord } from "./spawn-support.js";
