@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, withPendingActs, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -936,5 +936,73 @@ describe("the screener of a coordinator's notes", () => {
       { value: "kiro", name: "Kiro" },
     ]);
     expect(screenerOptions({ ...notes, agent: "claude", chosen: "claude", fallback: "claude" }, undefined)[0]).toEqual({ value: "default", name: "Default (Claude)" });
+  });
+});
+
+describe("a press that shows at once", () => {
+  const at = "2026-12-22T10:00:00.000Z";
+  const setting = { agent: "claude", name: "Claude", model: "sonnet", takes: { model: true, effort: true }, approvals: { value: "ask", levels: [{ value: "ask", name: "Ask" }, { value: "all", name: "Allow all" }] } };
+  const settings = { ...setting, from: "coordinator" as const, workers: { ...setting, follows: true }, choices: {} };
+  const page = (entries: RecordEntry[], more: Partial<RecordPageData> = {}): RecordPageData => ({ project: "Docs", entries, runs: [], state: "needs-you", settings, ...more } as RecordPageData);
+  const pressed = (body: Record<string, unknown>, when = at): PendingAct => ({ id: "c-1", at: when, body });
+  const permission = e("card", { card: "p1", ask: "permission", text: "May it: post?", options: ["Yes", "No"] });
+
+  it("is a card's answer, Resolve, Reopen or a setting, not a message", () => {
+    expect(shownAtOnce({ action: "send", text: "Yes", card: "p1" })).toBe(true);
+    expect(shownAtOnce({ action: "resolve", task: "t" })).toBe(true);
+    expect(shownAtOnce({ action: "settings", target: "coordinator", model: "opus" })).toBe(true);
+    expect(shownAtOnce({ action: "send", text: "hej" })).toBe(false);
+    expect(shownAtOnce({ action: "stop" })).toBe(false);
+  });
+
+  it("answers a permission card at once, and leaves once the record has the answer", () => {
+    const yes = pressed({ action: "send", text: "Yes", card: "p1" });
+    const shown = withPendingActs(page([permission]), [yes]);
+    expect(pageItems(shown.entries)).toEqual([expect.objectContaining({ kind: "event", text: "Allowed post" })]);
+    expect(settledActs([yes], page([permission]), Date.parse(at) + 100)).toEqual([yes]);
+    expect(settledActs([yes], page([permission, e("answer", { card: "p1", choice: "Yes" })]), Date.parse(at) + 100)).toEqual([]);
+  });
+
+  it("answers a question card with its option, under the question", () => {
+    const question = e("card", { card: "q1", ask: "question", text: "Keep the spaces?", options: ["Ja", "Nej"] });
+    const shown = withPendingActs(page([question]), [pressed({ action: "send", text: "Ja", card: "q1" })]);
+    expect(shown.entries.at(-1)).toMatchObject({ kind: "answer", card: "q1", text: "Ja", cid: "c-1" });
+    expect(pageItems(shown.entries)[0]).toMatchObject({ kind: "card", answered: true });
+  });
+
+  it("resolves and reopens a thread at once, on its own page only", () => {
+    const thread = page([], { task: "fix", state: "idle" });
+    expect(withPendingActs(thread, [pressed({ action: "resolve", task: "fix" })]).state).toBe("resolved");
+    expect(withPendingActs(thread, [pressed({ action: "resolve", task: "other" })]).state).toBe("idle");
+    expect(withPendingActs({ ...thread, state: "resolved" }, [pressed({ action: "reopen", task: "fix" })]).state).toBe("idle");
+    expect(settledActs([pressed({ action: "resolve", task: "fix" })], { ...thread, state: "resolved" }, Date.parse(at))).toEqual([]);
+  });
+
+  it("shows a chosen model, effort, approvals and agent at once, until the record says the same", () => {
+    const model = pressed({ action: "settings", target: "coordinator", model: "opus", approvals: "all" });
+    const shown = withPendingActs(page([]), [model]).settings!;
+    expect(shown).toMatchObject({ model: "opus", approvals: { value: "all" } });
+    expect(withPendingActs(page([]), [pressed({ action: "settings", target: "coordinator", model: "default" })]).settings!.model).toBeUndefined();
+    expect(withPendingActs(page([]), [pressed({ action: "settings", target: "workers", agent: "codex" })]).settings!.workers.agent).toBe("codex");
+    // The same agent named another way stays as the record says it.
+    expect(withPendingActs(page([]), [pressed({ action: "settings", target: "coordinator", agent: "claude --effort high" })]).settings!.agent).toBe("claude");
+    expect(settledActs([model], page([]), Date.parse(at))).toEqual([model]);
+    const saved = page([], { settings: { ...settings, model: "opus", approvals: { ...setting.approvals, value: "all" } } });
+    expect(settledActs([model], saved, Date.parse(at))).toEqual([]);
+  });
+
+  it("goes back when it has waited too long for the record", () => {
+    const yes = pressed({ action: "send", text: "Yes", card: "p1" });
+    expect(settledActs([yes], page([permission]), Date.parse(at) + PENDING_ACT_MS)).toEqual([]);
+  });
+
+  it("goes back with the app's notice when the app could not do it", () => {
+    usePendingActs.setState({ acts: [pressed({ action: "send", text: "Yes", card: "p1" })] });
+    usePendingSends.setState({ sends: [{ id: "c-2", text: "hej", at }] });
+    takeRecordNotice("Not sent: the CLI said no", "c-1");
+    expect(usePendingActs.getState().acts).toEqual([]);
+    expect(useRecordNotice.getState().text).toBe("Not sent: the CLI said no");
+    // A message written meanwhile is not marked by it.
+    expect(usePendingSends.getState().sends[0].failed).toBeUndefined();
   });
 });
