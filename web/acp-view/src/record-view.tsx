@@ -25,6 +25,7 @@ import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
 import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
+import { endRoom, filledHeight } from "./end-room";
 import { minutes, seenItems, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
@@ -675,23 +676,29 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
           {item.run && item.agent && <button type="button" className="crumb-link" onClick={() => act({ action: "transcript", task: data.task, run: item.run })}><ShowAgentLabel data={data} run={item.run} /></button>}
         </div>
       );
-    case "failure":
+    case "failure": {
       // One quiet line where it stopped, with its session a click away; nothing to press: the
       // next message picks the work up in the same session (Peter, 2026-12-04).
+      const show = <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}><ShowAgentLabel data={data} run={item.run} /></button>;
+      // Past, it is one of the page's quiet lines ("Stopped"), and its session's link follows its
+      // last word as text does, whole, however narrow the page (Peter, 2026-12-22): after a wide
+      // space, since a dot would be left alone at the end of a line where the link goes to the next.
+      if (item.past) return <div className="event system-line" title={item.why}><span className="what">{failureText(item, now)}{"\u2003"}{show}</span></div>;
       return (
         // An agent that failed is said plainly, in red, where it happened (Peter, 2026-12-04: the user
         // must learn of it); nothing to press, the next message goes on in the same session.
-        <div className={`record-failure${item.past ? " past" : ""}`} role={item.past ? undefined : "alert"}>
+        <div className="record-failure" role="alert">
           <span className="record-failure-text">{failureText(item, now)}</span>
           <div className="record-failure-actions">
             {/* Its agent wants its login made again: the agent opens beside, where Enter in its
                 terminal logs it in (its pane offers the login), and the refused turn goes again. */}
-            {item.login && !item.past && item.run
+            {item.login && item.run
               ? <button type="button" className="crumb-link" {...agentClicks({ action: "open-agent", task: data.task, run: item.run })}>Log In</button>
-              : <button type="button" className="crumb-link" onClick={() => act(item.run ? { action: "transcript", task: data.task, run: item.run, at: item.at } : { action: "subagents", task: data.task })}><ShowAgentLabel data={data} run={item.run} /></button>}
+              : show}
           </div>
         </div>
       );
+    }
   }
 }
 
@@ -1337,6 +1344,23 @@ export function RecordApp({ threads }: { threads?: number }) {
     }
     rememberAnchor();
   };
+  // The room a failure's box had stays when it becomes a line (end-room.ts); before the follow below.
+  const colRef = useRef<HTMLDivElement>(null);
+  const room = useRef<{ was: number; width: number; boxes: Set<string>; held?: number }>({ was: 0, width: 0, boxes: new Set() });
+  const keepRoom = (): void => {
+    const col = colRef.current;
+    if (!col) return;
+    const { was, boxes, held, width } = room.current;
+    const failures = drawn.flatMap((item) => (item.kind === "failure" ? [item] : []));
+    const now = col.getBoundingClientRect().width;
+    // At another width its rows have other heights: what was kept says nothing of them.
+    const keep = now === width ? endRoom(held, { was, boxes, past: failures.filter((item) => item.past).map((item) => item.id), filled: filledHeight(col) }) : undefined;
+    if (keep !== held) col.style.minHeight = keep === undefined ? "" : `${keep}px`;
+    room.current = { was: col.getBoundingClientRect().height, width: now, boxes: new Set(failures.filter((item) => !item.past).map((item) => item.id)), ...(keep !== undefined ? { held: keep } : {}) };
+  };
+  const keepRoomRef = useRef(keepRoom);
+  keepRoomRef.current = keepRoom;
+  useLayoutEffect(keepRoom, [drawn]);
   useLayoutEffect(keepAnchor, [drawn]);
   useLayoutEffect(followEnd, [items, data?.steps]);
   const prepared = usePagePrepared(data);
@@ -1344,12 +1368,12 @@ export function RecordApp({ threads }: { threads?: number }) {
   // It also follows its end when it settles without a new render: right after it opens its rows
   // lay out once more, and it shrank under the reader and stopped a little above its end with
   // following off (Peter, 2026-12-06: opening a thread beside the coordinator jumped).
-  const colRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const col = colRef.current;
     const scroll = scrollRef.current;
     if (!col || !scroll) return;
     const observer = new ResizeObserver(() => {
+      keepRoomRef.current();
       // Read away from the end, what grows or shrinks above leaves what the user reads in place.
       if (!atEnd.atEnd) { keepAnchor(); return; }
       followEnd();

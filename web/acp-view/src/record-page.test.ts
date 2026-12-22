@@ -177,6 +177,38 @@ describe("a page from the record", () => {
     expect(failureText({ ...(far as object), trouble: { kind: "login" }, why: "unauthorized" } as never, now)).toBe("Codex failed after 4m: unauthorized. Log in to Codex in a terminal, then write to go on.");
   });
 
+  it("says a stop at a limit as past once the agent went on, with its Working row from then", () => {
+    const T = (clock: string) => `2026-12-22T${clock}.000Z`;
+    const at = (clock: string) => new Date(T(clock)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const now = Date.parse(T("16:30:00"));
+    const runs = [{ id: "r1", agent: "claude", startedAt: T("09:00:00") }, { id: "r2", agent: "codex", startedAt: T("16:21:00") }];
+    const why = "Claude: You've hit your monthly spend limit · your 5-hour limit resets 5:20pm (Europe/Stockholm)";
+    const stopped = [
+      e("message", { from: "user", text: "Klart" }, T("14:00:00")),
+      e("turn", { run: "r1", phase: "start" }, T("14:00:01")),
+      e("turn", { run: "r1", phase: "end", outcome: "failed", why, trouble: { kind: "usage", resetsAt: T("16:20:00") } }, T("14:00:20")),
+      e("notice", { notice: "n1", reason: "resume", text: "", until: T("16:21:00") }, T("14:00:22")),
+    ];
+    const line = (entries: RecordEntry[]) => failureText(pageItems(entries, runs, now).find((item) => item.kind === "failure") as never, now);
+    const went = [...stopped, e("notice", { notice: "n1", reason: "resume", ended: true, resumed: true }, T("16:21:00")), e("turn", { run: "r1", phase: "start", woke: true, cause: "resume" }, T("16:21:01"))];
+    expect(line(went)).toBe(`Claude stopped at its usage limit and went on at ${at("16:21:01")}`);
+    // It works on what it stopped at, under the line, and not since the message hours ago.
+    expect(pageItems(went, runs, now).map((item) => item.kind)).toEqual(["you", "failure", "work"]);
+    expect(pageItems(went, runs, now).at(-1)).toMatchObject({ working: true, startedAt: T("16:21:01") });
+    // What another agent wrote while it waited has its own turn still to come.
+    const waited = [...stopped, e("message", { from: "coordinator", text: "Ta detta också" }, T("15:00:00")), ...went.slice(-2)];
+    expect(pageItems(waited, runs.slice(0, 1), now).map((item) => item.kind)).toEqual(["you", "failure", "work", "relay"]);
+    // Refused again: it tried.
+    expect(line([...went, e("turn", { run: "r1", phase: "end", outcome: "failed", why, trouble: { kind: "usage" } }, T("16:21:05"))])).toBe(`Claude stopped at its usage limit and tried again at ${at("16:21:01")}`);
+    // Written past, with nothing begun yet; and another agent chosen to go on.
+    const written = [...stopped, e("message", { from: "user", text: "Fortsätt" }, T("16:20:30"))];
+    expect(line(written)).toBe("Claude stopped at its usage limit");
+    expect(line([...written, e("turn", { run: "r2", phase: "start" }, T("16:21:01"))])).toBe(`Claude stopped at its usage limit, and Codex went on at ${at("16:21:01")}`);
+    // Any other failure keeps its words.
+    const other = [...stopped.slice(0, 2), e("turn", { run: "r1", phase: "end", outcome: "failed", why: "Claude ended" }, T("14:00:20")), e("turn", { run: "r1", phase: "start" }, T("14:00:30"))];
+    expect(line(other)).toBe(`Claude failed: Claude ended. It went on at ${at("14:00:30")}`);
+  });
+
   it("says an agent that is not logged in as that, and as past once its turn went again", () => {
     const entries = [
       e("message", { text: "Fortsätt" }, "2026-12-05T16:37:16.000Z"),
@@ -191,7 +223,7 @@ describe("a page from the record", () => {
     const after = pageItems([...entries, e("turn", { run: "r1", phase: "start" }, "2026-12-05T16:40:15.000Z")], runs);
     const past = after.find((item) => item.kind === "failure");
     expect(past).toMatchObject({ past: true });
-    expect(failureText(past as never)).toBe("Claude was not logged in.");
+    expect(failureText(past as never)).toBe("Claude was not logged in");
   });
 
   it("knows a turn under way and names the subagents", () => {

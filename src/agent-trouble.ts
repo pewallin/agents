@@ -56,6 +56,9 @@ const plain = (text: string): string => text.replace(/[’‘]/g, "'").replace(/
 export function troubleKindOf(text: string): TroubleKind {
   const words = plain(text);
   if (/\b(authentication required|not (logged|signed) in|log(in|ged in)? (has )?expired|please (run )?\/?login|run \/login|sign in again|re-?authenticate|invalid (x-)?api.?key|unauthorized|401)\b/i.test(words)) return "login";
+  // A bought extra that is spent beside a plan's window that opens again ("monthly spend limit · your
+  // 5-hour limit resets 5:20pm"): it is the window that is waited for (Peter's Claude, 2026-12-22).
+  if (/\b(\d+-hour|session|daily|weekly) limit (resets|opens|renews)\b/i.test(words)) return "usage";
   if (/\bcredit balance\b|\bspend(ing)? (limit|cap)\b|\bpayment\b|\bbilling\b|\b402\b(?!.*quota)/i.test(words) && !/usage limit/i.test(words)) return "billing";
   if (/\b(usage|session|weekly|monthly|daily|5-hour|opus|sonnet) limit\b|\bquota\b|\bout of (usage|tokens|credits|requests)\b|\b(hit|reached|exceeded) your (\w+ ){0,3}limit\b/i.test(words)) return "usage";
   if (/\bcontext (window|length|limit)\b|\bprompt is too long\b|\btoo many (input )?tokens\b/i.test(words)) return "context";
@@ -114,7 +117,8 @@ const CLAUDE_KINDS: Record<string, TroubleKind> = {
 /** Claude's error code. Its plan's limit and a held-back request are both `rate_limit`: the words tell. */
 function claudeKind(code: unknown, text: string): TroubleKind {
   const said = troubleKindOf(text);
-  if (code === "rate_limit") return said === "usage" || resetTime(text, Date.now()) ? "usage" : "throttled";
+  if (code === "rate_limit") return said === "billing" ? said : said === "usage" || resetTime(text, Date.now()) ? "usage" : "throttled";
+  if (said === "usage" && CLAUDE_KINDS[String(code)] === "billing") return said;
   if (code === "invalid_request") return said === "context" || said === "billing" ? said : "refused";
   return CLAUDE_KINDS[String(code)] ?? said;
 }

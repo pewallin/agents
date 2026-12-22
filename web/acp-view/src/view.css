@@ -1009,6 +1009,10 @@ button:disabled, select:disabled { cursor: default; }
 @container pageline (max-width: 300px) { .crumb-bar .crumb > .notes { display: none; } }
 /* A right-click on a link selects none of its text, as on a chip. */
 .crumb-link { -webkit-user-select: none; user-select: none; }
+/* In a line of text it stands on the text's own baseline (its mark would set it) and never breaks. */
+.system-line .crumb-link { white-space: nowrap; }
+.system-line .show-agent { display: inline; }
+.system-line .show-agent .agent-mark { display: inline-block; vertical-align: -1.5px; margin-right: 4px; }
 .crumb-dead { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--prose-caption); line-height: 20px; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumb-dead svg, .crumb-agent { flex: none; }
 .crumb-agent { border: 0; background: transparent; color: var(--fg2); font: inherit; font-size: var(--prose-caption); line-height: 20px; padding: 0 5px; border-radius: 4px; cursor: pointer; }
@@ -1081,9 +1085,6 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-card-options, .record-failure-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .record-failure { border-radius: var(--radius-md); padding: 10px 12px; background: color-mix(in srgb, var(--red) 8%, transparent); display: flex; flex-direction: column; gap: 8px; }
 .record-failure-text { color: var(--red); }
-/* Written past: the same row, quiet, in place. */
-.record-failure.past { background: transparent; padding: 0; flex-direction: row; align-items: baseline; gap: 10px; transition: background-color var(--duration-base) ease, padding var(--duration-base) ease; }
-.record-failure.past .record-failure-text { color: color-mix(in srgb, var(--red) 55%, var(--dim)); font-size: calc(var(--fs) - .5px); }
 /* The words in fg2 beside an orange dot: orange text is too pale in light (2.6:1), README, Colour. */
 .record-notice { display: flex; align-items: baseline; gap: 8px; color: var(--fg2); font-size: calc(var(--fs) - .5px); }
 .record-notice::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); align-self: center; }

@@ -45,6 +45,12 @@ describe("how a turn ended, by the agent's own file", () => {
     expect(claudeTurnEnd([claude("authentication_failed", "Please run /login")], at)?.trouble?.kind).toBe("login");
     expect(claudeTurnEnd([claude("invalid_request", "Prompt is too long")], at)?.trouble?.kind).toBe("context");
     expect(claudeTurnEnd([claude("billing_error", "Credit balance is too low")], at)?.trouble?.kind).toBe("billing");
+    // A spend limit beside a window that opens again waits for the window; one alone is money.
+    const spent = "You've hit your monthly spend limit · raise it at clau.de/usage-credits";
+    for (const code of ["rate_limit", "billing_error", "unknown"]) {
+      expect(claudeTurnEnd([claude(code, `${spent} · your 5-hour limit resets 11:30pm (Europe/Stockholm)`)], at)?.trouble).toEqual({ kind: "usage", resetsAt: "2026-12-21T22:30:00Z" });
+      expect(claudeTurnEnd([claude(code, spent)], at)?.trouble).toEqual({ kind: "billing" });
+    }
     // Cut at its longest: it goes on from it by itself.
     expect(claudeTurnEnd([claude("max_output_tokens", "API Error: …")], at)?.final).toBe(false);
     const user = { type: "user", timestamp: T, message: { content: "Go on" } };
