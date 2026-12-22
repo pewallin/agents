@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, withPendingActs, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, withPendingActs, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -989,11 +989,39 @@ describe("a press that shows at once", () => {
     expect(shown).toMatchObject({ model: "opus", approvals: { value: "all" } });
     expect(withPendingActs(page([]), [pressed({ action: "settings", target: "coordinator", model: "default" })]).settings!.model).toBeUndefined();
     expect(withPendingActs(page([]), [pressed({ action: "settings", target: "workers", agent: "codex" })]).settings!.workers.agent).toBe("codex");
-    // The same agent named another way stays as the record says it.
-    expect(withPendingActs(page([]), [pressed({ action: "settings", target: "coordinator", agent: "claude --effort high" })]).settings!.agent).toBe("claude");
+    // Two profiles of one agent are two choices.
+    expect(withPendingActs(page([]), [pressed({ action: "settings", target: "coordinator", agent: "claude --effort high" })]).settings!.agent).toBe("claude --effort high");
     expect(settledActs([model], page([]), Date.parse(at))).toEqual([model]);
     const saved = page([], { settings: { ...settings, model: "opus", approvals: { ...setting.approvals, value: "all" } } });
     expect(settledActs([model], saved, Date.parse(at))).toEqual([]);
+  });
+
+  it("shows that the workers or a thread no longer follow once anything of their own is chosen", () => {
+    expect(withPendingActs(page([]), [pressed({ action: "settings", target: "workers", agent: "codex" })]).settings!.workers).toMatchObject({ agent: "codex", follows: false });
+    const thread = page([], { task: "fix", settings: { ...settings, from: "workers", follows: true } });
+    expect(withPendingActs(thread, [pressed({ action: "settings", target: "thread", task: "fix", model: "opus" })]).settings).toMatchObject({ model: "opus", follows: false });
+    // Its own choice of the same agent is a change too, until the record says so.
+    const same = pressed({ action: "settings", target: "thread", task: "fix", agent: "claude" });
+    expect(settledActs([same], thread, Date.parse(at))).toEqual([same]);
+    expect(settledActs([pressed({ action: "settings", target: "thread", task: "fix", follow: true })], thread, Date.parse(at))).toEqual([]);
+  });
+
+  it("shows the last press on a control, also when it goes back to what the record still says", () => {
+    const now = Date.parse(at);
+    const level = (id: string, approvals: string): PendingAct => ({ id, at, body: { action: "settings", target: "coordinator", approvals } });
+    const record = (value: string) => page([], { settings: { ...settings, approvals: { ...setting.approvals, value } } });
+    const shown = (acts: PendingAct[], value: string) => withPendingActs(record(value), acts).settings!.approvals!.value;
+    const acts = withPress(withPress([], level("c-1", "all")), level("c-2", "ask"));
+    expect(acts.map((pending) => pending.id)).toEqual(["c-2"]);
+    // The record is from before both, then says the first on its way to the last.
+    expect(shown(settledActs(acts, record("ask"), now + 100), "ask")).toBe("ask");
+    expect(shown(settledActs(acts, record("all"), now + 400), "all")).toBe("ask");
+    expect(pressesDue(acts, now + 400)).toBe(now + PENDING_OVER_MS);
+    expect(settledActs(acts, record("ask"), now + PENDING_OVER_MS)).toEqual([]);
+    // Another control's press is its own.
+    expect(withPress(acts, { id: "c-3", at, body: { action: "settings", target: "coordinator", model: "opus" } })).toHaveLength(2);
+    const resolve = (id: string, action: string): PendingAct => ({ id, at, body: { action, task: "fix" } });
+    expect(withPress(withPress([], resolve("c-4", "resolve")), resolve("c-5", "reopen")).map((pending) => pending.id)).toEqual(["c-5"]);
   });
 
   it("goes back when it has waited too long for the record", () => {

@@ -22,7 +22,7 @@ import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
 import { YouText } from "./you-text";
-import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, settledActs, shownAtOnce, PENDING_ACT_MS, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -61,7 +61,8 @@ export function act(body: Record<string, unknown>): void {
   // A card's answer, Resolve or a setting shows at once, before the agents CLI has done it.
   if (body.cid === undefined && shownAtOnce(body)) {
     const id = sendID();
-    usePendingActs.setState((state) => ({ acts: [...state.acts, { id, at: new Date().toISOString(), body }] }));
+    const press = { id, at: new Date().toISOString(), body };
+    usePendingActs.setState((state) => ({ acts: withPress(state.acts, press) }));
     body = { ...body, cid: id };
   }
   const app = appHandler(APP_HANDLERS.record);
@@ -1180,7 +1181,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!recorded || !acts.length) return;
     const left = settledActs(acts, recorded, Date.now());
     if (left.length !== acts.length) { usePendingActs.setState({ acts: left }); return; }
-    const due = Math.min(...left.map((pending) => Date.parse(pending.at) + PENDING_ACT_MS)) - Date.now();
+    const due = pressesDue(left, Date.now()) - Date.now();
     const timer = setTimeout(() => usePendingActs.setState((state) => ({ acts: settledActs(state.acts, recorded, Date.now()) })), Math.max(0, due) + 20);
     return () => clearTimeout(timer);
   }, [recorded, acts]);

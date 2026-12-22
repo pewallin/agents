@@ -369,9 +369,38 @@ export function failedSends(sends: PendingSend[], why: string, cid?: string): Pe
  *  until it does. One the app says it could not do goes back, with its notice above the field;
  *  one the record never shows goes back after PENDING_ACT_MS. `id` goes with the request (`cid`),
  *  so the notice names it. */
-export interface PendingAct { id: string; at: string; body: Record<string, unknown> }
+export interface PendingAct { id: string; at: string; body: Record<string, unknown>;
+  /** It took the place of another press on the same control that the record had not shown yet. */
+  over?: boolean }
 export const usePendingActs = create<{ acts: PendingAct[] }>(() => ({ acts: [] }));
 export const PENDING_ACT_MS = 15_000;
+/** How long a press that changed another one's mind is held even when the record says the same:
+ *  the record may be from before both, and show the first on its way to the last. */
+export const PENDING_OVER_MS = 2_000;
+
+/** The control a press is on: a later press on it takes the earlier one's place. */
+function pressedControl(body: Record<string, unknown>): string {
+  const task = typeof body.task === "string" ? body.task : "";
+  if (body.action === "send") return JSON.stringify(["card", task, body.card]);
+  if (body.action !== "settings") return JSON.stringify(["resolved", task]);
+  const keys = Object.keys(body).filter((key) => !["action", "task", "target", "cid"].includes(key)).map((key) => (key === "follow" ? "agent" : key));
+  return JSON.stringify(["settings", task, body.target, keys.sort()]);
+}
+
+/** The presses with a new one: only the last press on a control shows (Manual, then Bypass, then
+ *  Manual again is Manual). */
+export function withPress(acts: PendingAct[], press: PendingAct): PendingAct[] {
+  const others = acts.filter((pending) => pressedControl(pending.body) !== pressedControl(press.body));
+  return [...others, others.length < acts.length ? { ...press, over: true } : press];
+}
+
+/** When the presses are next looked at though no record came. */
+export function pressesDue(acts: PendingAct[], now: number): number {
+  return Math.min(...acts.map((pending) => {
+    const at = Date.parse(pending.at);
+    return pending.over && now - at < PENDING_OVER_MS ? at + PENDING_OVER_MS : at + PENDING_ACT_MS;
+  }));
+}
 
 /** Whether a press is one the page shows before the record has it. */
 export function shownAtOnce(body: Record<string, unknown>): boolean {
@@ -407,9 +436,9 @@ function chosenSettings(settings: RecordSettings, body: Record<string, unknown>,
   const text = (key: string) => (typeof body[key] === "string" ? body[key] as string : undefined);
   const chosen = (setting: AgentSetting): AgentSetting => {
     let next = setting;
+    // The CLI keeps the command as chosen: two profiles of one agent are two choices.
     const agent = text("agent");
-    // The same agent named another way ("kiro-cli chat" for the profile's "kiro-cli") stays as the record says it.
-    if (agent && agentKey(agent) !== agentKey(setting.agent)) next = { ...next, agent, name: agentKey(agent) };
+    if (agent && agent !== setting.agent) next = { ...next, agent, ...(agentKey(agent) !== agentKey(setting.agent) ? { name: agentKey(agent) } : {}) };
     const model = text("model");
     if (model) next = { ...next, model: model === "default" ? undefined : model };
     const effort = text("effort");
@@ -420,21 +449,23 @@ function chosenSettings(settings: RecordSettings, body: Record<string, unknown>,
   };
   const target = text("target");
   const rest = text("restCompact");
+  // Any choice of its own ends a thread's or the workers' following (agent-settings.ts writeSettings).
+  const own = ["agent", "model", "effort", "approvals"].some((key) => text(key) !== undefined);
   if (target === "workers") {
-    const workers = { ...chosen(settings.workers), follows: settings.workers.follows } as RecordSettings["workers"];
-    if (body.follow === true) workers.follows = true;
+    const workers = { ...settings.workers, ...chosen(settings.workers), follows: body.follow === true || (settings.workers.follows && !own) };
     const restCompact = rest && settings.restCompact ? { ...settings.restCompact, workers: rest === "on" } : settings.restCompact;
     return { ...settings, workers, ...(restCompact ? { restCompact } : {}) };
   }
   if ((target === "thread") !== thread) return settings;
   if (thread && body.follow === true) {
+    if (settings.follows) return settings;
     const { workers } = settings;
     return { ...settings, agent: workers.agent, name: workers.name, model: workers.model, effort: workers.effort, ...(workers.approvals ? { approvals: workers.approvals } : {}), follows: true, from: "workers" };
   }
   let next: RecordSettings = { ...settings, ...chosen(settings) };
-  if (thread && text("agent")) next = { ...next, follows: false, from: "thread" };
+  if (thread && own) next = { ...next, follows: false, from: "thread" };
   if (rest && next.restCompact) {
-    next = { ...next, restCompact: rest === "follow" ? { ...next.restCompact, on: next.restCompact.workers, from: "workers" } : { ...next.restCompact, on: rest === "on", ...(thread ? { from: "thread" as const } : {}) } };
+    if (rest !== "follow" || next.restCompact!.from === "thread") next = { ...next, restCompact: rest === "follow" ? { ...next.restCompact, on: next.restCompact.workers, from: "workers" } : { ...next.restCompact, on: rest === "on", ...(thread ? { from: "thread" as const } : {}) } };
   }
   if (!thread && next.notes) {
     const wakes = text("noteWakes");
@@ -454,7 +485,9 @@ function chosenSettings(settings: RecordSettings, body: Record<string, unknown>,
 export function settledActs(acts: PendingAct[], data: RecordPageData, now: number): PendingAct[] {
   const drawn = (value: RecordPageData) => JSON.stringify({ state: value.state, settings: value.settings ?? null });
   return acts.filter((pending) => {
-    if (now - Date.parse(pending.at) >= PENDING_ACT_MS) return false;
+    const age = now - Date.parse(pending.at);
+    if (age >= PENDING_ACT_MS) return false;
+    if (pending.over && age < PENDING_OVER_MS) return true;
     const { body } = pending;
     if ((typeof body.task === "string" && body.task ? body.task : undefined) !== data.task) return true;
     if (body.action === "send") return !data.entries.some((entry) => entry.kind === "answer" && entry.card === body.card);
