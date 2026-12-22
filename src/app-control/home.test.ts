@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
@@ -426,6 +426,36 @@ describe("the agents' home", () => {
     writeSettings(program, { kind: "thread", task: "s" }, { agent: "kiro-cli chat" });
     expect(followSettings(program, "s")).toBeUndefined();
     expect(handsOver(program, runUUID(again.pane))).toBe(false);
+  });
+
+  it("lets the chosen agent take over from a turn whose screen says working but whose session has been still", () => {
+    const now = Date.parse("2026-12-22T01:30:00Z");
+    const last = { kind: "turn", phase: "start", terminal: true, at: new Date(now - 5 * 60_000).toISOString() };
+    const screen = "• Working (4m 12s • esc to interrupt)\n\n› Ask Codex to do anything";
+    // Its screen says working and its window printed a second ago (its turn timer).
+    expect(turnShowsLife(last, { activityAt: now - 1000, screen }, now)).toBe(true);
+    // Its session file was written lately: still working.
+    expect(turnShowsLife(last, { activityAt: now - 1000, screen, sessionAt: now - 10_000 }, now)).toBe(true);
+    // Nothing written for longer than SWITCH_SILENT_MS: it waits on what does not come.
+    expect(turnShowsLife(last, { activityAt: now - 1000, screen, sessionAt: now - SWITCH_SILENT_MS - 1000 }, now)).toBe(false);
+  });
+
+  it("gives the agent chosen the words the turn it cut off never answered", () => {
+    const dir = recordDir(program, "to");
+    fs.mkdirSync(dir, { recursive: true });
+    writeSettings(program, { kind: "thread", task: "to" }, { agent: "kiro-cli chat" });
+    const hung = startSubagent(program, "to", { command: "cat", agent: "codex" });
+    appendEntry(dir, { kind: "message", from: "user", text: "Hur går det?" } as never);
+    appendEntry(dir, { kind: "turn", run: hung.run, phase: "start", terminal: true } as never);
+    expect(unansweredMessage(readRecord(dir), readRecord(dir).at(-1))).toMatchObject({ text: "Hur går det?" });
+    expect(followSettings(program, "to")).toBe("afterTurn");
+    const taken: Array<[string | undefined, string]> = [];
+    homeTick(program, () => {}, Date.now() + HANDOVER_SILENT_MS + 5000, undefined, undefined, undefined, (task: string | undefined, line: string) => taken.push([task, line]));
+    expect(readRuns(dir).find((run) => run.id === hung.run)).toMatchObject({ why: "switched to another agent" });
+    expect(taken).toEqual([["to", expect.stringMatching(/^Codex was stopped in its turn when you were chosen, before it answered this\. Take it over:\nHur går det\?$/)]]);
+    // A turn answered before: nothing to take over.
+    appendEntry(dir, { kind: "turn", run: hung.run, phase: "end", outcome: "ok" } as never);
+    expect(unansweredMessage(readRecord(dir), { at: new Date(Date.now() + 1000).toISOString() })).toBeUndefined();
   });
 
   it("does not wait for a turn in a terminal that shows no life before another agent takes over", () => {

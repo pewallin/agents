@@ -97,7 +97,7 @@ export function followSettings(program: string, task: string | undefined, runnin
   const last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === running.run).at(-1);
   if (last?.phase === "start") {
     const activityAt = Number(runTMux(["display-message", "-p", "-t", running.pane, "#{window_activity}"])) * 1000 || undefined;
-    if (turnShowsLife(last, { activityAt, screen: () => runTMux(["capture-pane", "-p", "-t", running.pane]) }, now)) {
+    if (turnShowsLife(last, { activityAt, screen: () => runTMux(["capture-pane", "-p", "-t", running.pane]), sessionAt: sessionWrittenAt(run.agent, run.session) }, now)) {
       if (!run.switchAfterTurn) updateRun(dir, running.run, { switchAfterTurn: true });
       return "afterTurn";
     }
@@ -110,11 +110,14 @@ export function followSettings(program: string, task: string | undefined, runnin
 
 /** What tells whether a turn in a terminal goes on: its window's last output and its agent's last
  *  report (ms), and its screen. */
-interface TurnSigns { activityAt?: number; stateAt?: number; screen?: string | (() => string | undefined) }
+interface TurnSigns { activityAt?: number; stateAt?: number; screen?: string | (() => string | undefined); sessionAt?: number }
 
 /** How long a turn in a subagent's terminal whose screen says nothing (no spinner, no prompt) may
  *  print nothing and still be waited on for a handover. */
 export const HANDOVER_SILENT_MS = 30_000;
+/** How long a turn whose screen says working may write nothing to its session before another
+ *  agent the user chose takes over anyway. */
+export const SWITCH_SILENT_MS = 90_000;
 /** A subagent gone by itself this soon after its start, before any turn, failed to start (bd-198q). */
 export const START_FAILED_MS = 30_000;
 /** A turn that began this recently is waited on whatever its screen shows: its spinner may not be up. */
@@ -130,12 +133,17 @@ export const STALE_WORKING_MS = 60_000;
  * (2026-12-21) had turns their hooks opened and never closed (no Stop hook after Esc or an
  * internal error), and his switch to Kiro waited on them for good, his messages held behind it.
  */
-export function turnShowsLife(last: TurnEntry | undefined, { activityAt, screen }: TurnSigns = {}, now = Date.now()) {
+export function turnShowsLife(last: TurnEntry | undefined, { activityAt, screen, sessionAt }: TurnSigns = {}, now = Date.now()) {
   if (!last?.terminal) return true;
   const turnAt = Date.parse(last.at ?? "") || 0;
   if (now - turnAt < TURN_GRACE_MS) return true;
   const shown = screenState(typeof screen === "function" ? screen() : screen);
-  if (shown === "working" || shown === "choice") return true;
+  if (shown === "choice") return true;
+  // A screen that says working, whose agent has written nothing to its session for
+  // SWITCH_SILENT_MS, waits on something that does not come (a provider that never answers): the
+  // agent the user chose instead takes over. Its turn timer kept the screen "working" for good
+  // (2026-12-22, Codex on a hung stream: the switch to Claude never came).
+  if (shown === "working") return sessionAt === undefined || now - Math.max(sessionAt, turnAt) < SWITCH_SILENT_MS;
   if (shown === "prompt") return false;
   return now - Math.max(activityAt || 0, turnAt) < HANDOVER_SILENT_MS;
 }
@@ -152,6 +160,15 @@ export function turnOverOnScreen(last: TurnEntry | undefined, { stateAt, activit
   if (now - Math.max(turnAt, stateAt || 0) < STALE_WORKING_MS) return false;
   if (activityAt && now - activityAt < 5_000) return false;
   return screenState(typeof screen === "function" ? screen() : screen) === "prompt";
+}
+
+/** The message the open turn `last` began on and never answered: the latest user's or
+ *  coordinator's message at or before that turn's start, after the turn before it ended. */
+export function unansweredMessage(entries: RecordEntry[], last: { at?: string } | undefined): Extract<RecordEntry, { kind: "message" }> | undefined {
+  const startAt = last?.at ?? "";
+  const before = entries.filter((entry) => !entry.at || entry.at <= startAt);
+  const endAt = before.filter((entry) => entry.kind === "turn" && entry.phase === "end").at(-1)?.at ?? "";
+  return before.filter((entry): entry is Extract<RecordEntry, { kind: "message" }> => entry.kind === "message" && typeof entry.text === "string" && (entry.at ?? "") > endAt).at(-1);
 }
 
 /** Closes a turn that shows no life, saying so on its page. */
@@ -873,7 +890,7 @@ function retryOf(panePid: string | number, now: number) {
   try { return paneRetry(panePid, { now }); } catch { return undefined; }
 }
 
-export function homeTick(program: string, remind: (uuid: string, text: string) => unknown, now = Date.now(), statuses: Map<string, AgentStatus> | undefined = undefined, wake: Wake | undefined = undefined, compact = (pane: string) => promptHosted(pane, "/compact", false)) {
+export function homeTick(program: string, remind: (uuid: string, text: string) => unknown, now = Date.now(), statuses: Map<string, AgentStatus> | undefined = undefined, wake: Wake | undefined = undefined, compact = (pane: string) => promptHosted(pane, "/compact", false), takeOver: ((task: string | undefined, line: string) => unknown) | undefined = undefined) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`);
   if (!listing) {
     try { endGoneRuns(program, liveRuns(), new Date(now)); } catch { /* tmux could not say */ }
@@ -966,7 +983,9 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
     // agent the settings name now. One its coordinator closed in a turn rests the same way.
     const afterTurn = readRuns(dir).find((entry) => entry.id === run);
     // A turn that shows no life is not waited on for a handover (turnShowsLife).
-    if (afterTurn?.switchAfterTurn && last?.phase === "start" && !turnShowsLife(last, { activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]) }, now)) {
+    let cut: Extract<RecordEntry, { kind: "message" }> | undefined;
+    if (afterTurn?.switchAfterTurn && last?.phase === "start" && !turnShowsLife(last, { activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]), sessionAt: sessionWrittenAt(afterTurn.agent, afterTurn.session) }, now)) {
+      cut = unansweredMessage(readRecord(dir), last);
       endSilentTurn(dir, run, Number(activity) * 1000 || undefined);
       last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run).at(-1);
     }
@@ -974,6 +993,10 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
       runTMux(["kill-window", "-t", window]);
       updateRun(dir, run, { endedAt: new Date(now).toISOString(), ...(afterTurn.switchAfterTurn ? { why: "switched to another agent" } : { closed: true, why: afterTurn.restAfterTurn }) });
       running -= 1;
+      // The turn it was cut off in had words it never answered (the user's question to a Codex
+      // whose provider hung): the agent chosen takes them over now, not at the next wake that may
+      // never come (2026-12-22: the page said Stopped under his question, and nothing ran).
+      if (cut && takeOver) takeOver(task, `${agentName(afterTurn.agent)} was stopped in its turn when you were chosen, before it answered this. Take it over:\n${cut.text}`);
       continue;
     }
     const resolved = recordState(entries, readRuns(dir), now) === "resolved";
