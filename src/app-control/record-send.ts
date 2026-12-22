@@ -12,7 +12,7 @@ import { fail } from "./output.js";
 import { agentExecutable, processTable } from "./processes.js";
 import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
-import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
+import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
 import * as threadsModule from "./threads.js";
 import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
@@ -146,24 +146,30 @@ export function subagentFor(program: string, task: string | undefined, { start =
   // No agent chosen: what waits stays until the user chooses one and writes, never a failure a tick.
   if (!start || !effectiveSettings(program, task).agent) return undefined;
   try {
-    const command = recordAgent(program, task);
-    // Its agent's last start failed (its command not found): its page says so, and what waits
-    // starts it no more, every tick without end (bd-198q). The user's words, or another agent
-    // chosen, start it again.
-    const last = readRuns(recordDir(program, task || undefined))[0];
-    if (last?.startFailed && last.endedAt && sameAgent(last.agent, command.split(/\s+/)[0])) return undefined;
-    // It goes on in its last session when it can, as a message to it would start it.
-    const resumed = resume(program, task, command);
-    const started = starter(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: why ?? (task ? "a message waited for it" : "a thread had something for it") });
-    const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
-    if (uuid && !resumed) enqueueStart(program, uuid, task);
-    if (uuid && resumed && !task) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
-    if (uuid && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
-    return uuid || undefined;
+    return whileStarting(program, task, () => startedFor(program, task, starter, resume, why));
   } catch (error) {
     recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
     return undefined;
   }
+}
+
+function startedFor(program: string, task: string | undefined, starter: typeof startSubagent, resume: typeof resumeLaunch, why: string | undefined): string | undefined {
+  const meanwhile = runningSubagent(program, task);
+  if (meanwhile) return runTMux(["show-options", "-p", "-v", "-t", meanwhile.pane, "@agents_uuid"]) || undefined;
+  const command = recordAgent(program, task);
+  // Its agent's last start failed (its command not found): its page says so, and what waits
+  // starts it no more, every tick without end (bd-198q). The user's words, or another agent
+  // chosen, start it again.
+  const last = readRuns(recordDir(program, task || undefined))[0];
+  if (last?.startFailed && last.endedAt && sameAgent(last.agent, command.split(/\s+/)[0])) return undefined;
+  // It goes on in its last session when it can, as a message to it would start it.
+  const resumed = resume(program, task, command);
+  const started = starter(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: why ?? (task ? "a message waited for it" : "a thread had something for it") });
+  const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+  if (uuid && !resumed) enqueueStart(program, uuid, task);
+  if (uuid && resumed && !task) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
+  if (uuid && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
+  return uuid || undefined;
 }
 
 /** The project's coordinator to tell something: subagentFor its record. */
@@ -287,15 +293,19 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
   // its text is the whole of what the agent got.
   const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}) });
-  let started;
-  let resumed;
+  let started: ReturnType<typeof startSubagent> | undefined;
+  let resumed: ReturnType<typeof resumeLaunch>;
   if (!running) {
     try {
-      const command = recordAgent(program, task);
-      // It goes on in its last session when it can (record-resume.ts); else a fresh one, seeded.
-      resumed = resume(program, task, command);
-      started = start(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
-      running = { window: started.window, pane: started.pane, run: started.run };
+      running = whileStarting(program, task, () => {
+        const meanwhile = runningSubagent(program, task);
+        if (meanwhile) return meanwhile;
+        const command = recordAgent(program, task);
+        // It goes on in its last session when it can (record-resume.ts); else a fresh one, seeded.
+        resumed = resume(program, task, command);
+        started = start(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
+        return { window: started.window, pane: started.pane, run: started.run };
+      });
     } catch (error) {
       recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
       return { message: message.id, delivered: false, failed: true };
@@ -360,7 +370,9 @@ export function openAgent(program: string, task: string | undefined, runID: stri
   const command = recordAgent(program, task);
   const resumed = ended.session ? resume(program, task, command, { session: ended.session }) : undefined;
   if (!resumed) fail(2, "notResumable", "This agent's session cannot be opened again. Write in the thread to start one.", { run: runID });
-  const started = start(program, task, { command: resumed.command, agent: command.split(/\s+/)[0], start: "continued", why: "you opened it" });
+  const started = whileStarting(program, task, () => runningSubagent(program, task) ? undefined : start(program, task, { command: resumed.command, agent: command.split(/\s+/)[0], start: "continued", why: "you opened it" }));
+  // Someone wrote to it meanwhile: the agent that began for that is the one to show.
+  if (!started) return openAgent(program, task, runID, { start, resume });
   if (task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
   else {
     const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
@@ -483,8 +495,10 @@ function startAfreshNow(program: string, task: string | undefined, { start, supe
     return { ...(just ? { started: just.id } : {}), already: true };
   }
   const command = recordAgent(program, task);
-  restSubagent(program, task, "the user started it afresh");
-  const started = start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: AFRESH });
+  const started = whileStarting(program, task, () => {
+    restSubagent(program, task, "the user started it afresh");
+    return start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: AFRESH });
+  });
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
   if (uuid) enqueueStart(program, uuid, task);
   supervise(program);

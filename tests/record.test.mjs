@@ -162,8 +162,9 @@ test("the coordinator starts a thread in the home, whose post and question land 
 // The user's message from a thread's page, as the app sends it (RecordPages → `agents project
 // request`, the record contract's action with its act): the act is verified over the socket the app
 // forwards (AGENTS_USER_ACT_SOCKET), which here answers yes once.
+let sends = 0;
 async function sendAsUser(task, text) {
-  const socketPath = path.join(root, `act-${Date.now()}.sock`);
+  const socketPath = path.join(root, `act-${sends += 1}.sock`);
   const server = net.createServer((connection) => connection.on("data", () => connection.end(`${JSON.stringify({ verified: true })}\n`)));
   await new Promise(resolve => server.listen(socketPath, resolve));
   try {
@@ -212,6 +213,18 @@ test("a coordinator's respawn rests the thread's subagent and starts another in 
   assert.equal(last.get(after.run).start, "replaced");
   // A respawn starts no new thread: no second row in the project chat.
   assert.equal(readLines(path.join(program, "conversation.jsonl")).filter(entry => entry.kind === "started").length, 1);
+});
+
+test("two messages at once to a thread that rests start one agent, which gets them both", async () => {
+  const task = homeWindows("Shop").find(window => window.task && window.task !== "coordinator").task;
+  tmux("kill-pane", "-t", homeWindows("Shop").find(window => window.task === task).pane);
+  await eventually(() => !homeWindows("Shop").some(window => window.task === task));
+  const sent = await Promise.all([sendAsUser(task, "Visa momsen."), sendAsUser(task, "Runda till hela kronor.")]);
+  assert.deepEqual(sent.map(reply => reply.ok), [true, true], JSON.stringify(sent));
+  const running = homeWindows("Shop").filter(window => window.task === task);
+  assert.equal(running.length, 1, JSON.stringify(running));
+  setRuntime([{ session: running[0].pane, status: "idle" }]);
+  await eventually(() => received(running[0].pane).includes("Visa momsen.") && received(running[0].pane).includes("Runda till hela kronor."));
 });
 
 test("a thread starts only from a project's coordinator in its home", () => {

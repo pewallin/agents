@@ -17,7 +17,7 @@ import { paneRetry, retryText, type AgentRetry } from "./rate-limit.js";
 import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import fs from "node:fs";
 import path from "node:path";
-import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, openNotice, readRecord, readRuns, recordDir, recordState, updateRun, type NoticeReason, type RecordEntry, type RunLine } from "./record.js";
+import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, openNotice, readRecord, readRuns, recordDir, recordState, updateRun, withRecordLock, type NoticeReason, type RecordEntry, type RunLine } from "./record.js";
 import { sessionFile, turnUsageFromFiles } from "../turn-usage.js";
 import { sessionTurnEnd, troubleOf, type Trouble } from "../agent-trouble.js";
 import { promptHosted } from "./spawn-support.js";
@@ -253,6 +253,13 @@ export function runningSubagent(program: string, task: string | undefined) {
     if (windowTask === own && run && dead !== "1" && runs.some((entry) => entry.id === run && !entry.endedAt)) return { window, pane, run };
   }
   return undefined;
+}
+
+/** Runs `work`, which looks whether a record's subagent runs and starts one, while nobody else does
+ *  so for that record: two messages at once, or a message as the supervisor started an agent for
+ *  what waited, each found none and started one, and two agents worked on the same thread. */
+export function whileStarting<T>(program: string, task: string | undefined, work: () => T): T {
+  return withRecordLock(recordDir(program, task || undefined), work, { name: "start.lock", waitMs: 40_000, staleMs: 30_000 });
 }
 
 /**
