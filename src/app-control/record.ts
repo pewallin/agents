@@ -66,17 +66,17 @@ const PREFIX: Record<RecordEntry["kind"], string> = {
 };
 
 /** Runs `work` holding <dir>/record.lock; a lock older than 10 s is a writer that died. */
-export function withRecordLock<T>(dir: string, work: () => T): T {
-  const lock = path.join(dir, "record.lock");
+export function withRecordLock<T>(dir: string, work: () => T, { name = "record.lock", waitMs = 5_000, staleMs = 10_000 } = {}): T {
+  const lock = path.join(dir, name);
   fs.mkdirSync(dir, { recursive: true });
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + waitMs;
   for (;;) {
     try {
       fs.closeSync(fs.openSync(lock, "wx"));
       break;
     } catch {
       try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) { fs.rmSync(lock, { force: true }); continue; }
+        if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) { fs.rmSync(lock, { force: true }); continue; }
       } catch { continue; }
       if (Date.now() > deadline) throw new Error(`${lock} is held`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
