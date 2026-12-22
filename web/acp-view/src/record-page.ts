@@ -325,7 +325,7 @@ export function settledSends(sends: PendingSend[], entries: RecordEntry[]): Pend
  *  sent: the app said it could not, or, with `now`, the record has not had it for UNRECORDED_MS
  *  (STEER_UNRECORDED_MS for a steer, which waits on the agent), said instead of a Working row
  *  that only hoped. */
-export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: number): PageItem[] {
+export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: number, runs: RecordRun[] = [], settings?: Pick<RecordSettings, "agent">): PageItem[] {
   if (!sends.length) return items;
   const shown = [...items];
   const runningWork = () => shown.findLastIndex((item) => item.kind === "work" && item.working);
@@ -347,6 +347,10 @@ export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: 
     const asked = answering ? shown.findLastIndex((item) => item.kind === "card" && item.ask === "question" && !item.answered) : -1;
     if (asked > at && at >= 0) { shown.splice(asked + 1, 0, bubble); continue; }
     if (joins && at >= 0) { shown.splice(at, 0, bubble); continue; }
+    // It opens the next group: a new session's line comes with it, as the record will draw it.
+    const before = shown.flatMap((item) => ((item.kind === "work" || item.kind === "failure") && item.run ? [item.run] : [])).at(-1);
+    const line = shown.some((item) => item.kind === "event" && item.ahead) ? undefined : sessionAhead(runs, settings, before, send.at);
+    if (line) shown.push({ kind: "event", id: `g-${send.id}-session`, at: send.at, text: line, ahead: true });
     shown.push(bubble);
     if (at < 0 && mark?.kind !== "unsent") shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
   }
@@ -515,6 +519,45 @@ function clockOf(at: string | number): string {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+const latestFirst = (runs: RecordRun[]) => [...runs].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+const runLabel = (agent: string) => agentLabel(agentKey(agent));
+/** The user pressed Start fresh on it: marked for its next start when it rested (freshNext), else
+ *  what its end or its successor's start says (record-send.ts startAfresh). */
+const startedAfresh = (run: RecordRun) => run.freshNext === true || run.why === "the user started it afresh" || run.why === "you started it afresh";
+
+/** The quiet line where the conversation goes on in another session, which knows only what it was
+ *  told of the one before (Peter, 2026-12-21: "så det verkligen märks som en ny session"): another
+ *  agent's, or the same one's started anew. Undefined when `next` goes on in the session of `before`. */
+export function sessionLine(runs: RecordRun[], before: string | undefined, next: string | undefined, at: string): string | undefined {
+  const from = runs.find((run) => run.id === before);
+  const to = runs.find((run) => run.id === next);
+  if (!from || !to || from === to) return undefined;
+  if (runLabel(from.agent) !== runLabel(to.agent)) return `${runLabel(to.agent)} took over from ${runLabel(from.agent)} at ${clockOf(at)}`;
+  // Runs between the two may have shown nothing (a quiet turn); one that never got a session
+  // (its start failed) does not count: the next goes on in the last session there was.
+  const since = runs.filter((run) => run === to || (run.session && Date.parse(run.startedAt) > Date.parse(from.startedAt) && Date.parse(run.startedAt) < Date.parse(to.startedAt)));
+  if (!since.some((run) => run.start === "fresh" || run.start === "replaced")) return undefined;
+  return `New ${runLabel(to.agent)} session at ${clockOf(at)}${[from, ...since].some((run) => run === to ? run.why === "you started it afresh" : startedAfresh(run)) ? ", started afresh" : ""}`;
+}
+
+/** The same line over a message no turn has taken up yet, from what will take it: it comes with
+ *  the message, not above it seconds later when its turn starts (nothing on the page moves). */
+export function sessionAhead(runs: RecordRun[], settings: Pick<RecordSettings, "agent"> | undefined, before: string | undefined, at: string): string | undefined {
+  const from = runs.find((run) => run.id === before);
+  const [newest, ...older] = latestFirst(runs);
+  if (!from || !newest) return undefined;
+  const chosen = settings ? agentKey(settings.agent) : agentKey(newest.agent);
+  if (!newest.endedAt && agentKey(newest.agent) === chosen) return sessionLine(runs, before, newest.id, at);
+  // Another agent was chosen while it works: it hands over once its turn ends (switchLine).
+  if (!newest.endedAt) return `${runLabel(chosen)} takes over from ${runLabel(newest.agent)}`;
+  // It rests: the next start is the chosen agent's, in the last session there was when that
+  // is its own and not marked to start anew (record-resume.ts).
+  const last = [newest, ...older].find((run) => run.session || run.freshNext);
+  if (last && agentKey(last.agent) === chosen && !last.freshNext) return sessionLine(runs, before, last.id, at);
+  if (agentKey(from.agent) !== chosen) return `${runLabel(chosen)} took over from ${runLabel(from.agent)} at ${clockOf(at)}`;
+  return `New ${runLabel(chosen)} session at ${clockOf(at)}${last?.freshNext ? ", started afresh" : ""}`;
+}
+
 /** How a message of the user's went, said under its bubble (Peter, 2026-12-18): sent into the turn
  *  under way (steered, or steering while the app hands it on), queued for the turn's end, or not
  *  sent (with why, when the app said). Nothing is said of a message that simply went. */
@@ -526,7 +569,8 @@ export type PageItem =
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string }
-  | { kind: "event"; id: string; at: string; text: string }
+  /** `ahead`: a new session's line over a message no turn has taken up yet (sessionAhead). */
+  | { kind: "event"; id: string; at: string; text: string; ahead?: boolean }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[];
@@ -636,7 +680,7 @@ export function workedForPosts(items: PageItem[]): Map<string, Worked> {
  * for its life: a group's work row is `<group>-work`, a bubble the page sent keeps its `cid`.
  * A quiet turn leaves nothing; a turn nothing began (a wake) shows its row only once it posted.
  */
-export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number): PageItem[] {
+export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number, settings?: Pick<RecordSettings, "agent">): PageItem[] {
   // What Delete From Here cut is not drawn; its line is. Undo stays while nothing came after it.
   entries = liveEntries(entries);
   const lastCut = entries.findLastIndex((entry) => entry.kind === "deleted");
@@ -892,11 +936,23 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     if (group.work?.working && open) group.work.waiting = open.at;
   }
   const items: PageItem[] = [];
+  let before: string | undefined;
   for (const group of groups) {
-    items.push(...group.openers, ...group.content);
+    const shown: PageItem[] = [...group.openers, ...group.content];
     // A wake's turn shows its row only once it has something to show (the title's mark says it works).
-    if (group.work && !(group.work.woken && !group.content.some((item) => item.kind === "post"))) items.push(group.work);
-    items.push(...group.cards);
+    if (group.work && !(group.work.woken && !group.content.some((item) => item.kind === "post"))) shown.push(group.work);
+    shown.push(...group.cards);
+    if (!shown.length) continue;
+    // Where another session than the one before goes on, a quiet line says so over the first the
+    // user sees of it. A start that failed has its run in its failure only.
+    const run = group.run ?? group.content.flatMap((item) => (item.kind === "failure" && item.run ? [item.run] : []))[0];
+    const first = shown[0];
+    // From when its message was taken up: one that waited for the turn before, from that turn's end.
+    const at = group.work?.startedAt ?? (first.kind === "work" ? first.startedAt : first.at);
+    const line = run ? sessionLine(runs, before, run, at) : group === pending && !group.taken && group.openers.length ? sessionAhead(runs, settings, before, at) : undefined;
+    if (line) items.push({ kind: "event", id: `${group.id}-session`, at, text: line, ...(run ? {} : { ahead: true }) });
+    items.push(...shown);
+    before = run ?? before;
   }
   // A failure the user has written past is history: it stays, said quietly (the same row, only
   // its tone changes; nothing goes or moves). A login is past once a turn began after it (the

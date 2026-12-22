@@ -1199,7 +1199,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!data) return [];
     // What it sent and the record has not yet, where the record will draw it (withPendingSends).
     const at = Date.now();
-    return withPendingSends(pageItems(data.entries, data.runs, at), settledSends(sends.filter((send) => send.task === data.task), data.entries), at);
+    return withPendingSends(pageItems(data.entries, data.runs, at, data.settings), settledSends(sends.filter((send) => send.task === data.task), data.entries), at, data.runs, data.settings);
   }, [data, sends, slowClock]);
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
   // A turn's row shows only while it works; once it has ended, how long it worked is under its
