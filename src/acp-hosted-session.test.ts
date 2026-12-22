@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { startAcpHost } from "./acp-host.js";
 import { HostedSession } from "./acp-hosted-session.js";
+import { readSessionLog } from "./session-log.js";
 
 // A small ACP agent: one session; a prompt answers "echo: <text>", and a prompt "ask" first asks
 // for a permission and ends its turn with the answer it got. It takes a steer, except one that
@@ -334,11 +335,15 @@ describe("a spare that can open the host's session", () => {
       agentCommand: { command: process.execPath, args: ["-e", FAKE_AGENT], env: process.env },
       warmSpare: true,
       spareCanHost: true,
+      sessionLog: { harness: "claude", root: join(dir, "logs") },
       log: (line) => lines.push(line),
     });
     try {
       expect(await host.startHostedSession()).toBe("s1");
       expect(lines.some((line) => /starts a session of its own, agent \d+ \(started ahead\)/.test(line))).toBe(true);
+      // Its log is there for the thread's page, as any session's.
+      await host.hostedPrompt("hi");
+      await vi.waitFor(() => expect(readSessionLog("s1", { root: join(dir, "logs") })?.lines.map((line) => line.kind)).toContain("turnEnd"));
     } finally {
       await host.close();
       rmSync(dir, { recursive: true, force: true });
