@@ -431,6 +431,14 @@ export function withPendingActs(data: RecordPageData, acts: PendingAct[]): Recor
   return shown;
 }
 
+/** The page of a resolved thread the user writes in: open from the press, with the lines that say so
+ *  over the message, as the record will have it. They came after it and pushed it down. */
+export function reopenedBySends(data: RecordPageData, sends: PendingSend[]): RecordPageData {
+  const send = data.state === "resolved" ? settledSends(sends, data.entries).find((sent) => sent.task === data.task && !sent.failed) : undefined;
+  if (!send) return data;
+  return { ...data, state: "idle", entries: [...data.entries, { id: `${send.id}-reopened`, at: send.at, kind: "reopened" }] };
+}
+
 /** Settings with a choice made (`body`: a settings press), where the page shows it. */
 function chosenSettings(settings: RecordSettings, body: Record<string, unknown>, thread: boolean): RecordSettings {
   const text = (key: string) => (typeof body[key] === "string" ? body[key] as string : undefined);
@@ -881,7 +889,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         break;
       case "resolved":
       case "reopened":
-        lastResolve = { kind: "event", id: entry.id, at: entry.at, text: entry.kind === "resolved" ? "Resolved" : "Reopened" };
+        // Reopened is known by what it reopened: the same row before the record has it (reopenedBySends).
+        lastResolve = { kind: "event", id: entry.kind === "reopened" && lastResolve ? `${lastResolve.id}-reopened` : entry.id, at: entry.at, text: entry.kind === "resolved" ? "Resolved" : "Reopened" };
         current().content.push(lastResolve);
         break;
       // A thread the coordinator started (`started`) has no row of its own: the coordinator says so

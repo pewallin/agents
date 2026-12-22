@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, withPendingActs, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
 
 const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
 
@@ -481,6 +481,29 @@ describe("a post in the turn under way", () => {
       { ...e("post", { text: "Efteråt." }), id: "p1" },
     ]);
     expect(items.map((item) => item.id)).toEqual(["c1", "p1", "g-c1-work"]);
+  });
+});
+
+describe("a message written in a resolved thread", () => {
+  const at = (second: number) => `2026-12-22T10:00:${String(second).padStart(2, "0")}.000Z`;
+  const entries: RecordEntry[] = [{ id: "p1", at: at(1), kind: "post", text: "Klart" }, { id: "r1", at: at(2), kind: "resolved" }];
+  const send = { id: "c1", at: at(9), text: "En sak till", task: "saga" };
+  const page = (now: RecordEntry[], sends: Parameters<typeof reopenedBySends>[1]) => {
+    const data = reopenedBySends({ program: "p", task: "saga", title: "Saga", state: now.at(-1)?.kind === "resolved" ? "resolved" : "idle", entries: now, runs: [] } as unknown as RecordPageData, sends);
+    return { state: data.state, rows: withPendingSends(pageItems(data.entries, []), settledSends(sends, data.entries)).map((item) => (item.kind === "event" ? `${item.id} ${item.text}` : item.kind)) };
+  };
+  it("opens it at once, with the rows the record will have, so nothing comes over the message later", () => {
+    expect(page(entries, [])).toEqual({ state: "resolved", rows: ["post"] });
+    const pressed = page(entries, [send]);
+    expect(pressed).toEqual({ state: "idle", rows: ["post", "r1 Resolved", "r1-reopened Reopened", "you", "work"] });
+    const half: RecordEntry[] = [...entries, { id: "o1", at: at(9), kind: "reopened" }];
+    expect(page(half, [send])).toEqual(pressed);
+    expect(page([...half, { id: "m1", cid: "c1", at: at(9), kind: "message", from: "user", text: "En sak till" }, { id: "t1", at: at(10), kind: "turn", phase: "start", run: "r" }], [send]).rows.slice(0, 4)).toEqual(pressed.rows.slice(0, 4));
+  });
+
+  it("leaves it resolved for one the app could not send, or one for another thread", () => {
+    expect(page(entries, [{ ...send, failed: "offline" }]).state).toBe("resolved");
+    expect(page(entries, [{ ...send, task: "annan" }]).state).toBe("resolved");
   });
 });
 

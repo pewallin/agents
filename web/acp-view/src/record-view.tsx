@@ -22,7 +22,7 @@ import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
 import { YouText } from "./you-text";
-import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { minutes, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -1185,9 +1185,9 @@ export function RecordApp({ threads }: { threads?: number }) {
     const timer = setTimeout(() => usePendingActs.setState((state) => ({ acts: settledActs(state.acts, recorded, Date.now()) })), Math.max(0, due) + 20);
     return () => clearTimeout(timer);
   }, [recorded, acts]);
-  const data = useMemo(() => (recorded && acts.length ? withPendingActs(recorded, acts) : recorded), [recorded, acts]);
-  const [now, setNow] = useState(() => Date.now());
   const sends = usePendingSends((state) => state.sends);
+  const data = useMemo(() => (recorded ? reopenedBySends(acts.length ? withPendingActs(recorded, acts) : recorded, sends) : recorded), [recorded, acts, sends]);
+  const [now, setNow] = useState(() => Date.now());
   // A send the record has leaves for its own (one the app could not make stays, marked: failedSends).
   useEffect(() => {
     if (!data || !sends.length) return;
