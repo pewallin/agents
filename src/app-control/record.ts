@@ -466,6 +466,22 @@ export function rowLine(entries: RecordEntry[]): string | undefined {
   return post ? firstSentence(post.text) : undefined;
 }
 
+/**
+ * How a thread's last post ends, as plain text, from the start of a sentence where one begins near.
+ * What a thread waits on usually stands last ("It goes in once you have looked at the pull request."),
+ * and its report to the coordinator often leaves it out: a coordinator given only the report resolved
+ * threads that waited on the user (seen in a test run, 2026-12-22).
+ */
+export function lastPostEnd(entries: RecordEntry[], limit = 220): string | undefined {
+  const post = shownPosts(entries).at(-1);
+  const text = post ? plainLine(post.text) : "";
+  if (text.length <= limit) return text || undefined;
+  const end = text.slice(-limit);
+  const sentence = end.search(/(?<=[.!?:]\s)\S/);
+  // Half of it at least: a short last sentence alone may not say what it is about.
+  return wellFormed(`…${sentence > 0 && sentence <= limit / 2 ? end.slice(sentence) : end.replace(/^\S*\s/, "")}`);
+}
+
 /** Why the last turn failed, for the failure box and the row: the end's `why`. */
 export function failure(entries: RecordEntry[], runs: readonly WorkRun[] | undefined): { outcome: TurnOutcome; why?: string; at: string } | undefined {
   if (recordState(entries, runs) !== "failed") return undefined;

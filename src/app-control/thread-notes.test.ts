@@ -154,7 +154,7 @@ describe("the threads' digest", () => {
       '- menu-copy "Byt text på menyknappen": asks the user: "Ska knappen heta Spara eller Klar?"',
       "Asking you:",
       `- db-move "Flytta databasen": asks you: "Vilken region?" (answer: agents send "<answer>" --to db-move --reply-to m-ask1)`,
-      "Done, still open (resolve each that waits on nothing):",
+      "Done, still open (resolve each that waits on nothing; a question or a choice in its last post waits on the user):",
       '- icon-swap "Byt appikonen": Ikonen är bytt; last post 2026-12-01 08:40',
       "Idle:",
       '- lamp-fix "Laga lampan som blinkar": Väntar på release; last post 2026-12-01 09:10',
@@ -270,6 +270,26 @@ describe("the threads at rest a done wake names", () => {
     expect(line).toMatch(/- labels "Write the labels", \d{4}-\d\d-\d\d: Labels are in/);
     expect(line).toContain("resolve <task>...");
     expect(line).toContain("unpushed work");
+  });
+
+  it("says how a last post ends where the report leaves out what the thread waits on", () => {
+    const { root, thread } = program();
+    const about = "The lamp page is built and shows every lamp with its colour, its rhythm and when it was last checked, and a new lamp only needs a line in the list. ".repeat(2);
+    const lamps = thread("lamps", "Build the lamp page", "end");
+    finish(lamps, "Lamp page built, tests pass");
+    appendEntry(lamps, { kind: "post", text: `${about}The old page is still there. Should I take it away, or do you want to keep it?` });
+    const count = thread("count", "Count the lamps", "end", "Counted: 41");
+    appendEntry(count, { kind: "post", text: `${about}Tell me which list you want them in.` });
+    appendEntry(count, { kind: "report", text: "Counted: 41" });
+    const labels = thread("labels", "Write the labels", "end");
+    finish(labels, "Labels are in");
+    appendEntry(labels, { kind: "post", text: "Labels are in." });
+    const later = Date.now() + 2 * HOUR;
+    const settled = settledThreadsLine(root, "colour-table", later) ?? "";
+    expect(settled).toMatch(/- lamps .*its last post ends: "….*Should I take it away, or do you want to keep it\?"/);
+    expect(settled.split("\n").find((row) => row.startsWith("- labels"))).not.toContain("last post ends");
+    expect(restingThreadsLine(root, "colour-table")).toMatch(/- count .*its last post ends: "….*Tell me which list you want them in\."/);
+    expect(threadsDigest(root)).toMatch(/- lamps .*Should I take it away, or do you want to keep it\?"/);
   });
 
   it("names at most eight done ones, and says how many more", () => {

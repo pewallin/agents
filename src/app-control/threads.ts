@@ -1,4 +1,4 @@
-import { appendEntry, failure as recordFailure, latestTurnAgent, liveEntries, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
+import { appendEntry, failure as recordFailure, lastPostEnd, latestTurnAgent, liveEntries, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, type RecordEntry } from "./record.js";
 import { isFinished, reopenedAfterDone, threadRounds, threadStateOf } from "./thread-state.js";
 // Threads: each task of a program as the user follows it, from its brief until it is resolved.
 //
@@ -528,6 +528,13 @@ export function listThreads(cwd: string, options: { transcriptOf?: TranscriptOf 
   };
 }
 
+/** What a coordinator reads a thread's rest by besides its line: how its last post ends. Nothing
+ *  when the line says it already. */
+function postEndNote(entries: RecordEntry[], said: string) {
+  const end = lastPostEnd(entries);
+  return end && !said.includes(end.replace(/\.$/, "")) ? `its last post ends: "${end}"` : undefined;
+}
+
 /** The most resting threads a done wake names. */
 const RESTING_SHOWN = 5;
 
@@ -555,12 +562,13 @@ export function restingThreadsLine(program: string, doneTask: string) {
     if (openCard(entries) || (questions.get(row.task) || []).some(question => question.state === "open")) continue;
     const last = entries.filter(entry => entry.kind === "post" || entry.kind === "report").at(-1);
     const said = last && "text" in last ? oneLine(plainLine(String(last.text)), 300) : "";
-    resting.push({ at: entries.at(-1)?.at ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}"${said ? `, last said: "${said}"` : ""}` });
+    const ends = postEndNote(entries, said);
+    resting.push({ at: entries.at(-1)?.at ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}"${said ? `, last said: "${said}"` : ""}${ends ? `; ${ends}` : ""}` });
   }
   if (resting.length === 0) return undefined;
   const shown = resting.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, RESTING_SHOWN);
   const more = resting.length > shown.length ? `\n(and ${resting.length - shown.length} more: agents status --overview)` : "";
-  return `Open threads at rest, not done:\n${shown.map(item => item.line).join("\n")}${more}\nNone of them goes on by itself. If one waited for this work, tell it now: ${shellQuote(sharedCLIPath())} send --to <task> "<what is ready>". If one's goal is met and nothing is left: agents resolve <task> --done "<what it delivered>".`;
+  return `Open threads at rest, not done:\n${shown.map(item => item.line).join("\n")}${more}\nNone of them goes on by itself. If one waited for this work, tell it now: ${shellQuote(sharedCLIPath())} send --to <task> "<what is ready>". If one's goal is met and it waits on nothing, not on the user's answer either: agents resolve <task> --done "<what it delivered>".`;
 }
 
 /** The most done threads a done wake names. */
@@ -573,7 +581,8 @@ const SETTLED_AFTER_MS = 60 * 60 * 1000;
  * longest at rest first. A done one stays open while it waits on a review, a merge or a deploy, and
  * nothing told its coordinator when that was over, so finished threads filled Idle for days
  * (Peter, 2026-12-22). It rides on a wake that comes anyway; which of them end is the
- * coordinator's call. One that waits on the user is left out.
+ * coordinator's call, so each comes with how its last post ends: what it waits on stands there more
+ * often than in its report. One with an open question to the user is left out.
  */
 export function settledThreadsLine(program: string, doneTask: string, now = Date.now()) {
   const under = readJSON<TaskMeta>(taskPaths(program, doneTask).meta, {}).parentTask;
@@ -586,12 +595,13 @@ export function settledThreadsLine(program: string, doneTask: string, now = Date
     const at = entries.at(-1)?.at ?? row.report?.updatedAt ?? "";
     if (!(now - Date.parse(at) >= SETTLED_AFTER_MS)) continue;
     const said = rowLine(entries) ?? (row.report?.line ? plainLine(row.report.line) : "");
-    settled.push({ at, line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}", ${at.slice(0, 10)}${said ? `: ${oneLine(said, 100)}` : ""}` });
+    const ends = postEndNote(entries, said);
+    settled.push({ at, line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}", ${at.slice(0, 10)}${said ? `: ${oneLine(said, 100)}` : ""}${ends ? ` (${ends})` : ""}` });
   }
   if (settled.length === 0) return undefined;
   const shown = settled.sort((a, b) => a.at.localeCompare(b.at)).slice(0, SETTLED_SHOWN);
   const more = settled.length > shown.length ? `\n(and ${settled.length - shown.length} more: agents status --overview)` : "";
-  return `Done earlier, still open:\n${shown.map(item => item.line).join("\n")}${more}\nResolve each that waits on nothing now: ${shellQuote(sharedCLIPath())} resolve <task>... Leave one that waits on the user, a review, a merge or a deploy, or holds unpushed work.`;
+  return `Done earlier, still open:\n${shown.map(item => item.line).join("\n")}${more}\nResolve each that waits on nothing now: ${shellQuote(sharedCLIPath())} resolve <task>... Leave one that waits on the user (a question or a choice its last post gives them counts, also when its report leaves it out), a review, a merge or a deploy, or holds unpushed work.`;
 }
 
 /** The most threads the digest names: a coordinator with more open is told how many are left out. */
@@ -605,7 +615,7 @@ const DIGEST_GROUPS = [
   ["blocked", "Blocked, yours to unblock (ask the user only what only they can do)"],
   ["failed", "Failed"],
   ["working", "Working"],
-  ["done", "Done, still open (resolve each that waits on nothing)"],
+  ["done", "Done, still open (resolve each that waits on nothing; a question or a choice in its last post waits on the user)"],
   ["idle", "Idle"],
 ] as const;
 
@@ -637,12 +647,14 @@ export function threadsDigest(program: string) {
       : asking
         ? `asks you: "${oneLine(plainLine(asking.text), 160)}" (answer: agents send "<answer>" --to ${row.task} --reply-to ${asking.id})`
         : [state === "blocked" ? "blocked" : undefined, line?.replace(/\.$/, ""), post ? `last post ${String(post.at).slice(0, 16).replace("T", " ")}` : undefined].filter(Boolean).join("; ");
+    // The done ones it is asked to go through.
+    const ends = state === "done" && !card && !asking ? postEndNote(entries, said) : undefined;
     const group = card || state === "needs-you" ? "waiting"
       : asking ? "asks-you"
       : state === "blocked" ? "blocked"
       : state === "failed" || state === "working" || state === "done" ? state
       : "idle";
-    items.push({ group, at: entries.at(-1)?.at ?? row.meta.createdAt ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}"${said ? `: ${oneLine(said, 260)}` : ""}` });
+    items.push({ group, at: entries.at(-1)?.at ?? row.meta.createdAt ?? "", line: `- ${row.task} "${oneLine(threadTitleOf(program, row), 80)}"${said ? `: ${oneLine(said, 260)}` : ""}${ends ? `; ${ends}` : ""}` });
   }
   // The coordinator's own question to the user, while they have not answered it.
   const own = openCard(liveEntries(readRecord(recordDir(program))));

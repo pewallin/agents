@@ -8,6 +8,7 @@ import { shellQuote } from "./launch.js";
 import { oneLine } from "./processes.js";
 import { coordinatorLeads } from "./program.js";
 import { sharedCLIPath } from "./briefs.js";
+import { lastPostEnd, liveEntries, readRecord, recordDir } from "./record.js";
 import { isFinished, notDoneReason } from "./thread-state.js";
 import { readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./threads.js";
 import type { PaneRecord, TaskRow, ThreadReport } from "./types.js";
@@ -55,9 +56,9 @@ export function threadActivityAt(program: string, row: TaskRow, { live, delivere
 // takes --done with what it delivered (a plain resolve is refused, Peter's work Mac, 2026-12-07).
 // Having the worker report it first cost a turn of a rested agent, so such threads stayed open
 // (2026-12-22).
-export function quietThreadLine(program: string, task: string, title: string, days: number, line: string | undefined, report: ThreadReport | undefined = undefined) {
+export function quietThreadLine(program: string, task: string, title: string, days: number, line: string | undefined, report: ThreadReport | undefined = undefined, postEnd: string | undefined = undefined) {
   const cli = shellQuote(sharedCLIPath());
-  const last = line ? ` Its last report: "${oneLine(line, 200)}".` : "";
+  const last = `${line ? ` Its last report: "${oneLine(line, 200)}".` : ""}${postEnd ? ` Its last post ends: "${postEnd}"` : ""}`;
   const resolve = isFinished(report)
     ? `${cli} resolve ${task}.`
     : `${cli} resolve ${task} --done "<what it delivered>" (${notDoneReason(report).replace(/\.$/, "")}).`;
@@ -84,7 +85,7 @@ export function wakeForQuietThreads(program: string, records: PaneRecord[], { no
     const key = `${row.task}#quiet`;
     if (notified[key] === at) continue;
     const days = Math.max(QUIET_THREAD_DAYS, Math.floor((now - at) / (24 * 60 * 60 * 1000)));
-    enqueueMessage(program, coordinator.uuid, quietThreadLine(program, row.task, threadTitleOf(program, row), days, row.report?.line, row.report), `Thread ${row.task} has been quiet for ${days} days`, undefined, { event: { kind: "wake", thread: row.task } });
+    enqueueMessage(program, coordinator.uuid, quietThreadLine(program, row.task, threadTitleOf(program, row), days, row.report?.line, row.report, lastPostEnd(liveEntries(readRecord(recordDir(program, row.task))))), `Thread ${row.task} has been quiet for ${days} days`, undefined, { event: { kind: "wake", thread: row.task } });
     notified[key] = at;
     told.push(row.task);
   }
