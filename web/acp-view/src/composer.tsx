@@ -9,7 +9,7 @@ import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, shownAttachments, type Attachment } from "./attachments";
 import { PickChip } from "./chips";
 import { flushSync } from "react-dom";
-import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, spokenMark, spotAt, useAppDictation, type DictationState, type SpokenMark, type SpokenSpot } from "./dictation";
+import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, sendDuring, spokenMark, spotAt, useAppDictation, waitingSend, type DictationState, type SpokenMark, type SpokenSpot } from "./dictation";
 
 /** The page is an agent's view on another computer than the app's (the app says `remote=1`): a
  *  file of the app's computer is no path for its agent, so a pasted file goes by its bytes, which
@@ -79,8 +79,13 @@ export interface Composer {
   /** Send's arrow flies off as a message goes. */
   flying: boolean;
   fly: () => void;
-  /** Text or files are in the field. */
+  /** Text or files are in the field, or words are on their way into it. */
   ready: boolean;
+  /** Send was pressed during a dictation: the message goes, with ⌥ as it was held, when its words
+   *  are written down. */
+  sending: { alt: boolean } | null;
+  setSending: (sending: { alt: boolean } | null) => void;
+  notice: (text: string) => void;
   /** The user changed the field's text (dictated words make way for it). */
   typed: (previous: string, next: string) => void;
   /** Dictated words not final yet, which stand dimmed. */
@@ -202,7 +207,10 @@ export function useComposer({ draft, setDraft, onNotice }: {
       spot.current = null;
     },
   });
+  const [sending, setSending] = useState<{ alt: boolean } | null>(null);
   const typed = (previous: string, next: string) => {
+    // Still writing: the message is not done after all, and waits for another Send.
+    setSending(null);
     heldHeight.current = 0;
     if (spot.current) spot.current = followEdit(previous, next, spot.current, spoken.current);
     clearTimeout(markTimer.current);
@@ -230,8 +238,9 @@ export function useComposer({ draft, setDraft, onNotice }: {
   };
 
   return {
-    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly, typed, mark,
-    ready: Boolean(draft.trim()) || attachments.length > 0,
+    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly, typed, mark, sending, setSending,
+    notice: onNotice,
+    ready: Boolean(draft.trim()) || attachments.length > 0 || dictation.state !== "idle",
   };
 }
 
@@ -266,8 +275,9 @@ export function FieldAttachments({ attachments, remove }: { attachments: Attachm
   );
 }
 
-/** The field's microphone, in a page shown in the app: a click (or ⇧⌘M) records, again writes it down. */
-export function MicButton({ dictation }: { dictation: Composer["dictation"] }) {
+/** The field's microphone, in a page shown in the app: a click (or ⇧⌘M) records, again writes it
+ *  down. When a message waits for the words, Send shows the wait in its place. */
+export function MicButton({ dictation, sending }: { dictation: Composer["dictation"]; sending: boolean }) {
   if (!dictation.available) return null;
   return (
     <button className={`icon mic${dictation.state === "recording" ? " rec" : ""}${dictation.error ? " err" : ""}`} type="button"
@@ -275,7 +285,7 @@ export function MicButton({ dictation }: { dictation: Composer["dictation"] }) {
       title={dictation.error ?? (dictation.state === "recording" ? "Stop dictating (⇧⌘M)" : dictation.state === "transcribing" ? "Writing it down…" : "Dictate (⇧⌘M)")}
       disabled={dictation.state === "transcribing"}
       onClick={dictation.toggle}>
-      {dictation.state === "transcribing"
+      {dictation.state === "transcribing" && !sending
         ? <span className="mic-wait" aria-hidden="true" />
         : <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="5" y="1.6" width="4" height="7" rx="2" fill={dictation.state === "recording" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.3" /><path d="M3 6.8a4 4 0 0 0 8 0M7 10.8v1.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
     </button>
@@ -288,6 +298,13 @@ export function SendOrStop({ composer, busy, label, onStop }: { composer: Compos
     return (
       <button className="go stop" type="button" aria-label="Stop" title="Stop the turn (esc)" onClick={onStop}>
         <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6" fill="currentColor" /></svg>
+      </button>
+    );
+  }
+  if (composer.sending) {
+    return (
+      <button className="go" type="submit" aria-label="Sending" title="Sends when your words are written down" disabled>
+        <span className="mic-wait" aria-hidden="true" />
       </button>
     );
   }
@@ -324,7 +341,25 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
   chips?: ReactNode;
   figures?: ReactNode;
 }) {
-  const { draft, setDraft, attachments, setAttachments, input, attach } = composer;
+  const { draft, setDraft, attachments, setAttachments, input, attach, dictation, sending, setSending } = composer;
+  // Send during a dictation does what a click on the microphone does, and the message goes with
+  // the words as they were written down (Peter, 2026-12-22).
+  const submit = (alt: boolean) => {
+    const what = sendDuring(dictation.state, sending !== null);
+    if (what === "send") { onSubmit(alt); return; }
+    if (sending) return;
+    setSending({ alt });
+    if (what === "stop") dictation.toggle();
+  };
+  // Before the page is drawn, so the final text is never seen in the field on its way out.
+  useLayoutEffect(() => {
+    if (!sending) return;
+    const what = waitingSend(dictation.state, dictation.error);
+    if (what === "wait") return;
+    setSending(null);
+    if (what === "send") onSubmit(sending.alt);
+    else composer.notice(`Not sent: ${dictation.error}`);
+  }, [sending, dictation.state, dictation.error]);
   // The words not final yet, drawn dimmed on a copy of the field's text behind it while the
   // field's own text is clear (a textarea colours all its text alike); its caret stays.
   const parts = markedParts(draft, composer.mark);
@@ -346,7 +381,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
     });
   };
   return (
-    <form className={`box${composer.dropping ? " dropping" : ""}${className ? ` ${className}` : ""}`} onSubmit={(event) => { event.preventDefault(); onSubmit(false); }}>
+    <form className={`box${composer.dropping ? " dropping" : ""}${className ? ` ${className}` : ""}`} onSubmit={(event) => { event.preventDefault(); submit(false); }}>
       <FieldAttachments attachments={attachments} remove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))} />
       {leading}
       <div className="field">
@@ -373,7 +408,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
             setAttachments((current) => current.slice(0, -1));
           } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            onSubmit(event.altKey);
+            submit(event.altKey);
           } else if (event.key === "Escape" && busy && canStop) {
             event.preventDefault();
             onStop();
@@ -384,7 +419,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
       <div className="row">
         {chips}
         <span className="sp" />
-        <MicButton dictation={composer.dictation} />
+        <MicButton dictation={dictation} sending={sending !== null} />
         {figures}
         <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} />
       </div>
