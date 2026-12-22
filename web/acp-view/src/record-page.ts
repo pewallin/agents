@@ -44,6 +44,8 @@ export interface RecordEntry {
   forwarded?: Array<{ id: string; at: string; text: string; name?: string; files?: string[] }>;
   /** Files a post or the user's message carries (copies in the record), shown under it. */
   files?: string[];
+  /** The file each of a post's or a question's was copied from, in the same order (filesOnce). */
+  sources?: string[];
   /** A turn its host's own note or a wake began, not a message (turn starts). */
   woke?: boolean;
   /** A notice about a subagent (no output for long, a message that cannot reach it): its id, why,
@@ -611,14 +613,14 @@ export type YouMark = { kind: "steered" | "steering" | "queued" } | { kind: "uns
 export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
   | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark }
-  | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[] }
+  | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[] }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string }
   /** `ahead`: a new session's line over a message no turn has taken up yet (sessionAhead). */
   | { kind: "event"; id: string; at: string; text: string; ahead?: boolean }
   | { kind: "relay"; id: string; at: string; who: string; text: string }
   | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
-  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[];
+  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[]; sources?: string[];
       /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
       tool?: AskedToolCall; kinds?: string[]; agent?: string }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean;
@@ -802,7 +804,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           if (running) {
             for (const group of groups) {
               group.cards = group.cards.flatMap((card) => (card.kind !== "card" || card.card !== entry.card ? [card]
-                : card.ask === "question" && !card.terminal ? [{ kind: "card", id: card.id, at: card.at, card: card.card, ask: "question", text: card.text, ...(card.edited ? { edited: card.edited } : {}), answered: true, ...(card.files ? { files: card.files } : {}) }] : []));
+                : card.ask === "question" && !card.terminal ? [{ kind: "card", id: card.id, at: card.at, card: card.card, ask: "question", text: card.text, ...(card.edited ? { edited: card.edited } : {}), answered: true, ...attachedOf(card) }] : []));
             }
             const asked = running;
             const rest = open(item.id);
@@ -827,7 +829,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
       case "post": {
         const edit = edits.get(entry.id);
         const group = current();
-        group.content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...(entry.files?.length ? { files: entry.files } : {}) });
+        group.content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...attachedOf(entry) });
         // A post in the turn under way ends its Working block: the work after it is a new block
         // under the post, folded, counted and with its steps from the post (Peter, 2026-12-07: an
         // answer arriving with Working unfolded looked odd). The block before it, ended, goes as
@@ -907,8 +909,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         const edited = edit ? { edited: edit.at } : {};
         // A question the user answered stays where it was asked, as what the agent asked (it is
         // the conversation; it used to vanish, and what was under it jumped up, 2026-12-05 walk).
-        if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text, ...edited, answered: true, ...(entry.files?.length ? { files: entry.files } : {}) });
-        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text, ...edited, ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}), ...(entry.files?.length ? { files: entry.files } : {}),
+        if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text, ...edited, answered: true, ...attachedOf(entry) });
+        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text, ...edited, ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}), ...attachedOf(entry),
           ...(entry.tool ? { tool: entry.tool } : {}), ...(entry.kinds ? { kinds: entry.kinds } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}) });
         break;
       }
@@ -1027,7 +1029,28 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   for (const card of cards.slice(0, -1)) items.splice(items.indexOf(card), 1);
   // The notice, last.
   if (notice) items.push(notice);
-  return items;
+  return filesOnce(items);
+}
+
+const attachedOf = ({ files, sources }: { files?: string[]; sources?: string[] }) => (files?.length ? { files, ...(sources ? { sources } : {}) } : {});
+
+/** A file its agent attaches again (a proposal it goes on working on) shows once, under the latest
+ *  post or question that has it: the ones before it would show older versions of the same file
+ *  (Peter, 2026-12-22). The same file is the same source path, never the same name: two threads'
+ *  report.md are two files. An entry from before the record kept its sources shows all it has. */
+export function filesOnce(items: PageItem[]): PageItem[] {
+  type Filed = Extract<PageItem, { kind: "post" } | { kind: "card" }>;
+  const known = (item: PageItem): item is Filed => (item.kind === "post" || item.kind === "card") && item.files !== undefined && item.sources?.length === item.files.length;
+  const latest = new Map<string, Filed>();
+  for (const item of items.filter(known)) {
+    for (const source of item.sources!) if (item.at >= (latest.get(source)?.at ?? "")) latest.set(source, item);
+  }
+  return items.map((item) => {
+    if (!known(item) || item.sources!.every((source) => latest.get(source) === item)) return item;
+    const { files, sources, ...rest } = item;
+    const kept = files!.map((file, index) => ({ file, source: sources![index] })).filter(({ source }) => latest.get(source) === item);
+    return { ...rest, ...attachedOf({ files: kept.map(({ file }) => file), sources: kept.map(({ source }) => source) }) };
+  });
 }
 
 /** The subagent that was running when `at` happened: the latest one whose span holds it. */

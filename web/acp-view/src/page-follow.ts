@@ -6,6 +6,9 @@
 
 export interface PageFollow { atEnd: boolean }
 
+/** Whether the record page follows its end now. */
+export const pageFollow: PageFollow = { atEnd: true };
+
 /** What the follow rules read of the page's scroll. */
 export interface ScrollBox { scrollTop: number; scrollHeight: number; clientHeight: number }
 

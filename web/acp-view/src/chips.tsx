@@ -857,7 +857,7 @@ export function ShimmerText({ text, className = "" }: { text: string; className?
  *  the view's theme) and its name, at most four, then "+N"; a click opens the file by the app's
  *  rule. A turn's results use it, and a post's attached files (a plan, a report) on a project's
  *  page (Peter, 2026-12-05: the preview the ACP view already has). */
-export function FileStrip({ paths, version = "" }: { paths: string[]; version?: string }) {
+export function FileStrip({ paths, version = "", ref }: { paths: string[]; version?: string; ref?: React.Ref<HTMLDivElement> }) {
   const host = useContext(ChipHostContext);
   const theme = useTheme();
   // A result is a link: in Agents Next the app takes the click first (by data-path) and opens the
@@ -870,7 +870,7 @@ export function FileStrip({ paths, version = "" }: { paths: string[]; version?: 
   if (!host || paths.length === 0) return null;
   const shown = paths.slice(0, 4);
   return (
-    <div className="strip">
+    <div className="strip" ref={ref}>
       {shown.map((path) => {
         const rel = path.startsWith(`${host.cwd}/`) ? path.slice(host.cwd.length + 1) : path.split("/").pop()!;
         const src = thumbnailURL(host, path, 256, version, theme);

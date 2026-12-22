@@ -74,6 +74,26 @@ describe("a page from the record", () => {
     expect(pageItems([card, e("answer", { card: "q1", text: "Ja" })])[0]).toMatchObject({ kind: "card", answered: true, files: ["/p/files/x/proposal.md"] });
   });
 
+  it("shows a file attached again only under the latest post or question that has it, by its source and not its name", () => {
+    const at = (minute: number) => `2026-12-02T10:0${minute}:00.000Z`;
+    const first = e("post", { text: "One", files: ["/p/files/a/plan.md", "/p/files/a/report.md"], sources: ["/w/plan.md", "/w/one/report.md"] }, at(0));
+    const other = e("post", { text: "Two", files: ["/p/files/b/report.md"], sources: ["/w/two/report.md"] }, at(1));
+    const again = e("post", { text: "Three", files: ["/p/files/c/plan.md"], sources: ["/w/plan.md"] }, at(2));
+    const shown = (entries: RecordEntry[]) => pageItems(entries).map((item) => (item as { files?: string[] }).files);
+    expect(shown([first, other])).toEqual([["/p/files/a/plan.md", "/p/files/a/report.md"], ["/p/files/b/report.md"]]);
+    expect(shown([first, other, again])).toEqual([["/p/files/a/report.md"], ["/p/files/b/report.md"], ["/p/files/c/plan.md"]]);
+    // A question takes them over as a post does; the posts before it keep their words.
+    const card = e("card", { card: "q1", ask: "question", text: "Does it hold?", files: ["/p/files/d/plan.md", "/p/files/d/report.md"], sources: ["/w/plan.md", "/w/one/report.md"] }, at(3));
+    expect(shown([first, other, again, card])).toEqual([undefined, ["/p/files/b/report.md"], undefined, ["/p/files/d/plan.md", "/p/files/d/report.md"]]);
+    // The latest that is drawn: a question another took the place of is not, and its files are not lost.
+    const next = e("card", { card: "q2", ask: "question", text: "And now?" }, at(4));
+    expect(shown([first, card, next])).toEqual([["/p/files/a/plan.md", "/p/files/a/report.md"], undefined]);
+    // What Delete From Here took gives them back.
+    expect(shown([first, again, e("deleted", { from: again.id }, at(5))])[0]).toEqual(["/p/files/a/plan.md", "/p/files/a/report.md"]);
+    // From before the record kept sources: nothing tells they are one file, so nothing is left out.
+    expect(shown([{ ...first, sources: undefined }, again])).toEqual([["/p/files/a/plan.md", "/p/files/a/report.md"], ["/p/files/c/plan.md"]]);
+  });
+
   it("shows a question its agent edited as it is now, marked edited, open and answered", () => {
     const card = e("card", { card: "q1", ask: "question", text: "Får jag byta namn på mappen?" });
     const edit = e("edit", { post: card.id, text: "Vänta med svaret: jag kollar först vem som använder mappen." }, "2026-12-02T10:05:00.000Z");

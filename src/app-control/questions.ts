@@ -1,5 +1,5 @@
 import { appendEntry, recordDir } from "./record.js";
-import { attachFiles } from "./post.js";
+import { attachedFiles } from "./post.js";
 // Questions a worker asks and their answers.
 
 import fs from "node:fs";
@@ -87,7 +87,7 @@ export function recordQuestion(program: string, record: PaneRecord, text: string
 export function recordUserQuestion(program: string, record: PaneRecord, line: string, text = line, attach: unknown = undefined) {
   // Files it carries, shown under it as a post's are; a file that cannot go fails the question
   // before anything of it is written, so the agent never says "attached" over nothing.
-  const files = record.task && attach !== undefined ? attachFiles(recordDir(program, record.task), attach) : [];
+  const attached = record.task && attach !== undefined ? attachedFiles(recordDir(program, record.task), attach) : {};
   const id = newMessageID();
   record.uuid = ensurePaneUUID(record);
   // A thread's new question takes the place of its open one: an agent asks again (the same or a
@@ -97,7 +97,7 @@ export function recordUserQuestion(program: string, record: PaneRecord, line: st
   if (record.task) closeUserQuestions(program, record.task, "asked again");
   writeQuestion(program, { id, task: record.task, from: record.uuid, to: "user", text: line, askedAt: new Date().toISOString(), blocking: false, state: "open" });
   // The thread's record: the one orange card (threads rework, step 2).
-  if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: String(text || line).trim(), ...(files.length ? { files } : {}) });
+  if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: String(text || line).trim(), ...attached });
   // Its coordinator knows of it (Peter, 2026-12-08), without a turn for it unless it waits: it
   // may have the answer, or another thread may.
   if (record.task) enqueueThreadNote(program, record.parent || COORDINATOR_ADDRESS, record.task, "question", String(text || line).trim());

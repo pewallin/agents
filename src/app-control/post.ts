@@ -36,11 +36,22 @@ export const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
 /** The most a file the user sends with a message may be: a screenshot of a 5K screen is ~5 MB. */
 export const USER_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 
+const attachedNames = (files: unknown) => ([] as unknown[]).concat(files || []).filter((file) => file !== undefined && file !== true).map(String);
+
+/** What a post's or a question's entry keeps of the files its agent attached: the copies, and the
+ *  file each was copied from. The copies of one file attached again and again have paths of their
+ *  own; the page tells by the source that they are one file, and shows it once (filesOnce). */
+export function attachedFiles(dir: string, files: unknown): { files?: string[]; sources?: string[] } {
+  const copies = attachFiles(dir, files);
+  if (copies.length === 0) return {};
+  return { files: copies, sources: attachedNames(files).map((file) => fs.realpathSync(path.resolve(file))) };
+}
+
 /** Files a post carries (a plan, a report the user decides on, Peter 2026-12-04), or the user's
  *  message (a pasted screenshot): copied into the record as they are now, so it keeps what was
  *  shown when the files change later. Answers their paths in the record. */
 export function attachFiles(dir: string, files: unknown, { maxBytes = ATTACHMENT_MAX_BYTES } = {}) {
-  const list = ([] as unknown[]).concat(files || []).filter((file) => file !== undefined && file !== true).map(String);
+  const list = attachedNames(files);
   if (list.length === 0) return [];
   const sources = list.map((file) => {
     const source = path.resolve(file);
@@ -73,13 +84,13 @@ export function runAgentPost(command: CommandOf<"agent-post">) {
   if (notify !== undefined && !POST_NOTIFY.includes(notify)) fail(64, "usage", `agents post --notify is ${POST_NOTIFY.join(", ")}.`);
   if (command.params.status === true) fail(64, "usage", "agents post --status needs the status: --status \"<where the thread stands, a few words>\".");
   const status = command.params.status === undefined ? "" : plainLine(postText(command.params.status));
-  const files = attachFiles(dir, command.params.attach);
-  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify: notify as NotifyReason } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) });
+  const attached = attachedFiles(dir, command.params.attach);
+  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify: notify as NotifyReason } : {}), ...(status ? { status } : {}), ...attached });
   // A thread's post is news its coordinator should know of (Peter, 2026-12-08), as a note that
   // goes in with its next line, or by itself a little later: never a turn of its own at once.
   if (record.task && record.program) {
     enqueueThreadNote(record.program, record.parent || COORDINATOR_ADDRESS, record.task, "post", status ? `${status}. ${text}` : text);
     ensureSupervisor(record.program);
   }
-  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(files.length ? { files } : {}) } };
+  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(attached.files ? { files: attached.files } : {}) } };
 }
