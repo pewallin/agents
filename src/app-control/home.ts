@@ -1018,7 +1018,9 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
     // RESOLVED_TURN_MS, its turn said stopped.
     const inTurn = last?.phase === "start";
     const resolvedAt = Date.parse([...entries].reverse().find((entry) => entry.kind === "resolved")?.at ?? "") || now;
-    const restsResolved = resolved && (!inTurn || now - resolvedAt >= RESOLVED_TURN_MS);
+    // One started after that was opened by the user (Show Agent on a resolved thread): it rests as
+    // any idle agent does. Its tab was gone half a second after the click (2026-12-22).
+    const restsResolved = resolved && startedAt <= resolvedAt && (!inTurn || now - resolvedAt >= RESOLVED_TURN_MS);
     // One that asked the user something does not rest, but its cache cools as any other's: it
     // compacts too, and stays (2026-12-22: threads that waited an hour or two for an answer read
     // 190-400k of context cold when it came). The answer carries the question it answers.
@@ -1041,7 +1043,7 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
       if (restsResolved || !asks) {
         if (inTurn) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", why: "its thread was resolved" });
         runTMux(["kill-window", "-t", window]);
-        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: resolved ? "its thread was resolved" : "rested after 30 minutes idle" });
+        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: restsResolved ? "its thread was resolved" : "rested after 30 minutes idle" });
         running -= 1;
         continue;
       }

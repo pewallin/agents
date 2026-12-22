@@ -682,6 +682,19 @@ exec '${real}' "$@"
     expect(turns.map((entry) => entry.outcome).filter(Boolean)).toEqual(["ok"]);
   });
 
+  it("keeps an agent the user opened on a resolved thread until it has been idle as long as any other", async () => {
+    const dir = recordDir(program, "seen");
+    appendEntry(dir, { kind: "post", text: "All done." });
+    appendEntry(dir, { kind: "resolved", who: "user" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const opened = startSubagent(program, "seen", { command: "cat", agent: "kiro-cli", why: "you opened it" });
+    homeTick(program, () => undefined);
+    expect(runningSubagent(program, "seen")).toMatchObject({ run: opened.run });
+    homeTick(program, () => undefined, Date.now() + 31 * 60_000);
+    expect(runningSubagent(program, "seen")).toBeUndefined();
+    expect(readRuns(dir).find((run) => run.id === opened.run)).toMatchObject({ why: "rested after 30 minutes idle" });
+  });
+
   it("ends the turn of a resolved thread whose agent went as stopped, not as its window closing", () => {
     const k = startSubagent(program, "r", { command: "cat", agent: "kiro-cli" });
     const dir = recordDir(program, "r");
