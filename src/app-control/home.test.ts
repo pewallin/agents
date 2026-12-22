@@ -1223,6 +1223,8 @@ describe("the user's message to a coordinator", () => {
   it("carries the threads' notes it held after the user's words, and the line stays theirs", () => {
     const pane = tmux("display-message", "-p", "-t", "work", "#{pane_id}");
     tmux("send-keys", "-t", pane, "cat", "Enter");
+    // A slow machine's shell may not have started cat yet, and would take the line itself.
+    for (let tries = 0; tries < 50 && tmux("display-message", "-p", "-t", pane, "#{pane_current_command}") !== "cat"; tries++) execFileSync("sleep", ["0.1"]);
     const uuid = "c-1";
     const held = enqueueRider(program, uuid, "Thread pay posted: the refund flow is done", "Thread pay posted", undefined, { kind: "thread", thread: "pay", from: "worker:pay" }, { due: Date.now() - 1, held: true });
     settleScreened(program, uuid, queueNames(program, uuid, ".info"), "hold");
@@ -1241,8 +1243,9 @@ describe("the user's message to a coordinator", () => {
     expect(at("for knowing only")).toBeGreaterThan(at("how are the threads?"));
     expect(at("the refund flow is done")).toBeGreaterThan(at("for knowing only"));
     expect(at("smaller button")).toBeGreaterThan(at("for knowing only"));
-    const typed = tmux("capture-pane", "-p", "-J", "-t", pane);
-    const line = typed.split("\n").find((row) => row.includes("<agents-event")) ?? "";
+    const typedLine = () => tmux("capture-pane", "-p", "-J", "-t", pane).split("\n").find((row) => row.includes("<agents-event")) ?? "";
+    for (let tries = 0; tries < 50 && !parseEnvelopeLine(typedLine()); tries++) execFileSync("sleep", ["0.1"]);
+    const line = typedLine();
     expect(parseEnvelopeLine(line)).toMatchObject({ from: "user", words: "verbatim", summary: "how are the threads?" });
   });
 });
