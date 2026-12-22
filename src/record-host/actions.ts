@@ -1,7 +1,8 @@
-// What the user does on a record page, as the `agents project …` command the app runs for it (the
-// Mac's RecordPages.MessageHandler and AgentThreadsService have the same mapping). A host runs that
-// command as a child of its own, with the app's act for the user when the request carries one:
-// the command checks it as it always has (requireUserAct), so the host vouches for nobody.
+// What the user does on a record page, as the `agents project …` command it maps to: the one place
+// that mapping is (the Mac app sends the page's request through `agents project request`,
+// request.ts). A host runs that command as a child of its own, with the app's act for the user
+// when the request carries one: the command checks it as it always has (requireUserAct), so the
+// host vouches for nobody.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
