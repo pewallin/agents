@@ -3,15 +3,19 @@
 // view.css). Everything else is the page the Mac shows.
 import { useEffect } from "react";
 import { HOSTED_APP } from "./bridge";
-import { askApp, hostedAct, hostedApp, isHosted } from "./record-host-client";
+import { askApp, coverTop, hostedAct, hostedApp, isHosted } from "./record-host-client";
 import type { RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName, latestTurnAgent } from "./agent-marks";
 import { subagentsLabel } from "./record-page";
 
-/** Whether the page is on a phone: known as it loads, before anything is drawn. */
-export const PHONE = isHosted() && hostedApp() !== undefined;
+/** Whether the page is on a phone, a project's or an agent's chat view: known as it loads, before
+ *  anything is drawn. */
+export const PHONE = typeof window !== "undefined" && hostedApp() !== undefined;
 if (PHONE) {
   document.documentElement.dataset.phone = "true";
+  (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
+}
+if (PHONE && isHosted()) {
   // What a row's menu in Threads does to its thread; a record's page takes over its own (usePageBar).
   (window as unknown as Record<string, unknown>)[HOSTED_APP.act] = (action: unknown, task: unknown) => {
     if (typeof action === "string" && typeof task === "string") hostedAct({ action, task });
@@ -55,10 +59,11 @@ export function usePageBar(data: RecordPageData | null, act: (body: Record<strin
   const bar = PHONE && data ? JSON.stringify(pageBar(data)) : null;
   useEffect(() => { if (bar) void askApp({ ask: "bar", bar: JSON.parse(bar) }); }, [bar]);
   const task = data?.task;
+  const run = data ? subagentsLabel(data.runs).opens : undefined;
   useEffect(() => {
     if (!PHONE) return;
     (window as unknown as Record<string, unknown>)[HOSTED_APP.act] = (action: unknown) => {
-      if (typeof action === "string") act({ action, task });
+      if (typeof action === "string") act({ action, task, ...(action === "open-agent" ? { run } : {}) });
     };
-  }, [task]);
+  }, [task, run]);
 }

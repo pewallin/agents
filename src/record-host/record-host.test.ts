@@ -158,6 +158,8 @@ describe("what the user does on a page, as the app's commands", () => {
     expect(actionArguments(program, request("purge", { deleted: "d1" }))).toEqual(["project", "delete", "a", "--program", program, "--purge", "d1", "--json"]);
     expect(actionArguments(program, request("resolve"))).toEqual(["project", "resolve", "a", "--program", program, "--json"]);
     expect(actionArguments(program, request("reopen"))).toEqual(["project", "resolve", "a", "--program", program, "--reopen", "--json"]);
+    expect(actionArguments(program, request("open-agent", { run: "r1" }))).toEqual(["subagent-window", "--program", program, "--task", "a", "--run", "r1", "--wake", "--json"]);
+    expect(actionArguments(program, { action: "open-agent", record: "coordinator", run: "r1" })).toEqual(["subagent-window", "--program", program, "--run", "r1", "--wake", "--json"]);
   });
 
   it("refuses what makes no command", () => {
@@ -165,7 +167,8 @@ describe("what the user does on a page, as the app's commands", () => {
     expect(() => actionArguments(program, { action: "resolve", record: "coordinator" })).toThrow("Only a thread");
     expect(() => actionArguments(program, request("settings", { target: "everyone" }))).toThrow("target");
     expect(() => actionArguments(program, request("settings", { target: "thread", noteWakes: "hold" }))).toThrow("coordinator's");
-    expect(() => actionArguments(program, request("open-agent" as never))).toThrow("No action");
+    expect(() => actionArguments(program, request("open-agent"))).toThrow("needs the run");
+    expect(() => actionArguments(program, request("transcript" as never))).toThrow("No action");
   });
 
   it("saves a pasted file first and attaches it, then removes it", async () => {

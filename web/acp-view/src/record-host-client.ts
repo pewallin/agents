@@ -11,6 +11,7 @@
 // (HOSTED_APP in bridge.ts): it gives the acts, and goes to the other pages its own way.
 import { APP_HANDLERS, HOSTED_APP, PAGE_ENTRIES, appHandler } from "./bridge";
 import { useRecordPage, type RecordPageData } from "./record-page";
+import { agentMarkID, agentMarkName } from "./agent-marks";
 import { useThreadsList, type ThreadsList } from "./threads-list";
 
 const TOKEN_KEY = "record-host-token";
@@ -114,6 +115,7 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
   if (action === "earlier") { void request({ op: "earlier", record }).then(refresh, () => {}); return; }
   if (action === "record") { goTo("record", record === "coordinator" ? undefined : record); return; }
   if (action === "subagents") { goTo("subagents", record === "coordinator" ? undefined : record); return; }
+  if (action === "open-agent" && hostedApp()) { openAgent({ ...body, record }, request); return; }
   if (!(action in NOT_DONE)) {
     void askApp({ ...body, ask: "open", record }).then((took) => {
       if (took !== true) notice("This needs Agents Next: open the page there to see the agent itself.");
@@ -129,6 +131,19 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
     const why = error instanceof TypeError ? "no answer" : error instanceof Error ? error.message : String(error);
     if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${why}`, body.cid);
   });
+}
+
+/** The agent itself, in the app the page is in: the host says where it runs, and starts it again in
+ *  its session when it had ended. */
+function openAgent(body: Record<string, unknown>, request: typeof hostRequest): void {
+  void vouched({ op: "action", action: "open-agent", record: body.record, run: body.run }).then((given) => request(given)).then(async (reply) => {
+    if (!reply.ok) { notice(`Not opened: ${reply.error?.message ?? "the host said no"}`); return; }
+    const result = reply.result as { run?: string } & Record<string, unknown>;
+    const agent = useRecordPage.getState().data?.runs.find((run) => run.id === (result.run ?? body.run))?.agent;
+    const mark = agent && agentMarkID(agent);
+    const took = await askApp({ ...body, ...result, ...(mark ? { mark, name: agentMarkName(agent) } : {}), ask: "open" });
+    if (took !== true) notice("This needs a newer Agents Next on the phone.");
+  }, (error: unknown) => notice(`Not opened: ${error instanceof TypeError ? "no answer" : String(error)}`));
 }
 
 /** The request with the app's one-time act for it. */
@@ -212,7 +227,6 @@ function follow(): void {
     refresh();
     return true;
   };
-  (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
 }
 
 /** The page's top went out of sight by this much: the room is added above its first line, and what

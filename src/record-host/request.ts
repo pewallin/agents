@@ -38,7 +38,8 @@ function answer(line: Record<string, unknown>): never {
 
 /** The command an action's words name, run in this process. */
 async function runCommand(words: string[]): Promise<Record<string, unknown>> {
-  const [, verb, ...rest] = words;
+  const [first, verb, ...rest] = words;
+  if (first === "subagent-window") return (await import("../app-control/record-send.js")).runOpenAgent(words.slice(1));
   if (verb === "delete") return (await import("../app-control/record-delete.js")).runRecordDelete(rest);
   const records = await import("../app-control/record-send.js");
   const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop }[verb as "send"];

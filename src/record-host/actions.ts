@@ -90,6 +90,9 @@ export function actionArguments(program: string, request: ActionRequest, savedIn
     case "reopen":
       if (!task) throw new ActionError("usage", "Only a thread is resolved or reopened.");
       return ["project", "resolve", task, "--program", program, ...(request.action === "reopen" ? ["--reopen"] : []), "--json"];
+    case "open-agent":
+      if (!text("run")) throw new ActionError("usage", "open-agent needs the run it is about.");
+      return ["subagent-window", "--program", program, ...(task ? ["--task", task] : []), "--run", text("run")!, "--wake", "--json"];
     default:
       throw new ActionError("unknownAction", `No action '${String(request.action)}'; the contract has ${RECORD_ACTIONS.join(", ")}.`);
   }

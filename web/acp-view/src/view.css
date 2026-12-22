@@ -1354,7 +1354,7 @@ samp,
 :root[data-phone] a[href] { -webkit-touch-callout: default; }
 :root[data-phone] .crumb-bar { display: none; }
 /* A short conversation stands on its field, as a long one's end does: the keyboard moves both. */
-:root[data-phone] .record-page:not(.subagents-page) .scroll > .col { box-sizing: border-box; min-height: 100%; justify-content: flex-end; }
+:root[data-phone] :is(.record-page:not(.subagents-page) .scroll, .scroll.under-dock) > .col { box-sizing: border-box; min-height: 100%; justify-content: flex-end; }
 :root[data-phone] .col { padding-left: 16px; padding-right: 16px; }
 :root[data-phone] .dock { padding: 0 8px 8px; }
 /* Return makes a new line and Send sends, so there are no keys to explain. */
@@ -1362,8 +1362,10 @@ samp,
 :root[data-phone] .keys-line > :not(.works-on) { display: none; }
 :root[data-phone] .keys-line .works-on { top: -22px; }
 :root[data-phone] .box { padding: 11px 8px 8px 14px; gap: 8px; border-radius: 20px; }
+/* A chat says in its turn that the agent works, and for how long. */
+:root[data-phone] .dock .status:not(.keys-line) { display: none; }
 /* The page ends right under the field, so a shadow would be cut off there. */
-:root[data-phone] .record-page .box { --shadow: 0 0 0 0 transparent; }
+:root[data-phone] .dock .box { --shadow: 0 0 0 0 transparent; }
 :root[data-phone] .box .input, :root[data-phone] .box .spoken-mirror { font-size: 16px; line-height: 22px; min-height: 22px; }
 :root[data-phone] .box .row { min-height: 32px; gap: 8px; margin-left: -6px; font-size: var(--prose-small); }
 :root[data-phone] .box .row .settings-chips { flex: 0 1 auto; }

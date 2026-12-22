@@ -41,7 +41,8 @@ import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, opti
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
 import { openHostedLink } from "./record-host-client";
-import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
+import { PHONE } from "./phone";
+import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, HOSTED_APP, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
 import { YouBubble, YouFoldContext } from "./you-bubble";
@@ -2843,6 +2844,7 @@ function SessionView({ info, sessionId, onFirstTurnDone, chosen }: {
   // An open session whose connection closed (a remote pane's tunnel dropped, a laptop slept):
   // the view connects again by itself once its host answers, as Reconnect does.
   const [lost, setLost] = useState(0);
+  const [looks, setLooks] = useState(false);
   // The first turn's connection ends once the turn is over: no failure to show.
   const firstTurnOver = useRef(false);
   const firstTurnDone = useRef(onFirstTurnDone);
@@ -2898,6 +2900,7 @@ function SessionView({ info, sessionId, onFirstTurnDone, chosen }: {
   useEffect(() => {
     if (lost === 0) return;
     let stopped = false;
+    setLooks(true);
     void (async () => {
       for (const seconds of RECONNECT_AFTER_SECONDS) {
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -2910,9 +2913,22 @@ function SessionView({ info, sessionId, onFirstTurnDone, chosen }: {
           return;
         }
       }
+      if (!stopped) setLooks(false);
     })();
     return () => { stopped = true; };
   }, [lost]);
+
+  // In the iPhone app the tunnel comes back with the app, and says so: no wait for the next look.
+  useEffect(() => {
+    if (!PHONE) return;
+    const page = window as unknown as Record<string, unknown>;
+    page[HOSTED_APP.reconnected] = (given: unknown) => {
+      if (given !== token) return false;
+      if (phaseNow.current.kind === "failed") setReconnects((count) => count + 1);
+      return true;
+    };
+    return () => { delete page[HOSTED_APP.reconnected]; };
+  }, []);
 
   // The host keeps the agent of the pane in front awake.
   useEffect(() => {
@@ -2960,6 +2976,8 @@ function SessionView({ info, sessionId, onFirstTurnDone, chosen }: {
         </Notice>
       );
     case "failed":
+      // A phone's connection comes and goes: the conversation stays while it is looked for again.
+      if (PHONE && looks && session) return <Conversation session={session} info={info} opening="Connecting again…" />;
       return <ErrorNotice title={phase.failure.title} error={phase.failure.detail} agentName={info.agent.name}
         onRetry={() => setReconnects((count) => count + 1)} />;
     case "connecting":

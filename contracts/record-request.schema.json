@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a client asks a record host (record contract 1)",
+  "title": "What a client asks a record host (record contract 2)",
   "description": "One JSON object per line on `agents project watch`'s stdin, or the body of POST /api/record. A request with an id gets a reply with the same id (record-host.schema.json). Ops, actions and fields are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["op"],
@@ -13,7 +13,7 @@
     "before": { "description": "read: entries before this entry id.", "type": "string" },
     "after": { "description": "read: entries after this entry id.", "type": "string" },
     "limit": { "description": "read: at most this many (120 when left out, 1000 at most).", "type": "integer" },
-    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] },
+    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent"] },
     "act": { "description": "action: the app's act for the user's own action (AGENTS_USER_ACT); without one the command refuses what only the user may do.", "type": "string" },
     "task": { "description": "action: the page's own name for the record, as the page sends it; record wins.", "type": "string" },
     "text": { "description": "send: the words.", "type": "string" },
@@ -32,6 +32,7 @@
     "screenerAgent": { "type": "string" },
     "screenerModel": { "type": "string" },
     "entry": { "description": "delete: the user's message the cut starts at.", "type": "string" },
+    "run": { "description": "open-agent: the subagent's run; it goes on in its session when it had ended, and the reply's result says where it runs (window, pane).", "type": "string" },
     "deleted": { "description": "undelete, purge: the cut's line.", "type": "string" }
   }
 }

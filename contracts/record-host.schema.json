@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a record host sends (record contract 1)",
+  "title": "What a record host sends (record contract 2)",
   "description": "One JSON object per line of `agents project watch` (ssh stdio), per server-sent event of /api/record/events, or as the body of a POST /api/record answer (a reply). A hello comes first; then the record lines; a reply answers each request (record-request.schema.json). Types, fields and values are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["type", "record"],
@@ -42,7 +42,7 @@
   },
   "$defs": {
     "state": { "enum": ["needs-you", "working", "failed", "idle", "resolved", "done", "blocked"] },
-    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] },
+    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent"] },
     "entry": {
       "description": "An entry of conversation.jsonl; its kind's own fields are record.ts's (RecordEntry).",
       "type": "object",

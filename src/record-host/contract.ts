@@ -28,16 +28,17 @@
 // app on this computer (the phone) starts the host with --vouch and answers for its acts itself
 // (vouch.ts).
 
-/** The contract's version: 1 is the first. */
-export const RECORD_CONTRACT = 1;
+/** The contract's version: 1 was the first; 2 has the open-agent action. */
+export const RECORD_CONTRACT = 2;
 
 /** What a client may ask. */
 export const RECORD_OPS = ["page", "threads", "read", "earlier", "action"] as const;
 export type RecordOp = (typeof RECORD_OPS)[number];
 
 /** What the user does on a page, as the page names it (the app's RecordPages has the same). Opening
- *  other pages, agents and terminals is the app's own (an extra), never the host's. */
-export const RECORD_ACTIONS = ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen"] as const;
+ *  other pages, agents and terminals is the app's own (an extra); for an agent the host answers where
+ *  it runs, and starts it again in its session when it had ended (`open-agent`). */
+export const RECORD_ACTIONS = ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent"] as const;
 export type RecordAction = (typeof RECORD_ACTIONS)[number];
 
 /** The record lines a host streams (record-watch.ts), each with `record`. */

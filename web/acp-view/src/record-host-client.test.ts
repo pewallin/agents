@@ -73,15 +73,18 @@ describe("a record page with no app around it", () => {
 
   it("goes to another page and to an agent the app's way, and in its own place when the app does not", async () => {
     const asked = inApp((body) => body.action !== "subagents");
+    const opened: Array<Record<string, unknown>> = [];
     hostedAct({ action: "record", task: "b" });
-    hostedAct({ action: "open-agent", run: "r1", task: "a" });
+    hostedAct({ action: "open-agent", run: "r1", task: "a" }, async (body) => { opened.push(body); return { ok: true, result: { run: "r2", window: "@7", pane: "%9", instead: true } }; });
     hostedAct({ action: "subagents", task: "a" });
     await settled();
     expect(asked).toEqual([
       { ask: "open", action: "record", task: "b" },
-      { ask: "open", action: "open-agent", run: "r1", task: "a", record: "a" },
+      { ask: "act", action: "open-agent" },
       { ask: "open", action: "subagents", task: "a" },
+      { ask: "open", action: "open-agent", run: "r2", task: "a", record: "a", window: "@7", pane: "%9", instead: true },
     ]);
+    expect(opened).toEqual([expect.objectContaining({ op: "action", action: "open-agent", record: "a", run: "r1" })]);
     expect(notices).toEqual([]);
     expect(location.assign).toHaveBeenCalledTimes(1);
     expect(location.assign).toHaveBeenCalledWith(expect.stringContaining("page=subagents"));
