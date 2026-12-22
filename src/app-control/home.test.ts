@@ -864,6 +864,32 @@ describe("the agents' home", () => {
     expect(openNotice(readRecord(dir))).toBeUndefined();
   });
 
+  it("counts a turn's silence from its session file, not its screen's turn timer", () => {
+    const saved = process.env.COPILOT_HOME;
+    process.env.COPILOT_HOME = path.join(root, "copilot");
+    try {
+      const started = startSubagent(program, "quiet", { command: "cat", agent: "copilot" });
+      const dir = recordDir(program, "quiet");
+      updateRun(dir, started.run, { session: "s1" });
+      const now = Date.now();
+      appendEntry(dir, { kind: "turn", run: started.run, phase: "start", at: new Date(now - SILENT_MS - 60_000).toISOString() } as never);
+      const file = path.join(root, "copilot", "session-state", "s1", "events.jsonl");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "{}\n");
+      const wrote = (now - SILENT_MS - 30_000) / 1000;
+      fs.utimesSync(file, wrote, wrote);
+      // Its window was active a moment ago (a turn timer ticks there), its file has been still.
+      homeTick(program, () => undefined, now);
+      expect(openNotice(readRecord(dir))).toMatchObject({ reason: "silent", run: started.run });
+      // It wrote: the notice ends.
+      fs.utimesSync(file, now / 1000, now / 1000);
+      homeTick(program, () => undefined, now + 1000);
+      expect(openNotice(readRecord(dir))).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.COPILOT_HOME; else process.env.COPILOT_HOME = saved;
+    }
+  });
+
   it("says on the page when a subagent in its turn shows nothing for long, or a message cannot reach it, and takes it back when that ends", () => {
     const dir = recordDir(program, "n");
     fs.mkdirSync(dir, { recursive: true });

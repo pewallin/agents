@@ -19,7 +19,7 @@ import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js
 import fs from "node:fs";
 import path from "node:path";
 import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, openNotice, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
-import { turnUsageFromFiles } from "../turn-usage.js";
+import { sessionFile, turnUsageFromFiles } from "../turn-usage.js";
 import { sessionTurnEnd, troubleOf } from "../agent-trouble.js";
 import { promptHosted } from "./spawn-support.js";
 import { readAgentStateForPane } from "./agent-state.js";
@@ -818,6 +818,20 @@ export function tellFailures(program, task, pane, entries, wake, now = Date.now(
   return true;
 }
 
+/** When the agent last wrote its session's file (ms): what it did, not its screen, whose turn timer
+ *  ("Working (11m 3s)") is output every second, so a turn whose provider never answers was only
+ *  "Working 11m" on its page, never "No output since" (2026-12-22, Codex on a stream that hung).
+ *  Undefined when its file is not known. */
+function sessionWrittenAt(agent, session) {
+  if (!agent || !session) return undefined;
+  try {
+    const file = sessionFile(agent, session);
+    return file ? fs.statSync(file).mtimeMs : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The retry delay a pane's agent waits out now (rate-limit.ts); never fails a tick. */
 function retryOf(panePid, now) {
   try { return paneRetry(panePid, { now }); } catch { return undefined; }
@@ -911,7 +925,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     }
     // No output for long in its turn, or a message it cannot be given: said on its page.
     const turnOpen = last?.phase === "start";
-    noteNotices(program, dir, run, { agent, turnOpen, activityAt: Number(activity) * 1000 || undefined, delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined, handoff: hosted !== "1" ? handoffError(pane) : undefined, screenError: hosted !== "1" ? screenErrorLine(screenText) : undefined }, now);
+    noteNotices(program, dir, run, { agent, turnOpen, activityAt: (turnOpen ? sessionWrittenAt(agent, runLine.session ?? readRuns(dir).find((entry) => entry.id === run)?.session) : undefined) ?? (Number(activity) * 1000 || undefined), delivery: deliveryNote(program, uuid), retry: turnOpen ? retryOf(panePid, now) : undefined, handoff: hosted !== "1" ? handoffError(pane) : undefined, screenError: hosted !== "1" ? screenErrorLine(screenText) : undefined }, now);
     // Switch Now in a turn: the subagent ends once its turn does, so the next message starts the
     // agent the settings name now. One its coordinator closed in a turn rests the same way.
     const afterTurn = readRuns(dir).find((entry) => entry.id === run);
