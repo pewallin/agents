@@ -3338,6 +3338,60 @@
       "handler": "app"
     },
     {
+      "id": "setting.titleBar.usage",
+      "title": "Usage in the title bar",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "graph",
+            "text",
+            "hidden"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
+      "id": "setting.titleBar.performance",
+      "title": "CPU in the title bar",
+      "summary": "Reads the setting, or changes it to the value given.",
+      "subject": "setting",
+      "args": [
+        {
+          "name": "value",
+          "kind": "choice",
+          "values": [
+            "graph",
+            "text",
+            "hidden"
+          ]
+        }
+      ],
+      "consent": {
+        "agent": "asks"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "app"
+    },
+    {
       "id": "setting.workspaceTabs.mode",
       "title": "Workspace tabs",
       "summary": "Reads the setting, or changes it to the value given.",
