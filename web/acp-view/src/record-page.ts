@@ -71,7 +71,7 @@ export interface RecordEntry {
   deleted?: string;
 }
 
-export interface RecordRun { id: string; agent: string; start?: string; why?: string; startedAt: string; endedAt?: string; session?: string }
+export interface RecordRun { id: string; agent: string; start?: string; why?: string; startedAt: string; endedAt?: string; session?: string; freshNext?: boolean }
 
 export interface RecordPageData {
   /** The project's name and its program folder, for the top line and the address. */
@@ -1101,7 +1101,8 @@ export function contextActionLine(action: { kind: "compact" | "fresh"; at: strin
     return done ? undefined : "Compacting…";
   }
   // Done once the old run rested: its new session starts at the next message, or at once when
-  // its work was cut off (startAfresh).
-  const done = data.runs.some((run) => run.startedAt >= action.at || (run.endedAt !== undefined && run.endedAt >= action.at));
+  // its work was cut off (startAfresh). One that rested already is only marked to start anew
+  // (freshNext): nothing more comes, so the press is done once the mark shows.
+  const done = data.runs.some((run) => run.startedAt >= action.at || (run.endedAt !== undefined && (run.endedAt >= action.at || run.freshNext === true)));
   return done ? undefined : "Starting fresh…";
 }
