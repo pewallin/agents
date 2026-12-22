@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, keptCost, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory, hookRefusal, shrankByCompaction } from "./acp-host.js";
+import { appendRun } from "./app-control/record.js";
 
 // A stand-in agent: answers each JSON-RPC line with an echo of its method.
 const ECHO_AGENT = `
@@ -547,6 +548,12 @@ describe("keptCost", () => {
       writeFileSync(join(dir, "usage.json"), JSON.stringify({ run: "run-a", tokens: 39000, cost: { amount: 0.26, currency: "USD" } }));
       expect(keptCost(dir, "run-a")).toEqual({ amount: 0.26, currency: "USD" });
       expect(keptCost(dir, "run-b")).toBeUndefined();
+      // A run that goes on in the same session goes on from its running total.
+      appendRun(dir, { id: "run-a", agent: "claude", session: "s-1", start: "fresh", startedAt: new Date().toISOString() });
+      appendRun(dir, { id: "run-c", agent: "claude", start: "continued", startedAt: new Date().toISOString() });
+      expect(keptCost(dir, "run-c", "s-1")).toEqual({ amount: 0.26, currency: "USD" });
+      expect(keptCost(dir, "run-c", "s-2")).toBeUndefined();
+      expect(keptCost(dir, "run-c")).toBeUndefined();
       writeFileSync(join(dir, "usage.json"), JSON.stringify({ run: "run-a", tokens: 39500 }));
       expect(keptCost(dir, "run-a")).toBeUndefined();
     } finally {

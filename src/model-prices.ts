@@ -20,6 +20,7 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   "claude-fable-5-2": p(8, 0.2, 16, 40),
   "claude-fable-5-1": p(10, 1, 20, 50),
   "claude-fable-5": p(10, 1, 20, 50),
+  "claude-opus-5-6": p(4, 0.2, 8, 20),
   "claude-opus-5-5": p(4, 0.2, 8, 20),
   "claude-opus-5": p(5, 0.5, 10, 25),
   "claude-opus-4-8": p(5, 0.5, 10, 25),

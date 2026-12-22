@@ -8,7 +8,7 @@ import { startAcpHost, type AcpHost } from "./acp-host.js";
 import { parseSessionLog, sessionLogPath } from "./session-log.js";
 import { ENVELOPE_CLOSE, envelopeOpening } from "./agent-envelope.js";
 import { markTurnQuiet } from "./app-control/conversation.js";
-import { appendEntry, readRecord } from "./app-control/record.js";
+import { appendEntry, appendRun, readRecord } from "./app-control/record.js";
 
 // A stand-in agent with one session: a prompt streams two chunks and ends the turn.
 const AGENT = `
@@ -165,6 +165,30 @@ rl.on("line", (line) => {
 });
 `;
 
+// A stand-in Claude: each turn says its session's running cost (COSTS, one per prompt); /compact
+// compacts, fails in a step of its own, or answers that its limit is reached and compacts nothing.
+const COSTED_AGENT = `
+const rl = require("node:readline").createInterface({ input: process.stdin });
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+const update = (sessionId, u) => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: u } });
+const costs = JSON.parse(process.env.COSTS);
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  else if (msg.method === "session/new") send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "fake-1" } });
+  else if (msg.method === "session/prompt") {
+    const id = msg.params.sessionId;
+    const text = msg.params.prompt[0].text;
+    const step = (status, content) => { update(id, { sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think", status: "in_progress" }); update(id, { sessionUpdate: "tool_call_update", toolCallId: "c1", status, ...(content ? { content: [{ type: "content", content: { type: "text", text: content } }] } : {}) }); };
+    if (text === "/compact" && process.env.COMPACT === "limit") update(id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "You've hit your session limit" } });
+    else if (text === "/compact" && process.env.COMPACT === "failed") step("failed", "Compaction failed: the API is overloaded");
+    else if (text === "/compact") { step("completed"); update(id, { sessionUpdate: "usage_update", used: 14000, size: 1000000 }); }
+    else { update(id, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "·" } }); update(id, { sessionUpdate: "usage_update", used: 200000, size: 1000000, cost: { amount: costs.shift(), currency: "USD" } }); }
+    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+  } else if (msg.id !== undefined) send({ jsonrpc: "2.0", id: msg.id, result: {} });
+});
+`;
+
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 
 // A private tmux server: never the user's (whose $TMUX the host's tmux calls would otherwise reach).
@@ -287,5 +311,72 @@ describe.skipIf(!hasTmux)("a home subagent's host loading its session again", ()
     await host.hostedPrompt(line("user", "Hur går det?"));
     await settle(5);
     expect(ends()).toEqual(["quiet", "ok", "ok", "ok", "ok"]);
+  });
+
+  const claudeHost = async (run: string, costs: number[], compact = "ok") => {
+    const pane = tmux("display-message", "-p", "-t", "t", "#{pane_id}");
+    tmux("set-option", "-p", "-t", pane, "@agents_run", run);
+    const program = join(dir, "program");
+    const record = join(program, "tasks", "fix");
+    mkdirSync(record, { recursive: true });
+    writeFileSync(join(record, "task.json"), JSON.stringify({ title: "Fix" }));
+    host = await startAcpHost({
+      paneId: pane, agent: { id: "claude-acp", name: "Claude" }, historyAgent: "claude", runtimeTempDir: join(dir, "rt"), webRoot: join(dir, "web"), cwd: dir,
+      agentCommand: { command: process.execPath, args: ["-e", COSTED_AGENT], env: { ...process.env, COSTS: JSON.stringify(costs), COMPACT: compact } },
+      sessionLog: { harness: "claude", root: join(dir, "sessions"), origin: () => ({ pane }) },
+      ownThread: () => ({ program, task: "fix" }),
+    });
+    const ends = () => readRecord(record).filter((entry) => entry.kind === "turn" && entry.phase === "end");
+    const prompt = async (text: string) => {
+      const count = ends().length;
+      await host!.hostedPrompt(text);
+      for (let i = 0; i < 100 && ends().length <= count; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      return ends().at(-1)!;
+    };
+    return { record, prompt };
+  };
+  const line = `${envelopeOpening({ kind: "message", from: "coordinator" })}\nFor your information.\n${ENVELOPE_CLOSE}`;
+
+  it("gives a session's first turn after a rest its own cost, not all the session has cost (2026-12-22)", async () => {
+    const first = await claudeHost("run-1", [2, 2.5]);
+    appendRun(first.record, { id: "run-1", agent: "claude", session: "fake-1", start: "fresh", startedAt: new Date().toISOString() });
+    expect(await host!.startHostedSession()).toBe("fake-1");
+    expect((await first.prompt(line)).usage?.cost?.amount).toBe(2);
+    expect((await first.prompt(line)).usage?.cost?.amount).toBe(0.5);
+    await host!.close();
+    // It rested; its next run resumes the session, whose total goes on.
+    const next = await claudeHost("run-2", [3.4, 0.1]);
+    appendRun(next.record, { id: "run-2", agent: "claude", session: "fake-1", start: "continued", startedAt: new Date().toISOString() });
+    expect(await host!.startHostedSession("fake-1")).toBe("fake-1");
+    expect((await next.prompt(line)).usage?.cost?.amount).toBe(0.9);
+    // A total that began again is the turn's own.
+    expect((await next.prompt(line)).usage?.cost?.amount).toBe(0.1);
+    await host!.close();
+    // One whose total before it nobody knows says no cost, rather than the session's.
+    rmSync(join(next.record, "usage.json"));
+    const lost = await claudeHost("run-3", [9]);
+    appendRun(lost.record, { id: "run-3", agent: "claude", session: "fake-1", start: "continued", startedAt: new Date().toISOString() });
+    expect(await host!.startHostedSession("fake-1")).toBe("fake-1");
+    expect((await lost.prompt(line)).usage?.cost).toBeUndefined();
+  });
+
+  it("says a turn's cost holds the compaction before it, and a compaction that did nothing failed", async () => {
+    const compact = async (run: string, how: string) => {
+      const { record, prompt } = await claudeHost(run, [1, 1.3], how);
+      expect(await host!.startHostedSession()).toBe("fake-1");
+      await prompt(line);
+      writeFileSync(join(record, "compacting.json"), JSON.stringify({ run, at: new Date().toISOString(), by: "rest" }));
+      const end = await prompt("/compact");
+      const after = await prompt(line);
+      await host!.close();
+      return { end, after };
+    };
+    const ok = await compact("run-ok", "ok");
+    expect(ok.end).toMatchObject({ outcome: "compacted", usage: { read: false, why: expect.stringMatching(/next turn/) } });
+    expect(ok.after.usage).toMatchObject({ cost: { amount: 0.3 }, costWith: "compaction" });
+    const limit = await compact("run-limit", "limit");
+    expect(limit.end).toMatchObject({ outcome: "compact-failed", why: "You've hit your session limit" });
+    expect(limit.after.usage?.costWith).toBeUndefined();
+    expect((await compact("run-failed", "failed")).end).toMatchObject({ outcome: "compact-failed", why: "the API is overloaded" });
   });
 });
