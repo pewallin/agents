@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageBar } from "./phone";
+import { pageBar, phoneHref } from "./phone";
 import type { RecordPageData } from "./record-page";
 
 const run = (id: string, agent: string, endedAt?: string) => ({ id, agent, startedAt: "2026-12-22T10:00:00Z", ...(endedAt ? { endedAt } : {}) });
@@ -27,5 +27,15 @@ describe("the app's bar over a page", () => {
     const bar = pageBar(page({ task: "menu", runs: [run("r1", "claude")] as unknown as RecordPageData["runs"] }));
     expect(bar.agent).toMatchObject({ mark: "claude", run: "r1" });
     expect(bar.agents).toBe(1);
+  });
+});
+
+describe("what a chip is as a link on the phone", () => {
+  it("names a file by its path and line, and a page by its address", () => {
+    expect(phoneHref({ kind: "file", path: "/work/my app/a#b.ts", line: 12 })).toBe("agents-file:%2Fwork%2Fmy%20app%2Fa%23b.ts#12");
+    expect(phoneHref({ kind: "image", path: "/work/plan.png" })).toBe("agents-file:%2Fwork%2Fplan.png");
+    expect(phoneHref({ kind: "ticket", url: "https://example.com/TH-1" })).toBe("https://example.com/TH-1");
+    expect(phoneHref({ kind: "dir", path: "/work" })).toBeUndefined();
+    expect(phoneHref({ kind: "pane" })).toBeUndefined();
   });
 });

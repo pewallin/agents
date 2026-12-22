@@ -14,6 +14,7 @@ import { APP_HANDLERS, appHandler, THUMBNAIL_SCHEME } from "./bridge";
 import { usePageVisible } from "./visibility";
 import { pathTokens } from "./paths";
 import { keyNames } from "./keys";
+import { openOnPhone, PHONE, phoneHref } from "./phone";
 
 export type ChipTarget =
   | { kind: "file" | "image" | "dir"; path: string; rel: string; line?: number }
@@ -318,6 +319,7 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
     event.preventDefault();
     event.stopPropagation();
     peek?.hide(true);
+    if (PHONE && !(toChanges && change) && openOnPhone(target)) return;
     host?.open(target, { alternate: event.altKey, command: event.metaKey, change: toChanges ? change : undefined });
   };
   const state = target.kind === "pane" ? target.state : undefined;
@@ -335,8 +337,10 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
     <span className="nm">{text}</span>
     {(target.kind === "file" || target.kind === "image") && target.line !== undefined && <span className="at">:{target.line}</span>}
   </>;
+  // On a phone it is a link, so holding it gives the link's menu.
+  const Tag = (PHONE && phoneHref(target) ? "a" : "span") as "span";
   return (
-    <span ref={element} className={`chip ${target.kind}${worker ? " worker" : ""}${change ? " changed" : ""}${split ? " split" : ""}`} role="link" tabIndex={0}
+    <Tag ref={element} {...(PHONE ? { href: phoneHref(target) } : {})} className={`chip ${target.kind}${worker ? " worker" : ""}${change ? " changed" : ""}${split ? " split" : ""}`} role="link" tabIndex={0}
       data-path={target.kind === "file" || target.kind === "image" || target.kind === "dir" ? `${target.path}${target.line ? `:${target.line}` : ""}` : target.kind === "url" || target.kind === "ticket" ? target.url : target.kind === "pane" ? target.id : undefined}
       draggable={target.kind === "file" || target.kind === "image"}
       onDragStart={(event) => {
@@ -346,7 +350,7 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
       }}
       onClick={open}
       onKeyDown={(event) => { if (event.key === "Enter") open(event); }}
-      onMouseEnter={() => { prefetchTitle(target, host); if (element.current) peek?.show(target, element.current, change); }}
+      onMouseEnter={() => { if (PHONE) return; prefetchTitle(target, host); if (element.current) peek?.show(target, element.current, change); }}
       onMouseLeave={() => peek?.hide(false)}>
       {split ? <span className="pick" title="Open the file">{name}</span> : name}
       {split && (
@@ -355,7 +359,7 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
         </span>
       )}
       {target.kind === "bead" && <span className="st">{target.status.replace(/_/g, " ")}</span>}
-    </span>
+    </Tag>
   );
 }
 

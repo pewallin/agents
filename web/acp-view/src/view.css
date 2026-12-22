@@ -1352,6 +1352,7 @@ samp,
 :root[data-phone] :is(a, button, select, summary, .thread-row) { touch-action: manipulation; }
 /* A link held is the app's menu. */
 :root[data-phone] a[href] { -webkit-touch-callout: default; }
+:root[data-phone] a.chip { text-decoration: none; color: var(--fg); }
 :root[data-phone] .crumb-bar { display: none; }
 /* A short conversation stands on its field, as a long one's end does: the keyboard moves both. */
 :root[data-phone] :is(.record-page:not(.subagents-page) .scroll, .scroll.under-dock) > .col { box-sizing: border-box; min-height: 100%; justify-content: flex-end; }
@@ -1375,6 +1376,8 @@ samp,
 :root[data-phone] .box .row .icon { width: 32px; height: 32px; }
 :root[data-phone] .go { width: 32px; height: 32px; }
 :root[data-phone] .go svg { width: 15px; height: 15px; }
+/* Inside the field's own glass nothing behind the card is blurred: it is solid instead. */
+:root[data-phone] .box .pop { background: linear-gradient(var(--pop), var(--pop)), var(--bg); }
 :root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: 60vh; overflow-y: auto; }
 :root[data-phone] .record-page .box .row .settings-chips { position: static; }
 :root[data-phone] .record-page .box .row .settings-chips .more { position: static; }

@@ -22,6 +22,24 @@ if (PHONE && isHosted()) {
   };
 }
 
+/** What a chip names, as far as the app opens it: a file, a picture or a web page, not a folder. */
+type Named = { kind: string; path?: string; rel?: string; line?: number; url?: string };
+
+/** The address a chip has as a link on the phone, which the app reads for the menu of a held one. */
+export function phoneHref(target: Named): string | undefined {
+  if (target.kind === "url" || target.kind === "ticket") return target.url;
+  if ((target.kind === "file" || target.kind === "image") && target.path) return `agents-file:${encodeURIComponent(target.path)}${target.line ? `#${target.line}` : ""}`;
+  return undefined;
+}
+
+/** Opens what a chip names in the app; false when it is nothing the app opens. */
+export function openOnPhone(target: Named): boolean {
+  const href = phoneHref(target);
+  if (!href) return false;
+  void askApp({ ask: "open", action: "link", href });
+  return true;
+}
+
 /** What the app's bar over a record's page says and offers. */
 export interface PageBar {
   project: string;
