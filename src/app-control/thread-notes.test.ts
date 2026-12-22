@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, settleScreened, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
 import { recordUserQuestion, writeQuestion } from "./questions.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
-import { threadsDigest } from "./threads.js";
+import { restingThreadsLine, threadsDigest } from "./threads.js";
 import { freshPrompt } from "./record-send.js";
 
 const COORDINATOR = "22222222-2222-4222-8222-222222222222";
@@ -194,5 +194,60 @@ describe("threads named in the CLI's lines", () => {
     expect(body).toContain('Thread lamp-fix ("Laga lampan som blinkar") posted: klart');
     expect(body).toContain("Worker lamp-fix ska vänta");
     expect(body).not.toContain('lamp-fix ("Laga lampan som blinkar") ska');
+  });
+});
+
+describe("the threads at rest a done wake names", () => {
+  const program = () => {
+    const root = newProgram();
+    const thread = (task: string, title: string, last: "start" | "end" | undefined, said?: string, meta: object = {}) => {
+      const dir = recordDir(root, task);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ title, createdAt: "2026-12-01T10:00:00.000Z", ...meta }));
+      appendRun(dir, { id: `r-${task}`, agent: "claude", start: "fresh", startedAt: new Date().toISOString() });
+      if (last) appendEntry(dir, { kind: "turn", run: `r-${task}`, phase: "start" });
+      if (said) appendEntry(dir, { kind: "report", text: said });
+      if (last === "end") appendEntry(dir, { kind: "turn", run: `r-${task}`, phase: "end", outcome: "ok" });
+      return dir;
+    };
+    return { root, thread };
+  };
+
+  it("names one that ended its turn waiting for the done thread's work", () => {
+    const { root, thread } = program();
+    thread("colour-table", "Add the colour table", "end", "Colours are in");
+    thread("legend", "Draw the legend", "end", "Written, waiting for colours.js");
+    const line = restingThreadsLine(root, "colour-table");
+    expect(line).toContain('- legend "Draw the legend", last said: "Written, waiting for colours.js"');
+    expect(line).toContain("send --to <task>");
+    expect(line).not.toContain("- colour-table");
+  });
+
+  it("leaves out threads that work, are done, have not begun, wait on an answer or are another worker's", () => {
+    const { root, thread } = program();
+    thread("colour-table", "Add the colour table", "end");
+    thread("axis", "Draw the axis", "start");
+    thread("new-one", "Just started", undefined);
+    const done = thread("labels", "Write the labels", "end", "Labels are in");
+    fs.writeFileSync(path.join(done, "report.json"), JSON.stringify({ task: "labels", state: "done", line: "Labels are in", updatedAt: new Date().toISOString() }));
+    const asks = thread("theme", "Pick the theme", "end");
+    appendEntry(asks, { kind: "card", card: "q-1", ask: "question", text: "Light or dark?" });
+    thread("export", "Export the chart", "end");
+    writeQuestion(root, { id: "m-ask1", task: "export", from: "w-1", to: "c-1", text: "PNG or SVG?", askedAt: new Date().toISOString(), state: "open" });
+    thread("axis-font", "Measure the font", "end", "Waiting", { parentTask: "axis" });
+    thread("old", "Old work", "end", "Waiting", { resolved: "2026-12-01T12:00:00.000Z" });
+    expect(restingThreadsLine(root, "colour-table")).toBeUndefined();
+  });
+
+  it("names a blocked one, and at most five", () => {
+    const { root, thread } = program();
+    thread("colour-table", "Add the colour table", "end");
+    for (let index = 0; index < 7; index += 1) thread(`part-${index}`, `Part ${index}`, "end", "Waiting");
+    const blocked = thread("legend", "Draw the legend", "end", "Waiting for colours.js");
+    fs.writeFileSync(path.join(blocked, "report.json"), JSON.stringify({ task: "legend", state: "blocked", line: "Waiting for colours.js", updatedAt: new Date().toISOString() }));
+    const line = restingThreadsLine(root, "colour-table") ?? "";
+    expect(line).toContain("- legend ");
+    expect(line.split("\n").filter((row) => row.startsWith("- "))).toHaveLength(5);
+    expect(line).toContain("(and 3 more: agents status --overview)");
   });
 });

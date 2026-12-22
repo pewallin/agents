@@ -1037,7 +1037,7 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
     : { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data ?? "" };
 }
 
-function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
+export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const [text, setText] = useState("");
   // The field, its files, its microphone and Send: the composer every page shares with the ACP
   // view (composer.tsx). A screenshot pasted (or a file dropped) goes with the message (Peter,
@@ -1055,6 +1055,7 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   // An app command its subagent waits on (app-asks.ts) holds ↵ as its own permission does.
   const appAsking = useAppAsks((state) => state.requests.length > 0);
   const queueFirst = permitting || asked || appAsking;
+  const keysShown = busy && !asked;
   const usage = pageUsage(data);
   const notice = useRecordNotice((state) => state.text);
   // A notice goes once the user does something else here, or after a while.
@@ -1094,13 +1095,12 @@ function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
         : switching && <div className="note-line switch-line" role="status">{switching}</div>}
       {/* What the keys do while the agent works, above the box as in the ACP view: in the field's
           row it stood on the chips (Peter, 2026-12-16). Its room stays when the turn ends, so the
-          conversation does not drop by a line under the reader as the reply lands. */}
-      {!asked && (
-        <div className={busy ? "status keys-line" : "status keys-line at-rest"} aria-hidden={!busy}>
-          <span className="sp" />
-          {queueFirst ? <KeysHint enter="queue" altEnter="steer" /> : <KeysHint enter="steer" altEnter="queue" />}
-        </div>
-      )}
+          conversation does not drop by a line under the reader as the reply lands; it stays while a
+          question waits too, whose text dropped by a line a moment after it came (2026-12-22). */}
+      <div className={keysShown ? "status keys-line" : "status keys-line at-rest"} aria-hidden={!keysShown}>
+        <span className="sp" />
+        {queueFirst ? <KeysHint enter="queue" altEnter="steer" /> : <KeysHint enter="steer" altEnter="queue" />}
+      </div>
       {/* The plan is a tab of the field, so it sits right on the box, under the notice and the keys
           line: between the tab and the box they cut its foot off (Peter, 2026-12-19). A resolved
           thread's steps are over: no list (its page says what it did). */}
