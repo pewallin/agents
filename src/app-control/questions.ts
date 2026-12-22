@@ -161,14 +161,16 @@ export function answerQuestion(program: string, question: Question, target: Pane
 // before that is answered, and once none is open the worker's report says progress again. The
 // questions answered; none when there was nothing to answer.
 // By task, not pane: a thread reopened in a new pane answers what was asked in its old one.
-export function answerUserQuestions(program: string, record: Pick<PaneRecord, "task"> & Partial<PaneRecord>, userAt: number, text?: string) {
+// `sent`: what else a page's answer carried (its own id, by which one sent again is known, and the
+// files with it).
+export function answerUserQuestions(program: string, record: Pick<PaneRecord, "task"> & Partial<PaneRecord>, userAt: number, text?: string, sent: { cid?: string; steer?: boolean; files?: string[] } = {}) {
   if (!record?.task || !userAt) return [];
   const at = new Date().toISOString();
   const answered = (questionsByTask(program).get(record.task) || [])
     .filter(question => question.state === "open" && isUserQuestion(question) && (Date.parse(question.askedAt) || 0) < userAt);
   for (const question of answered) {
     writeQuestion(program, { ...question, state: "answered", answer: { via: "user", from: "user", at } });
-    appendEntry(recordDir(program, record.task), { kind: "answer", card: question.id, ...(text ? { text } : {}) });
+    appendEntry(recordDir(program, record.task), { kind: "answer", card: question.id, ...(text ? { text } : {}), ...sent });
   }
   if (answered.length === 0) return [];
   const open = (questionsByTask(program).get(record.task) || []).some(item => item.state === "open");
