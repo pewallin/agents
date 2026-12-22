@@ -13,7 +13,7 @@ import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js
 import { ensureSupervisor } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
+import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./user-act.js";
@@ -426,8 +426,8 @@ const AFRESH = "you started it afresh";
 
 /** The page's Start fresh: the running subagent rests, and its next run is a new session, told
  *  where the thread stands (its brief, its record's end, the memory), as a fresh run is. It starts
- *  at once only when its work was cut off (a turn under way, a line waiting for it); otherwise at
- *  the next message, which goes in with that start (2026-12-22: a fresh start of a done thread
+ *  at once only when its work was cut off (a turn under way, one that failed or was interrupted, a
+ *  line waiting for it); otherwise at the next message, which goes in with that start (2026-12-22: a fresh start of a done thread
  *  ran its 46 tests again to say there was nothing to do, and the coordinator's took a whole start
  *  turn, 30-40k written to the cache each, for nothing). */
 export function startAfresh(program: string, task: string | undefined, { start = startSubagent, supervise = ensureSupervisor, now = Date.now(), cutOff = workCutOff } = {}) {
@@ -441,12 +441,19 @@ export function startAfresh(program: string, task: string | undefined, { start =
   return startAfreshNow(program, task, { start, supervise, now });
 }
 
-/** Whether a fresh start would cut off work: its subagent is in a turn, or a line waits for it. */
-function workCutOff(program: string, task: string | undefined): boolean {
+/** Whether work is left that nothing else takes up: its subagent is in a turn, its last turn failed
+ *  or was interrupted (whether it still runs or not: Start fresh is how the user gets it going
+ *  again), or a line waits for it. A compaction is no work. */
+export function workCutOff(program: string, task: string | undefined): boolean {
+  const dir = recordDir(program, task || undefined);
+  const entries = readRecord(dir);
+  if (recordState(entries, readRuns(dir)) === "resolved") return false;
+  const lastTurn = entries.filter((entry): entry is Extract<RecordEntry, { kind: "turn" }> => entry.kind === "turn" && entry.outcome !== "compacted" && entry.outcome !== "compact-failed").at(-1);
+  if (lastTurn?.outcome === "failed" || lastTurn?.outcome === "interrupted") return true;
   const running = runningSubagent(program, task);
   if (!running) return false;
-  const lastTurn = readRecord(recordDir(program, task || undefined)).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
-  if (lastTurn?.kind === "turn" && lastTurn.phase === "start") return true;
+  const now = entries.filter((entry): entry is Extract<RecordEntry, { kind: "turn" }> => entry.kind === "turn" && entry.run === running.run).at(-1);
+  if (now?.phase === "start") return true;
   const uuid = runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]);
   return Boolean(uuid && queueNames(program, uuid, ".txt").length);
 }

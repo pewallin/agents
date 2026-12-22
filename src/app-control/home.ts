@@ -1056,8 +1056,11 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
       // this one failed on it and its agent went on from there. The turn before may be an earlier
       // run's: the first wake after a rest answered no message of theirs, and a reminder made a
       // resumed coordinator post again what it had posted before it rested (2026-12-22: a whole
-      // extra turn after each rest, in the usage rig and the robustness test alike).
-      const answeredUpTo = entries.filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.phase === "end" && entry.outcome !== "failed" && Boolean(startAt) && entry.at < startAt!).at(-1)?.at ?? "";
+      // extra turn after each rest, in the usage rig and the robustness test alike). A turn that was
+      // cut off answered nothing, and an earlier run's counts only when it ended by itself: one
+      // stopped there may have been handed over, for this run to answer.
+      const answered = (end: TurnEntry) => end.outcome === "ok" || end.outcome === "quiet" || (end.run === run && end.outcome !== "failed" && end.outcome !== "interrupted");
+      const answeredUpTo = entries.filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.phase === "end" && answered(entry) && Boolean(startAt) && entry.at < startAt!).at(-1)?.at ?? "";
       const asked = entries.some((entry) => entry.kind === "message" && entry.from === "user" && startAt && entry.at <= startAt && entry.at > answeredUpTo);
       // A thread posts only what is for the user (Peter, 2026-12-16: threads ended every turn by
       // posting their report to him): a turn that only moved the work along owes them nothing. One

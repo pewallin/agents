@@ -30,7 +30,7 @@ import { harnessName, MessageQueue, steerInboxDirectory } from "./acp-queue.js";
 import { TerminalReader, type TerminalQuestion } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
 import { answeredInWords, appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
-import { appendThreadMessage, appendThreadTurn, endsOnQuietMark, notifyOptionValue, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
+import { appendThreadMessage, appendThreadTurn, endsOnQuietMark, notifyOptionValue, QUIET_MARK, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import { askWords } from "./permission-ask.js";
@@ -461,11 +461,13 @@ export class HostDiagnostics {
   }
 }
 
-/** Whether a record has a post or a question to the user since a turn began: a turn that said
- *  something and then ended on "·" (as agents end every turn once told to) is no quiet turn. */
-function saidSince(dir: string, startedAt: Date): boolean {
-  const from = startedAt.getTime() - 2_000;
-  return readRecord(dir).some((entry) => (entry.kind === "post" || (entry.kind === "card" && entry.ask !== "permission" && !entry.terminal)) && Date.parse(entry.at) >= from);
+/** Whether a turn ended quiet by its last text alone ("·"). Not when it said something to the user:
+ *  a post or a question since it began (agents end every turn on "·" once told to), or an answer
+ *  above the mark in that text, which a thread is then asked to post instead of losing it. */
+function endedQuiet(text: string, dir: string, startedAt: Date): boolean {
+  if (!endsOnQuietMark(text) || saysToUser(text.trim().slice(0, -QUIET_MARK.length))) return false;
+  const from = startedAt.getTime() - 500;
+  return !readRecord(dir).some((entry) => (entry.kind === "post" || (entry.kind === "card" && entry.ask !== "permission" && !entry.terminal)) && Date.parse(entry.at) >= from);
 }
 
 export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
@@ -489,7 +491,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // notifies, whatever its last message says (Kiro narrates even when told to end empty).
     // Quiet hides only a turn a wake began: an answer to the user's own message always shows (a
     // Kiro that answered the user and then ran `agents quiet` hid its answer, 2026-12-02).
-    const quietMarked = takeTurnQuiet(program, turn.startedAt) || (endsOnQuietMark(turn.reply) && !saidSince(recordDir(program), turn.startedAt));
+    const quietMarked = takeTurnQuiet(program, turn.startedAt) || endedQuiet(turn.reply, recordDir(program), turn.startedAt);
     const quiet = quietMarked && woke !== undefined && woke.from !== "user";
     if (quietMarked && !quiet) log("the coordinator ended a turn the user's message began with agents quiet; its answer shows");
     const marked = takeTurnNotify(program, turn.startedAt);
@@ -747,7 +749,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // The text that ended the turn is its answer: to the user when it says something to them.
     // Its time is its last tool's: a post or question that tool made covers it.
     if (homeRun && options.ownThread?.() && saysToUser(writing)) saidInTurn.push({ at: lastToolAt || Date.now(), text: writing });
-    const endedOnMark = endsOnQuietMark(writing);
+    const lastText = writing;
     lastToolAt = 0;
     writing = "";
     const said = saidInTurn;
@@ -759,7 +761,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     // A thread that ended a turn with `agents quiet`: nothing for the user, so no ask to post and no
     // reminder. Only a turn something other than the user's own message began (as for a coordinator).
     if (!quiet && options.ownThread?.()) {
-      const marked = takeTurnQuiet(dir, turn.startedAt) || (endedOnMark && !saidSince(dir, turn.startedAt));
+      const marked = takeTurnQuiet(dir, turn.startedAt) || endedQuiet(lastText, dir, turn.startedAt);
       const woke = parseEnvelopeLine(turn.prompt);
       quiet = marked && woke !== undefined && woke.from !== "user";
       if (marked && !quiet) log("the thread ended a turn the user's message began with agents quiet; it is asked for its answer");

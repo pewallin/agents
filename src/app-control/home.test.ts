@@ -10,7 +10,7 @@ import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { resumeLaunch } from "./record-resume.js";
-import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord } from "./record-send.js";
+import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, workCutOff } from "./record-send.js";
 import { DEFAULT_AGENT, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 import { screenErrorLine } from "./delivery.js";
@@ -773,6 +773,29 @@ describe("the agents' home", () => {
     expect(resumeLaunch(program, "g", "claude", { transcriptOf: () => true })).toBeUndefined();
   });
 
+  it("goes straight on at Start fresh when the last turn failed or was interrupted, also with no agent running", () => {
+    const dir = recordDir(program, "h");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "claude" }));
+    const end = (outcome: "ok" | "failed" | "interrupted" | "stopped" | "compacted") => {
+      appendEntry(dir, { kind: "turn", run: "r1", phase: "start" });
+      appendEntry(dir, { kind: "turn", run: "r1", phase: "end", outcome });
+    };
+    expect(workCutOff(program, "h")).toBe(false);
+    end("failed");
+    expect(workCutOff(program, "h")).toBe(true);
+    end("ok");
+    expect(workCutOff(program, "h")).toBe(false);
+    end("interrupted");
+    expect(workCutOff(program, "h")).toBe(true);
+    // The user stopped it: it waits for their next word.
+    end("stopped");
+    expect(workCutOff(program, "h")).toBe(false);
+    end("failed");
+    appendEntry(dir, { kind: "resolved", who: "coordinator" });
+    expect(workCutOff(program, "h")).toBe(false);
+  });
+
   it("opens a resolved thread again by itself when it is written to", async () => {
     const { markResolved } = await import("./threads.js");
     const dir = recordDir(program, "c");
@@ -1220,6 +1243,25 @@ describe("the agents' home", () => {
     homeTick(program, remind);
     expect(reminders).toHaveLength(1);
     expect(reminders[0]).toMatch(/The user wrote to you/);
+  });
+
+  it("still reminds a run that takes up the user's message a cut-off turn of an earlier run left", () => {
+    const at = (seconds: number) => new Date(Date.now() - 600_000 + seconds * 1000);
+    for (const [task, outcome] of [["i1", "interrupted"], ["i2", "stopped"], ["i3", "failed"]] as const) {
+      const dir = recordDir(program, task);
+      const reminders: string[] = [];
+      const first = startSubagent(program, task, { command: "cat", agent: "claude" });
+      appendEntry(dir, { kind: "message", from: "user", text: "Hur går det?" }, at(0));
+      appendEntry(dir, { kind: "turn", run: first.run, phase: "start" }, at(1));
+      appendEntry(dir, { kind: "turn", run: first.run, phase: "end", outcome }, at(5));
+      restSubagent(program, task, "another agent was chosen");
+      const second = startSubagent(program, task, { command: "cat", agent: "codex" });
+      appendEntry(dir, { kind: "turn", run: second.run, phase: "start" }, at(6));
+      appendEntry(dir, { kind: "turn", run: second.run, phase: "end", outcome: "ok" }, at(9));
+      homeTick(program, (_uuid: string, text: string) => reminders.push(text));
+      expect(reminders, outcome).toEqual([expect.stringMatching(/The user wrote to you/)]);
+      restSubagent(program, task);
+    }
   });
 
   it("compacts a large hosted coordinator before it rests, then rests it once that has ended", () => {
