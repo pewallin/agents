@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, REST_COMPACT_WARM_MS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
@@ -1295,7 +1295,7 @@ exec '${real}' "$@"
     const started = startSubagent(program, undefined, { command: "cat", agent: "claude" });
     tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
     updateRun(dir, started.run, { compacts: true });
-    const said = new Date(Date.now() - 2 * REST_IDLE_MS);
+    const said = new Date();
     appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, said);
     appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "quiet" }, said);
     fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens: REST_COMPACT_TOKENS + 80_000, at: said.toISOString() }));
@@ -1320,6 +1320,53 @@ exec '${real}' "$@"
     expect(homeTick(program, () => undefined, done.getTime() + REST_IDLE_MS + 1000, undefined, undefined, compact)).toBe(0);
     expect(asked).toHaveLength(1);
     expect(readRuns(dir)[0].why).toMatch(/rested/);
+  });
+
+  it("compacts a large thread that waits on the user's answer while its cache is warm, and keeps it running", () => {
+    const dir = recordDir(program, "wi-asks");
+    fs.mkdirSync(dir, { recursive: true });
+    const started = startSubagent(program, "wi-asks", { command: "cat", agent: "claude" });
+    tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+    updateRun(dir, started.run, { compacts: true });
+    const ended = Date.now();
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, new Date(ended));
+    appendEntry(dir, { kind: "card", card: "q1", ask: "question", run: started.run, text: "Which one?" }, new Date(ended));
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" }, new Date(ended));
+    fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens: REST_COMPACT_TOKENS + 80_000, at: new Date(ended).toISOString() }));
+    const asked: string[] = [];
+    const tick = (now: number) => homeTick(program, () => undefined, now, undefined, undefined, (pane: string) => { asked.push(pane); return { state: "prompted" }; });
+    expect(tick(ended + REST_IDLE_MS - 60_000)).toBe(1);
+    expect(asked).toEqual([]);
+    expect(tick(ended + REST_IDLE_MS + 1000)).toBe(1);
+    expect(asked).toEqual([started.pane]);
+    // Its host ends the compaction: it waits on for the answer, and is not compacted again.
+    const done = new Date(ended + REST_IDLE_MS + 60_000);
+    fs.rmSync(path.join(dir, "compacting.json"));
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, done);
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "compacted" }, done);
+    expect(tick(done.getTime() + REST_IDLE_MS + 1000)).toBe(1);
+    expect(asked).toHaveLength(1);
+    expect(runningSubagent(program, "wi-asks")?.pane).toBe(started.pane);
+    expect(openCard(readRecord(dir))?.card).toBe("q1");
+  });
+
+  it("does not compact one whose cache is long cold (the computer slept): it rests as it is, or waits on", () => {
+    for (const asks of [false, true]) {
+      const task = asks ? "wi-cold-asks" : "wi-cold";
+      const dir = recordDir(program, task);
+      fs.mkdirSync(dir, { recursive: true });
+      const started = startSubagent(program, task, { command: "cat", agent: "claude" });
+      tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+      updateRun(dir, started.run, { compacts: true });
+      if (asks) appendEntry(dir, { kind: "card", card: "q2", ask: "question", run: started.run, text: "Which one?" });
+      appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" });
+      fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens: REST_COMPACT_TOKENS * 2, at: new Date().toISOString() }));
+      const asked: string[] = [];
+      homeTick(program, () => undefined, Date.now() + REST_COMPACT_WARM_MS + 60_000, undefined, undefined, (pane: string) => { asked.push(pane); return { state: "prompted" }; });
+      expect(asked).toEqual([]);
+      expect(Boolean(runningSubagent(program, task))).toBe(asks);
+      if (asks) restSubagent(program, task);
+    }
   });
 
   it("rests at once one that is small, not hosted, offered no compact, has it turned off, or whose compaction was not taken", () => {
@@ -1383,7 +1430,7 @@ exec '${real}' "$@"
     const started = startSubagent(program, "wi-9", { command: "cat", agent: "copilot" });
     tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
     updateRun(dir, started.run, { compacts: true });
-    const said = new Date(Date.now() - 2 * REST_IDLE_MS);
+    const said = new Date();
     appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" }, said);
     appendEntry(dir, { kind: "post", text: "Klart" }, said);
     fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens: REST_COMPACT_TOKENS + 10_000, at: said.toISOString() }));

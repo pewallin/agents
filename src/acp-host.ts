@@ -311,12 +311,21 @@ export function isPromptLine(line: string): boolean {
 }
 
 /** The cost a record's usage.json last gave its run `run`: kept by an update without one (Claude's
- *  in a turn), never another run's. */
-export function keptCost(dir: string, run: string): { amount: number; currency: string } | undefined {
+ *  in a turn). Another run's only when `run` goes on in the same session: the agent's figure is its
+ *  session's running total, which goes on too (2026-12-22: the first turn after each rest was given
+ *  all the session had cost, $11.06 for a turn of $0.91). */
+export function keptCost(dir: string, run: string, session?: string): { amount: number; currency: string } | undefined {
   try {
     const usage = JSON.parse(readFileSync(join(dir, "usage.json"), "utf8")) as { run?: unknown; cost?: { amount?: unknown; currency?: unknown } };
     const cost = usage.cost;
-    return usage.run === run && cost && typeof cost.amount === "number" && typeof cost.currency === "string" ? { amount: cost.amount, currency: cost.currency } : undefined;
+    if (!cost || typeof cost.amount !== "number" || typeof cost.currency !== "string") return undefined;
+    if (usage.run !== run) {
+      const runs = readRuns(dir);
+      const before = runs.find((entry) => entry.id === usage.run)?.session;
+      const now = session || runs.find((entry) => entry.id === run)?.session;
+      if (!before || before !== now) return undefined;
+    }
+    return { amount: cost.amount, currency: cost.currency };
   } catch {
     return undefined;
   }
@@ -610,11 +619,15 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
    *  2026-12-07: some thirty old lines queued for it at once when the app started again). */
   let turnOpen = false;
   let compactedInTurn = false;
+  /** The compaction's step in this turn, as the agent shows it: how it went, and why not. */
+  let compactStep: { id: unknown; status?: string; error?: string } | undefined;
+  /** When the turn before this one ended: what its agent's file says until then is that turn's. */
+  let lastTurnEndedAt = 0;
   /** What the turn under way began from, to say what it used when it ends (turn-usage.ts): the
    *  agent's running cost, Kiro's credits so far, and the ACP token_usage updates it sent. The
    *  module loads beside the host (it reads the agents' files), so the host's start waits on none
    *  of it. */
-  let usageAtStart: { cost?: number; kiroTurns?: number } = {};
+  let usageAtStart: { cost?: number; kiroTurns?: number; afterCompaction?: boolean } = {};
   let acpTurnTokens: { tokens: import("./turn-usage.js").TurnTokens; model?: string } | undefined;
   let usageReaders: typeof import("./turn-usage.js") | undefined;
   void import("./turn-usage.js").then((module) => { usageReaders = module; }).catch(() => undefined);
@@ -628,16 +641,18 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     try {
       const agent = usageReaders.agentKind(usageAgent());
       const run = runOf(sessionId);
-      const kept = keptCost(dir, run);
-      // The agent's cost is its session's running total: the turn's is the change.
-      const before = usageAtStart.cost ?? 0;
-      const cost = kept && kept.amount > before ? { amount: Math.round((kept.amount - before) * 10_000) / 10_000, currency: kept.currency } : undefined;
+      const kept = keptCost(dir, run, sessionId);
+      // The agent's cost is its session's running total: the turn's is the change. Where the total
+      // before the turn is not known, neither is the turn's; one that is less has begun again.
+      const before = usageAtStart.cost;
+      const spent = !kept || before === undefined ? 0 : kept.amount < before ? kept.amount : kept.amount - before;
+      const cost = kept && spent > 0 ? { amount: Math.round(spent * 10_000) / 10_000, currency: kept.currency } : undefined;
       let credits: number | undefined;
       if (agent === "kiro" && usageAtStart.kiroTurns !== undefined) {
         const turns = usageReaders.readKiroTurnCredits(sessionId);
         if (turns.length > usageAtStart.kiroTurns) credits = turns.slice(usageAtStart.kiroTurns).reduce((sum, value) => sum + value, 0);
       }
-      return usageReaders.turnUsage({ agent, session: sessionId, from: turnStartedAt, to: Date.now(), ...(acpTurnTokens ? { acpTokens: acpTurnTokens.tokens, acpModel: acpTurnTokens.model } : {}), ...(cost ? { cost } : {}), ...(credits !== undefined ? { credits } : {}) });
+      return usageReaders.turnUsage({ agent, session: sessionId, from: turnStartedAt, to: Date.now(), after: lastTurnEndedAt, ...(cost && usageAtStart.afterCompaction ? { costWith: "compaction" as const } : {}), ...(acpTurnTokens ? { acpTokens: acpTurnTokens.tokens, acpModel: acpTurnTokens.model } : {}), ...(cost ? { cost } : {}), ...(credits !== undefined ? { credits } : {}) });
     } catch (error) {
       log(`reading the turn's usage: ${error instanceof Error ? error.message : String(error)}`);
       return undefined;
@@ -668,7 +683,18 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const kind = update.sessionUpdate;
     if ((kind === "tool_call" || kind === "tool_call_update") && update.status === "failed") hookRefused ??= hookRefusal(update);
     // The agent compacted its context in the turn (by itself, or asked to).
-    if (kind === "tool_call" && update.title === COMPACTION_TITLE) compactedInTurn = true;
+    if (kind === "tool_call" && update.title === COMPACTION_TITLE) {
+      compactedInTurn = true;
+      compactStep = { id: update.toolCallId };
+    }
+    if ((kind === "tool_call" || kind === "tool_call_update") && compactStep && update.toolCallId === compactStep.id && typeof update.status === "string") {
+      compactStep.status = update.status;
+      if (update.status === "failed") {
+        compactedInTurn = false;
+        const said = (Array.isArray(update.content) ? update.content as Array<{ content?: { text?: unknown } }> : []).map((piece) => piece?.content?.text).find((text): text is string => typeof text === "string");
+        compactStep.error = said?.replace(/^Compaction failed:\s*/i, "").trim() || undefined;
+      }
+    }
     if (kind === "agent_message_chunk") {
       const content = update.content as { type?: unknown; text?: unknown } | undefined;
       if (content?.type === "text" && typeof content.text === "string") writing += content.text;
@@ -697,6 +723,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     turnOpen = true;
     if (!promptAgain) turnStartedAt = Date.now();
     compactedInTurn = false;
+    compactStep = undefined;
     writing = "";
     saidInTurn = [];
     lastToolAt = 0;
@@ -721,7 +748,14 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     try { compacting = JSON.parse(readFileSync(join(dir, COMPACTING_FILE), "utf8")) as { by?: string }; } catch { compacting = undefined; }
     const cause = usageReaders?.turnCause(prompt, { compacting });
     acpTurnTokens = undefined;
-    usageAtStart = { cost: keptCost(dir, runOf(sessionId))?.amount };
+    const turns = readRecord(dir).filter((entry) => entry.kind === "turn");
+    const fresh = known?.start !== "continued" && !turns.some((entry) => entry.run === runOf(sessionId));
+    const ended = turns.filter((entry) => entry.phase === "end").at(-1);
+    usageAtStart = {
+      cost: keptCost(dir, runOf(sessionId), sessionId)?.amount ?? (fresh ? 0 : undefined),
+      // Claude says a compaction's cost only with its next turn's.
+      ...(ended?.outcome === "compacted" && !ended.usage?.cost ? { afterCompaction: true } : {}),
+    };
     if (usageReaders && usageReaders.agentKind(usageAgent()) === "kiro") {
       try { usageAtStart.kiroTurns = usageReaders.readKiroTurnCredits(sessionId).length; } catch { /* unread */ }
     }
@@ -776,7 +810,18 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     try { compacting = JSON.parse(readFileSync(join(dir, COMPACTING_FILE), "utf8")) as { at?: string }; } catch { compacting = undefined; }
     if (compacting) {
       rmSync(join(dir, COMPACTING_FILE), { force: true });
-      const failed = Boolean(turn.error) || turn.stopReason === "refusal" || turn.stopReason === "cancelled";
+      // An agent may end the turn as any other and have compacted nothing: at its usage limit Claude
+      // did so in 0.4 s, and the page said Compacted over a context as large as before (2026-12-22).
+      const claude = /^claude/.test(usageAgent());
+      const filed = turn.error ? undefined : ownTurnEnd(turn);
+      const why = turn.error
+        ?? (turn.stopReason === "refusal" || turn.stopReason === "cancelled" ? turn.stopReason : undefined)
+        ?? (compactStep?.status === "failed" ? compactStep.error ?? "its compaction failed" : undefined)
+        ?? (filed?.outcome === "failed" ? filed.text ?? "its compaction failed" : undefined)
+        ?? agentErrorReply(turn)
+        // Claude shows a step for each compaction it makes: with none, its answer says why.
+        ?? (claude && homeRun && !compactStep ? turn.reply.trim().split("\n")[0] || "it compacted nothing" : undefined);
+      const failed = why !== undefined;
       // What the gauge and the warning read is from before the compaction unless the agent said
       // its size since: they go until it says it again.
       try {
@@ -784,7 +829,9 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
         if (!failed && (!usage.at || !compacting.at || usage.at <= compacting.at)) rmSync(join(dir, "usage.json"), { force: true });
       } catch { /* none */ }
       const compactUsage = turnUsageNow(dir, turn.sessionId);
-      appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome: failed ? "compact-failed" : "compacted", ...(failed && (turn.error ?? turn.stopReason) ? { why: String(turn.error ?? turn.stopReason).slice(0, 300) } : {}), ...(compactUsage ? { usage: compactUsage } : {}) });
+      lastTurnEndedAt = Date.now();
+      if (claude && !failed && compactUsage && !compactUsage.read) compactUsage.why = "Claude says a compaction's cost with its next turn's";
+      appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome: failed ? "compact-failed" : "compacted", ...(why ? { why: why.slice(0, 300) } : {}), ...(compactUsage ? { usage: compactUsage } : {}) });
       compactedInTurn = false;
       if (!failed) reseedThreads();
       return;
@@ -814,6 +861,7 @@ export async function startAcpHost(options: AcpHostOptions): Promise<AcpHost> {
     const why = login ? `${options.agent.name} is not logged in (${turn.error})` : error ?? (refused ? `a ${options.agent.name} hook errored and refused its tools: ${refused}` : outcome === "failed" ? turn.stopReason : undefined);
     const trouble = !error ? undefined : login ? { kind: "login" as const } : own?.trouble ?? troubles?.troubleOf(error);
     const usage = turnUsageNow(dir, turn.sessionId);
+    lastTurnEndedAt = Date.now();
     appendEntry(dir, { kind: "turn", run: runOf(turn.sessionId), phase: "end", outcome, ...(why ? { why: why.slice(0, 300) } : {}), ...(login ? { login: true } : {}), ...(trouble ? { trouble } : {}), ...(usage ? { usage } : {}) });
     // A question the agent has had the user's answer to in words is answered: it no longer waits.
     const answered = answeredInWords(readRecord(dir));
@@ -889,7 +937,7 @@ ${ENVELOPE_CLOSE}`);
     // Claude reports its cost with a turn's result only: the updates between keep the run's last
     // cost, as the ACP view does, so the field's figures never lose it while a turn runs (and
     // the row beside them never shifts).
-    const kept = cost ?? keptCost(dir, run);
+    const kept = cost ?? keptCost(dir, run, sessionId);
     // The context more than halved from a large size in the same run: the agent compacted it (by
     // its own rule near the limit: Copilot in the background, Pi, Kiro), which only Claude's and
     // Codex's steps say. A coordinator then gets its threads' digest again (reseedThreads).

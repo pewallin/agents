@@ -298,7 +298,7 @@ export function usageSection(dir: string, range: Range, home: string, read: type
   for (const turn of usage.turns.filter((item) => Date.parse(item.at) >= until - 86_400_000)) {
     const tokens = turn.usage?.tokens;
     const numbers = turn.usage?.read
-      ? [tokens ? `in ${tokens.input}, cached ${tokens.cachedRead}, write ${tokens.cacheWrite}, out ${tokens.output}` : "", costText(sumUsage([turn]))].filter(Boolean).join(", ")
+      ? [tokens ? `in ${tokens.input}, cached ${tokens.cachedRead}, write ${tokens.cacheWrite}, out ${tokens.output}` : "", costText(sumUsage([turn])) + (turn.usage.costWith ? " with the compaction before it" : "")].filter(Boolean).join(", ")
       : `not read: ${turn.usage?.why ?? "no usage on its end"}`;
     lines.push(`${turn.at} ${turn.record} ${turn.agent}${turn.model ? ` ${turn.model}` : ""} ${turn.cause}${turn.ms !== undefined ? ` ${(turn.ms / 1000).toFixed(1)}s` : ""}${turn.outcome ? ` ${turn.outcome}` : ""}${turn.filled ? " (from files)" : ""} ${numbers}`);
   }

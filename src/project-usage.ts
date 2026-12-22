@@ -330,7 +330,7 @@ export function formatUsageReport(report: UsageReport): string {
         return [
           local(turn.at), turn.record, `${turn.agent}${turn.model ? ` ${turn.model}` : ""}`, CAUSE_NAMES[turn.cause as TurnCause] ?? turn.cause,
           turn.ms !== undefined ? (turn.ms / 1000).toFixed(0) : "", tokens ? amount(tokens.input) : "", tokens ? amount(tokens.cachedRead) : "", tokens ? amount(tokens.output) : "",
-          turn.usage?.read ? costText(sum) : `not read: ${turn.usage?.why ?? "no usage on its end"}`, did(turn),
+          turn.usage?.read ? `${costText(sum)}${turn.usage.costWith ? " with the compaction before it" : ""}` : `not read: ${turn.usage?.why ?? "no usage on its end"}`, did(turn),
         ];
       }),
     ]).map((line) => `  ${line}`));

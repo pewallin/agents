@@ -25,6 +25,17 @@ describe("What a turn used, from each agent's own files", () => {
     expect(claudeTurnUsage(lines, ms(30), ms(40))).toMatchObject({ read: false, why: "no assistant message in the turn's time" });
   });
 
+  it("does not count the last call of the turn before in a turn that began at once", () => {
+    const dir = mkdtempSync(join(tmpdir(), "turn-usage-"));
+    const file = join(dir, "s.jsonl");
+    const said = (time: number, id: string, cached: number) => JSON.stringify({ type: "assistant", timestamp: new Date(time).toISOString(), message: { id, model: "claude-x", usage: { input_tokens: 1, cache_read_input_tokens: cached, cache_creation_input_tokens: 0, output_tokens: 1 } } });
+    writeFileSync(file, `${said(ms(19) + 800, "before", 5000)}\n${said(ms(22), "own", 6000)}\n`);
+    const read = (after?: number) => turnUsage({ agent: "claude", session: "s", from: ms(20) + 100, to: ms(23), file, ...(after ? { after } : {}) }).tokens?.cachedRead;
+    expect(read(ms(20))).toBe(6000);
+    // The first turn a host sees keeps its second of slack.
+    expect(read()).toBe(11000);
+  });
+
   it("takes the change of Codex's running total, without the cached part in input, and its 5 h limit", () => {
     const count = (seconds: number, input: number, cached: number, output: number, reasoning: number, used: number) => ({
       timestamp: at(seconds), type: "event_msg",

@@ -33,6 +33,7 @@
           "properties": { "input": { "type": "integer" }, "cachedRead": { "type": "integer" }, "cacheWrite": { "type": "integer" }, "output": { "type": "integer" }, "reasoning": { "type": "integer" } }
         },
         "cost": { "type": "object", "required": ["amount", "currency"], "additionalProperties": false, "properties": { "amount": { "type": "number" }, "currency": { "type": "string" } } },
+        "costWith": { "description": "What cost holds besides this turn: the compaction before it (Claude says a compaction's cost only with its next turn's).", "enum": ["compaction"] },
         "credits": { "type": "number" },
         "spend": { "type": "object", "required": ["amount", "unit"], "additionalProperties": false, "properties": { "amount": { "type": "number" }, "unit": { "type": "string" } } },
         "limit": { "type": "object", "required": ["window", "usedPct"], "additionalProperties": false, "properties": { "window": { "type": "string" }, "usedPct": { "type": "number" } } },

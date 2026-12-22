@@ -295,6 +295,10 @@ export const ACP_AGENTS: Record<string, AcpAgentEntry> = {
       return bundledAdapter(CLAUDE_ACP_COMMAND, {
         CLAUDE_CODE_EXECUTABLE: resolved,
         CLAUDE_CODE_ENABLE_TODO_TOOLS: process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS ?? "1",
+        // The adapter has Claude Code predict the next prompt after every turn: one more call that
+        // reads the whole context, for a line no view here shows. It doubled what a quiet
+        // coordinator turn cost (2026-12-22). The user's own terminal is not touched.
+        CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION ?? "false",
       });
     },
     ...sessionOptions(["--resume", "-r", "--session-id"], ["--continue", "-c"], (id) => ["--resume", id]),

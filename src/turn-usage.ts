@@ -37,6 +37,9 @@ export interface TurnUsage {
   tokens?: TurnTokens;
   /** What the agent says the turn cost (ACP usage_update), in its currency. */
   cost?: { amount: number; currency: string };
+  /** What `cost` holds besides this turn: the compaction before it, whose cost Claude says only
+   *  with its next turn's. */
+  costWith?: "compaction";
   /** Kiro's spend. */
   credits?: number;
   /** Spend in another unit (Copilot's AIU). */
@@ -253,7 +256,7 @@ export function sessionFile(agent: string, session: string): string | undefined 
 
 /** A turn's usage from the agent's own files, between `from` and `to` (ms). Kiro is counted by the
  *  host (credits that came in the turn), so here it says it cannot. */
-export function turnUsageFromFiles(agent: string, session: string, from: number, to: number, file = sessionFile(agent, session)): TurnUsage {
+export function turnUsageFromFiles(agent: string, session: string, from: number, to: number, file = sessionFile(agent, session), after = 0): TurnUsage {
   const kind = agentKind(agent);
   const readers: Record<string, (entries: unknown[], from: number, to: number) => TurnUsage> = {
     claude: claudeTurnUsage, codex: codexTurnUsage, copilot: copilotTurnUsage, pi: piTurnUsage,
@@ -262,7 +265,10 @@ export function turnUsageFromFiles(agent: string, session: string, from: number,
   if (!reader) return notRead(kind, kind === "kiro" ? "Kiro's credits are counted at the turn's end" : `${kind} keeps no usage the CLI can read`);
   if (!file) return notRead(kind, "its session file was not found");
   // Codex's total before the turn is its last count before it: read from well before.
-  return reader(jsonLinesSince(file, from - 1_000 - (kind === "codex" ? 600_000 : 0)), from - 1_000, to + 1_000);
+  // A second's slack at the start, but never into the turn before (`after`: when it ended): a turn
+  // that began at once had that one's last call counted in it too.
+  const start = Math.max(from - 1_000, Math.min(after, from));
+  return reader(jsonLinesSince(file, from - 1_000 - (kind === "codex" ? 600_000 : 0)), start, to + 1_000);
 }
 
 /** A turn's usage as the host saw it: summed ACP token_usage updates first, else the agent's
@@ -271,13 +277,16 @@ export function turnUsage(options: {
   agent: string; session: string; from: number; to: number;
   acpTokens?: TurnTokens; acpModel?: string; cost?: { amount: number; currency: string }; credits?: number;
   file?: string;
+  /** When the turn before ended (ms). */
+  after?: number;
+  costWith?: "compaction";
 }): TurnUsage {
   const kind = agentKind(options.agent);
   let usage: TurnUsage = options.acpTokens
     ? { agent: kind, ...(options.acpModel ? { model: options.acpModel } : {}), tokens: options.acpTokens, source: "acp-token-usage", read: true }
-    : kind === "kiro" ? notRead(kind, "no credits came in the turn", "kiro-credits") : turnUsageFromFiles(kind, options.session, options.from, options.to, options.file ?? sessionFile(kind, options.session));
+    : kind === "kiro" ? notRead(kind, "no credits came in the turn", "kiro-credits") : turnUsageFromFiles(kind, options.session, options.from, options.to, options.file ?? sessionFile(kind, options.session), options.after);
   if (kind === "kiro" && typeof options.credits === "number") usage = { agent: kind, credits: Math.round(options.credits * 1000) / 1000, source: "kiro-credits", read: true };
-  if (options.cost && options.cost.amount > 0) usage = { ...usage, cost: options.cost, read: true, ...(usage.read ? {} : { why: undefined }) };
+  if (options.cost && options.cost.amount > 0) usage = { ...usage, cost: options.cost, ...(options.costWith ? { costWith: options.costWith } : {}), read: true, ...(usage.read ? {} : { why: undefined }) };
   if (usage.read) delete usage.why;
   return usage;
 }

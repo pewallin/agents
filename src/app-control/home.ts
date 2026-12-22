@@ -452,6 +452,10 @@ export function restCompactTokens(size: unknown): number {
   const window = Number(size);
   return window > 0 ? Math.min(REST_COMPACT_TOKENS, Math.round(window / 2)) : REST_COMPACT_TOKENS;
 }
+/** Idle longer than this, an agent's prompt cache (one hour for Claude Code) is gone, or as good
+ *  as: compacting then pays for the whole context at the dearest price, for a session that may
+ *  never be woken. It rests as it is (a computer that slept through its 30 minutes). */
+export const REST_COMPACT_WARM_MS = 55 * 60 * 1000;
 /** How long a compaction of the session may take before its agent rests anyway. */
 export const COMPACT_WAIT_MS = 10 * 60 * 1000;
 
@@ -1015,7 +1019,11 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
     const inTurn = last?.phase === "start";
     const resolvedAt = Date.parse([...entries].reverse().find((entry) => entry.kind === "resolved")?.at ?? "") || now;
     const restsResolved = resolved && (!inTurn || now - resolvedAt >= RESOLVED_TURN_MS);
-    if (restsResolved || (!inTurn && !openCard(entries) && now - lastAt >= (task ? REST_IDLE_MS : COORDINATOR_REST_IDLE_MS))) {
+    // One that asked the user something does not rest, but its cache cools as any other's: it
+    // compacts too, and stays (2026-12-22: threads that waited an hour or two for an answer read
+    // 190-400k of context cold when it came). The answer carries the question it answers.
+    const asks = Boolean(openCard(entries));
+    if (restsResolved || (!inTurn && now - lastAt >= (task ? REST_IDLE_MS : COORDINATOR_REST_IDLE_MS))) {
       // It compacts first, while its cache is warm; it rests once that turn has ended and it has
       // been idle again (its next wake then resumes the summary, not it all).
       const mark = path.join(dir, COMPACTING_FILE);
@@ -1024,16 +1032,19 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
       let compacting: { run?: string; at?: string } | undefined;
       try { compacting = JSON.parse(fs.readFileSync(mark, "utf8")); } catch { compacting = undefined; }
       if (!resolved && compacting?.run === run && now - (Date.parse(compacting.at!) || 0) < COMPACT_WAIT_MS) continue;
-      if (!resolved && compactsBeforeRest(dir, run, hosted, program, task)) {
+      const usedAt = Math.max(Date.parse(last?.at ?? "") || 0, startedAt);
+      if (!resolved && now - usedAt < REST_COMPACT_WARM_MS && compactsBeforeRest(dir, run, hosted, program, task)) {
         fs.writeFileSync(mark, `${JSON.stringify({ run, at: new Date(now).toISOString(), by: "rest" })}\n`);
         if (compact(pane)) continue;
         fs.rmSync(mark, { force: true });
       }
-      if (inTurn) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", why: "its thread was resolved" });
-      runTMux(["kill-window", "-t", window]);
-      updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: resolved ? "its thread was resolved" : "rested after 30 minutes idle" });
-      running -= 1;
-      continue;
+      if (restsResolved || !asks) {
+        if (inTurn) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", why: "its thread was resolved" });
+        runTMux(["kill-window", "-t", window]);
+        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: resolved ? "its thread was resolved" : "rested after 30 minutes idle" });
+        running -= 1;
+        continue;
+      }
     }
     // A turn that ended ok with neither a post nor quiet since it began: one short reminder.
     // A turn someone began by writing in its terminal is answered there: no reminder in their way.
