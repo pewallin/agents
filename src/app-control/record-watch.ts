@@ -28,6 +28,7 @@ import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprov
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 import { threadStateOf } from "./thread-state.js";
 import { workUnderWay } from "../record-work.js";
+import type { AgentSetting, RecordSettings } from "../record-settings.js";
 
 export interface WatchLine {
   type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed" | "window" | "earlier";
@@ -66,7 +67,7 @@ function sessionLevel(agent: string, sessionId: string | undefined): { current?:
   return current === undefined ? undefined : { current, at: mtime(sessionLogMetaPath(log)) };
 }
 
-function described(choice: { agent: string; model?: string; effort?: string; approvals?: string }, running?: { current?: string; at: number }, chosenAt = 0) {
+function described(choice: { agent: string; model?: string; effort?: string; approvals?: string }, running?: { current?: string; at: number }, chosenAt = 0): AgentSetting {
   // No agent chosen: its page offers the choice, and nothing an agent would take.
   if (!choice.agent) return { agent: "", name: "", takes: { model: false, effort: false } };
   const name = agentName(choice.agent);
@@ -90,7 +91,7 @@ function described(choice: { agent: string; model?: string; effort?: string; app
 /** What a record's page shows in the row under its field (Project Agent Settings): the agent,
  *  model and effort it runs and where they come from, the workers' (on the coordinator's page),
  *  the agent that runs now when it is another, and the models and efforts each agent offers. */
-export function recordSettings(program: string, record: string, dir: string): Record<string, unknown> {
+export function recordSettings(program: string, record: string, dir: string): RecordSettings {
   const task = record === "coordinator" ? undefined : record;
   const effective = effectiveSettings(program, task);
   const workers = workersSettings(program);

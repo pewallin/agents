@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry } from "./record-page";
+import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
 
-const e = (kind: RecordEntry["kind"], fields: Partial<RecordEntry> = {}, at = "2026-12-02T10:00:00.000Z"): RecordEntry => ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...fields });
+type Kind = RecordEntry["kind"];
+type Entry<K extends Kind> = Extract<RecordEntry, { kind: K }>;
+const e = <K extends Kind>(kind: K, fields: Partial<Entry<K>> = {}, at = "2026-12-02T10:00:00.000Z") =>
+  ({ id: `${kind}-${Math.random().toString(36).slice(2, 7)}`, at, kind, ...(kind === "message" ? { from: "user" } : {}), ...fields }) as Entry<K>;
 
 describe("a page from the record", () => {
   it("draws messages, posts with their edits, one work line per turn, and nothing of a quiet turn", () => {
@@ -89,7 +92,7 @@ describe("a page from the record", () => {
     const next = e("card", { card: "q2", ask: "question", text: "And now?" }, at(4));
     expect(shown([first, card, next])).toEqual([["/p/files/a/plan.md", "/p/files/a/report.md"], undefined]);
     // What Delete From Here took gives them back.
-    expect(shown([first, again, e("deleted", { from: again.id }, at(5))])[0]).toEqual(["/p/files/a/plan.md", "/p/files/a/report.md"]);
+    expect(shown([first, again, e("deleted", { from: again.id, how: "none", said: { messages: 0, relayed: 0, posts: 1 } }, at(5))])[0]).toEqual(["/p/files/a/plan.md", "/p/files/a/report.md"]);
     // From before the record kept sources: nothing tells they are one file, so nothing is left out.
     expect(shown([{ ...first, sources: undefined }, again])).toEqual([["/p/files/a/plan.md", "/p/files/a/report.md"], ["/p/files/c/plan.md"]]);
   });
@@ -556,7 +559,7 @@ describe("a post in the turn under way", () => {
 
 describe("a message written in a resolved thread", () => {
   const at = (second: number) => `2026-12-22T10:00:${String(second).padStart(2, "0")}.000Z`;
-  const entries: RecordEntry[] = [{ id: "p1", at: at(1), kind: "post", text: "Klart" }, { id: "r1", at: at(2), kind: "resolved" }];
+  const entries: RecordEntry[] = [{ id: "p1", at: at(1), kind: "post", text: "Klart" }, { id: "r1", at: at(2), kind: "resolved", who: "user" }];
   const send = { id: "c1", at: at(9), text: "En sak till", task: "saga" };
   const page = (now: RecordEntry[], sends: Parameters<typeof reopenedBySends>[1]) => {
     const data = reopenedBySends({ program: "p", task: "saga", title: "Saga", state: now.at(-1)?.kind === "resolved" ? "resolved" : "idle", entries: now, runs: [] } as unknown as RecordPageData, sends);
@@ -566,7 +569,7 @@ describe("a message written in a resolved thread", () => {
     expect(page(entries, [])).toEqual({ state: "resolved", rows: ["post"] });
     const pressed = page(entries, [send]);
     expect(pressed).toEqual({ state: "idle", rows: ["post", "r1 Resolved", "r1-reopened Reopened", "you", "work"] });
-    const half: RecordEntry[] = [...entries, { id: "o1", at: at(9), kind: "reopened" }];
+    const half: RecordEntry[] = [...entries, { id: "o1", at: at(9), kind: "reopened", who: "user" }];
     expect(page(half, [send])).toEqual(pressed);
     expect(page([...half, { id: "m1", cid: "c1", at: at(9), kind: "message", from: "user", text: "En sak till" }, { id: "t1", at: at(10), kind: "turn", phase: "start", run: "r" }], [send]).rows.slice(0, 4)).toEqual(pressed.rows.slice(0, 4));
   });
@@ -1138,22 +1141,22 @@ describe("a press that shows at once", () => {
 describe("the line where a new session goes on (Peter, 2026-12-21)", () => {
   const T = (minute: number, second = 0) => `2026-12-22T10:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}.000Z`;
   const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const claude = { id: "r1", agent: "claude", start: "fresh", session: "s1", startedAt: T(0), endedAt: T(5) };
-  const turn = (run: string, minute: number, extra: Partial<RecordEntry> = {}) => [
+  const claude: RecordRun = { id: "r1", agent: "claude", start: "fresh", session: "s1", startedAt: T(0), endedAt: T(5) };
+  const turn = (run: string, minute: number, extra: Partial<Entry<"turn">> = {}) => [
     e("turn", { run, phase: "start", ...extra }, T(minute, 2)), e("post", { run, text: "Svar" }, T(minute, 10)), e("turn", { run, phase: "end", outcome: "ok" }, T(minute, 11))];
   const asked = (id: string, minute: number) => e("message", { from: "user", text: "Fråga", cid: id }, T(minute));
   const lines = (items: PageItem[]) => items.flatMap((item) => (item.kind === "event" ? [item.text] : []));
   const first = [asked("c1", 1), ...turn("r1", 1)];
 
   it("says which agent took over, over the message it took", () => {
-    const runs = [{ id: "r2", agent: "codex", start: "fresh", session: "s2", startedAt: T(7) }, claude];
+    const runs: RecordRun[] = [{ id: "r2", agent: "codex", start: "fresh", session: "s2", startedAt: T(7) }, claude];
     const items = pageItems([...first, asked("c2", 7), ...turn("r2", 7)], runs);
     expect(items.map((item) => item.kind)).toEqual(["you", "post", "work", "event", "you", "post", "work"]);
     expect(lines(items)).toEqual([`Codex took over from Claude at ${clock(T(7))}`]);
   });
 
   it("says a session started afresh, and nothing when the agent goes on in its last session", () => {
-    const later = { id: "r2", agent: "claude", session: "s2", startedAt: T(7) };
+    const later: RecordRun = { id: "r2", agent: "claude", session: "s2", startedAt: T(7) };
     const entries = [...first, asked("c2", 7), ...turn("r2", 7)];
     expect(lines(pageItems(entries, [{ ...later, start: "fresh" }, { ...claude, freshNext: true }]))).toEqual([`New Claude session at ${clock(T(7))}, started afresh`]);
     expect(lines(pageItems(entries, [{ ...later, start: "fresh" }, { ...claude, why: "the user started it afresh" }]))).toEqual([`New Claude session at ${clock(T(7))}, started afresh`]);
@@ -1163,7 +1166,7 @@ describe("the line where a new session goes on (Peter, 2026-12-21)", () => {
   });
 
   it("comes under the failure when a new session takes up the message the last one failed on", () => {
-    const failed = { id: "r1", agent: "claude", start: "fresh", session: "s1", startedAt: T(1), endedAt: T(3), why: "the user started it afresh" };
+    const failed: RecordRun = { id: "r1", agent: "claude", start: "fresh", session: "s1", startedAt: T(1), endedAt: T(3), why: "the user started it afresh" };
     const entries = [...first, asked("c2", 2), e("turn", { run: "r1", phase: "start" }, T(2, 1)), e("turn", { run: "r1", phase: "end", outcome: "failed", why: "limit" }, T(2, 5)), ...turn("r2", 3), asked("c3", 4), ...turn("r2", 4)];
     const items = pageItems(entries, [{ id: "r2", agent: "claude", start: "fresh", session: "s2", startedAt: T(3) }, failed]);
     expect(items.map((item) => item.kind)).toEqual(["you", "post", "work", "you", "failure", "event", "post", "work", "you", "post", "work"]);
@@ -1173,22 +1176,22 @@ describe("the line where a new session goes on (Peter, 2026-12-21)", () => {
   });
 
   it("waits, for a session a wake began, until that session shows something", () => {
-    const runs = [{ id: "r3", agent: "claude", start: "continued", session: "s2", startedAt: T(9) }, { id: "r2", agent: "claude", start: "fresh", session: "s2", startedAt: T(7), endedAt: T(8) }, { ...claude, freshNext: true }];
+    const runs: RecordRun[] = [{ id: "r3", agent: "claude", start: "continued", session: "s2", startedAt: T(9) }, { id: "r2", agent: "claude", start: "fresh", session: "s2", startedAt: T(7), endedAt: T(8) }, { ...claude, freshNext: true }];
     const quiet = [e("turn", { run: "r2", phase: "start", woke: true }, T(7)), e("turn", { run: "r2", phase: "end", outcome: "quiet" }, T(7, 5))];
     expect(lines(pageItems([...first, ...quiet], runs))).toEqual([]);
     expect(lines(pageItems([...first, ...quiet, asked("c2", 9), ...turn("r3", 9)], runs))).toEqual([`New Claude session at ${clock(T(9))}, started afresh`]);
   });
 
   it("does not count a run whose start failed as a session", () => {
-    const failed = { id: "r2", agent: "claude", start: "fresh", startedAt: T(6), endedAt: T(6, 1) };
+    const failed: RecordRun = { id: "r2", agent: "claude", start: "fresh", startedAt: T(6), endedAt: T(6, 1) };
     expect(sessionLine([{ id: "r3", agent: "claude", start: "continued", session: "s1", startedAt: T(7) }, failed, claude], "r1", "r3", T(7))).toBeUndefined();
   });
 
   it("comes with the message and stays the same row until its turn has ended", () => {
-    const resting = [{ ...claude, freshNext: true }];
+    const resting: RecordRun[] = [{ ...claude, freshNext: true }];
     const settings = { agent: "claude" };
     const now = Date.parse(T(7, 1));
-    const started = [{ id: "r2", agent: "claude", start: "fresh", session: "s2", startedAt: T(7) }, ...resting];
+    const started: RecordRun[] = [{ id: "r2", agent: "claude", start: "fresh", session: "s2", startedAt: T(7) }, ...resting];
     const send = { id: "c2", at: T(7), text: "Fråga" } as Parameters<typeof withPendingSends>[1][number];
     const rows = (items: PageItem[]) => items.slice(3).map((item) => (item.kind === "event" ? `${item.id}: ${item.text}` : item.id));
     const line = `g-c2-session: New Claude session at ${clock(T(7))}, started afresh`;
@@ -1203,13 +1206,13 @@ describe("the line where a new session goes on (Peter, 2026-12-21)", () => {
   });
 
   it("comes with a message queued while the agent before ends its turn", () => {
-    const running = [{ ...claude, endedAt: undefined }];
+    const running: RecordRun[] = [{ ...claude, endedAt: undefined }];
     const now = Date.parse(T(1, 30));
     const items = pageItems([asked("c1", 1), turn("r1", 1)[0], asked("c2", 1)], running, now, { agent: "codex" });
     expect(items.map((item) => item.kind)).toEqual(["you", "work", "event", "you"]);
     expect(lines(items)).toEqual(["Codex takes over from Claude"]);
     // Handed over: the same row, now in the past, from when the turn before ended.
-    const after = [{ id: "r2", agent: "codex", start: "fresh", startedAt: T(4) }, { ...claude, endedAt: T(4) }];
+    const after: RecordRun[] = [{ id: "r2", agent: "codex", start: "fresh", startedAt: T(4) }, { ...claude, endedAt: T(4) }];
     const taken = pageItems([asked("c1", 1), turn("r1", 1)[0], asked("c2", 1), e("turn", { run: "r1", phase: "end", outcome: "ok" }, T(4)), e("turn", { run: "r2", phase: "start" }, T(4, 5))], after, now, { agent: "codex" });
     expect(taken.map((item) => ("id" in item ? item.id : ""))).toEqual(items.map((item) => item.id).concat("g-c2-work"));
     expect(lines(taken)).toEqual([`Codex took over from Claude at ${clock(T(4))}`]);

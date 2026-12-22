@@ -28,7 +28,7 @@ import { KeysHint, MarkIcon } from "./you-mark";
 import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight } from "./end-room";
-import { minutes, seenItems, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { entryText, minutes, seenItems, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -52,7 +52,7 @@ function usePagePrepared(data: RecordPageData | null): boolean {
   useEffect(() => {
     if (prepared || started.current || !data) return;
     started.current = true;
-    const texts = [data.brief ?? "", data.report?.line ?? "", ...data.entries.slice(-80).map((entry) => entry.text ?? "")];
+    const texts = [data.brief ?? "", data.report?.line ?? "", ...data.entries.slice(-80).map(entryText)];
     const names = host ? prefetchNames(texts.flatMap(chipNames), host) : Promise.resolve();
     void Promise.all([
       markdownReady.catch(() => undefined),

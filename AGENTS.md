@@ -98,7 +98,7 @@ The copilot extension (`extensions/copilot/extension.mjs`) uses the `@github/cop
 
 ```bash
 npm run build        # tsc → dist/
-npm run test         # tsc, then vitest run (the hook tests run the built dist/)
+npm run test         # tsc for the CLI and the pages (web/acp-view), then vitest run (the hook tests run the built dist/)
 npm run test:cli     # tsc, then tests/: the built CLI against a tmux server of its own (~2 min)
 npm run dev          # tsc --watch
 npm run build:binary # single executable via Bun → dist-bin/<platform>/ (--target all for every platform)

@@ -9,71 +9,14 @@ import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
 import type { SentAttachment } from "./session-state";
 import { askWords, type AskedToolCall } from "../../../src/permission-ask";
+import { liveEntries, openNotice, undoableCut, type CutCount, type NoticeReason, type RecordEntry, type RunLine } from "../../../src/record-entries";
+import type { AgentSetting, Choice, NoteSettings, RecordSettings, RestCompact } from "../../../src/record-settings";
 import { NO_AGENT_MS, workUnderWay } from "../../../src/record-work";
 
-export type EntryKind = "message" | "post" | "report" | "card" | "answer" | "turn" | "edit" | "resolved" | "reopened" | "started" | "notice" | "deleted" | "restored" | "purged";
-
-export interface RecordEntry {
-  id: string;
-  at: string;
-  kind: EntryKind;
-  text?: string;
-  from?: string;
-  run?: string;
-  notify?: string;
-  card?: string;
-  ask?: "question" | "permission" | "resolve";
-  options?: string[];
-  /** A permission card's tool call and its options' kinds (src/acp-host.ts permissionCard). */
-  tool?: AskedToolCall;
-  kinds?: string[];
-  choice?: string;
-  phase?: "start" | "end";
-  outcome?: "ok" | "quiet" | "stopped" | "interrupted" | "failed" | "compacted" | "compact-failed";
-  why?: string;
-  post?: string;
-  who?: string;
-  /** A card for what a subagent asks in its terminal: Open Terminal answers it there. */
-  terminal?: boolean;
-  /** The page's own id for a message or answer it sent (its optimistic bubble's), and whether it
-   *  was sent into the turn under way (steered). */
-  cid?: string;
-  steer?: boolean;
-  /** The user's own messages from the project chat that a coordinator's message passes on (agent
-   *  send --forward): shown as theirs; the whole message the agent got (its text) opens under them. */
-  forwarded?: Array<{ id: string; at: string; text: string; name?: string; files?: string[] }>;
-  /** Files a post or the user's message carries (copies in the record), shown under it. */
-  files?: string[];
-  /** The file each of a post's or a question's was copied from, in the same order (filesOnce). */
-  sources?: string[];
-  /** A turn its host's own note or a wake began, not a message (turn starts). */
-  woke?: boolean;
-  /** A notice about a subagent (no output for long, a message that cannot reach it): its id, why,
-   *  since when, and whether this entry ends it. */
-  notice?: string;
-  reason?: NoticeReason;
-  since?: string;
-  ended?: boolean;
-  /** A "resume" notice: when the record goes on by itself, and on its end, that it did. */
-  until?: string;
-  resumed?: boolean;
-  /** What a failed turn met, and when its limit opens again (agent-trouble.ts). */
-  trouble?: { kind: string; resetsAt?: string };
-  /** The thread the coordinator started (a `started` entry), and its title then: no row of its own. */
-  task?: string;
-  title?: string;
-  /** Delete From Here (a `deleted` entry): what it cut (its `from` is the first entry's id), how
-   *  its agent forgot it, and the threads started in it (they stay); a `restored` entry names the
-   *  cut it took back. */
-  how?: "fork" | "fresh" | "none";
-  said?: { messages: number; relayed: number; posts: number };
-  started?: string[];
-  /** Lines taken out of the queue: only those went, the turn that ran goes on. */
-  only?: string[];
-  deleted?: string;
-}
-
-export interface RecordRun { id: string; agent: string; start?: string; why?: string; startedAt: string; endedAt?: string; session?: string; freshNext?: boolean }
+export { liveEntries };
+export type { AgentSetting, Choice, NoteSettings, NoticeReason, RecordEntry, RecordSettings, RestCompact };
+/** A subagent's run, as far as its page needs it. */
+export type RecordRun = Pick<RunLine, "id" | "agent" | "startedAt"> & Partial<RunLine>;
 
 export interface RecordPageData {
   /** The project's name and its program folder, for the top line and the address. */
@@ -110,46 +53,6 @@ export interface RecordPageData {
   more?: boolean;
 }
 
-export interface Choice { value: string; name: string }
-
-export interface AgentSetting {
-  /** The command its TUI runs, as its profile has it; empty while the project has no agent. */
-  agent: string;
-  name: string;
-  model?: string;
-  effort?: string;
-  /** Whether the agent takes a model, an effort. */
-  takes: { model: boolean; effort: boolean };
-  /** Why it takes no effort here (the agent has none, or Kiro's Auto model): said on the dimmed chip. */
-  effortWhy?: string;
-  /** Its approval level, always said: the chosen one, else what its command gives; its levels, mildest first. */
-  approvals?: { value: string; levels: Choice[] };
-  /** Why it has no approval level (Pi asks about nothing). */
-  approvalsWhy?: string;
-}
-
-export interface RecordSettings extends AgentSetting {
-  /** Where it comes from: a thread follows the workers, which follow the coordinator. */
-  from: "coordinator" | "workers" | "thread";
-  /** A thread's page: whether it follows the workers. */
-  follows?: boolean;
-  workers: AgentSetting & { follows: boolean };
-  /** Another agent than the chosen one ends the turn it is in, then hands over (switching). */
-  running?: { name: string; switching?: boolean };
-  /** Each agent's models and efforts, by its name ("claude", "kiro"), as it last offered them. */
-  choices: Record<string, { model?: Choice[]; effort?: Choice[] }>;
-  /** Compact when resting (Peter, 2026-12-09): this record's, where it comes from, the workers'
-   *  default, and why its agent cannot compact (the choice is then dimmed with it). */
-  restCompact?: RestCompact;
-  /** The coordinator's page: how it takes its threads' notes, and who screens them. */
-  notes?: NoteSettings;
-}
-
-/** How the coordinator takes its threads' notes (note-screening.ts, Peter 2026-12-20): screened by
- *  a cheap model, all held for its next line, or every one let in. The agent that screens (the
- *  chosen one, else `fallback`: the coordinator's when it can, else Claude) and its model when chosen. */
-export interface NoteSettings { mode: "screen" | "hold" | "always"; agent: string; chosen?: string; model?: string; agents: string[]; fallback: string }
-
 export const NOTE_MODES: Array<{ value: NoteSettings["mode"]; name: string; title: string }> = [
   { value: "screen", name: "Screened", title: "A cheap model reads each note and wakes the coordinator only when it should act now; the rest wait for its next turn" },
   { value: "hold", name: "Held", title: "Every note waits for the coordinator's next turn" },
@@ -165,8 +68,6 @@ export function screenerOptions(notes: NoteSettings, agents: Array<{ title: stri
     ...notes.agents.map((agent) => ({ value: agent, name: title(agent) })),
   ];
 }
-
-export interface RestCompact { on: boolean; from: "coordinator" | "workers" | "thread"; workers: boolean; why?: string }
 
 /** What the context menu's Compact when resting rows say, on the coordinator's page (its own and
  *  the workers' default) or a thread's (its own, and the workers' default to go back to when it
@@ -314,14 +215,17 @@ export function sendID(now = Date.now()): string {
   return `c-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** An entry's own words, if it has any. */
+export const entryText = (entry: RecordEntry): string => ("text" in entry ? entry.text ?? "" : "");
+
 /** Sends the record has by now leave: the entry that carries their id (its message, or its answer
  *  to the open question). By identity, never by words or time (Peter, 2026-12-04). */
 export function settledSends(sends: PendingSend[], entries: RecordEntry[]): PendingSend[] {
-  const recorded = new Set(entries.flatMap((entry) => (entry.cid ? [entry.cid] : [])));
+  const recorded = new Set(entries.flatMap((entry) => ("cid" in entry && entry.cid ? [entry.cid] : [])));
   // A host whose CLI keeps no ids (an older one on a remote host): the same words, recorded since.
-  const unnamed = entries.filter((entry) => !entry.cid && (entry.kind === "message" ? (entry.from ?? "user") === "user" : entry.kind === "answer"));
+  const unnamed = entries.flatMap((entry) => (((entry.kind === "message" && entry.from === "user") || entry.kind === "answer") && !entry.cid ? [{ at: entry.at, text: entry.text ?? "" }] : []));
   return sends.filter((send) => !recorded.has(send.id)
-    && !unnamed.some((entry) => (entry.text ?? "").trim() === send.text.trim() && Date.parse(entry.at) >= Date.parse(send.at) - 60_000));
+    && !unnamed.some((entry) => entry.text.trim() === send.text.trim() && Date.parse(entry.at) >= Date.parse(send.at) - 60_000));
 }
 
 /** The page with what it sent and the record does not have yet: a steered one in the turn under
@@ -422,10 +326,10 @@ export function withPendingActs(data: RecordPageData, acts: PendingAct[]): Recor
     if ((typeof body.task === "string" && body.task ? body.task : undefined) !== data.task) continue;
     if (body.action === "send" && typeof body.card === "string") {
       if (shown.entries.some((entry) => entry.kind === "answer" && entry.card === body.card)) continue;
-      const card = shown.entries.find((entry) => entry.kind === "card" && entry.card === body.card);
+      const card = shown.entries.flatMap((entry) => (entry.kind === "card" && entry.card === body.card ? [entry] : []))[0];
       if (!card) continue;
       const said = typeof body.text === "string" ? body.text : "";
-      const answer: RecordEntry = { id: pending.id, at: pending.at, kind: "answer", card: body.card, from: "user", cid: pending.id, ...(card.ask === "permission" ? { choice: said } : { text: said }) };
+      const answer: RecordEntry = { id: pending.id, at: pending.at, kind: "answer", card: body.card, cid: pending.id, ...(card.ask === "permission" ? { choice: said } : { text: said }) };
       shown = { ...shown, entries: [...shown.entries, answer] };
     } else if (body.action === "resolve" || body.action === "reopen") {
       const resolved = body.action === "resolve";
@@ -442,7 +346,7 @@ export function withPendingActs(data: RecordPageData, acts: PendingAct[]): Recor
 export function reopenedBySends(data: RecordPageData, sends: PendingSend[]): RecordPageData {
   const send = data.state === "resolved" ? settledSends(sends, data.entries).find((sent) => sent.task === data.task && !sent.failed) : undefined;
   if (!send) return data;
-  return { ...data, state: "idle", entries: [...data.entries, { id: `${send.id}-reopened`, at: send.at, kind: "reopened" }] };
+  return { ...data, state: "idle", entries: [...data.entries, { id: `${send.id}-reopened`, at: send.at, kind: "reopened", who: "user" }] };
 }
 
 /** Settings with a choice made (`body`: a settings press), where the page shows it. */
@@ -548,11 +452,6 @@ if (typeof window !== "undefined") {
   });
 }
 
-/** Why a notice stands: no output for long (silent), a message held (held), a rate limit
- *  (limited), or a message not begun on (unbegun). One the app has not handed on says so under
- *  its own bubble (YouMark). resume has no row of its own: the failure says when it goes on. */
-export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "resume";
-
 /** How long a message may wait with no agent running for it before the page says so, and how
  *  long the page's own send may go unrecorded (Peter, 2026-12-07: "Working" is only the page's hope;
  *  after some seconds it must warn). NO_AGENT_MS is record-work.ts's, which the listing reads by too. */
@@ -630,49 +529,8 @@ export type PageItem =
   /** What Delete From Here cut, as one quiet line in its place; Undo while nothing happened since. */
   | { kind: "deleted"; id: string; at: string; text: string; why?: string; undo: boolean };
 
-/** The record as it stands after Delete From Here (the CLI's liveEntries, record.ts): a cut leaves
- *  out its message and everything after it up to its `deleted` entry, which stays for its line; a
- *  cut taken back (`restored`) leaves nothing out, nor a line. A turn that began before the cut keeps its end
- *  (the delete stopped it), so it does not work on for ever. */
-export function liveEntries(entries: RecordEntry[]): RecordEntry[] {
-  const restored = new Set(entries.flatMap((entry) => (entry.kind === "restored" && entry.deleted ? [entry.deleted] : [])));
-  // Purged (Purge on its line): what it took is gone from the record file, and its line goes too;
-  // the page may still hold those entries from before, which stay left out.
-  const purged = new Set(entries.flatMap((entry) => (entry.kind === "purged" && entry.deleted ? [entry.deleted] : [])));
-  const index = new Map(entries.map((entry, at) => [entry.id, at]));
-  const gone = new Set<number>();
-  entries.forEach((entry, at) => {
-    if (entry.kind !== "deleted" || restored.has(entry.id)) return;
-    // Its first entry not among those the page has (paged, on an earlier page): all before it go;
-    // purged, it is gone from the record, and nothing before the line goes with it.
-    const from = index.get(entry.from ?? "") ?? (purged.has(entry.id) ? undefined : 0);
-    if (from === undefined || from >= at) return;
-    const open = openTurns(entries.slice(0, from));
-    const only = entry.only ? new Set(entry.only) : undefined;
-    for (let cut = from; cut < at; cut++) {
-      const inside = entries[cut];
-      if (only) { if (only.has(inside.id)) gone.add(cut); continue; }
-      if (inside.kind === "turn" && inside.phase === "end" && inside.run && open.has(inside.run)) { open.delete(inside.run); continue; }
-      gone.add(cut);
-    }
-  });
-  return entries.filter((entry, at) => !gone.has(at) && entry.kind !== "restored" && entry.kind !== "purged"
-    && !(entry.kind === "deleted" && (restored.has(entry.id) || purged.has(entry.id))));
-}
-
-function openTurns(entries: RecordEntry[]): Set<string> {
-  const open = new Set<string>();
-  for (const entry of entries) {
-    if (entry.kind !== "turn" || !entry.run) continue;
-    if (entry.phase === "start") open.add(entry.run);
-    else open.delete(entry.run);
-  }
-  return open;
-}
-
 /** The quiet line a cut leaves: what went, in a few words. */
-export function deletedLine(said: RecordEntry["said"]): string {
-  const { messages = 0, relayed = 0, posts = 0 } = said ?? {};
+export function deletedLine({ messages, relayed, posts }: CutCount): string {
   const parts = [
     messages === 1 ? "your message" : messages > 1 ? `${messages} of your messages` : "",
     relayed === 1 ? "a message from another agent" : relayed > 1 ? `${relayed} messages from other agents` : "",
@@ -712,11 +570,9 @@ export function workedForPosts(items: PageItem[]): Map<string, Worked> {
   return worked;
 }
 
-/**
- * The conversation as the page draws it. A quiet turn leaves nothing; a turn that posts nothing
- * shows only its work line. The one card shown is the open one; a failure shows only while it is
- * the last thing that happened (the red goes as soon as anything new happens).
- */
+/** When a row is from: a work row counts from its start. */
+const atOf = (item: PageItem): string => (item.kind === "work" ? item.startedAt : item.at);
+
 /**
  * The conversation as the page draws it: a list of TURN GROUPS in the order they were first drawn
  * (Peter, 2026-12-04: the Working row jumped above and below his message as its state changed).
@@ -730,20 +586,15 @@ export function workedForPosts(items: PageItem[]): Map<string, Worked> {
  */
 export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number, settings?: Pick<RecordSettings, "agent">): PageItem[] {
   // What Delete From Here cut is not drawn; its line is. Undo stays while nothing came after it.
-  entries = liveEntries(entries);
-  const lastCut = entries.findLastIndex((entry) => entry.kind === "deleted");
-  const undoable = lastCut >= 0 && !entries[lastCut].only && !entries.slice(lastCut + 1).some((entry) => entry.kind === "message" || entry.kind === "answer" || (entry.kind === "turn" && entry.phase === "start"))
-    ? entries[lastCut].id : undefined;
-  const edits = new Map<string, RecordEntry>();
-  const answered = new Map<string, RecordEntry>();
-  for (const entry of entries) {
-    if (entry.kind === "edit" && entry.post) edits.set(entry.post, entry);
-    if (entry.kind === "answer" && entry.card) answered.set(entry.card, entry);
-  }
+  // A long record comes in pages: a cut may have begun before the entries this one has.
+  const undoable = undoableCut(entries, true)?.id;
+  entries = liveEntries(entries, true);
+  const edits = new Map(entries.flatMap((entry) => (entry.kind === "edit" ? [[entry.post, entry] as const] : [])));
+  const answered = new Set(entries.flatMap((entry) => (entry.kind === "answer" ? [entry.card] : [])));
   // What each permission card asked, as a trace says it ("post", "git add …"); a card from before
   // the record kept its tool call says it in its text ("Read File" of "May it: Read File?").
-  const permissionOf = new Map(entries.filter((entry) => entry.kind === "card" && entry.ask === "permission" && entry.card)
-    .map((entry) => [entry.card!, shortAsk(entry.tool ? askWords(entry.tool, "it").short : (entry.text ?? "").replace(/^May it: /, "").replace(/\?$/, ""))]));
+  const permissionOf = new Map(entries.flatMap((entry) => (entry.kind === "card" && entry.ask === "permission"
+    ? [[entry.card, shortAsk(entry.tool ? askWords(entry.tool, "it").short : entry.text.replace(/^May it: /, "").replace(/\?$/, ""))] as const] : [])));
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
 
   type Work = Extract<PageItem, { kind: "work" }>;
@@ -765,7 +616,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // when it was sent (its row would count the wait, then jump back when its turn starts).
   let lastEndAt: string | undefined;
   const waitedFrom = (group: Group): string | undefined => {
-    const sent = group.openers[0]?.at;
+    const sent = group.openers[0] && atOf(group.openers[0]);
     if (!sent) return undefined;
     return lastEndAt && Date.parse(lastEndAt) > Date.parse(sent) ? lastEndAt : sent;
   };
@@ -773,12 +624,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   for (const entry of entries) {
     const said = (item: PageItem) => {
       // Into the turn under way only when steered there; else it opens (or joins) the next group.
-      if (running && entry.steer) running.content.push(item.kind === "you" ? { ...item, mark: { kind: "steered" } } : item);
+      if (running && "steer" in entry && entry.steer) running.content.push(item.kind === "you" ? { ...item, mark: { kind: "steered" } } : item);
       else {
         // A group a turn took while it ran is over: what is written after it opens its own, at the
         // end (Peter, 2026-12-08: his message went into a group from an hour before, above a post).
         if (pending?.taken) pending = undefined;
-        pending ??= open(entry.cid ?? entry.id);
+        pending ??= open(("cid" in entry && entry.cid) || entry.id);
         pending.openers.push(item);
         // Written while a turn ran: an agent that takes it into that turn starts none for it.
         if (running && !running.work?.woken) pending.during ??= running;
@@ -961,17 +812,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: work.waitsSince ?? waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
   // The notice that stands about a subagent: what keeps the work from going on.
-  const ended = new Set(entries.flatMap((entry) => (entry.kind === "notice" && entry.ended && entry.notice ? [entry.notice] : [])));
-  // A notice is about its run as it was: once a turn has begun since, or its run has ended, it no
-  // longer stands, whether or not its end was written (Peter, 2026-12-07: a notice of a window
-  // that was closed stayed under the conversation that went on after it).
-  const lastStart = entries.findLastIndex((entry) => entry.kind === "turn" && entry.phase === "start");
-  const standing = [...entries].reverse().find((entry) => entry.kind === "notice" && !entry.ended && !ended.has(entry.notice ?? "")
-    && entries.indexOf(entry) > lastStart && !runs.find((run) => run.id === entry.run)?.endedAt);
+  const standing = openNotice(entries, runs);
   // One that goes on by itself says so in its failure's own row, where the user reads that it stopped.
   const goesOnAt = standing?.reason === "resume" ? standing.until : undefined;
   let notice: Extract<PageItem, { kind: "notice" }> | undefined = standing && !goesOnAt
-    ? { kind: "notice", id: standing.id, at: standing.at, reason: standing.reason ?? "silent", text: standing.text ?? "", ...(standing.since ? { since: standing.since } : {}), ...(agentOf(standing.run) ? { agent: agentOf(standing.run) } : {}), ...(standing.run ? { run: standing.run } : {}) }
+    ? { kind: "notice", id: standing.id, at: standing.at, reason: standing.reason, text: standing.text, ...(standing.since ? { since: standing.since } : {}), ...(agentOf(standing.run) ? { agent: agentOf(standing.run) } : {}), ...(standing.run ? { run: standing.run } : {}) }
     : undefined;
   // A message nothing has begun on is said as such in its row's place, not as work: its agent has
   // not begun on it (said with why), or no agent runs for it at all (Peter, 2026-12-07: Working for
@@ -987,11 +832,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     // is said as a failure): what is left to say is that the one started for it ended before it
     // began, or that none was started, and that writing again starts it.
     if (!pending!.taken && pending!.openers.some((item) => item.kind === "you")) {
-      const sentAt = Date.parse(pending!.openers[0]!.at);
+      const sentAt = Date.parse(atOf(pending!.openers[0]!));
       const startedFor = runs.filter((run) => Date.parse(run.startedAt) >= sentAt - 1_000).at(-1);
       const text = startedFor?.endedAt
         ? `Its agent ended at ${clockOf(startedFor.endedAt)} before it began on your message; writing again starts it again`
-        : `No agent was started for your message at ${clockOf(pending!.openers[0]!.at)}; writing again starts one`;
+        : `No agent was started for your message at ${clockOf(atOf(pending!.openers[0]!))}; writing again starts one`;
       notice = { kind: "notice", id: `${pending!.id}-no-agent`, at: waitingWork.startedAt, reason: "unbegun", text, ...(startedFor ? { agent: startedFor.agent, run: startedFor.id } : {}) };
     }
   }
@@ -999,7 +844,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // and counts from the card (Codex review, 2026-12-16: Working went on counting while it waited).
   for (const group of groups) {
     const open = group.cards.findLast((card) => card.kind === "card" && !card.answered);
-    if (group.work?.working && open) group.work.waiting = open.at;
+    if (group.work?.working && open) group.work.waiting = atOf(open);
     if (group.work?.working && open?.kind === "card" && open.ask === "question" && !open.terminal) group.work.asks = true;
   }
   const items: PageItem[] = [];
