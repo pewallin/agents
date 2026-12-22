@@ -106,6 +106,10 @@ class Instance {
       HOME: os.homedir(), USER: os.userInfo().username, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8",
       PATH: [path.join(dir, "bin"), path.join(os.homedir(), ".local", "bin"), nodeBin, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":"),
       AGENTS_HOME: path.join(dir, "home"), AGENTS_PROJECTS_DIR: path.join(dir, "projects"), AGENTS_NO_AUTO_SETUP: "1",
+      // No app of its own, and never the user's: without these the CLI asked the app that runs on this
+      // Mac about the instance's panes, by ids that app uses for the user's own.
+      AGENTS_APP_RUNTIME_DIR: path.join(dir, "app"), AGENTS_APP_SOCKET_PATH: path.join(dir, "app", "app-control.sock"),
+      AGENTS_APP_TOKEN_PATH: path.join(dir, "app", "app-control.token"),
       AGENTS_APP_TMUX_SOCKET: this.socket, AGENTS_APP_SKILL_DIR: path.join(app, "skills", "agents-next"),
       AGENTS_HOOK_BIN: agents, AGENTS_CLI_PREFERRED_PATH: agents, AGENTS_APP_AGENTS_BIN: agents,
       // Thread notes are due after 40 s, not 2 minutes, so they are screened while the threads run
