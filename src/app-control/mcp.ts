@@ -205,7 +205,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "quiet",
-    description: "End a turn a wake or your coordinator's message began without a word to the user, when it needs nothing from them and did nothing they would expect to hear of (a coordinator's turn that starts a thread, takes over a handover or holds something back posts one line instead). A turn that tells the user something ends with that answer instead, never both, and a turn the user's own message began always wants its answer. Nothing of a quiet turn shows or notifies, and a thread is not asked to post after it; write no text, and never that you stay quiet.",
+    description: "End a turn a wake or your coordinator's message began without a word to the user, when it needs nothing from them and did nothing they would expect to hear of (a coordinator's turn that starts a thread, takes over a handover or holds something back posts one line instead). A turn that tells the user something ends with that answer instead, never both, and a turn the user's own message began always wants its answer. Nothing of a quiet turn shows or notifies, and a thread is not asked to post after it; after it write only \"·\" (hidden: a turn that ends with no text at all makes some agents ask again for text), and never that you stay quiet.",
     inputSchema: { type: "object", properties: { as: MCP_AS } },
   },
   {

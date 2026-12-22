@@ -30,7 +30,7 @@ export async function runAgentQuiet(command) {
       result: {
         task: record.task,
         quiet: mark,
-        next: "This turn ends without a post: you are not asked to post after it. End it now, with no text. A turn the user's own message began still wants your answer to them: post it.",
+        next: "This turn ends without a post: you are not asked to post after it. End it now with only \"·\" (hidden; an empty end makes some agents ask again for text). A turn the user's own message began still wants your answer to them: post it.",
       },
     };
   }
@@ -43,7 +43,7 @@ export async function runAgentQuiet(command) {
     result: {
       program,
       quiet: mark,
-      next: "This turn a wake began ends without a word to the user: nothing of it shows and nobody is notified. End it now, with no text. A turn the user's own message began always shows its answer.",
+      next: "This turn a wake began ends without a word to the user: nothing of it shows and nobody is notified. End it now with only \"·\" (hidden; an empty end makes some agents ask again for text). A turn the user's own message began always shows its answer.",
     },
   };
 }
