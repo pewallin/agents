@@ -12,6 +12,7 @@ import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
 import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
+import { isPastEnd, toPageEnd } from "./page-follow";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { AgentMark, agentMarkName } from "./agent-marks";
@@ -199,8 +200,10 @@ function ScrollThumb({ target }: { target: React.RefObject<HTMLDivElement | null
     const measure = () => {
       const { scrollTop, scrollHeight, clientHeight } = element;
       if (scrollHeight <= clientHeight + 1) { setGeometry(null); return; }
-      const height = Math.max(28, (clientHeight / scrollHeight) * clientHeight);
-      const top = (scrollTop / (scrollHeight - clientHeight)) * (clientHeight - height);
+      // Pulled past an end it gets shorter there, as the native one.
+      const past = Math.max(0, -scrollTop, scrollTop - (scrollHeight - clientHeight));
+      const height = Math.max(8, Math.max(28, (clientHeight / scrollHeight) * clientHeight) - past);
+      const top = Math.min(1, Math.max(0, scrollTop / (scrollHeight - clientHeight))) * (clientHeight - height);
       setGeometry({ top, height });
     };
     // The view opens at the end of the conversation: that first scroll shows no thumb.
@@ -2144,6 +2147,9 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }), [info.cwd]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const lastTop = useRef(0);
+  const touched = useRef(false);
+  const onTouch = (event: React.TouchEvent) => { touched.current = event.touches.length > 0; };
   // A message of yours opened or folded: the end is followed only if it still shows.
   const youFolded = useCallback((shown: boolean) => { pinned.current = shown; }, []);
   // The line goes or comes with the pane's height: what is read higher up stays where it is.
@@ -2156,7 +2162,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     const before = scrollerTop.current;
     scrollerTop.current = null;
     if (!element || before === null) return;
-    if (pinned.current) element.scrollTop = element.scrollHeight;
+    if (pinned.current) toPageEnd(element);
     else element.scrollTop -= before - element.getBoundingClientRect().top;
   }, [lowPane]);
   // An answered card's space is held under the pointer: the conversation does not scroll to its end.
@@ -2165,7 +2171,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   const onDockHeight = useCallback((height: number) => {
     main.current?.style.setProperty("--dock-space", `${Math.round(height + 18)}px`);
     const element = scroller.current;
-    if (element && pinned.current) element.scrollTop = element.scrollHeight;
+    if (element && pinned.current) toPageEnd(element);
   }, []);
   // Sending brings the conversation to its end, where the message and the reply to it show,
   // however far up it was read.
@@ -2183,7 +2189,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   // Follow the conversation while it is read at the bottom; stay put while reading higher up.
   useEffect(() => {
     const element = scroller.current;
-    if (element && pinned.current && !asksHold.current) element.scrollTop = element.scrollHeight;
+    if (element && pinned.current && !asksHold.current) toPageEnd(element);
   });
 
   // What is shown also grows after it was drawn (Markdown's first draw, a chip found to be a file, the
@@ -2194,7 +2200,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     if (!content) return;
     const observer = new ResizeObserver(() => {
       const element = scroller.current;
-      if (element && pinned.current && !asksHold.current) element.scrollTop = element.scrollHeight;
+      if (element && pinned.current && !asksHold.current) toPageEnd(element);
     });
     observer.observe(content);
     return () => observer.disconnect();
@@ -2241,9 +2247,13 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
         <div className="scroll under-dock" ref={scroller} onScroll={(event) => {
           const element = event.currentTarget;
           const wasPinned = pinned.current;
-          pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
+          const cameBack = isPastEnd(element, lastTop.current) && !touched.current;
+          pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40 || (wasPinned && cameBack);
+          // Back from past the end: what came meanwhile is followed now.
+          if (pinned.current && cameBack) toPageEnd(element);
+          lastTop.current = element.scrollTop;
           if (pinned.current && !wasPinned) backAtEnd();
-        }}>
+        }} onTouchStart={onTouch} onTouchEnd={onTouch} onTouchCancel={onTouch}>
           <div className={arrives ? "col arrive" : "col"} ref={column}>
             <YouFoldContext.Provider value={youFolded}>
             <ThreadBrief />

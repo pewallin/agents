@@ -12,12 +12,26 @@ export const pageFollow: PageFollow = { atEnd: true };
 /** What the follow rules read of the page's scroll. */
 export interface ScrollBox { scrollTop: number; scrollHeight: number; clientHeight: number }
 
+/** Whether the page is pulled past its end: a finger or a trackpad stretches it there, and it
+ *  springs back by itself once let go. */
+export function isPastEnd(scroll: ScrollBox, top = scroll.scrollTop): boolean {
+  return top > scroll.scrollHeight - scroll.clientHeight + 1;
+}
+
+/** Scrolls to the end, unless the page is pulled past it: set then, it would jump under the
+ *  finger. It is at its end anyway as it springs back. */
+export function toPageEnd(scroll: ScrollBox): void {
+  if (!isPastEnd(scroll)) scroll.scrollTop = scroll.scrollHeight;
+}
+
 /** Whether the page follows its end after a scroll. Following stops the moment the user moves up
  *  (not after some distance, which let growth pull the page back while they scrolled), and starts
  *  again at the very end. A move that comes with the page changing size is the page's, not the
- *  user's: it keeps following. */
-export function followsAfterScroll(atEnd: boolean, scroll: ScrollBox, lastTop: number, resized: boolean): boolean {
+ *  user's: it keeps following. So is the way back from past the end with no finger on it, also
+ *  when the end has moved on meanwhile. */
+export function followsAfterScroll(atEnd: boolean, scroll: ScrollBox, lastTop: number, resized: boolean, touched = false): boolean {
   const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+  if (distance > 2 && !touched && isPastEnd(scroll, lastTop)) return atEnd;
   if (scroll.scrollTop < lastTop - 1 && distance > 2 && !resized) return false;
   if (distance <= 2) return true;
   return atEnd;
@@ -40,7 +54,7 @@ export function keepAtEnd(follow: PageFollow, scroll: ScrollBox | null, postTop:
     follow.atEnd = false;
     return;
   }
-  scroll.scrollTop = scroll.scrollHeight;
+  toPageEnd(scroll);
 }
 
 /** Sending brings the page to its end, where the message shows, however far up it was read, and

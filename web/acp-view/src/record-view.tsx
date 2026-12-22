@@ -14,7 +14,7 @@ import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, Shi
 import type { Attachment } from "./attachments";
 import { PostFiles } from "./post-files-view";
 import { ComposerBox, useComposer } from "./composer";
-import { followSent, followsAfterScroll, keepAtEnd, pageFollow } from "./page-follow";
+import { followSent, followsAfterScroll, isPastEnd, keepAtEnd, pageFollow } from "./page-follow";
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
@@ -1282,6 +1282,8 @@ export function RecordApp({ threads }: { threads?: number }) {
   // (followsAfterScroll).
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
+  const touched = useRef(false);
+  const onTouch = (event: React.TouchEvent) => { touched.current = event.touches.length > 0; };
   const onScroll = () => {
     const scroll = scrollRef.current;
     if (!scroll) return;
@@ -1293,10 +1295,13 @@ export function RecordApp({ threads }: { threads?: number }) {
     const resized = scroll.scrollHeight !== lastHeight.current;
     lastHeight.current = scroll.scrollHeight;
     if (resized && atEnd.atEnd) followEnd();
-    atEnd.atEnd = followsAfterScroll(atEnd.atEnd, scroll, lastTop.current, resized);
+    const cameBack = isPastEnd(scroll, lastTop.current);
+    atEnd.atEnd = followsAfterScroll(atEnd.atEnd, scroll, lastTop.current, resized, touched.current);
+    // Back from past the end: what came meanwhile is followed now.
+    if (cameBack && !touched.current) followEnd();
     lastTop.current = scroll.scrollTop;
   };
-  const onUserScroll = (event: React.WheelEvent | React.KeyboardEvent | React.TouchEvent) => {
+  const onUserScroll = (event: React.WheelEvent | React.KeyboardEvent) => {
     if ("deltaY" in event && event.deltaY < 0) atEnd.atEnd = false;
     if ("key" in event && ["ArrowUp", "PageUp", "Home"].includes(event.key)) atEnd.atEnd = false;
   };
@@ -1404,7 +1409,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main" ref={mainRef}>
         {!PHONE && <TopLine data={data} threads={threads} />}
-        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchMove={onUserScroll}><div className="col" ref={colRef}>
+        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchStart={onTouch} onTouchEnd={onTouch} onTouchCancel={onTouch}><div className="col" ref={colRef}>
           {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           <YouFoldContext.Provider value={youFolded}>{drawn.map((item) => (<Fragment key={item.id}>
             <div data-id={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>

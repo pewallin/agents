@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followSent, followsAfterScroll, keepAtEnd, type PageFollow, type ScrollBox } from "./page-follow";
+import { followSent, followsAfterScroll, isPastEnd, keepAtEnd, type PageFollow, type ScrollBox } from "./page-follow";
 
 /** A page 3000 high in a box 500 high, scrolled to `top`. */
 const page = (top: number, height = 3000): ScrollBox => ({ scrollTop: top, scrollHeight: height, clientHeight: 500 });
@@ -11,6 +11,24 @@ describe("page follow", () => {
     expect(followsAfterScroll(false, page(2499), 2400, false)).toBe(true);
     // The page grew or shrank under the reader: its move, not theirs.
     expect(followsAfterScroll(true, page(2400), 2500, true)).toBe(true);
+  });
+
+  it("leaves a page pulled past its end alone, and follows again as it springs back", () => {
+    const follow: PageFollow = { atEnd: true };
+    const box = page(2560);
+    expect(isPastEnd(box)).toBe(true);
+    // The agent writes meanwhile: the page stays under the finger.
+    box.scrollHeight = 3024;
+    keepAtEnd(follow, box);
+    expect(box.scrollTop).toBe(2560);
+    // Let go, it springs back to an end that has moved on: still following, and brought there.
+    box.scrollTop = 2510;
+    follow.atEnd = followsAfterScroll(follow.atEnd, box, 2560, false);
+    expect(follow.atEnd).toBe(true);
+    keepAtEnd(follow, box);
+    expect(box.scrollTop).toBe(3024);
+    // With the finger still on it, the way up is the user's.
+    expect(followsAfterScroll(true, page(2400), 2560, false, true)).toBe(false);
   });
 
   it("brings a page read higher up to its end when the user sends, and keeps following it", () => {
