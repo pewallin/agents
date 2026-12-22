@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from "fs";
 import { homedir } from "os";
 import { delimiter, join } from "path";
 import { createInterface } from "readline";
+import { resetTime } from "./agent-trouble.js";
 import { toolSearchPath } from "./tool-path.js";
 
 export type AgentUsageAvailability = "available" | "unavailable" | "error";
@@ -268,8 +269,8 @@ export function codexRPCArguments(): string[] {
 }
 
 export function codexSourceFromRPCSnapshot(snapshot: CodexRPCSnapshot, now: Date = new Date()): AgentUsageSource {
-  const primary = codexWindow("session", "Session", snapshot.rateLimits.primary ?? undefined, "codex-cli");
-  const secondary = codexWindow("week", "Week", snapshot.rateLimits.secondary ?? undefined, "codex-cli");
+  const primary = codexWindow("session", snapshot.rateLimits.primary ?? undefined, "codex-cli");
+  const secondary = codexWindow("week", snapshot.rateLimits.secondary ?? undefined, "codex-cli");
   const account = codexAccount(snapshot);
   const windows = [primary, secondary].filter((window): window is AgentUsageWindow => window !== undefined);
   const hasAvailableWindow = windows.some((window) => window.status !== "unavailable" && window.used !== undefined);
@@ -292,13 +293,13 @@ async function fetchClaudeUsage(_: ProviderConfig, env: NodeJS.ProcessEnv, now: 
 
 export function claudeSourceFromCLIOutput(output: string, now: Date = new Date()): AgentUsageSource {
   const clean = stripANSI(output);
+  const sessionLabels = [/current\s+session\b/i, /\b5\s*-?\s*(?:h|hours?)\s+limit/i];
   const weeklyLabels = [/current\s+week\s*\(all\s+models\)/i, /weekly\s+limit/i];
-  const weeklyUsed = usedPercentForLabel(clean, weeklyLabels);
-  const weeklyReset = resetForLabel(clean, weeklyLabels, now);
-  const weeklyWindow = percentWindow("week", "Week", weeklyUsed, "claude-cli");
-  const windows = weeklyWindow
-    ? [{ ...weeklyWindow, ...(weeklyReset ? { resetsAt: weeklyReset } : {}) }]
-    : [];
+  // The five hours come first: they are what stops an agent most days.
+  const windows = [
+    claudeWindow("session", "Session", clean, sessionLabels, (text) => sessionResetDate(text, now)),
+    claudeWindow("week", "Week", clean, weeklyLabels, (text) => claudeWeeklyResetDate(text, now)),
+  ].filter((window): window is AgentUsageWindow => window !== undefined);
 
   if (windows.length === 0) {
     throw new Error("Claude CLI /usage returned no recognizable quota windows.");
@@ -311,6 +312,24 @@ export function claudeSourceFromCLIOutput(output: string, now: Date = new Date()
     windows,
     source: "claude-cli",
   };
+}
+
+function claudeWindow(
+  kind: "session" | "week",
+  label: string,
+  text: string,
+  labels: RegExp[],
+  resetDate: (text: string) => string | undefined,
+): AgentUsageWindow | undefined {
+  const window = percentWindow(kind, label, usedPercentForLabel(text, labels), "claude-cli");
+  const resetsAt = resetForLabel(text, labels, resetDate);
+  return window && { ...window, ...(resetsAt ? { resetsAt } : {}) };
+}
+
+/** When the five hours reset: "3:59pm (Europe/Stockholm)", or with its day. */
+function sessionResetDate(text: string, now: Date): string | undefined {
+  const at = resetTime(`resets ${text}`, now.getTime());
+  return at && isoDate(at);
 }
 
 async function fetchKiroUsage(_: ProviderConfig, env: NodeJS.ProcessEnv, now: Date): Promise<AgentUsageSource> {
@@ -567,9 +586,20 @@ function numberValue(value: unknown): number | undefined {
   return undefined;
 }
 
+const CODEX_LABELS = { session: "Session", week: "Week", month: "Month" } as const;
+
+/** Which limit a Codex window is, by its length: a plan with a weekly limit alone gives that one
+ *  first. `place` is what its place says, for an answer without the length. */
+function codexWindowKind(window: CodexRateLimitWindow, place: "session" | "week"): keyof typeof CODEX_LABELS {
+  const seconds = numberValue(window.limit_window_seconds);
+  const minutes = numberValue(window.windowDurationMins) ?? (seconds === undefined ? undefined : seconds / 60);
+  if (minutes === undefined || minutes <= 0) return place;
+  const days = minutes / 1440;
+  return days <= 1 ? "session" : days <= 8 ? "week" : "month";
+}
+
 function codexWindow(
-  kind: "session" | "week",
-  label: string,
+  place: "session" | "week",
   window: CodexRateLimitWindow | undefined,
   source: string,
 ): AgentUsageWindow | undefined {
@@ -579,9 +609,10 @@ function codexWindow(
   if (used === undefined) return undefined;
 
   const resetsAt = epochSecondsToISO(numberValue(window.resetsAt ?? window.reset_at));
+  const kind = codexWindowKind(window, place);
   return {
     kind,
-    label,
+    label: CODEX_LABELS[kind],
     status: "available",
     used,
     limit: 100,
@@ -841,6 +872,9 @@ function stripANSI(text: string): string {
     .replace(/\r/g, "");
 }
 
+/** Where the next limit starts in Claude's `/usage`. */
+const CLAUDE_LIMIT_HEADING = /current\s+(?:session|week)|(?:weekly|5\s*-?\s*(?:h|hours?))\s+limit/i;
+
 function usedPercentForLabel(text: string, labels: RegExp[]): number | undefined {
   const lines = text.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
@@ -848,7 +882,7 @@ function usedPercentForLabel(text: string, labels: RegExp[]): number | undefined
     const candidates = lines.slice(index, index + 8);
     for (let offset = 0; offset < candidates.length; offset += 1) {
       const candidate = candidates[offset];
-      if (offset > 0 && /current\s+(?:session|week)|(?:weekly|5\s*(?:h|hour))\s+limit/i.test(candidate)) break;
+      if (offset > 0 && CLAUDE_LIMIT_HEADING.test(candidate)) break;
       const used = usedPercentFromLine(candidate);
       if (used !== undefined) return used;
     }
@@ -867,16 +901,16 @@ function usedPercentFromLine(line: string): number | undefined {
   return undefined;
 }
 
-function resetForLabel(text: string, labels: RegExp[], now: Date): string | undefined {
+function resetForLabel(text: string, labels: RegExp[], resetDate: (text: string) => string | undefined): string | undefined {
   const lines = text.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
     if (!labels.some((label) => label.test(lines[index]))) continue;
     const candidates = lines.slice(index, index + 14);
     for (let offset = 0; offset < candidates.length; offset += 1) {
       const candidate = candidates[offset];
-      if (offset > 0 && /current\s+(?:session|week)|(?:weekly|5\s*(?:h|hour))\s+limit/i.test(candidate)) break;
+      if (offset > 0 && CLAUDE_LIMIT_HEADING.test(candidate)) break;
       const resetText = candidate.match(/\bresets?\b\s*([^\n]+)/i)?.[1] ?? candidate;
-      const reset = claudeWeeklyResetDate(resetText, now);
+      const reset = resetDate(resetText);
       if (reset) return reset;
     }
   }
