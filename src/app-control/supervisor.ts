@@ -4,13 +4,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
-import { deliveryFile, deliveryHold, effectiveStatus, HOOK_STATES, noteDelivery, paneContent, screenState, updateMessageRecord, type DeliveryNote, type WatchedScreen } from "./delivery.js";
-import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, enqueueMessage, queueNames, readQueued, usersTurn, wakeSummary, type WaitingLine } from "./messages.js";
+import { deliveryFile, deliveryHold, effectiveStatus, noteDelivery, paneContent, updateMessageRecord, type DeliveryNote, type WatchedScreen } from "./delivery.js";
+import { RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, deliveryReminder, promoteDueRiders, enqueueMessage, queueNames, readQueued, usersTurn, type WaitingLine } from "./messages.js";
 import { fail } from "./output.js";
-import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
+import { localPaneRef, runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
 import { AT_PROMPT_STATES, paneRunsAgent } from "./processes.js";
-import { coordinationPaneRecords, notifyApp, readJSON, writeFileAtomic } from "./program.js";
+import { coordinationPaneRecords, readJSON, writeFileAtomic } from "./program.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { acpHostMetadataPath, acpHostPromptPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import { hostsSession, isWorkerRecord } from "./spawn-support.js";
@@ -18,6 +18,7 @@ import { followOffers } from "./steer.js";
 import { screenNotes } from "./note-screening.js";
 import { recordCoordinatorSession } from "./threads.js";
 import { agentStatuses, cliVersion, readFileOr, runningSupervisor, supervisorBeatFile } from "./supervisor-control.js";
+import { followSentLines } from "./supervisor-sent.js";
 import { followWorkers } from "./supervisor-workers.js";
 import type { SupervisorTick } from "./supervisor-tick.js";
 import { processWatches } from "./watch.js";
@@ -30,12 +31,9 @@ import { holdsForLimit, resumeTick } from "./resume.js";
 import { effectiveSettings } from "./agent-settings.js";
 import { RESUME_SUMMARY } from "../turn-usage.js";
 import { savedWorkerField } from "./stalled.js";
-import { NOTIFY_OPTION, notifyOptionValue, pendingTurnNotify } from "./conversation.js";
-import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, giveGoalAgain, keptGoal, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState } from "./taken.js";
+import { pendingTurnNotify } from "./conversation.js";
+import { giveGoalAgain, keptGoal, sentLines } from "./taken.js";
 import type { CodedError, CommandOf, CommandParams, PaneRecord, TrackedWorker } from "./types.js";
-
-// When a line still in a prompt gets its Enter once more.
-export const ENTER_AGAIN_MS = 8000;
 
 // How often the supervisor looks for quiet threads (P8): they are quiet for days, so seldom.
 export const QUIET_CHECK_MS = 10 * 60 * 1000;
@@ -253,61 +251,7 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
     }
 
     // What was given to agents: taken once they work on it, put back where refused, told of otherwise.
-    const sentAll = sentLines(program);
-    for (const { uuid, file, sent } of sentAll) {
-      const record = records.find(candidate => candidate.uuid === uuid);
-      if (!sent || !Array.isArray(sent.queued)) { dropSent(file); continue; }
-      const mark = (state: string, detail: string) => { for (const item of sent.queued) updateMessageRecord(program, item.entry?.id, state, detail); };
-      if (!record || record.dead) {
-        // A record's line goes back to its queue, and from there to the subagent that runs it next.
-        if (recordOfAddress(program, uuid) && requeue(program, uuid, sent)) mark("queued", "its agent went before it took it; the next one gets it");
-        else mark("undelivered", "its agent's pane went away before it was taken");
-        dropSent(file);
-        continue;
-      }
-      // Seen once is seen: a long answer soon takes it off the screen.
-      if (sent.fresh && !sent.seen && showsMark(panes.get(record.paneID)?.text, sent.mark)) {
-        sent.seen = true;
-        writeFileAtomic(file, `${JSON.stringify(sent)}\n`);
-      }
-      const taken = takenState(sent, { status: statusOf(record.paneID), hook: HOOK_STATES.has(statuses.get(record.paneID)?.status) ? statuses.get(record.paneID)!.status : undefined, screen: panes.get(record.paneID)?.text });
-      if (taken === "taken" || taken === "unknown") {
-        if (taken === "taken") mark("begun", "its agent works on it");
-        // An agent nothing is known of has it, unless it stands at a question.
-        if (taken === "taken" || !["attention", "question"].includes(statusOf(record.paneID)!)) dropGoal(program, sent.queued.map(item => item.entry?.id));
-        dropSent(file);
-        continue;
-      }
-      // The line may still lie in the prompt: Enter once more, unless the user writes there.
-      if (taken === "waiting" && !sent.promptId && !sent.entered && now - sent.at >= ENTER_AGAIN_MS && now - sent.at < takenMs()
-        && String(panes.get(record.paneID)?.text || "").trim().split("\n").slice(-6).some(text => text.includes("<agents-event"))
-        && AT_PROMPT_STATES.has(statusOf(record.paneID)) && screenState(panes.get(record.paneID)?.text) !== "choice"
-        && !hostsSession(record.paneID) && !userIsWriting(await appInputState(record.paneID))) {
-        runTMux(["send-keys", "-t", record.paneID, "Enter"]);
-        writeFileAtomic(file, `${JSON.stringify({ ...sent, entered: true })}\n`);
-        supervisorLog(`pressed Enter again in ${record.paneID}: its agent has not begun on a line`);
-        continue;
-      }
-      if (taken === "refused" && requeue(program, uuid, sent)) {
-        mark("queued", "its agent refused it; it is sent again");
-        supervisorLog(`${record.paneID} refused a line; it is sent again`);
-        dropSent(file);
-        continue;
-      }
-      if (taken === "waiting" && now - sent.at < takenMs()) continue;
-      if (taken === "refused") noteGoalRefused(program, sent.queued.map(item => item.entry?.id));
-      mark("notTaken", taken === "refused" ? "its agent refused it three times" : "nothing shows that its agent began on it");
-      supervisorLog(`${record.task || "the coordinator"} in ${record.paneID} has not taken a line`);
-      const untaken = workers.get(record.uuid);
-      if (untaken) untaken.notTakenAt = now;
-      dropSent(file);
-      if (record.role === "coordinator" && !record.task) {
-        setPaneOption(localPaneRef(record.paneID), NOTIFY_OPTION, notifyOptionValue(undefined, new Date(now).toISOString(), { text: COORDINATOR_NOT_TAKEN, why: "waiting" }));
-        notifyApp(record.sessionName);
-      } else if (record.task && record.parent) {
-        enqueueMessage(program, record.parent, notTakenLine(record.task, taken === "refused"), wakeSummary(record.task, "not-taken"), undefined, { event: { kind: "wake", thread: record.task } });
-      }
-    }
+    const given = await followSentLines(tick);
 
     // Deliver queued lines into idle agents whose screen has been still for a few seconds.
     let pending = 0;
@@ -454,7 +398,7 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
     // A notify mark waits for its coordinator's turn to end.
     if (dropStaleNotify(program, now)) supervisorLog("a notify mark no turn took is dropped");
     const notifying = pendingTurnNotify(program) && records.some(record => record.program === program && record.role === "coordinator" && !record.dead) ? 1 : 0;
-    quietTicks = programWorkers.length === 0 && pending === 0 && sentAll.length === 0 && watching === 0 && offered === 0 && notifying === 0 && goalWaits === 0 && homeRunning === 0 && !resuming.stay ? quietTicks + 1 : 0;
+    quietTicks = programWorkers.length === 0 && pending === 0 && given === 0 && watching === 0 && offered === 0 && notifying === 0 && goalWaits === 0 && homeRunning === 0 && !resuming.stay ? quietTicks + 1 : 0;
     if (quietTicks >= 10) {
       supervisorLog("no workers, watches or queued lines; exiting");
       fs.rmSync(pidFile, { force: true });

@@ -1,0 +1,105 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queueNames, readQueued } from "./messages.js";
+import { readJSON } from "./program.js";
+import { ENTER_AGAIN_MS, followSentLines } from "./supervisor-sent.js";
+import type { SupervisorTick } from "./supervisor-tick.js";
+import { keepSent, MAX_TRIES, sentLines, takenMs } from "./taken.js";
+import type { PaneRecord, QueuedMessage, TrackedWorker } from "./types.js";
+
+const LEAD = "lead-uuid";
+const PANE = "%999999";
+const LINE = '<agents-event kind="message">Go on</agents-event>';
+
+describe("what becomes of a line given to an agent", () => {
+  let program: string;
+  let workers: Map<string, TrackedWorker>;
+  let record: PaneRecord;
+
+  beforeEach(() => {
+    program = fs.mkdtempSync(path.join(os.tmpdir(), "sent-"));
+    workers = new Map([["w-uuid", { status: "idle" }]]);
+    record = {
+      paneID: PANE, sessionName: "", sessionID: "", windowID: "", windowName: "", uuid: "w-uuid", parent: LEAD, task: "till", role: "worker", program,
+      reportState: "progress", reportAt: 0, tabOf: "", currentCommand: "cat", inMode: false, dead: false, panePid: 0, title: "The till",
+    };
+    vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    // A tmux that says yes and notes what it was asked: none of these panes is a real one.
+    const bin = path.join(program, "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "tmux"), `#!/bin/sh\necho "$@" >> '${program}/tmux.log'\n`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    fs.rmSync(program, { recursive: true, force: true });
+  });
+
+  function give({ age = 1000, tries = 0, uuid = "w-uuid", fresh, mark }: { age?: number; tries?: number; uuid?: string; fresh?: boolean; mark?: string } = {}) {
+    const entry = { id: "m-1", text: "Go on" } as QueuedMessage;
+    fs.mkdirSync(path.join(program, ".run", "messages"), { recursive: true });
+    fs.writeFileSync(path.join(program, ".run", "messages", "m-1.json"), JSON.stringify({ id: "m-1", state: "delivered" }));
+    keepSent(program, uuid, { paneID: PANE, fresh, mark, queued: [{ name: "1-m-1.txt", entry, tries }] }, Date.now() - age);
+  }
+  const tick = (status: string | undefined, { text = "", records = [record] }: { text?: string; records?: PaneRecord[] } = {}) => followSentLines({
+    program, now: Date.now(), records, programWorkers: [record], statuses: new Map(), statusOf: () => status, panes: new Map([[PANE, { text }]]), workers, notified: {}, notifiedChanged: false,
+  } satisfies SupervisorTick);
+  const state = () => readJSON<{ state?: string }>(path.join(program, ".run", "messages", "m-1.json"), {}).state;
+  const queued = (uuid: string) => queueNames(program, uuid, ".txt").map(name => readQueued(path.join(program, ".queue", uuid, name))?.text || "");
+  const asked = () => { try { return fs.readFileSync(path.join(program, "tmux.log"), "utf8"); } catch { return ""; } };
+
+  it("is begun once its agent works, and followed no more", async () => {
+    give();
+    expect(await tick("working")).toBe(1);
+    expect(state()).toBe("begun");
+    expect(sentLines(program)).toEqual([]);
+    expect(await tick("working")).toBe(0);
+  });
+
+  it("is undelivered when its pane went and no record has it", async () => {
+    give();
+    await tick(undefined, { records: [] });
+    expect(state()).toBe("undelivered");
+    expect(sentLines(program)).toEqual([]);
+  });
+
+  it("gets its Enter once more while it still lies in the prompt, and only once", async () => {
+    give({ age: ENTER_AGAIN_MS - 2000 });
+    await tick("idle", { text: LINE });
+    expect(asked()).not.toContain("send-keys");
+    fs.rmSync(path.join(program, ".run", "sent"), { recursive: true });
+    give({ age: ENTER_AGAIN_MS + 1000 });
+    await tick("idle", { text: LINE });
+    await tick("idle", { text: LINE });
+    expect(asked().match(/send-keys/g)).toHaveLength(1);
+    expect(sentLines(program)).toHaveLength(1);
+  });
+
+  it("goes back to the queue when its agent refused it, until it was tried enough", async () => {
+    // Typed while the TUI was starting: it shows nowhere.
+    give({ age: 20_000, fresh: true, mark: "20261201T080434-ab12.md" });
+    await tick("idle", { text: "Welcome" });
+    expect(state()).toBe("queued");
+    expect(queued("w-uuid")).toEqual(["Go on"]);
+    expect(queued(LEAD)).toEqual([]);
+    give({ age: 20_000, fresh: true, mark: "20261201T080434-ab12.md", tries: MAX_TRIES });
+    await tick("idle", { text: "Welcome" });
+    expect(state()).toBe("notTaken");
+    expect(queued(LEAD)).toHaveLength(1);
+  });
+
+  it("nobody began on is told of: a thread's to its coordinator, a coordinator's to the user", async () => {
+    give({ age: takenMs() + 1000 });
+    await tick("idle");
+    expect(state()).toBe("notTaken");
+    expect(queued(LEAD)).toHaveLength(1);
+    expect(workers.get("w-uuid")?.notTakenAt).toBeGreaterThan(0);
+    give({ age: takenMs() + 1000, uuid: LEAD });
+    await tick("idle", { records: [{ ...record, uuid: LEAD, role: "coordinator", task: "", parent: "" }] });
+    expect(asked()).toContain("@agents_notify");
+    expect(queued(LEAD)).toHaveLength(1);
+  });
+});
