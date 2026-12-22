@@ -6,7 +6,7 @@ import { fileURLToPath } from "url";
 import type { ModelSource } from "./state.js";
 import type { AgentDoneRecordInput } from "./done.js";
 import { switchBack } from "./back.js";
-import { getBuildInfo, getRuntimeTempDir, getSelfArgv } from "./paths.js";
+import { getBuildInfo, getRuntimeTempDir, getSelfArgv, privateInstanceHome } from "./paths.js";
 import { fillInUTF8CharacterSet, insideTmux } from "./tmux-env.js";
 import { parseHookInput, planHook } from "./native-hook.js";
 import {
@@ -1576,12 +1576,24 @@ program
     }
   });
 
+/** setup and uninstall change the settings of every agent the user starts (~/.claude.json,
+ *  ~/.codex, ~/.kiro …), so a private instance never runs them: a test's launcher stood in
+ *  ~/.claude.json for a month after its folder was gone, and Claude had no agents tools
+ *  (2026-12-22). A HOME of its own makes that home's instance the ordinary one. */
+function refusePrivateInstance(verb: string): void {
+  const folder = privateInstanceHome();
+  if (!folder) return;
+  console.error(`agents ${verb} changes the settings of every agent you start, and this is a private instance (${folder}): nothing was changed. Run it without AGENTS_HOME, AGENTS_SHARED_HOME and AGENTS_PRODUCT_DIRNAME, or with a HOME of its own.`);
+  process.exit(1);
+}
+
 program
   .command("setup")
   .description("Install or update supported agent integrations")
   .option("--quiet", "Suppress output (used by auto-setup)")
   .option("--mcp", "Register the agents MCP server of Agents Next instead of the hooks")
   .action((opts) => {
+    refusePrivateInstance("setup");
     const results = opts.mcp ? setupMcpServer() : setup(opts.quiet);
     if (!opts.quiet) {
       for (const r of results) {
@@ -1597,6 +1609,7 @@ program
   .description("Remove agent hooks installed by setup")
   .option("--mcp", "Remove the agents MCP server instead of the hooks")
   .action((opts) => {
+    refusePrivateInstance("uninstall");
     const results = opts.mcp ? uninstallMcpServer() : uninstall();
     for (const r of results) {
       const icon = r.action === "uninstalled" ? "✓" : "–";
