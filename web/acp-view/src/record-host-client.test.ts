@@ -2,6 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOSTED_APP, PAGE_ENTRIES } from "./bridge";
 import { concernsPage, hostedAct, isHosted, throughThisPage, type HostReply } from "./record-host-client";
 
+const settled = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Takes the page away once its last reading, which waits a moment, has begun. */
+async function leave() {
+  await settled(100);
+  vi.unstubAllGlobals();
+}
+
 describe("a record page with no app around it", () => {
   const notices: Array<[string, unknown]> = [];
   beforeEach(() => {
@@ -9,7 +17,7 @@ describe("a record page with no app around it", () => {
     vi.stubGlobal("window", { [PAGE_ENTRIES.recordNotice]: (text: string, cid?: unknown) => notices.push([text, cid]) });
     vi.stubGlobal("location", { search: "?page=record&program=/p&task=a", hash: "#token=t", protocol: "http:", pathname: "/", assign: vi.fn() });
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(leave);
 
   it("is hosted only when served over http with a token and no app's handler", () => {
     vi.stubGlobal("sessionStorage", { setItem: () => {}, getItem: () => null });
@@ -52,7 +60,6 @@ describe("a record page with no app around it", () => {
     (window as unknown as Record<string, unknown>).webkit = { messageHandlers: { [HOSTED_APP.handler]: { postMessage: async (body: Record<string, unknown>) => { asked.push(body); return answer(body); } } } };
     return asked;
   }
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   it("carries the app's one-time act with what the user does, and none with a read", async () => {
     let acts = 0;
@@ -123,7 +130,6 @@ describe("a hosted page that follows its host", () => {
   const addresses: string[] = [];
   let line: (told: Record<string, unknown>) => void = () => {};
   let asked: Array<(page: Record<string, unknown>) => void> = [];
-  const settled = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function open(search: string): Promise<{ page: () => unknown }> {
     await settled(80); // what the pages before still had to read
@@ -146,7 +152,7 @@ describe("a hosted page that follows its host", () => {
     const { useRecordPage } = await import("./record-page");
     return { page: () => useRecordPage.getState().data };
   }
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(leave);
 
   it("asks for the lines of what it shows alone, never the whole project's", async () => {
     await open("?page=record&program=/p&task=a%20b");
