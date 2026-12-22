@@ -507,6 +507,7 @@ export async function runRecordResolve(args: string[]) {
     markResolved(dir, task, undefined, { kind: "done", by: "user" });
     const { restSubagent } = await import("./home.js");
     restSubagent(dir, task, "its thread was resolved");
+    await (await import("./serve.js")).releaseThreadServers(dir, task, "user");
   }
   return { id: requestID("cli"), ok: true, result: { task, resolved: !reopen } };
 }

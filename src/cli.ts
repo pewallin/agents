@@ -183,6 +183,12 @@ if (firstArg === "subagent-window") {
   outputResponse((await import("./app-control/home.js")).runSubagentWindow(args.slice(1)));
 }
 
+// Where the server a post links to runs, for the app (src/app-control/serve.ts).
+if (firstArg === "server-window") {
+  const { outputResponse } = await import("./app-control/output.js");
+  outputResponse((await import("./app-control/serve.js")).runServerWindow(args.slice(1)));
+}
+
 // One file to send when something went wrong: the agent feedback, versions and the logs of a time
 // range (Help › Export Diagnostics… in the app). Reads only, before the auto-setup below.
 if (firstArg === "diagnostics") {

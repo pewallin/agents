@@ -117,7 +117,7 @@ export type AgentCommand =
     | { kind: "agent-pane"; pane: string }
     | { kind: "agent-delivery"; id: string }
     | { kind: "agent-watch"; label: string }
-    | Each<"agent-report" | "agent-ask" | "agent-notify" | "agent-post" | "agent-edit" | "agent-send" | "agent-remind", { text: string }>
+    | Each<"agent-serve" | "agent-report" | "agent-ask" | "agent-notify" | "agent-post" | "agent-edit" | "agent-send" | "agent-remind", { text: string }>
     | Each<"agent-wait" | "agent-close" | "agent-resolve" | "agent-remove", { tasks: string[] }>
     | Each<"activity" | "review" | "workspace-new" | "surface-run" | "mcp" | "agent-status" | "agent-quiet" | "agent-archive" | "agent-protocol" | "agent-supervise">
   );

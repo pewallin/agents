@@ -38,4 +38,9 @@ describe("links to files in the agent's text", () => {
     expect(html.match(/\[blocked\]/g)).toHaveLength(1);
     expect(html).not.toContain("javascript:");
   });
+
+  it("keeps a link to an agent's server for the app to open", () => {
+    const html = renderToStaticMarkup(createElement(Markdown, { text: "Runs on [api :8787](agents-server:a1b2c3d4e5).", streaming: false }));
+    expect(html).toContain('<a href="agents-server:a1b2c3d4e5" class="fl" rel="noreferrer">api :8787</a>');
+  });
 });

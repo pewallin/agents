@@ -18,6 +18,7 @@ import { runWorkspacePlacement } from "./placement.js";
 import { runAgentProtocol, runAgentRespawn } from "./promote.js";
 import { runAgentClose, runAgentReport, runAgentStatus, runAgentWait } from "./report.js";
 import { runAgentDelivery, runAgentSend } from "./send.js";
+import { runAgentServe } from "./serve.js";
 import { runAgentSpawn } from "./spawn.js";
 import { runAgentArchive, runAgentName, runAgentPane, runAgentRemove, runAgentReopen, runAgentResolve, runAgentTitle } from "./thread-commands.js";
 import { runSupervisor } from "./supervisor.js";
@@ -114,6 +115,9 @@ async function runCommand(argv: string[]) {
   }
   if (command.kind === "agent-post") {
     outputResponse(runAgentPost(command));
+  }
+  if (command.kind === "agent-serve") {
+    outputResponse(await runAgentServe(command));
   }
   if (command.kind === "agent-quiet") {
     outputResponse(await runAgentQuiet(command));

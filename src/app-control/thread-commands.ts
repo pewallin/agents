@@ -11,6 +11,7 @@ import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRe
 import { requireUserAct } from "./user-act.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
 import { closedReportState, closerOf, recordReopen } from "./report.js";
+import { hiddenServers, releaseThreadServers } from "./serve.js";
 import { isWorkerRecord } from "./spawn-support.js";
 import { isFinished, notDoneReason } from "./thread-state.js";
 import { markResolved, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta, type NewOutcome } from "./threads.js";
@@ -92,11 +93,15 @@ export async function runAgentResolve(command: CommandOf<"agent-resolve">) {
     markResolved(program, task, undefined, outcomes.get(task));
   }
   writeStatusFile(program);
+  const servers = [];
+  for (const task of new Set([...command.tasks, ...closed])) servers.push(...await releaseThreadServers(program, task, "agent") ?? []);
   return {
     id: requestID("cli"),
     ok: true,
     result: {
       program,
+      // One left running is for the coordinator to say.
+      servers: servers.length ? servers : undefined,
       resolved: command.tasks,
       outcomes: Object.fromEntries(outcomes),
       closed: closed.length ? closed : undefined,
@@ -111,6 +116,8 @@ function stopAgents(program: string) {
   const agents = coordinationPaneRecords().filter(record => record.program === program && !record.dead
     && (isWorkerRecord(record) || (record.role === "coordinator" && !record.task)));
   for (const record of agents) runTMuxRequired(["kill-pane", "-t", record.paneID], "tmux kill-pane");
+  // Their servers no tab shows end with them; one in a tab is the user's to close.
+  for (const server of hiddenServers(program)) runTMuxRequired(["kill-pane", "-t", server.pane], "tmux kill-pane");
   return agents;
 }
 

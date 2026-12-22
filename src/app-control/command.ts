@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { helpTopics } from "./app-commands.js";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
-import { fail, usage } from "./output.js";
+import { agentUsage, fail, usage } from "./output.js";
 import { AGENT_VERBS, appCommandIDs, appNouns, CLI_COMMANDS, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
 import type { AgentCommand, CommandOf, CommandParams } from "./types.js";
 
@@ -451,6 +451,19 @@ export function parseCommand(argv: string[]): AgentCommand {
     const unknown = Object.keys(params).filter(name => !["dropped", "replaced-by", "program", "as", "pane"].includes(name));
     if (unknown.length) fail(64, "usage", `agents resolve takes no --${unknown[0]}: a done thread resolves as done (agents resolve <task>), an unfinished one with --dropped "<why>" or --replaced-by <task>.`);
     return { kind: "agent-resolve", tasks: positional, params };
+  }
+
+  if (command === "agent" && subcommand === "serve") {
+    const { positional, params } = parseOptions(rest, new Set(["list", "force"]));
+    const unknown = Object.keys(params).filter(name => !["name", "port", "cwd", "wait", "list", "log", "lines", "stop", "force", "as", "pane"].includes(name));
+    if (unknown.length) fail(64, "usage", `agents serve takes no --${unknown[0]}.\n${agentUsage("serve")}`);
+    const ways = [positional.length > 0, params.list, params.log, params.stop].filter(way => way !== undefined && way !== false);
+    if (ways.length !== 1) fail(64, "usage", agentUsage("serve"));
+    if (positional.length > 1) fail(64, "usage", "agents serve takes one command line, quoted: agents serve \"npm run dev\" --name web.");
+    const text = positional[0] ?? "";
+    if (text.includes("\n")) fail(64, "usage", "agents serve takes one command line; join several with && or put them in a script.");
+    if (params.port !== undefined && !(Number(params.port) > 0 && Number(params.port) < 65536)) fail(64, "usage", `--port is a port number; got '${params.port}'.`);
+    return { kind: "agent-serve", text, params };
   }
 
   if (command === "agent" && subcommand === "notify") {

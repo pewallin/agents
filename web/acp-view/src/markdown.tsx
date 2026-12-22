@@ -42,7 +42,8 @@ function Link({ href, children, "data-ticket": ticket }: { href?: string; childr
       {children}
     </a>
   );
-  if (!href || href.startsWith("#")) return plain;
+  // An agent's server (`agents serve`): the app takes the click and shows its tab.
+  if (!href || href.startsWith("#") || href.startsWith("agents-server:")) return plain;
   // A link to a thread of the program (its task name, or agents-thread:<task>) is that thread's
   // chip, by its title and with its mark, as a task name in the prose is: never a link's text.
   const task = decodeURIComponent(href.replace(/^agents-thread:/, ""));
@@ -126,9 +127,10 @@ const STREAMING_FADE = { animation: "fadeIn", duration: 260, easing: "ease-out",
 const components = { a: Link, inlineCode: InlineCode, code: Code, blockquote: Quote, span: Span } as Parameters<typeof Streamdown>[0]["components"];
 const controls = { code: { copy: true, download: false }, table: false, mermaid: false } as Parameters<typeof Streamdown>[0]["controls"];
 
-/** Streamdown's own plugins with links to files kept: the sanitizer lets file: links through, and
- *  they and links with no scheme become file chips before the link filter, which lets web links
- *  alone through. Then the one that finds paths in the prose. */
+/** Streamdown's own plugins with links to files and to an agent's servers (agents-server:, `agents
+ *  serve`) kept: the sanitizer lets both through, and file: links and links with no scheme become
+ *  file chips before the link filter, which lets web links alone through. Then the one that finds
+ *  paths in the prose. */
 const [sanitize, sanitizeSchema] = defaultRehypePlugins.sanitize as unknown as [unknown, { protocols?: Record<string, string[]> }];
 /** Ticket ids (rehypeTicketLinks) become links after the link filter, to the addresses of the
  *  user's own rules alone, and before the paths, so an id is not taken for one. */
@@ -163,7 +165,7 @@ function taskRefsFor(key: string) {
 
 const rehypePlugins = (tickets: readonly TicketRule[]) => [
   defaultRehypePlugins.raw,
-  [sanitize, { ...sanitizeSchema, protocols: { ...sanitizeSchema.protocols, href: [...(sanitizeSchema.protocols?.href ?? []), "file"] } }],
+  [sanitize, { ...sanitizeSchema, protocols: { ...sanitizeSchema.protocols, href: [...(sanitizeSchema.protocols?.href ?? []), "file", "agents-server"] } }],
   rehypeFileLinks,
   defaultRehypePlugins.harden,
   rehypeTicketLinks(tickets),
