@@ -398,7 +398,11 @@ th, td { overflow-wrap: break-word; }
 .status > span:not(.sp) { white-space: nowrap; }
 .status .sp { flex: 1; }
 /* Between turns the keys line keeps its room, unseen: the dock keeps its height. */
-.status.at-rest { visibility: hidden; }
+.status.at-rest, .keys-line .unseen { visibility: hidden; }
+/* Over the line's own room, never in it: beside the keys it could wrap the line in a narrow pane.
+   As a rule the turn ends a second or two after its question, so it waits that out. */
+.keys-line { position: relative; }
+.keys-line .works-on { position: absolute; left: 8px; top: 0; animation: fade-in var(--duration-fast) ease-out 2.5s both; }
 .status kbd { font: calc(var(--fs-mono) - 1px) var(--mono); color: var(--faint); }
 .qd { align-self: flex-end; max-width: max(80%, min(100%, 22em)); font-size: var(--prose-small); color: var(--dim); border: 1px dashed var(--faint); border-radius: var(--radius-lg); padding: 5px 12px; }
 /* The text keeps a readable width: in a narrow view "sent when the turn is done" goes under it. */
@@ -1116,7 +1120,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
   transition: height var(--duration-fast) ease-out, margin-top var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .record-item.arrive, .record-item.kind-you.arrive, .record-item.kind-card.arrive, .record-page .txt.flip, .record-page .brief-body, .record-page .record-work[open] > :not(summary),
-  .subagents-page .subagent-row, .keys-line, .context-warning, .note-line { animation: none; }
+  .subagents-page .subagent-row, .keys-line, .keys-line .works-on, .context-warning, .note-line { animation: none; }
   .thread-row, .subagent-row, .page-icon, .crumb-link, .snap.result, .link-button, .pbtn, .wk-mark { transition: none; }
 }
 .record-top .crumb-mark { display: inline-flex; align-items: center; margin-left: 6px; vertical-align: -1px; }

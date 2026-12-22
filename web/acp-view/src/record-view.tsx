@@ -1056,6 +1056,7 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const appAsking = useAppAsks((state) => state.requests.length > 0);
   const queueFirst = permitting || asked || appAsking;
   const keysShown = busy && !asked;
+  const worksOn = busy && asked;
   const usage = pageUsage(data);
   const notice = useRecordNotice((state) => state.text);
   // A notice goes once the user does something else here, or after a while.
@@ -1097,9 +1098,14 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           row it stood on the chips (Peter, 2026-12-16). Its room stays when the turn ends, so the
           conversation does not drop by a line under the reader as the reply lands; it stays while a
           question waits too, whose text dropped by a line a moment after it came (2026-12-22). */}
-      <div className={keysShown ? "status keys-line" : "status keys-line at-rest"} aria-hidden={!keysShown}>
+      <div className={busy ? "status keys-line" : "status keys-line at-rest"} aria-hidden={!busy}>
+        {/* An agent that goes on after its question has no Working line (seenItems): said here, in
+            the room the keys leave, so it neither looks idle nor moves anything. */}
+        {worksOn && <span className="works-on shim"><ShimmerText text="Still working" /></span>}
         <span className="sp" />
-        {queueFirst ? <KeysHint enter="queue" altEnter="steer" /> : <KeysHint enter="steer" altEnter="queue" />}
+        <span className={keysShown ? undefined : "unseen"} aria-hidden={!keysShown}>
+          {queueFirst ? <KeysHint enter="queue" altEnter="steer" /> : <KeysHint enter="steer" altEnter="queue" />}
+        </span>
       </div>
       {/* The plan is a tab of the field, so it sits right on the box, under the notice and the keys
           line: between the tab and the box they cut its foot off (Peter, 2026-12-19). A resolved

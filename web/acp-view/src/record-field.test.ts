@@ -26,8 +26,16 @@ describe("the keys line over a page's field", () => {
   it("keeps its room, unseen, at rest and while a question waits", () => {
     const hidden = 'class="status keys-line at-rest" aria-hidden="true"';
     expect(field("idle", false)).toContain(hidden);
-    expect(field("needs-you", true, true)).toContain(hidden);
     expect(field("needs-you", false, true)).toContain(hidden);
     expect(field("needs-you", false, true)).toContain("Answer the question");
+    expect(field("needs-you", false, true)).not.toContain("Still working");
+  });
+
+  it("says that the agent works on after its question, in the room of the keys, which stay unseen", () => {
+    const asked = field("needs-you", true, true);
+    expect(asked).toContain('class="status keys-line" aria-hidden="false"');
+    expect(asked).toContain("Still working");
+    expect(asked).toContain('<span class="unseen" aria-hidden="true">');
+    expect(field("working", true)).not.toContain("Still working");
   });
 });
