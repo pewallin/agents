@@ -37,8 +37,8 @@ src/
   app-control/      — `agents app ...` (Agents Next's control socket) and an agent's own verbs
                       (`agents post|report|ask|send|spawn|...`, supervisor, `agents mcp`); agents
                       run them by ~/.agents/<app>/bin/agents (self.ts writes it) and read the
-                      app's agents-next skill (its modules start `// @ts-nocheck` until each is
-                      typed; `self.ts` is typed)
+                      app's agents-next skill (every module is type checked;
+                      type-checked.test.ts fails on a `// @ts-nocheck`)
   record-host/      — the record contract (contract.ts, contracts/record-*.schema.json): a project's
                       pages put together from its records (store.ts), the user's actions as the
                       `agents project …` commands (actions.ts), over ssh stdio (`project watch`) and

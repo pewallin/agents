@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The agents' home (threads rework, step 2, M4): one tmux session per project, "<project> · agents",
 // that only the CLI writes to and the app never lists (@agents_hidden 1). Each running subagent of
 // the coordinator or a thread is one window there, tagged @agents_program, @agents_task (or
@@ -14,21 +13,24 @@ import { fail } from "./output.js";
 import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
-import { paneRetry, retryText } from "./rate-limit.js";
+import { paneRetry, retryText, type AgentRetry } from "./rate-limit.js";
 import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import fs from "node:fs";
 import path from "node:path";
-import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, openNotice, readRecord, readRuns, recordDir, recordState, updateRun } from "./record.js";
+import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, openNotice, readRecord, readRuns, recordDir, recordState, updateRun, type NoticeReason, type RecordEntry, type RunLine } from "./record.js";
 import { sessionFile, turnUsageFromFiles } from "../turn-usage.js";
-import { sessionTurnEnd, troubleOf } from "../agent-trouble.js";
+import { sessionTurnEnd, troubleOf, type Trouble } from "../agent-trouble.js";
 import { promptHosted } from "./spawn-support.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { AT_PROMPT_STATES } from "./processes.js";
-import { screenErrorLine, screenState } from "./delivery.js";
+import { screenErrorLine, screenState, type DeliveryNote } from "./delivery.js";
 import { effectiveSettings, restCompaction } from "./agent-settings.js";
 import { sameAgent } from "../agent-registry.js";
 import { resumesAt, resumeWhen, RESUME_TRIES, standingFailure } from "./resume.js";
-import type { SubagentStart } from "./types.js";
+import type { AgentStatus } from "./supervisor-control.js";
+import type { MessageRecord, SubagentStart } from "./types.js";
+
+type TurnEntry = Extract<RecordEntry, { kind: "turn" }>;
 
 export const HIDDEN_OPTION = "@agents_hidden";
 export const RUN_OPTION = "@agents_run";
@@ -39,7 +41,7 @@ export const COORDINATOR_ADDRESS = "coordinator";
 
 /** Whether `uuid` is the project's coordinator: its address, or one of its subagents, running or
  *  gone. What is sent to a gone one is for whichever runs now. */
-export function isCoordinatorAddress(program, uuid) {
+export function isCoordinatorAddress(program: string, uuid: string | undefined) {
   if (!uuid) return false;
   if (uuid === COORDINATOR_ADDRESS) return true;
   if (readRuns(recordDir(program)).some((run) => run.uuid === uuid)) return true;
@@ -57,17 +59,17 @@ export function isCoordinatorAddress(program, uuid) {
 /** The record an agent address belongs to: `{ task: undefined }` for the coordinator's, `{ task }`
  *  for a thread whose record has a run with that address, undefined for none. What was sent to a
  *  subagent that is gone or hands over is its record's, for whichever subagent runs it next. */
-export function recordOfAddress(program, uuid) {
+export function recordOfAddress(program: string, uuid: string | undefined) {
   if (!uuid) return undefined;
   if (isCoordinatorAddress(program, uuid)) return { task: undefined };
-  let tasks = [];
+  let tasks: string[] = [];
   try { tasks = fs.readdirSync(path.join(program, "tasks")); } catch { return undefined; }
   const task = tasks.find((name) => readRuns(recordDir(program, name)).some((run) => run.uuid === uuid));
   return task ? { task } : undefined;
 }
 
 /** Whether the subagent at `uuid` hands its record over to another agent once its turn ends. */
-export function handsOver(program, uuid) {
+export function handsOver(program: string, uuid: string | undefined) {
   const owner = recordOfAddress(program, uuid);
   if (!owner) return false;
   const run = readRuns(recordDir(program, owner.task)).find((entry) => entry.uuid === uuid);
@@ -81,7 +83,7 @@ export function handsOver(program, uuid) {
  * goes and its run ends), else once its turn ends ("afterTurn", homeTick). Its queued lines go to the
  * one that starts next (startSubagent, the supervisor). Undefined when it runs the agent named.
  */
-export function followSettings(program, task, running = runningSubagent(program, task), now = Date.now()) {
+export function followSettings(program: string, task: string | undefined, running = runningSubagent(program, task), now = Date.now()) {
   if (!running) return undefined;
   const dir = recordDir(program, task || undefined);
   const run = readRuns(dir).find((entry) => entry.id === running.run);
@@ -92,7 +94,7 @@ export function followSettings(program, task, running = runningSubagent(program,
     if (run.switchAfterTurn) updateRun(dir, running.run, { switchAfterTurn: false });
     return undefined;
   }
-  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
+  const last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === running.run).at(-1);
   if (last?.phase === "start") {
     const activityAt = Number(runTMux(["display-message", "-p", "-t", running.pane, "#{window_activity}"])) * 1000 || undefined;
     if (turnShowsLife(last, { activityAt, screen: () => runTMux(["capture-pane", "-p", "-t", running.pane]) }, now)) {
@@ -105,6 +107,10 @@ export function followSettings(program, task, running = runningSubagent(program,
   updateRun(dir, running.run, { endedAt: new Date(now).toISOString(), why: "switched to another agent" });
   return "now";
 }
+
+/** What tells whether a turn in a terminal goes on: its window's last output and its agent's last
+ *  report (ms), and its screen. */
+interface TurnSigns { activityAt?: number; stateAt?: number; screen?: string | (() => string | undefined) }
 
 /** How long a turn in a subagent's terminal whose screen says nothing (no spinner, no prompt) may
  *  print nothing and still be waited on for a handover. */
@@ -124,7 +130,7 @@ export const STALE_WORKING_MS = 60_000;
  * (2026-12-21) had turns their hooks opened and never closed (no Stop hook after Esc or an
  * internal error), and his switch to Kiro waited on them for good, his messages held behind it.
  */
-export function turnShowsLife(last, { activityAt = undefined, screen = undefined } = {}, now = Date.now()) {
+export function turnShowsLife(last: TurnEntry | undefined, { activityAt, screen }: TurnSigns = {}, now = Date.now()) {
   if (!last?.terminal) return true;
   const turnAt = Date.parse(last.at ?? "") || 0;
   if (now - turnAt < TURN_GRACE_MS) return true;
@@ -140,7 +146,7 @@ export function turnShowsLife(last, { activityAt = undefined, screen = undefined
  * few seconds. Codex reports no end after Esc or a failed turn; its page then said "working" for
  * an hour, with a Stop that could not stop it (Peter, 2026-12-21).
  */
-export function turnOverOnScreen(last, { stateAt = undefined, activityAt = undefined, screen = undefined } = {}, now = Date.now()) {
+export function turnOverOnScreen(last: TurnEntry | undefined, { stateAt, activityAt, screen }: TurnSigns = {}, now = Date.now()) {
   if (last?.phase !== "start" || !last.terminal) return false;
   const turnAt = Date.parse(last.at ?? "") || 0;
   if (now - Math.max(turnAt, stateAt || 0) < STALE_WORKING_MS) return false;
@@ -149,27 +155,27 @@ export function turnOverOnScreen(last, { stateAt = undefined, activityAt = undef
 }
 
 /** Closes a turn that shows no life, saying so on its page. */
-function endSilentTurn(dir, run, activityAt) {
+function endSilentTurn(dir: string, run: string, activityAt: number | undefined) {
   const since = activityAt ? ` since ${clock(activityAt)}` : "";
   appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", terminal: true, why: `its agent had shown no sign of life${since} when another agent was chosen` });
 }
 
 /** The home's session name: "_agents_<project> · agents". The "_agents_" start is what the app
  *  takes for its own sessions, so it never lists or mirrors it; tmux takes no "." or ":" in it. */
-export function homeSessionName(program) {
+export function homeSessionName(program: string) {
   return `_agents_${programName(program).replace(/[.:]/g, "-")} · agents`;
 }
 
 /** Whether a pane lives in an agents' home (its session is hidden). */
-export function inHome(paneID) {
+export function inHome(paneID: string) {
   return runTMux(["display-message", "-p", "-t", paneID, `#{${HIDDEN_OPTION}}`]) === "1";
 }
 
 /** Makes the home on first need; answers its name. */
-export function ensureHome(program) {
+export function ensureHome(program: string) {
   const name = homeSessionName(program);
   if (runTMux(["has-session", "-t", `=${name}`]) === undefined) {
-    const folder = programMeta(program)?.folder || process.env.HOME;
+    const folder = programMeta(program)?.folder || process.env.HOME!;
     const session = runTMuxRequired(["new-session", "-d", "-P", "-F", "#{session_id}", "-s", name, "-c", folder], "tmux new-session (the agents' home)");
     runTMux(["set-option", "-t", session, HIDDEN_OPTION, "1"]);
     // The app's inventory skips internal panes (@agents_internal, read through the session):
@@ -180,9 +186,9 @@ export function ensureHome(program) {
   return name;
 }
 
-function samePath(a, b) {
+function samePath(a: string | undefined, b: string | undefined) {
   if (!a || !b) return false;
-  const real = (value) => { try { return fs.realpathSync(value); } catch { return path.resolve(value); } };
+  const real = (value: string) => { try { return fs.realpathSync(value); } catch { return path.resolve(value); } };
   return path.resolve(a) === path.resolve(b) || real(a) === real(b);
 }
 
@@ -194,7 +200,7 @@ function samePath(a, b) {
  * project's coordinator, which then never started and whose messages went to the other (Peter's
  * work Mac, 2026-12-07: Working, no agent listed, "A message waits for Its agent").
  */
-function homeWindows(program, format) {
+function homeWindows(program: string, format: string) {
   const listing = runTMux(["list-windows", "-t", `=${homeSessionName(program)}`, "-F", `#{@agents_program}\t${format}`]);
   if (!listing) return undefined;
   const own = listing.split("\n").flatMap((line) => {
@@ -207,7 +213,7 @@ function homeWindows(program, format) {
 /** Whether any subagent of the project runs in its home: then its supervisor must, or no turn of
  *  theirs ends on its page (2026-12-22: a supervisor gone mid-turn left a Codex turn on Working
  *  after its agent was done, until something else started one). */
-export function homeHasRuns(program) {
+export function homeHasRuns(program: string) {
   const listing = homeWindows(program, `#{${RUN_OPTION}}\t#{pane_dead}`);
   return Boolean(listing?.split("\n").some((line) => {
     const [run, dead] = line.split("\t");
@@ -216,7 +222,7 @@ export function homeHasRuns(program) {
 }
 
 /** The record's running subagent: its run and window, if one runs in the home. */
-export function runningSubagent(program, task) {
+export function runningSubagent(program: string, task: string | undefined) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`);
   if (!listing) return undefined;
   const own = task || "coordinator";
@@ -243,7 +249,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
   const run = newRunID();
   const argv = String(command).trim().split(/\s+/);
   const launch = agentLaunch(argv);
-  const folder = programMeta(program)?.folder || process.env.HOME;
+  const folder = programMeta(program)?.folder || process.env.HOME!;
   const created = runTMuxRequired([
     "new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${home}:`, "-n", task || "coordinator", "-c", folder, "/bin/sh",
   ], "tmux new-window (a subagent in the agents' home)");
@@ -265,7 +271,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
       ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_uuid", uuid], ["@agents_parent", parent],
       // What it runs, so a coordinator here starts its threads with the same agent.
       ["@agents_command_launch", String(command).trim()], ["@agents_command_cwd", folder],
-    ]) {
+    ] as Array<[string, string | undefined]>) {
       if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
     }
     // Lines a run before it never took (it ended in its turn, was resolved or rested with the
@@ -274,7 +280,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
     for (const earlier of readRuns(dir)) {
       if (!earlier.uuid || earlier.uuid === uuid) continue;
       const held = path.join(program, ".queue", earlier.uuid);
-      let names = [];
+      let names: string[] = [];
       try { names = fs.readdirSync(held).filter((name) => name.endsWith(".txt")); } catch { continue; }
       if (names.length === 0) continue;
       const into = path.join(program, ".queue", uuid);
@@ -299,9 +305,9 @@ export function startSubagent(program: string, task: string | undefined, { comma
  * them, and a replaced subagent's are gone). A run nobody can find has ended: it is said so, and
  * its record says so too.
  */
-export function runSubagentWindow(args) {
+export function runSubagentWindow(args: string[]) {
   const words = [...args];
-  const flag = (name) => { const at = words.indexOf(`--${name}`); return at < 0 ? undefined : words[at + 1]; };
+  const flag = (name: string) => { const at = words.indexOf(`--${name}`); return at < 0 ? undefined : words[at + 1]; };
   const program = flag("program");
   const run = flag("run");
   if (!program || !run) fail(64, "usage", "agents subagent-window --program <dir> --run <id>");
@@ -315,7 +321,7 @@ export function runSubagentWindow(args) {
 }
 
 /** Rests a subagent: its window goes (it never was linked) and its run ends. */
-export function restSubagent(program, task, why = "rested") {
+export function restSubagent(program: string, task: string | undefined, why = "rested") {
   const running = runningSubagent(program, task);
   if (!running) return false;
   runTMux(["kill-window", "-t", running.window]);
@@ -330,26 +336,26 @@ export function restSubagent(program, task, why = "rested") {
  * (Peter's real use, 2026-12-18: every Kiro thread its coordinator resolved). Answers whether a
  * subagent of the record runs.
  */
-export function restAfterTurn(program, task, why) {
+export function restAfterTurn(program: string, task: string | undefined, why: string) {
   const running = runningSubagent(program, task);
   if (!running) return false;
   const dir = recordDir(program, task || undefined);
-  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running.run).at(-1);
+  const last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === running.run).at(-1);
   if (last?.phase === "start") updateRun(dir, running.run, { restAfterTurn: why });
   else restSubagent(program, task, why);
   return true;
 }
 
 /** A start that failed: said in the record, where the page shows it in place (M3). */
-export function recordStartFailure(program, task, run, why) {
+export function recordStartFailure(program: string, task: string | undefined, run: string | undefined, why: string) {
   appendEntry(recordDir(program, task || undefined), { kind: "turn", run: run || "none", phase: "end", outcome: "failed", why: String(why).slice(0, 300) });
 }
 
 /** The ended windows of a home that nobody linked beside them: closed by the CLI. */
-export function closeEndedWindows(program) {
+export function closeEndedWindows(program: string) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_dead}\t#{window_linked}\t#{${RUN_OPTION}}\t#{@agents_task}`);
   if (!listing) return [];
-  const closed = [];
+  const closed: string[] = [];
   for (const line of listing.split("\n")) {
     const [window, dead, linked, run, task] = line.split("\t");
     if (dead !== "1" || linked === "1") continue;
@@ -379,9 +385,9 @@ export function liveRuns(): Set<string> | undefined {
 /** How long a run may stand without its window in tmux before it counts as gone. */
 export const GONE_GRACE_MS = 15_000;
 
-export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
+export function endGoneRuns(program: string, live = liveRuns(), now = new Date()) {
   if (!live) return [];
-  const ended = [];
+  const ended: string[] = [];
   const dirs = [recordDir(program)];
   try {
     for (const task of fs.readdirSync(path.join(program, "tasks"))) dirs.push(recordDir(program, task));
@@ -392,7 +398,7 @@ export function endGoneRuns(program, live = liveRuns(), now = new Date()) {
       // One just started may not carry its run in tmux yet (startSubagent records it first).
       if (now.getTime() - (Date.parse(run.startedAt ?? "") || 0) < GONE_GRACE_MS) continue;
       // A turn it was in ends with it, said on its page, so the page never shows it working on.
-      const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run.id).at(-1);
+      const last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run.id).at(-1);
       // A resolved thread's agent that went is no failure: its thread is over (a closed tab of
       // it, or a CLI that closed it before its turn ended).
       if (last?.phase === "start" && recordState(readRecord(dir), readRuns(dir)) === "resolved") appendEntry(dir, { kind: "turn", run: run.id, phase: "end", outcome: "stopped", why: "its thread was resolved" });
@@ -444,22 +450,22 @@ export const COMPACT_WAIT_MS = 10 * 60 * 1000;
  * for its agent (restCompactTokens), and that size was said
  * after any compaction it had: a compaction that did not shrink it is not tried again.
  */
-export function compactsBeforeRest(dir, run, hosted, program = undefined, task = undefined) {
+export function compactsBeforeRest(dir: string, run: string, hosted: string, program: string | undefined = undefined, task: string | undefined = undefined) {
   if (hosted !== "1") return false;
   if (program && !restCompaction(program, task).on) return false;
   // Its session offered `compact` (its host noted it on the run): an agent that offers none says
   // nothing, so nothing is taken for granted.
   if (readRuns(dir).find((entry) => entry.id === run)?.compacts !== true) return false;
   if (fs.existsSync(path.join(dir, COMPACTING_FILE))) return false;
-  let usage;
+  let usage: { run?: string; tokens?: number; size?: number; at?: string } | undefined;
   try { usage = JSON.parse(fs.readFileSync(path.join(dir, "usage.json"), "utf8")); } catch { return false; }
   if (usage?.run !== run || !(Number(usage?.tokens) >= restCompactTokens(usage?.size))) return false;
-  const compacted = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run && (entry.outcome === "compacted" || entry.outcome === "compact-failed")).at(-1);
+  const compacted = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run && (entry.outcome === "compacted" || entry.outcome === "compact-failed")).at(-1);
   if (compacted && (!usage.at || usage.at <= compacted.at)) return false;
   return true;
 }
 
-function remindedFile(program) {
+function remindedFile(program: string) {
   return path.join(program, ".run", "reminded-turns.json");
 }
 
@@ -468,7 +474,7 @@ function remindedFile(program) {
 export const REMINDED_KEEP = 200;
 
 /** The newest REMINDED_KEEP of the looked-at turns, in the order they were noted. */
-export function keptReminded(reminded) {
+export function keptReminded(reminded: Record<string, string>) {
   const ids = Object.keys(reminded);
   return ids.length <= REMINDED_KEEP ? reminded : Object.fromEntries(ids.slice(-REMINDED_KEEP).map((id) => [id, reminded[id]]));
 }
@@ -482,7 +488,7 @@ export function keptReminded(reminded) {
  */
 /** The waits on the user a subagent's terminal shows (a permission, a question), by run: the card
  *  each opened, so it closes when the wait ends. */
-function waitsFile(program) {
+function waitsFile(program: string) {
   return path.join(program, ".run", "home-waits.json");
 }
 
@@ -490,7 +496,7 @@ function waitsFile(program) {
  *  records only the turns its own clients prompt; the lines the CLI types into the TUI, and what
  *  the user writes there, it never sees (a Codex thread's page and row said Working from its first
  *  message until it rested, 2026-12-17). */
-function liveHost(pane) {
+function liveHost(pane: string) {
   try {
     const meta = JSON.parse(fs.readFileSync(acpHostMetadataPath(acpHostRuntimeTempDir(), pane), "utf8"));
     if (meta?.mode !== "live" || !Number(meta.processId)) return false;
@@ -503,13 +509,13 @@ function liveHost(pane) {
 
 /** What a menu on a pane's screen asks: the line over its first option ("Do you want to proceed?"),
  *  not the first of the lines above it, which may be the end of a command it shows. */
-export function menuAsks(text) {
+export function menuAsks(text: string[]) {
   const first = text.findIndex((line) => /^[›❯▶➤➜→>]?\s*1[.)]\s/.test(line.trim()));
   return first > 0 ? text[first - 1] : text[0];
 }
 
 /** What a turn its agent ran in its terminal used, from the agent's own files (turn-usage.ts). */
-function terminalTurnUsage(dir, run, from) {
+function terminalTurnUsage(dir: string, run: string, from: number) {
   const known = readRuns(dir).find((entry) => entry.id === run);
   if (!known?.agent || !known.session || !from) return undefined;
   try {
@@ -521,10 +527,10 @@ function terminalTurnUsage(dir, run, from) {
 
 /** How a turn its agent ran in its terminal ended, by the agent's own file (agent-trouble.ts), as
  *  its end entry says it; undefined where the file says nothing. */
-function terminalTurnEnd(dir, run, since) {
+function terminalTurnEnd(dir: string, run: string, since: number) {
   const known = readRuns(dir).find((entry) => entry.id === run);
   if (!known?.agent || !known.session) return undefined;
-  let own;
+  let own: ReturnType<typeof sessionTurnEnd>;
   try { own = sessionTurnEnd(known.agent, known.session, since); } catch { return undefined; }
   if (!own) return undefined;
   return {
@@ -534,7 +540,7 @@ function terminalTurnEnd(dir, run, since) {
 }
 
 /** Hook states in which an agent works on a turn. */
-const TURN_STATES = new Set(["working", "compacting", "attention", "approval"]);
+const TURN_STATES = new Set<string | undefined>(["working", "compacting", "attention", "approval"]);
 
 /**
  * The turns of a subagent whose agent runs in its terminal (the user switched its pane there, or
@@ -550,8 +556,8 @@ const TURN_STATES = new Set(["working", "compacting", "attention", "approval"]);
  * `ownOnly`: its pane's host records the turns its clients prompt (live mode), so only a turn begun
  * here is ended here; one the host began, the host ends.
  */
-export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt, ownOnly = false } = {}) {
-  const last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+export function noteTerminalTurns(dir: string, run: string, status: string | undefined, { stateAt, deliveredAt, ownOnly = false }: { stateAt?: number; deliveredAt?: string; ownOnly?: boolean } = {}) {
+  const last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run).at(-1);
   const open = last?.phase === "start";
   if (open && ownOnly && !last.terminal) return undefined;
   const lastAt = Date.parse(last?.at ?? "") || 0;
@@ -597,8 +603,8 @@ export function noteTerminalTurns(dir, run, status, { stateAt, deliveredAt, ownO
  * or question) is seen by nobody: its thread gets an orange card saying so, with what it asks when
  * its agent says, and Open Terminal on the page. The card closes by itself when the wait ends.
  */
-export function noteTerminalWaits(program, dir, run, status, now = Date.now()) {
-  let waits = {};
+export function noteTerminalWaits(program: string, dir: string, run: string, status: AgentStatus | undefined, now = Date.now()) {
+  let waits: Record<string, string> = {};
   try { waits = JSON.parse(fs.readFileSync(waitsFile(program), "utf8")); } catch { /* none yet */ }
   // Only a wait its terminal alone can answer (a permission, a menu): an agent at its prompt whose
   // last words asked something ("question") waits on words, which the page's field gives it. Its
@@ -628,7 +634,7 @@ export function noteTerminalWaits(program, dir, run, status, now = Date.now()) {
 }
 
 /** An agent's name as people say it: "kiro-cli" is Kiro. */
-function agentName(agent) {
+function agentName(agent: string | undefined) {
   const name = String(agent || "its agent").replace(/-cli$/, "");
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
@@ -646,13 +652,13 @@ export const BEGIN_MS = 20 * 1000;
  * coordinator) after the last turn began, unless a start failed after it, with when its wait began
  * (the end of the turn it waited for, when that came later). Undefined when every message was begun on.
  */
-export function unbegunMessage(entries) {
+export function unbegunMessage(entries: RecordEntry[]) {
   const lastStart = entries.findLastIndex((entry) => entry.kind === "turn" && entry.phase === "start");
   const after = entries.slice(lastStart + 1);
   const at = after.findIndex((entry) => (entry.kind === "message" || (entry.kind === "answer" && (entry.text || entry.files?.length))) && !entry.steer);
   if (at < 0) return undefined;
-  const ends = after.filter((entry) => entry.kind === "turn" && entry.phase === "end");
-  if (after.slice(at + 1).some((entry) => entry.kind === "turn" && entry.phase === "end" && ["failed", "interrupted"].includes(entry.outcome))) return undefined;
+  const ends = after.filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.phase === "end");
+  if (after.slice(at + 1).some((entry) => entry.kind === "turn" && entry.phase === "end" && ["failed", "interrupted"].includes(entry.outcome as string))) return undefined;
   const message = after[at];
   const since = Math.max(Date.parse(message.at) || 0, Date.parse(ends.at(-1)?.at ?? "") || 0);
   return { message, since };
@@ -660,18 +666,18 @@ export function unbegunMessage(entries) {
 
 /** Why a message has not reached its subagent's work, in a few words, from where its delivery
  *  stands (its message record, else the queue's note); undefined when nothing says. */
-function messageRecord(program, message) {
-  const id = message?.delivery ?? message?.id;
+function messageRecord(program: string, message: RecordEntry | undefined): MessageRecord | undefined {
+  const id = (message as { delivery?: string } | undefined)?.delivery ?? message?.id;
   try { return id ? JSON.parse(fs.readFileSync(path.join(program, ".run", "messages", `${id}.json`), "utf8")) : undefined; } catch { return undefined; }
 }
 
 /** States of a message record that say its agent began on it, though no turn of its was recorded
  *  (its TUI has the session, which the host does not see). */
-const BEGUN_STATES = new Set(["begun", "steered", "acknowledged", "answered"]);
+const BEGUN_STATES = new Set<string | undefined>(["begun", "steered", "acknowledged", "answered"]);
 
 /** Why a pane's agent could not open its session in the view, as its hand-off last said
  *  (acp-handoff.ts status): undefined while it has none, or the view has its session. */
-function handoffError(pane) {
+function handoffError(pane: string | undefined) {
   if (!pane) return undefined;
   try {
     const status = JSON.parse(fs.readFileSync(acpHostMetadataPath(acpHostRuntimeTempDir(), pane).replace(/\.json$/, ".status.json"), "utf8"));
@@ -681,7 +687,7 @@ function handoffError(pane) {
   }
 }
 
-function unbegunCause(program, message, delivery, handoff) {
+function unbegunCause(program: string, message: RecordEntry | undefined, delivery: Partial<DeliveryNote> | undefined, handoff: string | undefined) {
   // Its agent could not open its session at all: that is why, whatever its queue says.
   if (handoff) return handoff;
   const record = messageRecord(program, message);
@@ -693,7 +699,7 @@ function unbegunCause(program, message, delivery, handoff) {
     default: break;
   }
   if (!(Number(delivery?.queued) > 0)) return undefined;
-  const waiting = String(delivery.waiting ?? "");
+  const waiting = String(delivery?.waiting ?? "");
   if (/unknown state/.test(waiting)) return "it has not said that it is ready";
   const status = /is (attention|question), not waiting/.exec(waiting);
   if (status) return "it waits on a question in its terminal";
@@ -703,12 +709,27 @@ function unbegunCause(program, message, delivery, handoff) {
   return undefined;
 }
 
-function noticesFile(program) {
+function noticesFile(program: string) {
   return path.join(program, ".run", "home-notices.json");
 }
 
-function clock(ms) {
+function clock(ms: number) {
   return new Date(ms).toTimeString().slice(0, 5);
+}
+
+/** What is known of a running subagent when its notices are looked at. */
+interface RunSigns {
+  agent?: string;
+  turnOpen?: boolean;
+  /** Its window's last output (ms). */
+  activityAt?: number;
+  delivery?: Partial<DeliveryNote>;
+  /** The wait its provider puts it to. */
+  retry?: AgentRetry;
+  /** Why its session did not open in the view. */
+  handoff?: string;
+  screenError?: string;
+  ended?: boolean;
 }
 
 /**
@@ -718,17 +739,17 @@ function clock(ms) {
  * and ends by itself when that stops being so. `activityAt` is its window's last output (ms);
  * `delivery` the supervisor's note of the lines queued for it.
  */
-export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, delivery, retry, handoff, screenError = undefined, ended = false }, now = Date.now()) {
-  let notices = {};
+export function noteNotices(program: string, dir: string, run: string, { agent, turnOpen, activityAt, delivery, retry, handoff, screenError = undefined, ended = false }: RunSigns, now = Date.now()) {
+  let notices: Record<string, Partial<Record<NoticeReason, string>>> = {};
   try { notices = JSON.parse(fs.readFileSync(noticesFile(program), "utf8")); } catch { /* none yet */ }
   const mine = notices[run] || {};
   const name = agentName(agent);
   const entries = readRecord(dir);
   const card = openCard(entries);
-  const wanted = {};
+  const wanted: Partial<Record<NoticeReason, { text: string; since: string }>> = {};
   // Silence counts from the turn's start at the earliest: an agent that rested quietly and was just
   // given a message is not silent (a "No output since" line flashed on real use, 2026-12-05).
-  const turnAt = Date.parse(entries.filter((entry) => entry.kind === "turn" && entry.run === run && entry.phase === "start").at(-1)?.at ?? "") || 0;
+  const turnAt = Date.parse(entries.filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run && entry.phase === "start").at(-1)?.at ?? "") || 0;
   activityAt = activityAt ? Math.max(activityAt, turnAt) : activityAt;
   // Its provider makes it wait (a rate limit): said with when it tries again, and no "no output".
   if (turnOpen && retry) {
@@ -750,9 +771,9 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
     wanted.held = { text: `A message waits for ${name}: it has not said whether it is at its prompt since ${clock(heldSince)}`, since: new Date(heldSince).toISOString() };
   }
   // A run that ended keeps none: what it said stands no more.
-  if (ended) for (const reason of Object.keys(wanted)) delete wanted[reason];
+  if (ended) for (const reason of Object.keys(wanted) as NoticeReason[]) delete wanted[reason];
   let changed = false;
-  for (const reason of ["silent", "held", "limited", "unbegun"]) {
+  for (const reason of ["silent", "held", "limited", "unbegun"] as const) {
     const open = mine[reason];
     if (wanted[reason] && !open) {
       const notice = `${reason}-${run}-${now}`;
@@ -776,7 +797,7 @@ export function noteNotices(program, dir, run, { agent, turnOpen, activityAt, de
 }
 
 /** A dead pane's last words: the last line it printed before tmux's own. */
-function lastWords(pane) {
+function lastWords(pane: string) {
   const screen = runTMux(["capture-pane", "-p", "-J", "-t", pane, "-S", "-40"]) || "";
   const lines = screen.split("\n").map((line) => line.trim()).filter((line) => line && !/^Pane is dead/.test(line));
   // Cut by characters, never through one (an emoji in a shell prompt).
@@ -785,17 +806,20 @@ function lastWords(pane) {
 }
 
 /** The lines queued for a pane's agent, as the supervisor last noted them (delivery.ts). */
-function deliveryNote(program, uuid) {
+function deliveryNote(program: string, uuid: string | undefined) {
   if (!uuid) return undefined;
   try { return JSON.parse(fs.readFileSync(path.join(program, ".run", "delivery", `${uuid}.json`), "utf8")); } catch { return undefined; }
 }
 
-function toldFile(program) {
+function toldFile(program: string) {
   return path.join(program, ".run", "told-failures.json");
 }
 
+/** Queues a line that wakes an agent, for the thread it is of. */
+type Wake = (uuid: string, text: string, summary: string, task: string) => unknown;
+
 /** What a thread's coordinator is told when its subagent stopped unexpectedly in a turn. */
-export function failureLine(task, why, login = false, { goesOnAt = undefined, trouble = undefined, tries = 0, now = Date.now() } = {}) {
+export function failureLine(task: string, why: string | undefined, login = false, { goesOnAt = undefined, trouble = undefined, tries = 0, now = Date.now() }: { goesOnAt?: number; trouble?: Trouble; tries?: number; now?: number } = {}) {
   // Not a failure of the work: nothing goes on, for this thread or any other of the same agent,
   // until the user logs in. Its pane offers the login; the refused turn goes again after it.
   if (login) return `Worker ${task} cannot go on: its agent is not logged in (${why || "its login expired"}). This is no ordinary failure and sending it more work does not help: the user has to log in. Its page says so with Log In, which opens the agent where Enter in its terminal logs it in; the refused turn then goes on by itself in the same session. Tell the user, naming the thread by its title; other threads of the same agent need the same login.`;
@@ -812,11 +836,11 @@ export function failureLine(task, why, login = false, { goesOnAt = undefined, tr
  * failed) wakes its coordinator once (spec: the coordinator is woken by every failure and decides
  * whether to tell the user). `wake(uuid, text, summary, task)` queues the line.
  */
-export function tellFailures(program, task, pane, entries, wake, now = Date.now()) {
+export function tellFailures(program: string, task: string | undefined, pane: string | undefined, entries: RecordEntry[], wake: Wake | undefined, now = Date.now()) {
   if (!task || !wake) return false;
-  const last = entries.filter((entry) => entry.kind === "turn").at(-1);
-  if (last?.phase !== "end" || !["interrupted", "failed"].includes(last.outcome)) return false;
-  let told = {};
+  const last = entries.filter((entry): entry is TurnEntry => entry.kind === "turn").at(-1);
+  if (last?.phase !== "end" || !["interrupted", "failed"].includes(last.outcome as string)) return false;
+  let told: Record<string, string> = {};
   try { told = JSON.parse(fs.readFileSync(toldFile(program), "utf8")); } catch { /* none yet */ }
   if (told[last.id]) return false;
   const parent = (pane && runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"])) || COORDINATOR_ADDRESS;
@@ -834,7 +858,7 @@ export function tellFailures(program, task, pane, entries, wake, now = Date.now(
  *  ("Working (11m 3s)") is output every second, so a turn whose provider never answers was only
  *  "Working 11m" on its page, never "No output since" (2026-12-22, Codex on a stream that hung).
  *  Undefined when its file is not known. */
-function sessionWrittenAt(agent, session) {
+function sessionWrittenAt(agent: string | undefined, session: string | undefined) {
   if (!agent || !session) return undefined;
   try {
     const file = sessionFile(agent, session);
@@ -845,17 +869,17 @@ function sessionWrittenAt(agent, session) {
 }
 
 /** The retry delay a pane's agent waits out now (rate-limit.ts); never fails a tick. */
-function retryOf(panePid, now) {
+function retryOf(panePid: string | number, now: number) {
   try { return paneRetry(panePid, { now }); } catch { return undefined; }
 }
 
-export function homeTick(program, remind, now = Date.now(), statuses = undefined, wake = undefined, compact = (pane) => promptHosted(pane, "/compact", false)) {
+export function homeTick(program: string, remind: (uuid: string, text: string) => unknown, now = Date.now(), statuses: Map<string, AgentStatus> | undefined = undefined, wake: Wake | undefined = undefined, compact = (pane: string) => promptHosted(pane, "/compact", false)) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`);
   if (!listing) {
     try { endGoneRuns(program, liveRuns(), new Date(now)); } catch { /* tmux could not say */ }
     return 0;
   }
-  let reminded = {};
+  let reminded: Record<string, string> = {};
   try { reminded = JSON.parse(fs.readFileSync(remindedFile(program), "utf8")); } catch { /* none yet */ }
   let running = 0;
   for (const line of listing.split("\n")) {
@@ -872,7 +896,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       continue;
     }
     let entries = readRecord(dir);
-    let turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
+    let turns = entries.filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run);
     let last = turns.at(-1);
     const agent = readRuns(dir).find((entry) => entry.id === run)?.agent;
     if (dead === "1") {
@@ -918,8 +942,8 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       const session = typeof state?.externalSessionId === "string" ? state.externalSessionId : undefined;
       if (session && sameAgent(state.agent, agent) && runLine.session !== session) updateRun(dir, run, { session });
       const stateAt = state?.state && Number(state.ts) > 0 ? Number(state.ts) * 1000 : undefined;
-      let changed = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt, deliveredAt: deliveryNote(program, uuid)?.deliveredAt, ownOnly: liveHost(pane) });
-      const open = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+      let changed: string | undefined = noteTerminalTurns(dir, run, state?.state ?? statuses?.get(pane)?.status, { stateAt, deliveredAt: deliveryNote(program, uuid)?.deliveredAt, ownOnly: liveHost(pane) });
+      const open = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run).at(-1);
       if (open?.phase === "start" && open.terminal && turnOverOnScreen(open, { stateAt, activityAt: Number(activity) * 1000 || undefined, screen: screenText }, now)) {
         // An error it ended on (Codex out of usage) is the turn's failure, said on its page in red
         // and told to the coordinator once (tellFailures); never a quiet stop that a reminder wakes.
@@ -931,7 +955,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       }
       if (changed) {
         entries = readRecord(dir);
-        turns = entries.filter((entry) => entry.kind === "turn" && entry.run === run);
+        turns = entries.filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run);
         last = turns.at(-1);
       }
     }
@@ -944,7 +968,7 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
     // A turn that shows no life is not waited on for a handover (turnShowsLife).
     if (afterTurn?.switchAfterTurn && last?.phase === "start" && !turnShowsLife(last, { activityAt: Number(activity) * 1000 || undefined, screen: () => runTMux(["capture-pane", "-p", "-t", pane]) }, now)) {
       endSilentTurn(dir, run, Number(activity) * 1000 || undefined);
-      last = readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === run).at(-1);
+      last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run).at(-1);
     }
     if (last?.phase !== "start" && (afterTurn?.switchAfterTurn || afterTurn?.restAfterTurn)) {
       runTMux(["kill-window", "-t", window]);
@@ -972,9 +996,9 @@ export function homeTick(program, remind, now = Date.now(), statuses = undefined
       const mark = path.join(dir, COMPACTING_FILE);
       // A compaction asked for (here or by the page's Compact) is not cut off by the rest: its
       // turn may not have begun yet.
-      let compacting;
+      let compacting: { run?: string; at?: string } | undefined;
       try { compacting = JSON.parse(fs.readFileSync(mark, "utf8")); } catch { compacting = undefined; }
-      if (!resolved && compacting?.run === run && now - (Date.parse(compacting.at) || 0) < COMPACT_WAIT_MS) continue;
+      if (!resolved && compacting?.run === run && now - (Date.parse(compacting.at!) || 0) < COMPACT_WAIT_MS) continue;
       if (!resolved && compactsBeforeRest(dir, run, hosted, program, task)) {
         fs.writeFileSync(mark, `${JSON.stringify({ run, at: new Date(now).toISOString(), by: "rest" })}\n`);
         if (compact(pane)) continue;

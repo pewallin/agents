@@ -74,7 +74,7 @@ export function kiroRetryFromLog(text: string, now = Date.now()) {
 
 /** The retry a pane's Kiro waits out now, if it does: its log is the one named after one of the
  *  pane's processes. */
-export function paneRetry(panePid: number, { now = Date.now(), table = undefined, logs = kiroLogDir() } = {}) {
+export function paneRetry(panePid: number | string, { now = Date.now(), table = undefined, logs = kiroLogDir() } = {}) {
   if (!panePid) return undefined;
   let names;
   try { names = fs.readdirSync(logs); } catch { return undefined; }
