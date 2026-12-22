@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import net from "node:net";
 import { fail } from "./output.js";
-import { appRequestIfRunning } from "./supervisor.js";
+import { appRequestIfRunning } from "./user-input.js";
 
 // The app runs what the user does on a page (`agents project send`, and the like) with a token of
 // its own (AGENTS_USER_ACT) and confirms it over its control socket; anything else that claims to be

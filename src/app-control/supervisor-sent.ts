@@ -9,8 +9,8 @@ import { localPaneRef, runTMux, setPaneOption } from "./panes.js";
 import { AT_PROMPT_STATES } from "./processes.js";
 import { notifyApp, writeFileAtomic } from "./program.js";
 import { hostsSession } from "./spawn-support.js";
-import { appInputState, supervisorLog, userIsWriting } from "./supervisor.js";
-import type { SupervisorTick } from "./supervisor-tick.js";
+import { appInputState, userIsWriting } from "./user-input.js";
+import { supervisorLog, type SupervisorTick } from "./supervisor-tick.js";
 import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState, type SentLine } from "./taken.js";
 import type { PaneRecord } from "./types.js";
 

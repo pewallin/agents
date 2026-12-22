@@ -15,7 +15,7 @@ import { readAgentStateForPane } from "./agent-state.js";
 import { keepSent, lineMark } from "./taken.js";
 import { readQuestion, recordQuestion, recordUserQuestion, waitFile, writeQuestion } from "./questions.js";
 import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
-import { supervisorLog } from "./supervisor.js";
+import { supervisorLog } from "./supervisor-tick.js";
 import { ensureSupervisor, writeOwnReport } from "./supervisor-control.js";
 import { parseDuration } from "./watch.js";
 import { postText } from "./post.js";

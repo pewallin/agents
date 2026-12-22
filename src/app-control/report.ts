@@ -15,7 +15,7 @@ import { PARENT_WAKING_STATES, oneLine } from "./processes.js";
 import { coordinationPaneRecords, notifyApp, ownCoordinationRecord, readJSON, taskPaths } from "./program.js";
 import { closeOpenQuestions, questionView, questionsOf, recordQuestion, recordUserQuestion } from "./questions.js";
 import { isWorkerRecord } from "./spawn-support.js";
-import { deliveredAt, userInputAt } from "./supervisor.js";
+import { deliveredAt, userInputAt } from "./user-input.js";
 import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";

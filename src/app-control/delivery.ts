@@ -8,7 +8,7 @@ import { runTMux } from "./panes.js";
 import { parseTerminalQuestion } from "../terminal-question.js";
 import { AT_PROMPT_STATES, oneLine, paneRunsAgent } from "./processes.js";
 import { readJSON, writeFileAtomic } from "./program.js";
-import { supervisorLog } from "./supervisor.js";
+import { supervisorLog } from "./supervisor-tick.js";
 import type { MessageRecord, PaneRecord } from "./types.js";
 
 export function paneContent(paneID: string) {

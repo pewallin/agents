@@ -1,8 +1,12 @@
-// One look of a program's supervisor (supervisor.ts), as each of its steps reads it.
+// One look of a program's supervisor (supervisor.ts), as each of its steps reads it, and its log.
 
 import type { WatchedScreen } from "./delivery.js";
 import type { AgentStatus } from "./supervisor-control.js";
 import type { PaneRecord, TrackedWorker } from "./types.js";
+
+export function supervisorLog(message: string) {
+  process.stdout.write(`${new Date().toISOString()} ${message}\n`);
+}
 
 export interface SupervisorTick {
   program: string;

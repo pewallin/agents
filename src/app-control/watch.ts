@@ -10,7 +10,7 @@ import { fail } from "./output.js";
 import { runTMux } from "./panes.js";
 import { oneLine } from "./processes.js";
 import { coordinatorProgram, ensurePaneUUID, ownCoordinationRecord, readJSON, writeFileAtomic } from "./program.js";
-import { supervisorLog } from "./supervisor.js";
+import { supervisorLog } from "./supervisor-tick.js";
 import { ensureSupervisor, readFileOr } from "./supervisor-control.js";
 import type { CommandOf, CommandParams, Watch, WatchProcess } from "./types.js";
 

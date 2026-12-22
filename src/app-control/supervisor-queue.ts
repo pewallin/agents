@@ -12,8 +12,8 @@ import { recordDir } from "./record.js";
 import { subagentFor } from "./record-send.js";
 import { holdsForLimit } from "./resume.js";
 import { hostsSession } from "./spawn-support.js";
-import { appInputState, supervisorLog, userIsWriting } from "./supervisor.js";
-import type { SupervisorTick } from "./supervisor-tick.js";
+import { appInputState, userIsWriting } from "./user-input.js";
+import { supervisorLog, type SupervisorTick } from "./supervisor-tick.js";
 import type { CodedError, PaneRecord } from "./types.js";
 
 /** An agent's queue: its address, and its pane while it has one. */

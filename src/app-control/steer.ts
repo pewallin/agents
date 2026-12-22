@@ -10,7 +10,7 @@ import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
 import { AT_PROMPT_STATES, SHELL_COMMANDS, paneRunsAgent, processTable, type ProcessTable } from "./processes.js";
 import { coordinationPaneRecords, readJSON, writeFileAtomic } from "./program.js";
-import { supervisorLog } from "./supervisor.js";
+import { supervisorLog } from "./supervisor-tick.js";
 import { agentStatuses, processAlive } from "./supervisor-control.js";
 import { getRuntimeTempDir } from "../paths.js";
 import type { CommandParams, MessageRecord, PaneRecord } from "./types.js";

@@ -10,7 +10,7 @@ import { programDirectories } from "./coordinator.js";
 import { deliveryState, messageRecordFile, newMessageID, noteDelivery, pruneMessageRecords, readMessageRecord, writeMessageRecord } from "./delivery.js";
 import { shellQuote } from "./launch.js";
 import { deliveryReminder, enqueueMessage, enqueueRider, queueNames, readQueued } from "./messages.js";
-import { appInputState, userIsWriting } from "./supervisor.js";
+import { appInputState, userIsWriting } from "./user-input.js";
 import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef } from "./panes.js";
 import { oneLine, paneRunsAgent } from "./processes.js";

@@ -10,7 +10,7 @@ import { newMessageID } from "./delivery.js";
 import { shellQuote } from "./launch.js";
 import { SETTLED_REPORTS, oneLine } from "./processes.js";
 import { programLanguage, readJSON, taskPaths, writeFileAtomic } from "./program.js";
-import { appInputState, deliveredAt, userDeliveredAt } from "./supervisor.js";
+import { appInputState, deliveredAt, userDeliveredAt } from "./user-input.js";
 import { readFileOr } from "./supervisor-control.js";
 import { clockText } from "./watch.js";
 import { envelopeBlock, envelopeLine, USER_WROTE, type EnvelopeAttributes } from "../agent-envelope.js";
