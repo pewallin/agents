@@ -1043,7 +1043,7 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
         const uuid = runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]);
         if (uuid) remind(uuid, asked
           ? "The user wrote to you and sees nothing of your turn's text: post your answer to them now with `agents post \"<answer>\"`."
-          : `You reported ${outcome?.kind === "report" && outcome.state === "blocked" ? "blocked" : "done"}, and the user reads only what you post, never your report. Post ${outcome?.kind === "report" && outcome.state === "blocked" ? "what stops you" : "the result"} for them now with \`agents post "<text>"\`, and ask anything they must decide with \`agents ask --user "<question>"\` (the MCP tool ask with to_user), or end with \`agents quiet\` if they have it already.`);
+          : `You reported ${outcome?.kind === "report" && outcome.state === "blocked" ? "blocked" : "done"}, and the user reads only what you post, never your report. Post ${outcome?.kind === "report" && outcome.state === "blocked" ? "what stops you" : "the result"} for them now with \`agents post "<text>"\`, and ask anything they must decide with \`agents ask --user "<question>"\` (the MCP tool ask with to_user), or end with only "·" if they have it already.`);
       }
       reminded[last.id] = remindNow ? new Date(now).toISOString() : "checked";
       fs.mkdirSync(path.dirname(remindedFile(program)), { recursive: true });

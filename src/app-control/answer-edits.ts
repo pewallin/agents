@@ -111,7 +111,7 @@ export function threadEditEvent(program: string, task: string, number: number | 
   const summary = `Worker ${task} edited ${number === undefined ? "its open question" : `its post ${number}`} to the user: "${preview}"`;
   return {
     summary,
-    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with ${shellQuote(sharedCLIPath())} quiet.`,
+    text: `${summary}. The user sees the new text where the old one was, marked edited; nobody was notified. The whole thread: ${shellQuote(sharedCLIPath())} session-log --task ${shellQuote(task)} --program ${shellQuote(program)} --json. If it changes nothing for you, end your turn with only "·".`,
     event: { kind: "thread", thread: task, from: `worker:${task}` },
   };
 }

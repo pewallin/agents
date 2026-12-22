@@ -670,6 +670,9 @@ describe("a compaction the user asked for", () => {
     const fresh = { kind: "fresh" as const, at: "2026-12-04T10:00:00.000Z" };
     expect(contextActionLine(fresh, { entries: [], runs: [] }, now)).toBe("Starting fresh…");
     expect(contextActionLine(fresh, { entries: [], runs: [{ id: "r2", agent: "kiro", startedAt: "2026-12-04T10:00:02.000Z" }] }, now)).toBeUndefined();
+    // Nothing was cut off: the old run rests and the new session waits for the next message.
+    expect(contextActionLine(fresh, { entries: [], runs: [{ id: "r1", agent: "kiro", startedAt: "2026-12-04T09:00:00.000Z", endedAt: "2026-12-04T10:00:01.000Z" }] }, now)).toBeUndefined();
+    expect(contextActionLine(fresh, { entries: [], runs: [{ id: "r1", agent: "kiro", startedAt: "2026-12-04T09:00:00.000Z", endedAt: "2026-12-04T09:30:00.000Z" }] }, now)).toBe("Starting fresh…");
   });
 });
 

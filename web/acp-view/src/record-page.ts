@@ -1093,13 +1093,15 @@ export function contextWarning(data: Pick<RecordPageData, "usage" | "runs">): st
 }
 
 /** What the field's figures say while the context action runs: from the press until the record
- *  shows it done (the compaction's turn ended, or a new run started), at most two minutes. */
+ *  shows it done (the compaction's turn ended, or the old run rested), at most two minutes. */
 export function contextActionLine(action: { kind: "compact" | "fresh"; at: string } | null, data: Pick<RecordPageData, "entries" | "runs">, now = Date.now()): string | undefined {
   if (!action || now - Date.parse(action.at) > 120_000) return undefined;
   if (action.kind === "compact") {
     const done = data.entries.some((entry) => entry.kind === "turn" && (entry.outcome === "compacted" || entry.outcome === "compact-failed") && entry.at >= action.at);
     return done ? undefined : "Compacting…";
   }
-  const started = data.runs.some((run) => run.startedAt >= action.at);
-  return started ? undefined : "Starting fresh…";
+  // Done once the old run rested: its new session starts at the next message, or at once when
+  // its work was cut off (startAfresh).
+  const done = data.runs.some((run) => run.startedAt >= action.at || (run.endedAt !== undefined && run.endedAt >= action.at));
+  return done ? undefined : "Starting fresh…";
 }

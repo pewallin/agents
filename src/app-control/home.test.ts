@@ -9,6 +9,7 @@ import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunM
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
+import { resumeLaunch } from "./record-resume.js";
 import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord } from "./record-send.js";
 import { DEFAULT_AGENT, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
@@ -699,10 +700,25 @@ describe("the agents' home", () => {
     let starts = 0;
     const start = () => { starts += 1; return { run: `r${starts}`, window: "@1", pane: "%1" }; };
     const now = Date.parse("2026-12-04T12:00:00Z");
-    expect(startAfresh(program, "f", { start, supervise: () => {}, now })).toEqual({ started: "r1" });
-    expect(startAfresh(program, "f", { start, supervise: () => {}, now: now + 2_000 })).toMatchObject({ already: true });
+    const cutOff = () => true;
+    expect(startAfresh(program, "f", { start, supervise: () => {}, now, cutOff })).toEqual({ started: "r1" });
+    expect(startAfresh(program, "f", { start, supervise: () => {}, now: now + 2_000, cutOff })).toMatchObject({ already: true });
     expect(starts).toBe(1);
-    expect(startAfresh(program, "f", { start, supervise: () => {}, now: now + 40_000 })).toEqual({ started: "r2" });
+    expect(startAfresh(program, "f", { start, supervise: () => {}, now: now + 40_000, cutOff })).toEqual({ started: "r2" });
+  });
+
+  it("starts nothing on Start fresh when no work was cut off: its next run, at the next message, is a fresh session", () => {
+    const dir = recordDir(program, "g");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ launchCommand: "claude" }));
+    appendRun(dir, { id: "r-old", agent: "claude", session: "s-old", start: "fresh", startedAt: "2026-12-04T11:00:00.000Z", endedAt: "2026-12-04T11:30:00.000Z" });
+    let starts = 0;
+    const start = () => { starts += 1; return { run: "r-new", window: "@1", pane: "%1" }; };
+    expect(startAfresh(program, "g", { start, supervise: () => {}, cutOff: () => false })).toEqual({ freshNext: true });
+    expect(starts).toBe(0);
+    expect(readRuns(dir)[0]).toMatchObject({ id: "r-old", freshNext: true });
+    // Its next start opens no session of its own: it starts fresh, told the record.
+    expect(resumeLaunch(program, "g", "claude", { transcriptOf: () => true })).toBeUndefined();
   });
 
   it("opens a resolved thread again by itself when it is written to", async () => {

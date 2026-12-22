@@ -60,7 +60,7 @@ export function quietThreadLine(program: string, task: string, title: string, da
   const ends = isFinished(report)
     ? `If nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), resolve it: ${cli} resolve ${task}.`
     : `It is not done: ${notDoneReason(report)} If its goal is met and nothing is left for it or for the user (no answer, review, merge, CI, deploy or follow-up it waits on), have it report done: ${cli} send --to ${task} "<what is met; report done if nothing is left>", and resolve it once it has.`;
-  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} ${ends} If you think the user no longer wants it, ask them in a post. If it waits on anything, or you are unsure, leave it open and end your turn with ${cli} quiet.`;
+  return `Thread ${task} ("${title}") has had no activity for ${days} days.${last} ${ends} If you think the user no longer wants it, ask them in a post. If it waits on anything, or you are unsure, leave it open and end your turn with only "·".`;
 }
 
 /**
