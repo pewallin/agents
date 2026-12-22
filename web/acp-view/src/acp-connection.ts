@@ -130,6 +130,8 @@ export function connectSession(options: {
   const { cwd, dispatch } = options;
   let sessionId = options.sessionId ?? "";
   const answers = new Map<string, (response: RequestPermissionResponse) => void>();
+  /** The tool call each permission on show asks for, by the permission's id. */
+  const asked = new Map<string, string>();
   let nextPermission = 1;
   let allowAllListener: ((state: AllowAll) => void) | undefined;
   let lastWake = 0;
@@ -149,8 +151,20 @@ export function connectSession(options: {
       const notice = params as { sessionId?: unknown; modelId?: unknown } | null;
       if (typeof notice?.modelId === "string" && (notice.sessionId === sessionId || !sessionId)) dispatch({ type: "modelSet", modelId: notice.modelId });
     })
+    // A permission answered from elsewhere (a project's page), or gone with its turn: its card goes,
+    // and the view sends no answer of its own.
+    .onNotification("_agents/ask_settled", (params: unknown) => params, ({ params }) => {
+      const settled = (params as { toolCallId?: unknown } | null)?.toolCallId;
+      for (const [id, toolCallId] of [...asked]) {
+        if (toolCallId !== settled) continue;
+        asked.delete(id);
+        answers.delete(id);
+        dispatch({ type: "permissionAnswered", id });
+      }
+    })
     .onRequest("session/request_permission", ({ params }) => {
       const id = `permission-${nextPermission++}`;
+      asked.set(id, params.toolCall.toolCallId);
       dispatch({ type: "permissionRequested", request: { id, toolCall: params.toolCall, options: params.options } });
       return new Promise<RequestPermissionResponse>((resolve) => answers.set(id, resolve));
     });
@@ -279,6 +293,7 @@ export function connectSession(options: {
     answerPermission(id, optionId) {
       const resolve = answers.get(id);
       answers.delete(id);
+      asked.delete(id);
       dispatch({ type: "permissionAnswered", id });
       resolve?.({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
     },

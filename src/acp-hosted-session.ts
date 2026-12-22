@@ -74,6 +74,10 @@ interface AttachedView {
   synced: boolean;
 }
 
+/** The host's notice to a view that a permission it shows is answered from elsewhere (a project's
+ *  page), cancelled, or gone with the agent: its card goes. Not ACP. */
+export const ASK_SETTLED_METHOD = "_agents/ask_settled";
+
 /** What only an agent at work sends: its words, thoughts, steps, plan, or a question of its own. */
 const WORK_UPDATES = new Set(["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"]);
 function worksOnPrompt(message: Message, sessionId: string | undefined): boolean {
@@ -127,8 +131,7 @@ export class HostedSession {
         this.view?.send(JSON.stringify({ jsonrpc: "2.0", id: viewId, error: { code: -32603, message: "the agent exited" } }));
       }
       this.view?.ids.clear();
-      for (const id of this.asks.keys()) this.taps.onAskSettled?.(id);
-      this.asks.clear();
+      for (const id of [...this.asks.keys()]) { this.settleAsk(id); this.taps.onAskSettled?.(id); }
       resolve();
     }));
   }
@@ -299,9 +302,18 @@ export class HostedSession {
     const line = this.asks.get(id);
     if (!line) return false;
     const original = parse(line)?.id;
-    this.asks.delete(id);
+    this.settleAsk(id);
     this.toAgent(JSON.stringify({ jsonrpc: "2.0", id: original, result: { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } } }));
     return true;
+  }
+
+  /** A question no longer waits, and not by the view's answer: the view is told, so its card goes. */
+  private settleAsk(id: string): void {
+    const toolCall = parse(this.asks.get(id) ?? "")?.params?.toolCall as { toolCallId?: unknown } | undefined;
+    this.asks.delete(id);
+    if (typeof toolCall?.toolCallId === "string") {
+      this.view?.send(JSON.stringify({ jsonrpc: "2.0", method: ASK_SETTLED_METHOD, params: { toolCallId: toolCall.toolCallId } }));
+    }
   }
 
   /** Called at the agent's first sign that it took the prompt last sent. */
@@ -528,8 +540,9 @@ export class HostedSession {
       return;
     }
     if (message.method === undefined) {
-      // The view answers the agent's question.
-      if (this.asks.delete(String(id))) this.taps.onAskSettled?.(String(id));
+      // The view answers the agent's question, unless it was answered from elsewhere meanwhile.
+      if (!this.asks.delete(String(id))) return;
+      this.taps.onAskSettled?.(String(id));
       this.toAgent(line);
       return;
     }

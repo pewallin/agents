@@ -32,7 +32,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     const text = message.params.prompt.map((block) => block.text ?? "").join("");
     if (text === "ask") {
       asked = message.id;
-      send({ id: "perm-1", method: "session/request_permission", params: { sessionId: "s1", options: [{ optionId: "ok" }] } });
+      send({ id: "perm-1", method: "session/request_permission", params: { sessionId: "s1", toolCall: { toolCallId: "call-1" }, options: [{ optionId: "ok" }] } });
       return;
     }
     send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "echo: " + text } } } });
@@ -185,6 +185,25 @@ describe("a session the host holds", () => {
     expect(await turn).toBe("end_turn");
     expect(asked.length).toBe(1);
     expect(settled).toEqual(asked);
+  });
+
+  it("tells the view a question it shows was answered from outside, and takes no late answer to it", async () => {
+    const session = hosted();
+    await session.start("/tmp");
+    const { view, received, next } = viewOf(session);
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/load", params: { sessionId: "s1" } }));
+    await next((message) => message.id === 1);
+    const turn = session.prompt("ask");
+    const ask = await next((message) => message.method === "session/request_permission");
+    expect(session.answerAsk(String(ask.id), "ok")).toBe(true);
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", id: ask.id, result: { outcome: { outcome: "selected", optionId: "late" } } }));
+    expect(await turn).toBe("end_turn");
+    expect(received.filter((message) => message.method === "_agents/ask_settled")).toEqual([
+      { jsonrpc: "2.0", method: "_agents/ask_settled", params: { toolCallId: "call-1" } },
+    ]);
+    await session.prompt("more");
+    expect(JSON.stringify(received)).toContain("answered ok");
+    expect(JSON.stringify(received)).not.toContain("answered late");
   });
 
   it("says a question no longer waits when the agent goes, and not for one answered from outside", async () => {

@@ -42,6 +42,34 @@ describe("connectSession", () => {
     expect(actions).toEqual(["loading", "loaded"]);
   });
 
+  it("takes away a permission answered from elsewhere, and keeps the others", async () => {
+    server = new WebSocketServer({ port: 0 });
+    const answered: unknown[] = [];
+    server.on("connection", (ws) => ws.on("message", (raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.method === "initialize") {
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } }));
+      } else if (message.method === "session/load") {
+        ws.send(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {} }));
+        for (const call of ["one", "two"]) {
+          ws.send(JSON.stringify({ jsonrpc: "2.0", id: `ask-${call}`, method: "session/request_permission", params: { sessionId: "s", toolCall: { toolCallId: call, title: call }, options: [{ optionId: "ok", name: "Yes", kind: "allow_once" }] } }));
+        }
+        ws.send(JSON.stringify({ jsonrpc: "2.0", method: "_agents/ask_settled", params: { toolCallId: "one" } }));
+      } else if (message.method === undefined) answered.push(message.id);
+    }));
+    await new Promise((resolve) => server!.once("listening", resolve));
+    const waiting = new Set<string>();
+    const session = connectSession({ url: `ws://127.0.0.1:${(server.address() as { port: number }).port}/acp?token=t`, sessionId: "s", cwd: "/", agentId: "claude", dispatch: (action) => {
+      if (action.type === "permissionRequested") waiting.add(action.request.id);
+      if (action.type === "permissionAnswered") waiting.delete(action.id);
+    } });
+    await session.load();
+    await expect.poll(() => [...waiting]).toEqual(["permission-2"]);
+    expect(answered).toEqual([]);
+    session.answerPermission("permission-2", "ok");
+    await expect.poll(() => answered).toEqual(["ask-two"]);
+  });
+
   it("says a steer the agent refuses (Kiro, a message with an image) was not sent, and shows nothing of it", async () => {
     server = new WebSocketServer({ port: 0 });
     server.on("connection", (ws) => ws.on("message", (raw) => {
