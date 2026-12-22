@@ -51,6 +51,11 @@ describe("the page a thread's server goes behind", () => {
     const cart = { program: "/p/shop", task: "cart" };
     expect(pagePane(cart, listing(coordinator, threads, own))).toBe("%3");
     expect(pagePane(cart, listing(coordinator, threads))).toBe("%2");
+    // The project's own tab, as the app words it (ACPViewThreadsList.source).
+    const tab = (program: string) => ["%5", "work", view(`agents-next-threads:${encodeURI(program)}`)];
+    expect(pagePane(cart, listing(coordinator, tab("/p/shop")))).toBe("%5");
+    expect(pagePane({ program: "/p/my shop", task: "cart" }, listing(tab("/p/my shop")))).toBe("%5");
+    expect(pagePane(cart, listing(tab("/p/disk")))).toBeUndefined();
     expect(pagePane(cart, listing(coordinator))).toBeUndefined();
     expect(pagePane({ program: "/p/disk", task: "cart" }, listing(coordinator, threads, own))).toBeUndefined();
     // The app's own control session links the same windows: not where the user reads.

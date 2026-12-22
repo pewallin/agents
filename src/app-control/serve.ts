@@ -190,8 +190,12 @@ export function pagePane(caller: Pick<Caller, "program" | "task">, listing = run
     const url = session?.startsWith("_agents_") ? undefined : viewURL(view);
     let parsed: URL | undefined;
     try { parsed = url ? new URL(url) : undefined; } catch { /* no address */ }
-    if (!parsed || path.resolve(parsed.searchParams.get("program") || "/") !== caller.program) return [];
-    const page = parsed.protocol === "agents-next-threads:" ? "threads" : parsed.protocol === "agents-page:" ? parsed.searchParams.get("page") : undefined;
+    if (!parsed) return [];
+    // A project's tab is `agents-next-threads:<program>`, whichever of its pages it shows.
+    const tab = parsed.protocol === "agents-next-threads:";
+    const program = tab ? decodeURIComponent(parsed.pathname) : parsed.searchParams.get("program");
+    if (path.resolve(program || "/") !== caller.program) return [];
+    const page = tab ? "threads" : parsed.protocol === "agents-page:" ? parsed.searchParams.get("page") : undefined;
     return page ? [{ pane, page, task: parsed.searchParams.get("task") || COORDINATOR_TASK }] : [];
   });
   const own = pages.find((entry) => entry.page !== "threads" && entry.task === caller.task);
