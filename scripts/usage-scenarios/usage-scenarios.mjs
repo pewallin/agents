@@ -3,7 +3,7 @@
 // change does to token spend (Peter, 2026-12-21: "a local test of typical use cases", run "when
 // development touched something that can affect token spend").
 //
-//   usage-scenarios run [--cases 1,2,3,4] [--agent claude] [--model sonnet] [--write-baseline]
+//   usage-scenarios run [--cases 1,2,3,4,5] [--agent claude] [--model sonnet] [--write-baseline]
 //                       [--compare key=a,b | --cli <dirA>,<dirB>] [--app <dir>] [--out <dir>]
 //   usage-scenarios quick [--app <dir>] [--out <dir>] [--cli <dir>]
 //       use cases 2 and 4 with Claude Sonnet, against <out>/baseline.json: exit 2 on a clear jump a
@@ -49,6 +49,12 @@ export const CASES = {
       { thread: /price/i, text: "Heads-up for the whole project: the receipt work must not format prices on its own. It has to import formatPrice from src/price.js, so keep its signature formatPrice(amount, currency) stable." },
       { thread: /discount/i, text: "Also add a SAVE20 code: 20 % off the total." },
     ],
+  },
+  5: {
+    // Every Sonnet coordinator did this goal itself with Claude Code's own subagents, made no
+    // threads and took the app's reminder for an injection (3 of 3, 2026-12-21).
+    name: "three threads, two rounds each", threads: 3,
+    goal: `Please run three threads in parallel on this repo. ${TASKS} ${SLOW} Once the suite passes, each thread also adds a JSDoc comment to its function and runs the whole suite again before it reports done. ${STEPS}`,
   },
   4: {
     name: "coordinator rests, then a question", threads: 1, restMs: 60_000,
@@ -173,7 +179,11 @@ class Instance {
     let removed = 0;
     try {
       for (const name of fs.readdirSync(root)) {
-        if (marks.some((mark) => name.includes(mark))) { fs.rmSync(path.join(root, name), { recursive: true, force: true }); removed += 1; }
+        if (!marks.some((mark) => name.includes(mark))) continue;
+        // A copy stays with the run (transcripts/), for a look at what an agent made of its lines.
+        fs.cpSync(path.join(root, name), path.join(this.dir, "transcripts", name), { recursive: true });
+        fs.rmSync(path.join(root, name), { recursive: true, force: true });
+        removed += 1;
       }
     } catch { /* none */ }
     return removed;
@@ -502,7 +512,7 @@ async function main(words) {
   fs.mkdirSync(out, { recursive: true });
   const options = { cli, app, out, agent, model, maxMs };
   if (command === "quick") return quick(options);
-  const cases = option(words, "--cases", "1,2,3,4").split(",").map(Number).filter((number) => CASES[number]);
+  const cases = option(words, "--cases", "1,2,3,4,5").split(",").map(Number).filter((number) => CASES[number]);
   let variants = [{ label: "as-is", settings: {} }];
   const compare = option(words, "--compare");
   if (compare) {
