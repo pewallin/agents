@@ -109,6 +109,11 @@ if (firstArg === "app-control") {
 if (firstArg === "agent" && args[1]) movedForm(["agents", ...args.slice(1).filter((word) => word !== "--json")], "`agents agent <verb>` is `agents <verb>`.");
 if (firstArg === "thread" && args[1] === "edit") movedForm(["agents", "edit", ...args.slice(2)], "`agents thread edit` is now `agents edit`.");
 if (firstArg === "program" && args[1] === "language") movedForm(["agents", "language", ...args.slice(2)], "`agents program language` is now `agents language`.");
+// One computer's projects for the user's other devices, started by hand (experimental, src/hub).
+if (firstArg === "hub") {
+  await (await import("./hub/cli.js")).runHub(args.slice(1));
+  process.exit(0);
+}
 // What the app runs for the user on a project's records (threads rework): the user's message to a
 // thread or the coordinator, resolving a thread, its settings (its agent among them), stopping it,
 // deleting from a message (record-delete.ts), and the stream of its records the app follows, locally or over SSH (src/app-control/record-send.ts,

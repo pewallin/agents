@@ -4,7 +4,7 @@
 // Enter sends, Esc stops, the microphone dictates, Send turns into Stop while the agent works)
 // live here once; each page brings what is its own: the chips in its row, its figures, what its
 // keys do first (the ACP view's / commands and @ mentions) and where a message goes.
-import { PHONE } from "./phone";
+import { FINGER } from "./phone";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, shownAttachments, type Attachment } from "./attachments";
@@ -422,7 +422,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
           if (event.key === "Backspace" && !draft && attachments.length > 0) {
             event.preventDefault();
             setAttachments((current) => current.slice(0, -1));
-          } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && (!PHONE || event.metaKey)) {
+          } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && (!FINGER || event.metaKey)) {
             event.preventDefault();
             submit(event.altKey);
           } else if (event.key === "Escape" && busy && canStop) {
@@ -437,7 +437,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
         <span className="sp" />
         <MicButton dictation={dictation} sending={sending !== null} />
         {figures}
-        <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} onHold={PHONE && altLabel ? () => setOffersAlt(true) : undefined} />
+        <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} onHold={FINGER && altLabel ? () => setOffersAlt(true) : undefined} />
         {offersAlt && altLabel && (
           <div className="pop hold-pop"><button type="button" className="it" onClick={() => { setOffersAlt(false); submit(true); }}>{altLabel}</button></div>
         )}

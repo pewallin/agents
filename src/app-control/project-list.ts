@@ -142,39 +142,40 @@ const read = new Map<string, { signature: string; state: ProjectState; until?: n
 export function listProjects(dir = getProgramsDir()): ListedProject[] {
   let entries: string[] = [];
   try { entries = fs.readdirSync(dir); } catch { return []; }
-  const projects: ListedProject[] = [];
-  for (const entry of entries) {
-    const program = path.join(dir, entry);
-    let record: Record<string, unknown>;
-    try { record = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")); } catch { continue; }
-    const folder = typeof record.folder === "string" ? record.folder : "";
-    if (!folder) continue;
-    const given = typeof record.name === "string" ? record.name.trim() : "";
-    const sig = signature(program);
-    let known = read.get(program);
-    const now = Date.now();
-    if (!known || known.signature !== sig || (known.until !== undefined && now >= known.until)) {
-      let state: ProjectState = { state: "idle", needsYou: 0 };
-      let until: number | undefined;
-      try { ({ state, until } = projectStateUntil(program, now)); } catch { /* a record that could not be read: idle */ }
-      known = { signature: sig, state, ...(until !== undefined ? { until } : {}) };
-      read.set(program, known);
-    }
-    const icon = record.icon && typeof record.icon === "object" ? record.icon as Record<string, unknown> : undefined;
-    const letter = typeof icon?.letter === "string" && icon.letter ? icon.letter : undefined;
-    const nerd = typeof icon?.nerd === "string" && icon.nerd ? icon.nerd : undefined;
-    projects.push({
-      program,
-      name: given || entry,
-      folder,
-      ...(typeof record.created === "string" && record.created ? { created: record.created } : {}),
-      ...(record.archived === true ? { archived: true } : {}),
-      ...(typeof record.color === "string" && record.color ? { color: record.color } : {}),
-      ...(nerd ? { icon: { nerd } } : letter ? { icon: { letter } } : {}),
-      ...known.state,
-    });
+  return entries.flatMap((entry) => listedProject(path.join(dir, entry)) ?? [])
+    .sort((a, b) => (a.created ?? "").localeCompare(b.created ?? "") || a.program.localeCompare(b.program));
+}
+
+/** One project as the list has it; undefined for a folder that is none. */
+export function listedProject(program: string): ListedProject | undefined {
+  let record: Record<string, unknown>;
+  try { record = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")); } catch { return undefined; }
+  const folder = typeof record.folder === "string" ? record.folder : "";
+  if (!folder) return undefined;
+  const given = typeof record.name === "string" ? record.name.trim() : "";
+  const sig = signature(program);
+  let known = read.get(program);
+  const now = Date.now();
+  if (!known || known.signature !== sig || (known.until !== undefined && now >= known.until)) {
+    let state: ProjectState = { state: "idle", needsYou: 0 };
+    let until: number | undefined;
+    try { ({ state, until } = projectStateUntil(program, now)); } catch { /* a record that could not be read: idle */ }
+    known = { signature: sig, state, ...(until !== undefined ? { until } : {}) };
+    read.set(program, known);
   }
-  return projects.sort((a, b) => (a.created ?? "").localeCompare(b.created ?? "") || a.program.localeCompare(b.program));
+  const icon = record.icon && typeof record.icon === "object" ? record.icon as Record<string, unknown> : undefined;
+  const letter = typeof icon?.letter === "string" && icon.letter ? icon.letter : undefined;
+  const nerd = typeof icon?.nerd === "string" && icon.nerd ? icon.nerd : undefined;
+  return {
+    program,
+    name: given || path.basename(program),
+    folder,
+    ...(typeof record.created === "string" && record.created ? { created: record.created } : {}),
+    ...(record.archived === true ? { archived: true } : {}),
+    ...(typeof record.color === "string" && record.color ? { color: record.color } : {}),
+    ...(nerd ? { icon: { nerd } } : letter ? { icon: { letter } } : {}),
+    ...known.state,
+  };
 }
 
 export async function runProjectList(options: { watch?: boolean; intervalMs?: number; dir?: string; write?: (line: string) => void } = {}): Promise<void> {

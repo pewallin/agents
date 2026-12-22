@@ -1349,14 +1349,15 @@ samp,
 .activity-row.failed .activity-mark { color: var(--red); }
 /* What the turn under way said before a post, above it: as it stood under Working. */
 
-/* A page in the iPhone app (phone.ts): the app's bar is over it in the place of its top line, rows
-   and controls are a finger's size, and what a hover shows on a Mac stands. */
+/* A page in the iPhone app, or a hub's in a phone's browser (phone.ts): rows and controls are a
+   finger's size, and what a hover shows on a Mac stands. The app's bar is over the page in the place
+   of its top line; a browser has the top line itself. */
 :root[data-phone] { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
 :root[data-phone] :is(a, button, select, summary, .thread-row) { touch-action: manipulation; }
 /* A link held is the app's menu. */
 :root[data-phone] a[href] { -webkit-touch-callout: default; }
 :root[data-phone] a.chip { text-decoration: none; color: var(--fg); }
-:root[data-phone] .crumb-bar { display: none; }
+:root[data-phone="app"] .crumb-bar { display: none; }
 /* A short conversation stands on its field, as a long one's end does: the keyboard moves both. */
 :root[data-phone] :is(.record-page:not(.subagents-page) .scroll, .scroll.under-dock) > .col { box-sizing: border-box; min-height: 100%; justify-content: flex-end; }
 :root[data-phone] .col { padding-left: 16px; padding-right: 16px; }
@@ -1410,5 +1411,35 @@ samp,
 :root[data-phone] .choice { min-height: 44px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--tint2); color: var(--fg); }
 :root[data-phone] .choice.sel { background: var(--tint2); }
 :root[data-phone] .choice:active { background: color-mix(in srgb, var(--hue) 22%, var(--tint2)); }
+:root[data-phone] .link-button { border-bottom: 0; }
 :root[data-phone] .choice kbd { display: none; }
 :root[data-phone] .record-question-dot { position: static; display: inline-block; flex: none; margin: 0 6px 1px 0; vertical-align: middle; }
+:root[data-phone="browser"] .crumb-bar { box-sizing: border-box; height: 48px; padding: 2px 6px 2px 16px; border-bottom: 1px solid var(--edge); }
+:root[data-phone="browser"] .record-page .crumb-bar.record-top { padding-bottom: 2px; }
+:root[data-phone="browser"] .crumb { font-size: var(--prose-small); }
+:root[data-phone="browser"] .crumb-bar a.crumb-link { padding: 13px 4px; margin: 0 -4px; }
+:root[data-phone="browser"] .page-icon { min-width: 40px; min-height: 40px; }
+/* A phone's top line has the way up and where you are, not the whole way there. */
+:root[data-phone="browser"] .crumb.deep > .crumb-up { display: none; }
+:root[data-phone="browser"] .crumb-bar { position: relative; }
+/* That the hub does not answer stands under the line, over the page: nothing on it moves. A
+   list's own line has room for it. */
+:root[data-phone="browser"] .record-page .crumb-stale { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 0; padding: 6px 16px; box-sizing: border-box; background: var(--bg); color: var(--fg2); border-bottom: 1px solid var(--edge); }
+/* In reach of a home indicator and a notch. */
+:root[data-phone="browser"] .view { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+/* A hub's projects (hub-pages.tsx): the rows of Threads, each with its project's symbol. */
+.hub-projects .thread-list { gap: 4px; }
+.hub-projects .thread-row { align-items: center; }
+.hub-projects .thread-mark { margin-left: auto; }
+.project-mark { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: var(--project, var(--tint2)); color: #fff; font-size: 14px; line-height: 1; font-weight: 700; font-family: ui-rounded, system-ui, sans-serif; }
+.project-mark.none { color: var(--fg2); box-shadow: inset 0 0 0 1px var(--edge); }
+/* docs/design-system/tokens.json of the app, project-*. */
+.project-mark.teal { --project: #2c8375; } :root[data-theme="dark"] .project-mark.teal { --project: #3a9e8f; }
+.project-mark.blue { --project: #3a6fbf; } :root[data-theme="dark"] .project-mark.blue { --project: #4c86d9; }
+.project-mark.indigo { --project: #565fc4; } :root[data-theme="dark"] .project-mark.indigo { --project: #6b74d6; }
+.project-mark.plum { --project: #95488d; } :root[data-theme="dark"] .project-mark.plum { --project: #b061a8; }
+.project-mark.rose { --project: #b84a64; } :root[data-theme="dark"] .project-mark.rose { --project: #d0607a; }
+.project-mark.green { --project: #3c8747; } :root[data-theme="dark"] .project-mark.green { --project: #4fa35a; }
+.project-mark.sky { --project: #2b84a6; } :root[data-theme="dark"] .project-mark.sky { --project: #3f9fc2; }
+.project-mark.slate { --project: #666f7d; } :root[data-theme="dark"] .project-mark.slate { --project: #7d8796; }

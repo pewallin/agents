@@ -5,7 +5,9 @@
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { hostedAct, isHosted } from "./record-host-client";
-import { PHONE, usePageBar } from "./phone";
+import { isHub } from "./hub-client";
+import { HubCrumb } from "./hub-pages";
+import { FINGER, PHONE, usePageBar } from "./phone";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
@@ -137,11 +139,12 @@ function ResolveIcon({ data }: { data: RecordPageData }) {
 function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) {
   return (
     <div className="crumb-bar record-top">
-      <nav className="crumb" aria-label={data.task ? "Thread" : "Coordinator"}>
+      <nav className={`crumb${data.task ? " deep" : ""}`} aria-label={data.task ? "Thread" : "Coordinator"}>
+        <HubCrumb />
         {data.task ? (
           <>
-            <a className="crumb-link" href="agents-coordinator:" title="Click: go to the coordinator · ⌥-click: as a tab">{data.project}</a>
-            <span className="crumb-sep" aria-hidden="true">›</span>
+            <a className="crumb-link crumb-up" href="agents-coordinator:" title="Click: go to the coordinator · ⌥-click: as a tab">{data.project}</a>
+            <span className="crumb-sep crumb-up" aria-hidden="true">›</span>
             <a className="crumb-link" href="agents-thread:" title="Click: open Threads · ⌥-click: as a tab">Threads</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
             <span className="crumb-here" title={data.task}>{data.title ?? data.task}</span>
@@ -155,8 +158,9 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
             <span className="crumb-here">{data.project}</span>
             <span className="crumb-sep" aria-hidden="true">·</span>
             <a className="crumb-link" href="agents-thread:" title="Click: open Threads · ⌥-click: as a tab">Threads{threads ? ` ${threads}` : ""}</a>
-            <span className="crumb-sep" aria-hidden="true">·</span>
-            <a className="crumb-link" href="agents-notes:" title="Click: open the notes beside · ⌥-click: as a tab">Notes</a>
+            {/* The notes open beside, which a hub's browser has no place for. */}
+            {!isHub && <span className="crumb-sep" aria-hidden="true">·</span>}
+            {!isHub && <a className="crumb-link" href="agents-notes:" title="Click: open the notes beside · ⌥-click: as a tab">Notes</a>}
             {/* Last on the line, so it moves nothing as it comes and goes: the coordinator works
                 (a wake's turn shows no row of its own until it posts). */}
             {["working", "needs-you", "failed"].includes(data.state) && (
@@ -940,7 +944,7 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
         aria-label={thread ? "Thread settings" : "Project settings"} aria-expanded={open} aria-hidden={!compact || undefined} tabIndex={compact ? undefined : -1}
         title={thread ? "This thread's agent, model, effort and approvals" : "The coordinator's and the workers' agent, model, effort and approvals"}
         onClick={() => setOpen((value) => !value)}>
-        {PHONE
+        {FINGER
           ? <><span className="v">{[title, settings.takes.model && settings.model ? choiceName(settings.choices[agentKey(settings.agent)]?.model, settings.model) : ""].filter(Boolean).join(" · ")}</span> <Down /></>
           : <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="2.5" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="9.5" cy="6" r="1.1" fill="currentColor" /></svg>}
       </button>
@@ -1025,7 +1029,7 @@ function SettingsRow({ data, settings }: { data: RecordPageData; settings: Recor
     ...(settings.approvals || settings.approvalsWhy ? ["approvals"] : [])];
   const { box, slotOf, compact, refOf } = useRowFold(keys, !data.task);
   // On a phone one control says who answers, and opens every choice.
-  if (PHONE) return <div className="settings-chips" ref={box}><SettingsCard data={data} settings={settings} compact refOf={refOf} /></div>;
+  if (FINGER) return <div className="settings-chips" ref={box}><SettingsCard data={data} settings={settings} compact refOf={refOf} /></div>;
   return (
     <div className="settings-chips" ref={box}>
       <Chip value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)} slot={slotOf("agent")}

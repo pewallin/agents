@@ -1,0 +1,188 @@
+// One project as its hub has it: its page lines followed, a client's requests answered, its agents
+// kept going. HubProject is the seam a hub is built on (docs/hub.md): the server (server.ts) knows
+// nothing of files or processes. FolderProject is the one there is, a project's folder on this
+// computer, with the same files and commands as without a hub, and the agents it runs here.
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { listedProject } from "../app-control/project-list.js";
+import { wellFormedJSON } from "../app-control/record.js";
+import { keepAgents, watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
+import { ensureSupervisor, runningSupervisor, SUPERVISOR_STUCK_MS } from "../app-control/supervisor-control.js";
+import type { CommandRunner } from "../record-host/actions.js";
+import { failed, RECORD_OPS, type RecordReply, type RecordRequest } from "../record-host/contract.js";
+import { RecordSession } from "../record-host/session.js";
+import { PAGE_ENTRIES, RecordStore } from "../record-host/store.js";
+import { RecordStreams, type Follow, type Line } from "../record-host/streams.js";
+
+/** A project as a hub's list names it. Its folder is the host's own business and is not said. */
+export interface HubListing {
+  program: string;
+  name: string;
+  color?: string;
+  icon?: { letter?: string; nerd?: string };
+  state: "needs-you" | "working" | "idle";
+  needsYou: number;
+}
+
+export interface HubProject {
+  /** Its name in addresses: the project's folder under the projects folder. */
+  readonly id: string;
+  /** What the chips' lookups read in. */
+  readonly cwd: string;
+  listing(): HubListing | undefined;
+  follow(which: Follow, send: (line: Line) => void): () => void;
+  handle(request: RecordRequest): Promise<RecordReply>;
+  close(): void;
+}
+
+/** The agents kept going as every host of a project does, but a supervisor that runs is left alone:
+ *  the app beside this hub may be of another version, and the two would take turns replacing it. */
+const keepRunning = (program: string) => keepAgents(program, (each) => {
+  const running = runningSupervisor(each);
+  if (!running || (running.beatAt && Date.now() - running.beatAt > SUPERVISOR_STUCK_MS)) ensureSupervisor(each);
+});
+
+/** How often the records are looked at while a client follows the project, and while none does. */
+const FOLLOWED_MS = 300;
+const ALONE_MS = 3000;
+const AGENTS_MS = 10_000;
+/** How many sends are remembered, against one that comes twice. */
+const SENDS_KEPT = 500;
+
+/** The colours a project without one of its own has in the app, by its place among the projects
+ *  (AgentsAppCore's ProjectColor.palette). */
+const PALETTE = ["teal", "blue", "indigo", "plum", "rose", "green", "sky", "slate"];
+
+export interface FolderOptions { /** The project's place among this computer's, in the order made. */ position?: number; run?: CommandRunner; keep?: (program: string) => Promise<void>; followedMs?: number; aloneMs?: number }
+
+export class FolderProject implements HubProject {
+  readonly id: string;
+  readonly cwd: string;
+  private readonly store: RecordStore;
+  private readonly session: RecordSession;
+  private readonly streams: RecordStreams;
+  private readonly seen = new Map<string, Watched>();
+  private readonly asked = new Set<string>();
+  private readonly acts = new Set<string>();
+  private readonly sends = new Map<string, Promise<RecordReply>>();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private keptAt = 0;
+  private closed = false;
+
+  constructor(readonly program: string, private readonly options: FolderOptions = {}) {
+    this.id = path.basename(program);
+    let folder: unknown;
+    try { folder = JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).folder; } catch { /* none said */ }
+    this.cwd = typeof folder === "string" && folder ? folder : program;
+    this.store = new RecordStore(program);
+    const want = wantRecord(this.seen, this.asked, () => this.step());
+    this.session = new RecordSession(program, this.store, {
+      want,
+      ...(options.run ? { run: options.run } : {}),
+      // The act this project gave the request below, once: whoever sent it held a client's key.
+      vouch: async (act) => this.acts.delete(act),
+    });
+    this.streams = new RecordStreams({
+      program, project: () => this.session.project(), store: this.store, want,
+      // The client reaches the lookups where it reached this, with the key it has.
+      host: () => ({ type: "host", record: "", url: "", token: "", cwd: this.cwd }),
+    });
+    this.step();
+    this.tick();
+  }
+
+  listing(): HubListing | undefined {
+    const listed = listedProject(this.program);
+    if (!listed) return undefined;
+    const { name, color, icon, state, needsYou } = listed;
+    return { program: this.id, name, color: color ?? PALETTE[(this.options.position ?? 0) % PALETTE.length], ...(icon ? { icon } : {}), state, needsYou };
+  }
+
+  follow(which: Follow, send: (line: Line) => void): () => void {
+    this.step();
+    const end = this.streams.follow(which, (line) => send(this.told(line)));
+    this.tick();
+    return end;
+  }
+
+  async handle(request: RecordRequest): Promise<RecordReply> {
+    this.step();
+    // Clients of a hub keep their own pages: older entries are read from a cursor (`read`), never by
+    // making the page of every client longer.
+    if (request.op === "earlier") return failed(request, "usage", "A hub reads older entries from a cursor: op \"read\" with before.");
+    if (request.op !== "action") return this.told(await this.session.handle(request)) as RecordReply;
+    // The same message again (its first answer never reached the client) is the same send. The record
+    // knows a message by its cid; an answer to a question has none there, so the hub remembers it.
+    const sent = typeof request.cid === "string" && request.cid ? `${request.record ?? ""} ${request.cid}` : undefined;
+    const before = sent ? this.sends.get(sent) : undefined;
+    if (before) {
+      const { id: _id, ...reply } = await before;
+      return { ...reply, ...(request.id ? { id: request.id } : {}) } as RecordReply;
+    }
+    const answer = this.act(request);
+    if (!sent) return answer;
+    this.sends.set(sent, answer);
+    const refused = () => { this.sends.delete(sent); };
+    // What was refused may be tried again.
+    answer.then((reply) => { if (!reply.ok) refused(); }, refused);
+    for (const oldest of this.sends.keys()) { if (this.sends.size <= SENDS_KEPT) break; this.sends.delete(oldest); }
+    return answer;
+  }
+
+  /** Runs what a client's user does, vouched for by an act of the hub's own, good for this once. */
+  private async act(request: RecordRequest): Promise<RecordReply> {
+    const act = randomBytes(24).toString("hex");
+    this.acts.add(act);
+    try {
+      return await this.session.handle({ ...request, act });
+    } finally {
+      this.acts.delete(act);
+      this.step();
+    }
+  }
+
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.timer);
+  }
+
+  /** What a client is told names the project as its address does, never the folder it is in. */
+  private told(line: Line): Line {
+    if (line.type === "hello") return { ...line, program: this.id, ops: RECORD_OPS.filter((op) => op !== "earlier") };
+    for (const key of ["page", "threads"]) {
+      const value = line[key];
+      if (line.type === "reply" && value && typeof value === "object" && !Array.isArray(value)) return { ...line, [key]: { ...value, program: this.id } };
+    }
+    return line;
+  }
+
+  /** Looks at the records: what changed goes to the store and to whoever follows. */
+  private step(): void {
+    const look = () => watchStep(this.program, this.seen, { entries: true, tail: PAGE_ENTRIES, asked: this.asked });
+    const purged = new Set<string>();
+    for (const line of look()) {
+      const change = JSON.parse(wellFormedJSON(line)) as Line;
+      this.store.take(change);
+      this.streams.publish(change);
+      if (line.type === "entry" && (line.entry as { kind?: string }).kind === "purged") purged.add(line.record);
+    }
+    // What the user purged is gone here too, not only from the file: the record is read again.
+    if (!purged.size) return;
+    for (const record of purged) { this.seen.delete(record); this.store.records.delete(record); }
+    for (const line of look()) this.store.take(JSON.parse(wellFormedJSON(line)) as Line);
+  }
+
+  private tick(): void {
+    clearTimeout(this.timer);
+    if (this.closed) return;
+    this.timer = setTimeout(() => {
+      try { this.step(); } catch { /* a record that could not be read now: the next look */ }
+      if (Date.now() - this.keptAt >= AGENTS_MS) {
+        this.keptAt = Date.now();
+        void (this.options.keep ?? keepRunning)(this.program).catch(() => { /* the next look */ });
+      }
+      this.tick();
+    }, this.streams.size ? this.options.followedMs ?? FOLLOWED_MS : this.options.aloneMs ?? ALONE_MS);
+  }
+}

@@ -15,6 +15,8 @@ import { getSessionHistory, scan } from "./scanner.js";
 import { getHistoryFolders } from "./history-folders.js";
 import { appendEntry, appendRun, recordDir, writeSteps } from "./app-control/record.js";
 import { runWatch, watchStep } from "./app-control/record-watch.js";
+import { FolderProject } from "./hub/project.js";
+import { RecordStreams } from "./record-host/streams.js";
 import { RecordSession } from "./record-host/session.js";
 import { RecordStore } from "./record-host/store.js";
 import { parseRequest } from "./record-host/contract.js";
@@ -337,6 +339,17 @@ describe("what the CLI writes fits the contracts", () => {
     ];
     for (const reply of [...replies, ...published]) expectValid(JSON.parse(JSON.stringify(reply)), host);
     expect(published).toHaveLength(1);
+    // What a client that follows one record, or the list of threads, is sent.
+    const followed: unknown[] = [];
+    const streams = new RecordStreams({ program, project: () => "Docs site", store });
+    streams.follow({ record: "a" }, (line) => followed.push(line));
+    streams.follow({ record: "a", after: question.id }, (line) => followed.push(line));
+    streams.follow({ rows: true }, (line) => followed.push(line));
+    expect(followed.filter((line) => (line as { type: string }).type === "ready")).toHaveLength(3);
+    for (const line of followed) expectValid(JSON.parse(JSON.stringify(line)), host);
+    const project = new FolderProject(program, { keep: async () => {} });
+    expectValid({ type: "projects", record: "", projects: [project.listing()] }, host);
+    project.close();
     // The example's pages are what a store makes of its lines: the app holds its own to the same.
     const example = readExample("record-host") as Array<Record<string, unknown>>;
     const reply = (id: string) => example.find((line) => line.id === id) as Record<string, unknown>;

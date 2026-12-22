@@ -44,6 +44,8 @@ src/
                       `agents project …` commands (actions.ts), over ssh stdio (`project watch`) and
                       loopback (`project host`, `watch --serve`: bundle, POST /api/record, SSE events),
                       and one request per command (`project request`, how the app sends actions)
+  hub/              — `agents hub serve|link|clients|unlink` (experimental, docs/hub.md): the record host for
+                      several projects over the tailnet, a key per client, pages for a browser elsewhere
   acp-handoff.ts    — `acp-session --tui`: an agent without a shared session runs its TUI under
                       a supervisor that hands the session to the ACP view and back
   components/

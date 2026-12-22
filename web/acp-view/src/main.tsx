@@ -42,6 +42,8 @@ import { filterConversations, openInLabel, pickConversation, relativeTime, type 
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
 import { openHostedLink } from "./record-host-client";
 import { PHONE } from "./phone";
+import { HUB, isHub } from "./hub-client";
+import { HubAway, HubCrumb, HubProjectsPage, useHubRefusal } from "./hub-pages";
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, HOSTED_APP, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
@@ -3044,7 +3046,7 @@ const transcriptPage = typeof location !== "undefined" && new URLSearchParams(lo
 const activityPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "activity";
 if (activityPage) definePageEntry(PAGE_ENTRIES.applyActivity, (value: unknown) => { useActivity.setState({ groups: readActivity(value) }); });
 const threadsPageProgram = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "threads"
-  ? new URLSearchParams(location.search).get("program") : null;
+  ? new URLSearchParams(location.search).get("program") ?? (HUB ? decodeURIComponent(HUB.slice("/p/".length)) : null) : null;
 const NOTES_HREF = "agents-notes:";
 
 /** A coordinator's threads (/threads?program=&from=). */
@@ -3250,10 +3252,12 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
     <div className="view threads-page"><div className="main">
       {/* The same line, in the same place, as on the coordinator's and a thread's page. */}
       <div className="crumb-bar">
-        <nav className="crumb" aria-label="Threads">
+        <nav className="crumb deep" aria-label="Threads">
+          <HubCrumb />
           <a className="crumb-link" href={COORDINATOR_HREF} title="Click: go to the coordinator · ⌥-click: as a tab">{list.name}</a>
           <span className="crumb-sep" aria-hidden="true">›</span>
           <span className="crumb-here">Threads</span>
+          <HubAway />
         </nav>
       </div>
       <div className="scroll"><div className="col">
@@ -3704,7 +3708,7 @@ function RecordWithLive() {
     };
     return {
       cwd: host.cwd,
-      inApp: true,
+      inApp: !isHub,
       hostJson: pageJson,
       rawURL: (path) => `${host.url}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(host.token)}`,
       open: (target, options) => {
@@ -3732,6 +3736,7 @@ function TranscriptTurn({ index, turn, last, working, cwd }: { index: number; tu
 }
 
 function App() {
+  const refusal = useHubRefusal();
   const [info, setInfo] = useState<HostInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A thread's page follows what its host says of the thread: its title and brief.
@@ -3741,7 +3746,7 @@ function App() {
   }, []);
   useEffect(() => {
     // A record's pages ask their record host, never a pane's (record-host-client.ts).
-    if (!token || recordPage || subagentsPage || transcriptPage || threadsPageProgram) return;
+    if (!token || HUB !== undefined || recordPage || subagentsPage || transcriptPage || threadsPageProgram) return;
     fetch("/api/info", { headers: { Authorization: `Bearer ${token}` } })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`the host answered ${response.status}`))))
       .then((value: HostInfo) => { mark("info"); setInfo(value); })
@@ -3749,6 +3754,8 @@ function App() {
   }, []);
   // The specimen draws from data of its own: it needs no host.
   if (specimenFrame !== null) return <SpecimenPage />;
+  if (refusal) return <Notice>{refusal}</Notice>;
+  if (HUB === "") return <PageBoundary><HubProjectsPage /></PageBoundary>;
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
   if (recordPage) return <PageBoundary><RecordWithLive /></PageBoundary>;
   if (subagentsPage) return <PageBoundary><SubagentsApp /></PageBoundary>;

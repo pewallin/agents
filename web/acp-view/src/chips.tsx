@@ -14,6 +14,7 @@ import { APP_HANDLERS, appHandler, THUMBNAIL_SCHEME } from "./bridge";
 import { usePageVisible } from "./visibility";
 import { pathTokens } from "./paths";
 import { keyNames } from "./keys";
+import { isHub } from "./hub-client";
 import { openOnPhone, PHONE, phoneHref } from "./phone";
 
 export type ChipTarget =
@@ -290,6 +291,11 @@ export function StateMark({ state }: { state: WorkerState | "resolved" }) {
   );
 }
 
+/** A hub's page in a browser has no pane to open the project's own things in: a click shows the peek. */
+function peeksOnly(target: ChipTarget): boolean {
+  return isHub && target.kind !== "url" && target.kind !== "ticket" && target.kind !== "pane";
+}
+
 /** `counts`: the lines the turn changed in the file, which a step's row shows at its end instead. */
 export function Chip({ target, label, counts = true }: { target: ChipTarget; label?: ReactNode; counts?: boolean }) {
   const host = useContext(ChipHostContext);
@@ -319,6 +325,7 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
     event.preventDefault();
     event.stopPropagation();
     peek?.hide(true);
+    if (peeksOnly(target)) { if (element.current) peek?.show(target, element.current, toChanges ? change : undefined, true); return; }
     if (PHONE && !(toChanges && change) && openOnPhone(target)) return;
     host?.open(target, { alternate: event.altKey, command: event.metaKey, change: toChanges ? change : undefined });
   };
@@ -381,7 +388,8 @@ function siteOf(url: string): string {
 // --- peeks -------------------------------------------------------------------------------------
 
 interface PeekControl {
-  show: (target: ChipTarget, anchor: HTMLElement, change?: FileChange) => void;
+  /** Shows it after the pointer has rested, or at once (`now`: a click that has nothing to open). */
+  show: (target: ChipTarget, anchor: HTMLElement, change?: FileChange, now?: boolean) => void;
   /** Hides the peek, at once or after a moment in which the pointer can move onto it. */
   hide: (now: boolean) => void;
 }
@@ -395,33 +403,40 @@ export function PeekLayer({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<{ target: ChipTarget; anchor: DOMRect; change?: FileChange } | null>(null);
   const showTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Shown by a click, it stays until the next one: a finger's pointer is gone as it lifts.
+  const pinned = useRef(false);
   const control = useMemo<PeekControl>(() => ({
-    show(target, anchor, change) {
+    show(target, anchor, change, now) {
       clearTimeout(hideTimer.current);
       clearTimeout(showTimer.current);
-      showTimer.current = setTimeout(() => setShown({ target, anchor: anchor.getBoundingClientRect(), change }), PEEK_DELAY);
+      const show = () => setShown({ target, anchor: anchor.getBoundingClientRect(), change });
+      if (now || !pinned.current) pinned.current = now === true;
+      if (now) show(); else showTimer.current = setTimeout(show, PEEK_DELAY);
     },
     hide(now) {
       clearTimeout(showTimer.current);
       clearTimeout(hideTimer.current);
-      if (now) setShown(null);
-      else hideTimer.current = setTimeout(() => setShown(null), 140);
+      if (now) { pinned.current = false; setShown(null); }
+      else if (!pinned.current) hideTimer.current = setTimeout(() => setShown(null), 140);
     },
   }), []);
   useEffect(() => {
     if (!shown) return;
-    const close = () => setShown(null);
+    const close = () => { pinned.current = false; setShown(null); };
+    // A finger has no pointer to move away: a tap beside the card is that.
+    const beside = (event: PointerEvent) => { if (!(event.target as Element | null)?.closest?.(".peek")) close(); };
     window.addEventListener("scroll", close, true);
     window.addEventListener("keydown", close);
-    return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("keydown", close); };
+    if (isHub) window.addEventListener("pointerdown", beside);
+    return () => { window.removeEventListener("pointerdown", beside); window.removeEventListener("scroll", close, true); window.removeEventListener("keydown", close); };
   }, [shown]);
   return (
     <PeekContext.Provider value={control}>
       {children}
       {shown && (
-        <PeekCard anchor={shown.anchor} onEnter={() => clearTimeout(hideTimer.current)} onLeave={() => control.hide(false)}>
+        <PeekCard anchor={shown.anchor} onEnter={() => clearTimeout(hideTimer.current)} onLeave={() => control.hide(false)} onClick={isHub ? () => control.hide(true) : undefined}>
           <PeekBody target={shown.target} change={shown.change} />
-          <div className="peek-hint">{clickHint(shown.target, Boolean(shown.change))}</div>
+          {!peeksOnly(shown.target) && <div className="peek-hint">{clickHint(shown.target, Boolean(shown.change))}</div>}
         </PeekCard>
       )}
     </PeekContext.Provider>
@@ -450,7 +465,7 @@ export function clickHint(target: ChipTarget, changed = false): string {
 }
 
 
-function PeekCard({ anchor, children, onEnter, onLeave }: { anchor: DOMRect; children: ReactNode; onEnter: () => void; onLeave: () => void }) {
+function PeekCard({ anchor, children, onEnter, onLeave, onClick }: { anchor: DOMRect; children: ReactNode; onEnter: () => void; onLeave: () => void; onClick?: () => void }) {
   const card = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -470,7 +485,7 @@ function PeekCard({ anchor, children, onEnter, onLeave }: { anchor: DOMRect; chi
     return () => observer.disconnect();
   }, [anchor]);
   return (
-    <div ref={card} className="peek" role="tooltip" onMouseEnter={onEnter} onMouseLeave={onLeave}
+    <div ref={card} className="peek" role="tooltip" onMouseEnter={onEnter} onMouseLeave={onLeave} onClick={onClick}
       style={position ? { left: position.left, top: position.top } : { left: -9999, top: 0 }}>
       {children}
     </div>
@@ -863,14 +878,16 @@ export function ShimmerText({ text, className = "" }: { text: string; className?
  *  page (Peter, 2026-12-05: the preview the ACP view already has). */
 export function FileStrip({ paths, version = "", ref }: { paths: string[]; version?: string; ref?: React.Ref<HTMLDivElement> }) {
   const host = useContext(ChipHostContext);
+  const peek = useContext(PeekContext);
   const theme = useTheme();
   // A result is a link: in Agents Next the app takes the click first (by data-path) and opens the
   // file by its rule, beside the pane, as a tab (⌥, middle button) or in another app (⌘); this is
   // the click outside it.
   const open = useCallback((path: string, rel: string, event: React.MouseEvent) => {
     const kind = IMAGE_EXTENSIONS.test(path) ? "image" : "file";
+    if (isHub) { peek?.show({ kind, path, rel }, event.currentTarget as HTMLElement, undefined, true); return; }
     host?.open({ kind, path, rel }, { alternate: event.altKey, command: event.metaKey });
-  }, [host]);
+  }, [host, peek]);
   if (!host || paths.length === 0) return null;
   const shown = paths.slice(0, 4);
   return (
@@ -924,9 +941,10 @@ export function PickChip({ name, picture, title, onOpen, onRemove }: {
  *  from the session's history) is saved to a file first. */
 export function SentAttachments({ attachments }: { attachments: SentAttachment[] }) {
   const host = useContext(ChipHostContext);
+  const peek = useContext(PeekContext);
   const theme = useTheme();
   const saved = useRef(new Map<SentAttachment, Promise<string>>());
-  const open = useCallback((attachment: SentAttachment) => {
+  const open = useCallback((attachment: SentAttachment, anchor?: HTMLElement) => {
     if (!host) return;
     const pathOf = (): Promise<string> => {
       if (attachment.path) return Promise.resolve(attachment.path);
@@ -941,9 +959,10 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
     };
     void pathOf().then((path) => {
       const rel = path.startsWith(`${host.cwd}/`) ? path.slice(host.cwd.length + 1) : path.split("/").pop()!;
+      if (isHub) { if (anchor) peek?.show({ kind: attachment.kind, path, rel }, anchor, undefined, true); return; }
       host.open({ kind: attachment.kind, path, rel }, { alternate: false });
     }, () => {});
-  }, [host]);
+  }, [host, peek]);
   if (attachments.length === 0) return null;
   return (
     <div className="strip you-attachments">
@@ -961,7 +980,7 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
         const openable = Boolean(host && (attachment.path || attachment.data));
         return (
           <figure key={index} className={`snap${openable ? "" : " still"}`} title={attachment.path ?? attachment.name}
-            onClick={openable ? () => open(attachment) : undefined}>
+            onClick={openable ? (event) => open(attachment, event.currentTarget) : undefined}>
             <div className="mini">{attachment.kind === "image" || src ? <Thumbnail src={src} fallback={fallback} /> : <Icon kind="file" />}</div>
             {/* A picture needs no name under it (its tooltip has it); another file does. */}
             {attachment.name && attachment.kind !== "image" && <figcaption>{attachment.name}</figcaption>}

@@ -4,6 +4,7 @@
 import { useEffect } from "react";
 import { HOSTED_APP } from "./bridge";
 import { askApp, coverTop, hostedAct, hostedApp, isHosted } from "./record-host-client";
+import { isHub } from "./hub-client";
 import type { RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName, latestTurnAgent } from "./agent-marks";
 import { subagentsLabel } from "./record-page";
@@ -11,8 +12,13 @@ import { subagentsLabel } from "./record-page";
 /** Whether the page is on a phone, a project's or an agent's chat view: known as it loads, before
  *  anything is drawn. */
 export const PHONE = typeof window !== "undefined" && hostedApp() !== undefined;
+/** A hub's page in a phone's own browser: laid out for a finger as in the app, with the page's own
+ *  top line, since no app's bar is over it. */
+export const PHONE_BROWSER = !PHONE && typeof window !== "undefined" && isHub && window.matchMedia("(pointer: coarse), (max-width: 600px)").matches;
+/** Whether the page is laid out for a finger. */
+export const FINGER = PHONE || PHONE_BROWSER;
+if (FINGER) document.documentElement.dataset.phone = PHONE ? "app" : "browser";
 if (PHONE) {
-  document.documentElement.dataset.phone = "true";
   (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
 }
 if (PHONE && isHosted()) {

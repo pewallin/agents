@@ -8,11 +8,14 @@
 // without one those controls do nothing, and the page says so instead of failing quietly. The
 // user's own acts still need an app's act (src/app-control/user-act.ts): a page alone reads, and its
 // sends are refused with the CLI's words. The iPhone app shows these pages through its ssh tunnel
-// (HOSTED_APP in bridge.ts): it gives the acts, and goes to the other pages its own way.
+// (HOSTED_APP in bridge.ts): it gives the acts, and goes to the other pages its own way. A hub
+// (src/hub) serves them to a browser on another device: its key is the user's, so the hub answers for
+// the acts, and the page keeps the record itself (hub-client.ts).
 import { APP_HANDLERS, HOSTED_APP, PAGE_ENTRIES, appHandler } from "./bridge";
 import { useRecordPage, type RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName } from "./agent-marks";
 import { useThreadsList, type ThreadsList } from "./threads-list";
+import { HUB, hubKey, isHub, openHubProjects, openHubRecord, openHubThreads } from "./hub-client";
 
 const TOKEN_KEY = "record-host-token";
 
@@ -31,6 +34,7 @@ export function renewToken(token: string): void {
 /** The host's token: in the address's hash (never sent to a server), kept for the tab's reloads. */
 export function hostToken(): string | null {
   if (typeof location === "undefined") return null;
+  if (isHub) return hubKey();
   if (renewed) return renewed;
   const given = new URLSearchParams(location.hash.slice(1)).get("token");
   try {
@@ -45,6 +49,7 @@ export function hostToken(): string | null {
 export function isHosted(): boolean {
   if (typeof location === "undefined" || typeof window === "undefined") return false;
   if (!/^https?:$/.test(location.protocol) || appHandler(APP_HANDLERS.record)) return false;
+  if (isHub) return true;
   return ["record", "subagents", "threads"].includes(pageKind() ?? "") && hostToken() !== null;
 }
 
@@ -67,12 +72,12 @@ export interface HostReply { ok: boolean; error?: { code: string; message: strin
 
 /** One request of the contract, answered by the host. */
 export async function hostRequest(body: Record<string, unknown>, fetcher: typeof fetch = fetch): Promise<HostReply> {
-  const response = await fetcher("/api/record", {
+  const response = await fetcher(`${HUB ?? ""}/api/record`, {
     method: "POST",
     headers: { Authorization: `Bearer ${hostToken() ?? ""}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (response.status === 401) return { ok: false, error: { code: "token", message: "The page's token is no longer the host's: open it again." } };
+  if (response.status === 401) return { ok: false, error: { code: "token", message: isHub ? "This browser's key was taken back: it needs a new link." : "The page's token is no longer the host's: open it again." } };
   return await response.json() as HostReply;
 }
 
@@ -112,9 +117,12 @@ function goTo(page: "record" | "threads" | "subagents", task?: string): void {
 export function hostedAct(body: Record<string, unknown>, request = hostRequest): void {
   const action = typeof body.action === "string" ? body.action : "";
   const record = typeof body.task === "string" && body.task ? body.task : ownRecord();
+  if (action === "earlier" && hubRecord) { hubRecord.earlier(); return; }
   if (action === "earlier") { void request({ op: "earlier", record }).then(refresh, () => {}); return; }
   if (action === "record") { goTo("record", record === "coordinator" ? undefined : record); return; }
   if (action === "subagents") { goTo("subagents", record === "coordinator" ? undefined : record); return; }
+  // A hub's browser has no place for the agent itself: its page says who ran and when.
+  if (action === "open-agent" && isHub && pageKind() !== "subagents") { goTo("subagents", record === "coordinator" ? undefined : record); return; }
   if (action === "open-agent" && hostedApp()) { openAgent({ ...body, record }, request); return; }
   if (!(action in NOT_DONE)) {
     void askApp({ ...body, ask: "open", record }).then((took) => {
@@ -152,12 +160,16 @@ async function vouched(body: Record<string, unknown>): Promise<Record<string, un
   return typeof act === "string" && act ? { ...body, act } : body;
 }
 
+/** The record this page of a hub's keeps (hub-client.ts). */
+let hubRecord: ReturnType<typeof openHubRecord> | undefined;
+
 let version: unknown;
 let pending: ReturnType<typeof setTimeout> | undefined;
 
 /** Reads the page's record (or the Threads rows) again, once per burst of lines. */
 function refresh(): void {
-  if (pending) return;
+  // A hub's page is told what changed.
+  if (pending || isHub) return;
   pending = setTimeout(() => {
     pending = undefined;
     void load();
@@ -181,7 +193,7 @@ async function load(): Promise<void> {
  *  computer, and a tunnel may have brought the page here under another port. */
 export function throughThisPage(page: RecordPageData): RecordPageData {
   if (!page.host) return page;
-  return { ...page, host: { ...page.host, url: location.origin, token: hostToken() ?? page.host.token } };
+  return { ...page, host: { ...page.host, url: `${location.origin}${HUB ?? ""}`, token: hostToken() ?? page.host.token } };
 }
 
 /** The lines that change what this page shows: its own record's, and what every page shows of the
@@ -197,7 +209,7 @@ export function concernsPage(line: { type?: unknown; record?: unknown }, record:
 function follow(): void {
   const threads = pageKind() === "threads";
   const record = ownRecord();
-  void load();
+  if (!isHub) void load();
   // Links between a project's pages go to the same host's pages.
   document.addEventListener("click", (event) => {
     const link = (event.target as Element | null)?.closest?.("a[href]");
@@ -208,6 +220,13 @@ function follow(): void {
     const task = decodeURIComponent(href.replace(/^agents-thread:/, ""));
     if (task) goTo("record", task); else goTo("threads");
   }, true);
+  if (HUB !== undefined) {
+    // Every page of a hub's is under its project's address, its list of projects apart.
+    if (HUB === "") openHubProjects();
+    else if (threads) openHubThreads(HUB, hostRequest);
+    else hubRecord = openHubRecord(HUB, record, throughThisPage, hostRequest);
+    return;
+  }
   let events: EventSource | undefined;
   const listen = () => {
     events?.close();

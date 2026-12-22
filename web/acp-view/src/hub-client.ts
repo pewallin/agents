@@ -1,0 +1,322 @@
+// The pages of a hub (`agents hub serve`, src/hub, docs/hub.md): the record pages in a browser on
+// another device than the project's computer, over a network that comes and goes. A page keeps the
+// record itself (PageStore, the host's own way of putting the lines together) and follows it from
+// the last entry it has, so a lost connection costs only what came meanwhile; what the user does is
+// a request of its own, and a message sent again under the same id is never taken twice.
+//
+// The client's key comes in its link's hash (never sent to a server by the browser), is kept for
+// this browser and taken out of the address, and goes in each request's header.
+import { PageStore } from "../../../src/record-host/page-store";
+import { useRecordPage, type RecordPageData } from "./record-page";
+import { useThreadsList, type ThreadsList } from "./threads-list";
+import { create } from "zustand";
+
+export type Line = Record<string, unknown> & { type?: unknown; record?: unknown };
+
+const KEY = "agents-hub-key";
+const KEPT = "agents-hub-page:";
+
+/** A hub's address for a project's pages: "/p/<project>"; "" on its list of projects; undefined
+ *  for a page no hub serves. */
+export function hubBase(at: { pathname: string; search: string } | undefined = typeof location === "undefined" ? undefined : location): string | undefined {
+  if (!at) return undefined;
+  const named = at.pathname.match(/^\/p\/[^/]+/);
+  if (named) return named[0];
+  return new URLSearchParams(at.search).get("page") === "projects" ? "" : undefined;
+}
+
+export const HUB = hubBase();
+export const isHub = HUB !== undefined;
+
+/** The key of this browser: a link's (kept, and taken out of the address), else the one kept. */
+export function hubKey(): string | null {
+  const given = new URLSearchParams(location.hash.slice(1)).get("token");
+  try {
+    if (given) {
+      localStorage.setItem(KEY, given);
+      history.replaceState(history.state, "", `${location.pathname}${location.search}`);
+    }
+    return given ?? localStorage.getItem(KEY);
+  } catch {
+    return given;
+  }
+}
+
+/** What this browser kept of the hub's pages goes with its key. */
+function forgetPages(): void {
+  try {
+    for (const name of Object.keys(sessionStorage)) if (name.startsWith(KEPT)) sessionStorage.removeItem(name);
+  } catch { /* none */ }
+}
+
+// A new link opened over a page of the hub's changes only the hash: the page starts over with it.
+if (isHub && typeof window !== "undefined") {
+  window.addEventListener("hashchange", () => { if (/[#&]token=/.test(location.hash)) { hubKey(); location.reload(); } });
+}
+
+/** Lines out of a stream of server-sent events, whatever pieces they come in. */
+export function eventLines(take: (line: Line) => void): (text: string) => void {
+  let rest = "";
+  return (text) => {
+    const events = (rest + text).split("\n\n");
+    rest = events.pop() ?? "";
+    for (const event of events) {
+      if (!event.startsWith("data: ")) continue;
+      try { take(JSON.parse(event.slice(6)) as Line); } catch { /* not a line of the contract */ }
+    }
+  };
+}
+
+/** How long a page is without its host before it says so (docs/design-system/ios.md, Connections). */
+export const SAY_AWAY_MS = 2500;
+/** The host says something at least every 15 s: silent this long, the connection is gone. */
+const SILENT_MS = 40_000;
+const LOOK_AGAIN_MS = 20_000;
+const CONNECT_MS = 10_000;
+
+/** How long to wait before the next try: soon at first, never more than ten seconds. */
+export function retryDelay(tries: number, random = Math.random()): number {
+  return Math.min(10_000, 400 * 2 ** Math.min(tries, 6)) * (0.75 + random / 2);
+}
+
+export type Connection = "on" | "away" | "refused";
+
+export interface FollowOptions {
+  /** Where the lines are, asked anew for each connection (it carries where the page is). */
+  address: () => string;
+  key: () => string | null;
+  take: (line: Line) => void;
+  /** on: the host answers. away: it has not for SAY_AWAY_MS. refused: the key is no longer good. */
+  state: (state: Connection) => void;
+  fetcher?: typeof fetch;
+}
+
+/** Follows a host's lines until told to stop, connecting again whenever the connection goes. */
+export function followHub(options: FollowOptions): { again: () => void; stop: () => void } {
+  const fetcher = options.fetcher ?? fetch;
+  let stopped = false;
+  let heardAt = 0;
+  let current: AbortController | undefined;
+  let wake: (() => void) | undefined;
+  let away: ReturnType<typeof setTimeout> | undefined;
+  const lost = () => { away ??= setTimeout(() => options.state("away"), SAY_AWAY_MS); };
+  const back = () => { clearTimeout(away); away = undefined; options.state("on"); };
+  const run = async () => {
+    for (let tries = 0; !stopped;) {
+      const connection = current = new AbortController();
+      let watchdog = setTimeout(() => connection.abort(), CONNECT_MS);
+      try {
+        const response = await fetcher(options.address(), { headers: { Authorization: `Bearer ${options.key() ?? ""}` }, signal: connection.signal, cache: "no-store" });
+        if (response.status === 401) { clearTimeout(away); forgetPages(); options.state("refused"); clearTimeout(watchdog); return; }
+        if (!response.ok || !response.body) throw new Error(String(response.status));
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        const lines = eventLines(options.take);
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          heardAt = Date.now();
+          clearTimeout(watchdog);
+          watchdog = setTimeout(() => connection.abort(), SILENT_MS);
+          tries = 0;
+          back();
+          lines(decoder.decode(value, { stream: true }));
+        }
+      } catch { /* no answer, or the connection went: tried again below */ }
+      clearTimeout(watchdog);
+      if (stopped) return;
+      lost();
+      await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, retryDelay(tries)); });
+      tries += 1;
+    }
+  };
+  // Back in sight or on a network: try at once, and drop a connection that only looks alive.
+  const look = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (Date.now() - heardAt > LOOK_AGAIN_MS) current?.abort();
+    wake?.();
+  };
+  const again = () => { current?.abort(); wake?.(); };
+  if (typeof window !== "undefined") {
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("online", again);
+    window.addEventListener("pageshow", look);
+  }
+  lost();
+  void run();
+  return { again, stop: () => { stopped = true; clearTimeout(away); current?.abort(); wake?.(); } };
+}
+
+/** A record as a page of a hub's keeps it: put together from the lines, and where it is in them. */
+export class FollowedRecord {
+  private store: PageStore;
+  /** What a new connection tells, until it has told all the host held (`ready`). */
+  private coming: PageStore | undefined;
+  private project = "";
+  ready = false;
+
+  constructor(readonly program: string, readonly record: string) {
+    this.store = new PageStore(program, "page");
+  }
+
+  /** The last entry it has: what a new connection goes on after. */
+  get last(): string | undefined {
+    const id = this.store.records.get(this.record)?.entries.at(-1)?.id;
+    return typeof id === "string" ? id : undefined;
+  }
+
+  /** Its oldest entry, when the record has older ones. */
+  get before(): string | undefined {
+    const own = this.store.records.get(this.record);
+    const id = own?.more ? own.entries[0]?.id : undefined;
+    return typeof id === "string" ? id : undefined;
+  }
+
+  /** Takes a line; "draw" when the page has changed, "over" when it must start over (the user purged
+   *  some of it: what this page still holds of that goes). */
+  take(line: Line): "draw" | "over" | undefined {
+    if (line.type === "hello") {
+      if (typeof line.project === "string") this.project = line.project;
+      this.coming = new PageStore(this.program, "page");
+      const own = this.store.records.get(this.record);
+      // Its entries stand; everything else is told anew, and what is no longer told is gone.
+      if (line.resumed === true && own) this.coming.records.set(this.record, { entries: [...own.entries], ids: new Set(own.ids), more: own.more, runs: [], state: own.state });
+      return undefined;
+    }
+    if (line.type === "ready") {
+      if (this.coming) this.store = this.coming;
+      this.coming = undefined;
+      this.ready = true;
+      return "draw";
+    }
+    (this.coming ?? this.store).take(line);
+    if (line.type === "entry" && line.record === this.record && (line.entry as { kind?: unknown } | undefined)?.kind === "purged") {
+      this.store = new PageStore(this.program, "page");
+      this.coming = undefined;
+      return "over";
+    }
+    return this.coming ? undefined : "draw";
+  }
+
+  /** Older entries, read from the cursor `before`. */
+  earlier(before: string, entries: unknown, more: unknown): void {
+    if (this.before === before && Array.isArray(entries)) this.store.take({ type: "earlier", record: this.record, before, entries, more: more === true });
+  }
+
+  page(): Record<string, unknown> {
+    const host = this.store.host;
+    const page = this.store.page(this.record, this.project);
+    return host ? { ...page, host } : page;
+  }
+
+  /** What it holds, as lines, to open from at once the next time. */
+  kept(): Line[] {
+    return [{ type: "hello", record: "", project: this.project }, ...this.store.snapshot(), { type: "ready", record: this.record }];
+  }
+}
+
+/** Where a page's record is kept for this tab, so going back and forth between a project's pages, or
+ *  a reload with no network, shows it at once. */
+const keptAt = (base: string, record: string) => `${KEPT}${base}:${record}`;
+/** More than this is not kept: a tab's room is about 5 MB for every page together. */
+const MOST_KEPT = 1_500_000;
+
+/** Why there is nothing to show yet, or no longer. */
+export const useHubState = create<{ state: Connection | "opening" }>(() => ({ state: "opening" }));
+
+/** The hub as its pages name it: its computer's own name on the tailnet. */
+export function hubName(hostname: string): string {
+  return /^[\d.:[\]]+$|^localhost$/.test(hostname) ? "The hub" : hostname.split(".")[0];
+}
+
+/** Opens a record's page and keeps it at what its host has. `here` gives a page's lookups their
+ *  address (record-host-client.ts). */
+export function openHubRecord(base: string, record: string, here: (page: RecordPageData) => RecordPageData, request: (body: Record<string, unknown>) => Promise<Record<string, unknown> & { ok: boolean }>): { earlier: () => void } {
+  const program = decodeURIComponent(base.replace(/^\/p\//, ""));
+  const followed = new FollowedRecord(program, record);
+  let since = new Date().toISOString();
+  let away = false;
+  let drawing: ReturnType<typeof setTimeout> | undefined;
+  const draw = () => {
+    clearTimeout(drawing);
+    drawing = undefined;
+    if (!followed.ready) return;
+    const page = here(followed.page() as unknown as RecordPageData);
+    useRecordPage.setState({ data: away ? { ...page, stale: { host: hubName(location.hostname), since } } : page }, true);
+  };
+  const keep = () => {
+    if (!followed.ready || useHubState.getState().state === "refused") return;
+    try {
+      const text = JSON.stringify({ at: since, lines: followed.kept() });
+      if (text.length <= MOST_KEPT) sessionStorage.setItem(keptAt(base, record), text);
+      else sessionStorage.removeItem(keptAt(base, record));
+    } catch { /* no room: it is read again */ }
+  };
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(keptAt(base, record)) ?? "null") as { at: string; lines: Line[] } | null;
+    if (kept) { for (const line of kept.lines) followed.take(line); since = kept.at; draw(); }
+  } catch { /* none, or not ours: it is read */ }
+  const following = followHub({
+    address: () => {
+      const query = new URLSearchParams({ record });
+      if (followed.last) query.set("after", followed.last);
+      return `${base}/api/record/events?${query.toString()}`;
+    },
+    key: hubKey,
+    take: (line) => {
+      since = new Date().toISOString();
+      const what = followed.take(line);
+      if (what === "over") { try { sessionStorage.removeItem(keptAt(base, record)); } catch { /* none */ } following.again(); return; }
+      // A burst of lines is one drawing.
+      if (what === "draw") { if (line.type === "ready") draw(); else drawing ??= setTimeout(draw, 40); }
+    },
+    state: (state) => {
+      if (useHubState.getState().state !== state) useHubState.setState({ state });
+      if (away !== (state !== "on")) { away = state !== "on"; draw(); }
+    },
+  });
+  window.addEventListener("pagehide", keep);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keep(); });
+  let asking = false;
+  return {
+    earlier: () => {
+      const before = followed.before;
+      if (!before || asking) return;
+      asking = true;
+      void request({ op: "read", record, before }).then((reply) => {
+        if (reply.ok) { followed.earlier(before, reply.entries, reply.more); draw(); }
+      }, () => { /* no answer: asked again at the next scroll */ }).finally(() => { asking = false; });
+    },
+  };
+}
+
+/** The Threads page of a project: its rows as the host puts them together, read again as they change. */
+export function openHubThreads(base: string, request: (body: Record<string, unknown>) => Promise<Record<string, unknown> & { ok: boolean }>): void {
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const read = () => {
+    pending ??= setTimeout(() => {
+      pending = undefined;
+      void request({ op: "threads" }).then((reply) => { if (reply.ok) useThreadsList.setState({ list: reply.threads as ThreadsList, fromApp: true }); }, () => { /* the next connection reads it */ });
+    }, 60);
+  };
+  let told = false;
+  followHub({
+    address: () => { told = false; return `${base}/api/record/events?rows=1`; },
+    key: hubKey,
+    take: (line) => { if (line.type === "ready") told = true; if (told) read(); },
+    state: (state) => useHubState.setState({ state }),
+  });
+}
+
+export interface HubProjectRow { program: string; name: string; color?: string; icon?: { letter?: string; nerd?: string }; state: "needs-you" | "working" | "idle"; needsYou: number }
+export const useHubProjects = create<{ projects: HubProjectRow[] | null }>(() => ({ projects: null }));
+
+/** The hub's own page: its projects. */
+export function openHubProjects(): void {
+  followHub({
+    address: () => "/api/record/events",
+    key: hubKey,
+    take: (line) => { if (line.type === "projects") useHubProjects.setState({ projects: line.projects as HubProjectRow[] }); },
+    state: (state) => useHubState.setState({ state }),
+  });
+}
