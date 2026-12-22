@@ -1371,13 +1371,21 @@ exec '${real}' "$@"
     appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" }, new Date(ended));
     fs.writeFileSync(path.join(dir, "usage.json"), JSON.stringify({ run: started.run, tokens: REST_COMPACT_TOKENS + 80_000, at: new Date(ended).toISOString() }));
     const asked: string[] = [];
-    const tick = (now: number) => homeTick(program, () => undefined, now, undefined, undefined, (pane: string) => { asked.push(pane); return { state: "prompted" }; });
+    let takes = false;
+    const tick = (now: number) => homeTick(program, () => undefined, now, undefined, undefined, (pane: string) => { asked.push(pane); return takes && { state: "prompted" }; });
     expect(tick(ended + REST_IDLE_MS - 60_000)).toBe(1);
     expect(asked).toEqual([]);
+    // Its host does not take it: asked again after a while, not at every tick.
     expect(tick(ended + REST_IDLE_MS + 1000)).toBe(1);
+    expect(tick(ended + REST_IDLE_MS + 3000)).toBe(1);
+    expect(asked).toEqual([started.pane]);
+    expect(fs.existsSync(path.join(dir, "compacting.json"))).toBe(false);
+    takes = true;
+    asked.length = 0;
+    expect(tick(ended + REST_IDLE_MS + COMPACT_WAIT_MS + 1000)).toBe(1);
     expect(asked).toEqual([started.pane]);
     // Its host ends the compaction: it waits on for the answer, and is not compacted again.
-    const done = new Date(ended + REST_IDLE_MS + 60_000);
+    const done = new Date(ended + REST_IDLE_MS + COMPACT_WAIT_MS + 60_000);
     fs.rmSync(path.join(dir, "compacting.json"));
     appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, done);
     appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "compacted" }, done);

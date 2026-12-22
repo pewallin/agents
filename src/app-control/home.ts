@@ -493,6 +493,10 @@ export function compactsBeforeRest(dir: string, run: string, hosted: string, pro
   return true;
 }
 
+/** When a run's host did not take a compaction: one that waits on the user stays, and asking it at
+ *  every tick held the whole project's supervisor up (up to 45 s each time). */
+const compactRefused = new Map<string, number>();
+
 function remindedFile(program: string) {
   return path.join(program, ".run", "reminded-turns.json");
 }
@@ -1042,9 +1046,10 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
       try { compacting = JSON.parse(fs.readFileSync(mark, "utf8")); } catch { compacting = undefined; }
       if (!resolved && compacting?.run === run && now - (Date.parse(compacting.at!) || 0) < COMPACT_WAIT_MS) continue;
       const usedAt = Math.max(Date.parse(last?.at ?? "") || 0, startedAt);
-      if (!resolved && now - usedAt < REST_COMPACT_WARM_MS && compactsBeforeRest(dir, run, hosted, program, task)) {
+      if (!resolved && now - usedAt < REST_COMPACT_WARM_MS && now - (compactRefused.get(run) ?? -Infinity) >= COMPACT_WAIT_MS && compactsBeforeRest(dir, run, hosted, program, task)) {
         fs.writeFileSync(mark, `${JSON.stringify({ run, at: new Date(now).toISOString(), by: "rest" })}\n`);
         if (compact(pane)) continue;
+        compactRefused.set(run, now);
         fs.rmSync(mark, { force: true });
       }
       if (restsResolved || !asks) {
