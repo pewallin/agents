@@ -10,7 +10,7 @@ import { programDirectories } from "./coordinator.js";
 import { deliveryState, messageRecordFile, newMessageID, noteDelivery, pruneMessageRecords, readMessageRecord, writeMessageRecord } from "./delivery.js";
 import { takeLock } from "./file-lock.js";
 import { shellQuote } from "./launch.js";
-import { deliveryReminder, enqueueMessage, enqueueRider, queueNames, readQueued } from "./messages.js";
+import { deliveryReminder, enqueueMessage, enqueueRider, queueNames, readQueued, waitsToBegin } from "./messages.js";
 import { appInputState, userIsWriting } from "./user-input.js";
 import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef } from "./panes.js";
@@ -108,7 +108,6 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
   }
   const program = own.program || target.program;
   if (!program) fail(2, "noProgram", "Neither this pane nor the target belongs to a program.");
-  const mode = params.mode || "queue";
   const wake = !params["no-wake"];
   // A message to a resolved thread is work on it again; one to a done thread reopens it, visibly,
   // with the sender and what it asks.
@@ -120,6 +119,9 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     markUnresolved(target.program, target.task);
   }
   const targetUUID = ensurePaneUUID(target);
+  // A message its agent was started for and has not had yet goes before this one: none is steered past it.
+  const behind = params.mode === "steer" && waitsToBegin(program, targetUUID);
+  const mode = behind ? "queue" : params.mode || "queue";
   pruneMessageRecords(program);
 
   // What the message answers: the question --reply-to names, or the worker's one open question

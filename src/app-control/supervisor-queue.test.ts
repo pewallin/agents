@@ -128,6 +128,31 @@ describe("the queues the supervisor empties", () => {
     expect(readRecord(recordDir(program, "till")).length + readRuns(recordDir(program, "till")).length).toBeGreaterThan(1);
   });
 
+  it("start the thread's agent for what a killed send left for it, and keep it while none can start", async () => {
+    threadRecord();
+    fs.writeFileSync(path.join(recordDir(program, "till"), "task.json"), "{}");
+    queue("thread.till", "m-1", { event: { kind: "message", from: "user" } });
+    await tick([]);
+    expect(waiting("thread.till")).toHaveLength(1);
+    expect(state("m-1")).toBe("queued");
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ workers: { agent: "sh -c true" } }));
+    await tick([]);
+    expect(readRecord(recordDir(program, "till")).length + readRuns(recordDir(program, "till")).length).toBeGreaterThan(1);
+  });
+
+  it("start no agent once more for a message three agents went with, and keep it for the next one", async () => {
+    threadRecord();
+    fs.writeFileSync(path.join(recordDir(program, "till"), "task.json"), "{}");
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ workers: { agent: "sh -c true" } }));
+    queue("w-uuid", "m-1", { tries: 3, event: { kind: "message", from: "user" } });
+    expect(await tick([])).toBe(0);
+    expect(readRuns(recordDir(program, "till"))).toHaveLength(1);
+    expect(waiting("thread.till")).toHaveLength(1);
+    expect(await tick([])).toBe(0);
+    expect(state("m-1")).toBe("queued");
+    expect(readRuns(recordDir(program, "till"))).toHaveLength(1);
+  });
+
   it("start no agent for a watch left behind by a thread that was resolved", async () => {
     threadRecord();
     fs.writeFileSync(path.join(recordDir(program, "till"), "conversation.jsonl"), `${JSON.stringify({ kind: "resolved", id: "e1", at: "2026-12-01T12:20:00Z", by: "user" })}\n`);

@@ -111,16 +111,16 @@ export function dropSent(file: string) {
   }
 }
 
-// Puts refused lines back as they were queued, each with how often it was tried. False when they
-// were tried enough.
-export function requeue(program: string, uuid: string, sent: SentLine) {
-  const tries = Math.max(0, ...sent.queued.map(item => Number(item.tries) || 0)) + 1;
-  if (tries >= MAX_TRIES) return false;
-  for (const item of sent.queued) {
-    writeFileAtomic(path.join(program, ".queue", uuid, item.name), `${JSON.stringify({ ...item.entry, tries })}\n`);
-    fs.rmSync(path.join(program, ".queue", uuid, `${item.name}.sending`), { force: true });
+// Puts lines back as they were queued, each with how often it was tried. Answers those that were
+// tried enough and stay out, each by its own count: a new message that went in with one refused
+// before does not go with it. `always`: all go back (their agent went, and refused nothing).
+export function requeue(program: string, uuid: string, sent: SentLine, { always = false } = {}): SentLine["queued"] {
+  const given = sent.queued.map(item => ({ ...item, tries: (Number(item.tries) || 0) + 1 }));
+  for (const { name, entry, tries } of given.filter(item => always || item.tries < MAX_TRIES)) {
+    writeFileAtomic(path.join(program, ".queue", uuid, name), `${JSON.stringify({ ...entry, tries })}\n`);
+    fs.rmSync(path.join(program, ".queue", uuid, `${name}.sending`), { force: true });
   }
-  return true;
+  return always ? [] : given.filter(item => item.tries >= MAX_TRIES);
 }
 
 // The name of the file a line points at: in the line itself, and nowhere else.

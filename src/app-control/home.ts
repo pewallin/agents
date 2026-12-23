@@ -17,6 +17,7 @@ import { paneRetry, retryText, type AgentRetry } from "./rate-limit.js";
 import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
 import fs from "node:fs";
 import path from "node:path";
+import { moveQueued } from "./messages.js";
 import { appendEntry, appendRun, COMPACTING_FILE, newRunID, openCard, openNotice, readRecord, readRuns, recordDir, recordState, updateRun, withRecordLock, type NoticeReason, type RecordEntry, type RunLine } from "./record.js";
 import { sessionFile, turnUsageFromFiles } from "../turn-usage.js";
 import { sessionTurnEnd, troubleOf, type Trouble } from "../agent-trouble.js";
@@ -56,6 +57,13 @@ export function isCoordinatorAddress(program: string, uuid: string | undefined) 
   } catch { return false; }
 }
 
+const THREAD_ADDRESS = "thread.";
+
+/** Where a record's lines wait while none of its subagents runs: the one that starts takes them. */
+export function recordAddress(task: string | undefined) {
+  return task ? `${THREAD_ADDRESS}${task}` : COORDINATOR_ADDRESS;
+}
+
 /** The record an agent address belongs to: `{ task: undefined }` for the coordinator's, `{ task }`
  *  for a thread whose record has a run with that address, undefined for none. What was sent to a
  *  subagent that is gone or hands over is its record's, for whichever subagent runs it next. */
@@ -64,6 +72,10 @@ export function recordOfAddress(program: string, uuid: string | undefined) {
   if (isCoordinatorAddress(program, uuid)) return { task: undefined };
   let tasks: string[] = [];
   try { tasks = fs.readdirSync(path.join(program, "tasks")); } catch { return undefined; }
+  if (uuid.startsWith(THREAD_ADDRESS)) {
+    const named = uuid.slice(THREAD_ADDRESS.length);
+    return tasks.includes(named) ? { task: named } : undefined;
+  }
   const task = tasks.find((name) => readRuns(recordDir(program, name)).some((run) => run.uuid === uuid));
   return task ? { task } : undefined;
 }
@@ -310,18 +322,9 @@ export function startSubagent(program: string, task: string | undefined, { comma
     // Lines a run before it never took (it ended in its turn, was resolved or rested with the
     // coordinator's message still held) go to this one, first: a held line was never read and
     // silently lost (Peter's real use, 2026-12-05).
-    for (const earlier of readRuns(dir)) {
-      if (!earlier.uuid || earlier.uuid === uuid) continue;
-      const held = path.join(program, ".queue", earlier.uuid);
-      let names: string[] = [];
-      try { names = fs.readdirSync(held).filter((name) => name.endsWith(".txt")); } catch { continue; }
-      if (names.length === 0) continue;
-      const into = path.join(program, ".queue", uuid);
-      fs.mkdirSync(into, { recursive: true });
-      for (const name of names) {
-        try { fs.renameSync(path.join(held, name), path.join(into, name)); } catch { /* taken meanwhile */ }
-      }
-    }
+    for (const earlier of readRuns(dir)) if (earlier.uuid) moveQueued(program, earlier.uuid, uuid);
+    // And what was sent while none ran, which is why it starts.
+    moveQueued(program, recordAddress(task), uuid);
     runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
   } catch (error) {
     // A start that went wrong leaves no window behind that would stand for its agent.

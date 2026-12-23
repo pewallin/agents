@@ -5,17 +5,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, REST_COMPACT_WARM_MS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
+import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, recordAddress, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, REST_COMPACT_WARM_MS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { writeQuestion } from "./questions.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { resumeLaunch } from "./record-resume.js";
-import { coordinatorFor, deliverToRecord, freshPrompt, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, workCutOff } from "./record-send.js";
+import { coordinatorFor, deliverToRecord, freshPrompt, oneAtATime, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, workCutOff } from "./record-send.js";
 import { writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 import { screenErrorLine } from "./delivery.js";
-import { enqueueMessage, enqueueRider, queueNames, settleScreened } from "./messages.js";
+import { enqueueMessage, enqueueRider, queueNames, readQueued, settleScreened } from "./messages.js";
 import { typeQueuedLines } from "./ask.js";
 import { parseEnvelopeLine } from "../agent-envelope.js";
 
@@ -189,6 +189,9 @@ exec '${real}' "$@"
     await deliverToRecord(program, "ph-03", "Bygg det", { supervise: () => {} });
     const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "ph-03")!.pane, "@agents_uuid");
     const queued = () => fs.readdirSync(path.join(program, ".queue", uuid)).filter((name) => name.endsWith(".txt")).length;
+    // Its first message has gone in: the agent works on it.
+    for (const name of fs.readdirSync(path.join(program, ".queue", uuid))) fs.rmSync(path.join(program, ".queue", uuid, name));
+    appendEntry(recordDir(program, "ph-03"), { kind: "turn", run: runningSubagent(program, "ph-03")!.run, phase: "start" });
     const before = queued();
     const steered: string[] = [];
     const into = (_program: string, _pane: string, text: string) => { steered.push(text); return "steered"; };
@@ -208,12 +211,70 @@ exec '${real}' "$@"
     expect(requeue).toMatchObject({ text: expect.stringContaining("Kör linten också"), event: { kind: "message", from: "user", thread: "ph-03" } });
   });
 
+  it("gives what the user writes right after their first message after it, never steered past it", async () => {
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    const steered: string[] = [];
+    const send = (text: string) => deliverToRecord(program, "ph-03", text, { supervise: () => {}, steer: true, steerTurn: (_program: string, _pane: string, said: string) => { steered.push(said); return "steered"; } });
+    await send("One");
+    expect(await send("Two")).not.toHaveProperty("steered");
+    await send("Three");
+    expect(steered).toEqual([]);
+    const uuid = runUUID(runningSubagent(program, "ph-03")!.pane);
+    const queue = () => queueNames(program, uuid, ".txt").map((name) => readQueued(path.join(program, ".queue", uuid, name))!);
+    expect(queue().map((entry) => entry.event?.kind === "start" ? "start" : entry.text.split("\n").at(-1))).toEqual(["start", "One", "Two", "Three"]);
+    // Given: from now on words go into the turn. One the user lets wait for its end holds none up.
+    for (const name of queueNames(program, uuid, ".txt")) fs.rmSync(path.join(program, ".queue", uuid, name));
+    appendEntry(recordDir(program, "ph-03"), { kind: "turn", run: runningSubagent(program, "ph-03")!.run, phase: "start" });
+    await deliverToRecord(program, "ph-03", "When you are done", { supervise: () => {} });
+    expect(await send("Now")).toMatchObject({ steered: "steered" });
+  });
+
+  it("has a message in the queue before it starts an agent for it, so a send that is killed meanwhile loses nothing", async () => {
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    let left: string[] = [];
+    let supervised = 0;
+    const start = ((...args: Parameters<typeof startSubagent>) => {
+      expect(supervised).toBe(1);
+      left = queueNames(program, recordAddress("ph-03"), ".txt");
+      return startSubagent(...args);
+    }) as typeof startSubagent;
+    const sent = await deliverToRecord(program, "ph-03", "Build it", { supervise: () => { supervised += 1; }, start });
+    expect(left).toEqual([expect.stringContaining(sent.message)]);
+    expect(recordOfAddress(program, recordAddress("ph-03"))).toEqual({ task: "ph-03" });
+    // The agent that started has it, once.
+    expect(queueNames(program, recordAddress("ph-03"), ".txt")).toEqual([]);
+    expect(queueNames(program, runUUID(runningSubagent(program, "ph-03")!.pane), ".txt").filter((name) => name.includes(sent.message))).toHaveLength(1);
+  });
+
+  it("keeps nothing in the queue of a message whose agent could not start: its page says so", async () => {
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    expect(await deliverToRecord(program, "ph-03", "Build it", { supervise: () => {}, start: () => { throw new Error("no tmux"); } })).toMatchObject({ failed: true });
+    expect(queueNames(program, recordAddress("ph-03"), ".txt")).toEqual([]);
+  });
+
   it("records a message asked for twice under one id once: a page that never heard the answer asks again", async () => {
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
     const first = await deliverToRecord(program, "ph-03", "Use A4", { supervise: () => {}, cid: "c-1" });
     expect(await deliverToRecord(program, "ph-03", "Use A4", { supervise: () => {}, cid: "c-1" })).toMatchObject({ message: first.message, delivered: true, already: true });
     expect(readRecord(recordDir(program, "ph-03")).filter((entry) => entry.kind === "message")).toHaveLength(1);
+  });
+
+  it("waits with a message asked for again while the first send of it still steers, and gives it once", async () => {
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    startSubagent(program, "ph-03", { command: "cat" });
+    let steered = 0;
+    const steerTurn = async () => { steered += 1; await new Promise((resolve) => setTimeout(resolve, 300)); return "steered"; };
+    const send = () => oneAtATime(program, "c-7", () => deliverToRecord(program, "ph-03", "Use A4", { supervise: () => {}, cid: "c-7", steer: true, steerTurn }));
+    const [first, again] = await Promise.all([send(), send()]);
+    expect(first).toMatchObject({ steered: "steered" });
+    expect(again).toMatchObject({ already: true });
+    expect(steered).toBe(1);
+    expect(fs.readdirSync(path.join(program, ".run", "sends"))).toEqual([]);
   });
 
   it("records an answer to a thread's question with its id and files, so one asked for again is not a second message", async () => {
@@ -269,7 +330,7 @@ exec '${real}' "$@"
     expect(queued).toHaveLength(2);
     const second = await deliverToRecord(program, "ph-03", "Och testerna", { supervise: (dir: string) => supervised.push(dir) });
     expect(second).toMatchObject({ delivered: true, started: false, run: first.run });
-    expect(supervised).toEqual([program, program]);
+    expect(new Set(supervised)).toEqual(new Set([program]));
     expect(freshPrompt(program, "ph-03")).toMatch(/brief\.md[\s\S]*the user \([^)]*\): Bygg det/);
   });
 

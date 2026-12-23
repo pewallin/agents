@@ -28,7 +28,7 @@ export async function followSentLines(tick: SupervisorTick) {
   return lines.length;
 }
 
-function mark(program: string, sent: SentLine, state: string, detail: string) {
+function mark(program: string, sent: Pick<SentLine, "queued">, state: string, detail: string) {
   for (const item of sent.queued) updateMessageRecord(program, item.entry?.id, state, detail);
 }
 
@@ -39,8 +39,10 @@ async function followSentLine(tick: SupervisorTick, uuid: string, file: string, 
   const record = records.find(candidate => candidate.uuid === uuid);
   if (!record || record.dead) {
     // A record's line goes back to its queue, and from there to the subagent that runs it next.
-    if (recordOfAddress(program, uuid) && requeue(program, uuid, sent)) mark(program, sent, "queued", "its agent went before it took it; the next one gets it");
-    else mark(program, sent, "undelivered", "its agent's pane went away before it was taken");
+    if (recordOfAddress(program, uuid)) {
+      requeue(program, uuid, sent, { always: true });
+      mark(program, sent, "queued", "its agent went before it took it; the next one gets it");
+    } else mark(program, sent, "undelivered", "its agent's pane went away before it was taken");
     dropSent(file);
     return;
   }
@@ -61,15 +63,21 @@ async function followSentLine(tick: SupervisorTick, uuid: string, file: string, 
     return;
   }
   if (taken === "waiting" && await pressEnterAgain(tick, record, file, sent)) return;
-  if (taken === "refused" && requeue(program, uuid, sent)) {
-    mark(program, sent, "queued", sent.typist ? "the CLI typing it stopped before it was in; it is sent again" : "its agent refused it; it is sent again");
-    supervisorLog(sent.typist ? `a line for ${record.paneID} is sent again: whoever typed it stopped midway` : `${record.paneID} refused a line; it is sent again`);
-    dropSent(file);
-    return;
+  let over = sent.queued;
+  if (taken === "refused") {
+    over = requeue(program, uuid, sent);
+    if (over.length < sent.queued.length) {
+      mark(program, { queued: sent.queued.filter(item => !over.some(({ name }) => name === item.name)) }, "queued", sent.typist ? "the CLI typing it stopped before it was in; it is sent again" : "its agent refused it; it is sent again");
+      supervisorLog(sent.typist ? `a line for ${record.paneID} is sent again: whoever typed it stopped midway` : `${record.paneID} refused a line; it is sent again`);
+    }
+    if (over.length === 0) {
+      dropSent(file);
+      return;
+    }
   }
   if (taken === "waiting" && now - sent.at < takenMs()) return;
-  if (taken === "refused") noteGoalRefused(program, sent.queued.map(item => item.entry?.id));
-  mark(program, sent, "notTaken", taken === "refused" ? "its agent refused it three times" : "nothing shows that its agent began on it");
+  if (taken === "refused") noteGoalRefused(program, over.map(item => item.entry?.id));
+  mark(program, { queued: over }, "notTaken", taken === "refused" ? "its agent refused it three times" : "nothing shows that its agent began on it");
   dropSent(file);
   tellNotTaken(tick, record, taken === "refused");
 }

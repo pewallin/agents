@@ -113,13 +113,19 @@ describe("a line that was given to an agent", () => {
     };
     for (const tries of [1, 2]) {
       const line = take();
-      expect(requeue(program, "u1", line.sent)).toBe(true);
+      expect(requeue(program, "u1", line.sent)).toEqual([]);
       dropSent(line.file);
       const [name] = queueNames(program, "u1", ".txt");
       expect(readQueued(path.join(program, ".queue", "u1", name))).toMatchObject({ id, text: "Do it", tries });
     }
     const last = take();
-    expect(requeue(program, "u1", last.sent)).toBe(false);
+    // One that came meanwhile and went in with it goes back all the same.
+    const other = { name: "9-m-new.txt", entry: { id: "m-new", summary: "New", text: "New" } };
+    expect(requeue(program, "u1", { ...last.sent, queued: [...last.sent.queued, other] })).toEqual([expect.objectContaining({ entry: expect.objectContaining({ id }) })]);
+    expect(queueNames(program, "u1", ".txt")).toEqual(["9-m-new.txt"]);
+    // An agent that went refused nothing: all of it goes back.
+    expect(requeue(program, "u1", last.sent, { always: true })).toEqual([]);
+    expect(queueNames(program, "u1", ".txt")).toHaveLength(2);
     dropSent(last.file);
     expect(sentLines(program)).toEqual([]);
   });

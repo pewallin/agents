@@ -24,14 +24,44 @@ import type { CodedError, MessageEvent, PaneRecord, QueuedMessage, TaskMeta, Thr
 // paragraphs and lists stay: the prompt only names the file that holds it.
 // `event` is what its envelope says of it (agent-envelope.ts): kind, from, words, thread and
 // replyTo; a wake from the CLI by default.
-export function enqueueMessage(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), { lines = false, event = {}, at = undefined, starts = false }: { lines?: boolean; event?: MessageEvent; at?: number; starts?: boolean } = {}) {
+export function enqueueMessage(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), { lines = false, event = {}, at = undefined, starts = false, atOnce = false }: { lines?: boolean; event?: MessageEvent; at?: number; starts?: boolean; atOnce?: boolean } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
   const body = lines ? String(text || "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : oneLine(text, 2000);
-  const entry = { id, summary: oneLine(summary, summaryLimit(event)), text: body, event: messageEvent(event), ...(starts ? { starts: true } : {}) };
+  const entry = { id, summary: oneLine(summary, summaryLimit(event)), text: body, event: messageEvent(event), ...(starts ? { starts: true } : {}), ...(atOnce ? { atOnce: true } : {}) };
   // `at` orders it among the queued lines (a fresh run's start goes before the wake that came).
   writeFileAtomic(path.join(dir, `${at ?? Date.now()}-${id}.txt`), `${JSON.stringify(entry)}\n`);
   return id;
+}
+
+/** Whether a line is only for the subagent it was queued for: its start, the reminders of its turns,
+ *  and the threads' digest it was given. The one after it gets its own. */
+export function isOfOneRun(entry: QueuedMessage) {
+  return entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
+}
+
+/** The lines that wait for a wake, moved from the address of one subagent of a record to the next
+ *  one's; each keeps its place in time. */
+export function moveQueued(program: string, from: string, to: string) {
+  const names = from === to ? [] : queueNames(program, from, ".txt");
+  if (names.length > 0) fs.mkdirSync(path.join(program, ".queue", to), { recursive: true });
+  for (const name of names) {
+    const entry = readQueued(path.join(program, ".queue", from, name));
+    if (entry && isOfOneRun(entry)) { fs.rmSync(path.join(program, ".queue", from, name), { force: true }); continue; }
+    try { fs.renameSync(path.join(program, ".queue", from, name), path.join(program, ".queue", to, name)); } catch { /* taken meanwhile */ }
+  }
+}
+
+/** Whether a message that was to go in at once still waits for the agent at `uuid` to stand there,
+ *  or is on its way in: one steered now would reach the agent before it. `byUser`: only their own
+ *  count, since what agents sent waits for the end of the user's turn. */
+export function waitsToBegin(program: string, uuid: string | undefined, { byUser = false } = {}) {
+  if (!uuid) return false;
+  const dir = path.join(program, ".queue", uuid);
+  return [...queueNames(program, uuid, ".txt"), ...queueNames(program, uuid, ".txt.sending")].some((name) => {
+    const entry = readQueued(path.join(dir, name));
+    return entry?.atOnce && (!byUser || entry.event?.from === "user");
+  });
 }
 
 // Takes a line back that still waits in an agent's queue; a line that went in stays.
@@ -149,7 +179,7 @@ export function readQueued(file: string): QueuedMessage | undefined {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(entry.starts === true ? { starts: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(entry.starts === true ? { starts: true } : {}), ...(entry.atOnce === true ? { atOnce: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}) };
     }
   } catch {
     // The bare line.

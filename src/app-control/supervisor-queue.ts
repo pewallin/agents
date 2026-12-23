@@ -5,13 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { deliveryHold, noteDelivery, updateMessageRecord } from "./delivery.js";
-import { handsOver, recordOfAddress } from "./home.js";
-import { deliveryReminder, promoteDueRiders, queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, usersTurn, type WaitingLine } from "./messages.js";
+import { handsOver, recordAddress, recordOfAddress } from "./home.js";
+import { deliveryReminder, isOfOneRun, promoteDueRiders, queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator, usersTurn, type WaitingLine } from "./messages.js";
 import { screenNotes } from "./note-screening.js";
 import { readRecord, readRuns, recordDir, recordState } from "./record.js";
 import { subagentFor } from "./record-send.js";
 import { holdsForLimit } from "./resume.js";
 import { hostsSession } from "./spawn-support.js";
+import { MAX_TRIES } from "./taken.js";
 import { appInputState, userIsWriting } from "./user-input.js";
 import { supervisorLog, type SupervisorTick } from "./supervisor-tick.js";
 import type { CodedError, PaneRecord } from "./types.js";
@@ -111,9 +112,7 @@ function isOver(program: string, task: string) {
 function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget, task: string | undefined, messages: string[], agentOf: AgentOf) {
   const dir = queueOf(program, uuid);
   const entries = [...messages, ...queueNames(program, uuid, RIDER_SUFFIX)].map(name => ({ name, entry: readQueued(path.join(dir, name)) }));
-  // Its old start and the reminders of its old turns are that subagent's own.
-  // The coordinator's threads' digest is that one's too: the one that runs gets its own when it starts.
-  const stale = ({ entry }: WaitingLine) => !entry || entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
+  const stale = ({ entry }: WaitingLine) => !entry || isOfOneRun(entry);
   for (const item of entries.filter(stale)) fs.rmSync(path.join(dir, item.name), { force: true });
   const moving = entries.filter(item => !stale(item));
   if (moving.length === 0) return 0;
@@ -121,8 +120,10 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
   if (!moving.some(({ entry }) => entry!.event?.from === "user") && holdsForLimit(program, task, agentOf(task), now)) return 0;
   // What its agent asked to be told starts it again: it ended its turn on that reminder or watch,
   // and was told nothing once it had rested (2026-12-23).
+  // One whose agent went each time it was given it starts no more: it waits for the next that does.
+  const triedEnough = ({ entry }: WaitingLine) => (entry!.tries ?? 0) >= MAX_TRIES;
   const starts = task ? ({ entry }: WaitingLine) => entry!.event?.kind === "message" || entry!.event?.kind === "answer" || (Boolean(entry!.starts) && !isOver(program, task)) : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
-  const target = subagentFor(program, task, { start: moving.some(starts) });
+  const target = subagentFor(program, task, { start: moving.some(item => starts(item) && !triedEnough(item)) });
   if (target && target !== uuid) {
     fs.mkdirSync(queueOf(program, target), { recursive: true });
     for (const { name } of moving) moveLine(path.join(dir, name), path.join(queueOf(program, target), name));
@@ -136,7 +137,13 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
   }
   // Threads' notes wait for a coordinator to start for them: this supervisor waits too.
   if (!task) return moving.filter(({ entry }) => entry!.due && !entry!.held).length;
-  setAside(program, uuid, moving.map(({ name }) => name), "nothing runs its thread to take it");
+  // What a command that was killed left for the thread's next agent, or was tried enough, stays
+  // for it. The rest is over with the agent it was for.
+  if (uuid === recordAddress(task)) return 0;
+  const kept = moving.filter(item => starts(item) && triedEnough(item));
+  if (kept.length > 0) fs.mkdirSync(queueOf(program, recordAddress(task)), { recursive: true });
+  for (const { name } of kept) moveLine(path.join(dir, name), path.join(queueOf(program, recordAddress(task)), name));
+  setAside(program, uuid, moving.filter(item => !kept.includes(item)).map(({ name }) => name), "nothing runs its thread to take it");
   return 0;
 }
 

@@ -70,7 +70,7 @@ describe("queued lines typed into an agent's prompt", () => {
     expect(typeQueuedLines(program, "u-1", pane, queueNames(program, "u-1", ".txt"), undefined)).toBe(true);
     expect(fs.readdirSync(dir())).toEqual([]);
     const [{ sent }] = sentLines(program);
-    expect(requeue(program, "u-1", sent!)).toBe(true);
+    expect(requeue(program, "u-1", sent!)).toEqual([]);
     expect(queueNames(program, "u-1", ".txt")).toHaveLength(1);
     expect(queueNames(program, "u-1", RIDER_SUFFIX)).toHaveLength(1);
   });

@@ -7,12 +7,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { deliveryLine, languageReminder, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow, queueNames } from "./messages.js";
+import { deliveryLine, languageReminder, dropQueued, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow, moveQueued, queueNames, waitsToBegin } from "./messages.js";
 import { fail } from "./output.js";
 import { agentExecutable, processTable } from "./processes.js";
 import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
-import { COORDINATOR_ADDRESS, followSettings, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
+import { takeLock } from "./file-lock.js";
+import { COORDINATOR_ADDRESS, followSettings, recordAddress, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
 import * as threadsModule from "./threads.js";
 import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
@@ -285,7 +286,10 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const kept = attached.length ? { files: attached } : {};
   const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
   const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined } };
-  const steered = from === "user" && steer && running ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
+  // One that was to go in at once and still waits for its agent to stand there goes before it: a
+  // steer went past the message the agent was started for, and was answered first (2026-12-23).
+  const behind = from === "user" && steer && waitsToBegin(program, running && addressOf(running.pane), { byUser: true });
+  const steered = from === "user" && steer && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
   const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
   const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { ...mark, ...kept }) : [];
@@ -293,9 +297,43 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
   // its text is the whole of what the agent got.
   const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}) });
+  // The coordinator hears of what the user tells a thread (it may change what another thread
+  // builds on); it is told so that it knows, and starts for it only with its next real wake.
+  const tellCoordinator = (pane: string) => {
+    if (from === "user" && task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
+  };
+  // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
+  // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
+  if (steered && running) {
+    tellCoordinator(running.pane);
+    supervise(program);
+    return { message: message.id, delivered: true, run: running.run, started: false, steered };
+  }
+  // Queued before an agent is started for it, so that it is given also when this command is killed
+  // meanwhile: the supervisor then starts one. Under its record entry's id: its envelope names it
+  // (id="m-…"), which is what a coordinator passes on with agents send --forward, and Delete From
+  // Here finds it.
+  const line = from === "user" ? { text: said, summary: userSummary(text), id: question ? undefined : message.id, from: "user" }
+    // The coordinator's message to a thread that has no subagent running (it rested, it was
+    // resolved): the thread starts on it, as on the user's (Peter, 2026-12-04: a reopened thread
+    // never started, and the coordinator's message to it was refused).
+    : from === "coordinator" ? { text: `From your coordinator:\n${text}`, summary: "Message from the coordinator", id: message.id, from: "coordinator" }
+    // Not the user's words: an agent made the project and gave it this goal (agents project new).
+    : { text: `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, summary: "Goal from an agent", id: undefined, from: "agent" };
+  // It goes in at once, but for one the user or the coordinator lets wait for the end of a turn.
+  const inTurn = running && readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running?.run).at(-1);
+  const atOnce = behind || !(inTurn && "phase" in inTurn && inTurn.phase === "start");
+  const waitsAt = (running && addressOf(running.pane)) || recordAddress(task);
+  const queued = enqueueMessage(program, waitsAt, line.text, line.summary, line.id, { lines: true, event: { kind: "message", from: line.from, thread: task || undefined }, atOnce });
   let started: ReturnType<typeof startSubagent> | undefined;
   let resumed: ReturnType<typeof resumeLaunch>;
+  const notStarted = (run: string | undefined, why: string) => {
+    recordStartFailure(program, task, run, why);
+    // Said on the page as not begun on: it is the user's to send again.
+    for (const address of [waitsAt, recordAddress(task)]) dropQueued(program, address, queued);
+  };
   if (!running) {
+    supervise(program);
     try {
       running = whileStarting(program, task, () => {
         const meanwhile = runningSubagent(program, task);
@@ -307,47 +345,31 @@ export async function deliverToRecord(program: string, task: string | undefined,
         return { window: started.window, pane: started.pane, run: started.run };
       });
     } catch (error) {
-      recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
+      notStarted(undefined, error instanceof Error ? error.message : String(error));
       return { message: message.id, delivered: false, failed: true };
     }
   }
-  const uuid = runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]);
+  const uuid = addressOf(running.pane);
   if (!uuid) {
-    recordStartFailure(program, task, running.run, "its window has no agent to deliver to");
+    notStarted(running.run, "its window has no agent to deliver to");
     return { message: message.id, delivered: false, failed: true };
   }
+  // Another command may have started it before this one's line was there to go with it.
+  moveQueued(program, recordAddress(task), uuid);
   // A resumed session knows its thread: only a fresh one is told where it stands. A worker's guide
   // is written again either way (how workers work here may have changed since).
   if (started && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
   if (started && !resumed) enqueueStart(program, uuid, task);
   // A coordinator going on in its last session knows its threads as they were when it rested.
   if (started && resumed && !task) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
-  // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
-  // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
-  if (steered) {
-    if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
-    supervise(program);
-    return { message: message.id, delivered: true, run: running.run, started: false, steered };
-  }
-  if (from === "user") {
-    // Queued under its record entry's id: its envelope names it (id="m-…"), which is what a
-    // coordinator passes on with agents send --forward.
-    enqueueMessage(program, uuid, said, userSummary(text), question ? undefined : message.id, { lines: true, event: { kind: "message", from: "user", thread: task || undefined } });
-    // The coordinator hears of what the user tells a thread (it may change what another thread
-    // builds on); it is told so that it knows, and starts for it only with its next real wake.
-    if (task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
-  } else if (from === "coordinator") {
-    // The coordinator's message to a thread that has no subagent running (it rested, it was
-    // resolved): the thread starts on it, as on the user's (Peter, 2026-12-04: a reopened thread
-    // never started, and the coordinator's message to it was refused).
-    // Queued under its record entry's id too, so Delete From Here finds it (still queued, or its line).
-    enqueueMessage(program, uuid, `From your coordinator:\n${text}`, "Message from the coordinator", message.id, { lines: true, event: { kind: "message", from: "coordinator", thread: task || undefined } });
-  } else {
-    // Not the user's words: an agent made the project and gave it this goal (agents project new).
-    enqueueMessage(program, uuid, `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, "Goal from an agent", undefined, { lines: true, event: { kind: "message", from: "agent", thread: task || undefined } });
-  }
+  tellCoordinator(running.pane);
   supervise(program);
   return { message: message.id, delivered: true, run: running.run, started: Boolean(started), ...(resumed ? { resumed: resumed.session } : {}) };
+}
+
+/** The agent address of a pane. */
+function addressOf(pane: string) {
+  return runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]) || undefined;
 }
 
 /**
@@ -392,6 +414,19 @@ export async function runOpenAgent(args: string[]) {
   return { id: `cli-${Date.now()}`, ok: true, result: openAgent(path.resolve(program), flag("task"), run) };
 }
 
+/** One send of the page's id at a time: asked for again while the first still waits for its agent to
+ *  take it, the second hears how that went (`already`), and steers nothing in twice. */
+export async function oneAtATime<T>(program: string, cid: string, send: () => Promise<T>, waitMs = 60_000): Promise<T> {
+  const lock = path.join(program, ".run", "sends", `${cid.replace(/[^\w-]/g, "_").slice(0, 100)}.lock`);
+  const deadline = Date.now() + waitMs;
+  let release = takeLock(lock, waitMs);
+  while (!release && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release = takeLock(lock, waitMs);
+  }
+  try { return await send(); } finally { release?.(); }
+}
+
 export async function runRecordSend(args: string[]) {
   const words = [...args];
   const flag = (name: string) => { const at = words.indexOf(`--${name}`); if (at < 0) return undefined; const value = words[at + 1]; words.splice(at, 2); return value; };
@@ -401,7 +436,7 @@ export async function runRecordSend(args: string[]) {
   // The page's id for this send (its bubble's), kept on the entry it records.
   const cid = flag("cid");
   // Files sent with the message (a pasted screenshot the app saved): --attach <file>, repeated.
-  const files = [];
+  const files: string[] = [];
   for (let file = flag("attach"); file !== undefined; file = flag("attach")) files.push(file);
   const json = words.includes("--json") ? (words.splice(words.indexOf("--json"), 1), true) : false;
   // ⌥⏎: into the running turn where the subagent's host can steer it.
@@ -423,9 +458,10 @@ export async function runRecordSend(args: string[]) {
   }
   const text = rest.join(" ").trim();
   if (!text && !files.length) fail(64, "usage", "agents project send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
-  const result = card
-    ? await answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
-    : await deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) });
+  const send = () => card
+    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
+    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) });
+  const result = cid ? await oneAtATime(path.resolve(program), cid, send) : await send();
   void json;
   return { id: requestID("cli"), ok: true, result };
 }
