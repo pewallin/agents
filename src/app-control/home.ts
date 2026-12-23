@@ -262,6 +262,9 @@ export function whileStarting<T>(program: string, task: string | undefined, work
   return withRecordLock(recordDir(program, task || undefined), work, { name: "start.lock", waitMs: 40_000, staleMs: 30_000 });
 }
 
+/** The longest a start takes, from its window to its agent in it. */
+const START_SECONDS = 30;
+
 /**
  * Starts a subagent for the coordinator (no task) or a thread in the home: one window running the
  * agent under its ACP host in the view's mode (no TUI shown to anyone), tagged so the CLI finds it
@@ -274,7 +277,9 @@ export function startSubagent(program: string, task: string | undefined, { comma
   const argv = String(command).trim().split(/\s+/);
   const launch = agentLaunch(argv);
   const folder = programMeta(program)?.folder || process.env.HOME!;
-  const newWindow = () => ["new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${ensureHome(program)}:`, "-n", task || "coordinator", "-c", folder, "/bin/sh"];
+  // What stands in the window until its agent does ends by itself: where the CLI that starts it dies
+  // midway, a shell left there stood for the agent for ever, and no message started another.
+  const newWindow = () => ["new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${ensureHome(program)}:`, "-n", task || "coordinator", "-c", folder, `exec sleep ${START_SECONDS}`];
   // A home whose last pane closes goes with it, also between its look-up and this: made again once.
   const created = runTMux(newWindow()) ?? runTMuxRequired(newWindow(), "tmux new-window (a subagent in the agents' home)");
   const [window, pane] = created.split("\t");
