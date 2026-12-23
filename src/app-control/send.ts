@@ -8,6 +8,7 @@ import { requestID } from "./app-socket.js";
 import { cancelMessage, deliveryView, typeQueuedLines } from "./ask.js";
 import { programDirectories } from "./coordinator.js";
 import { deliveryState, messageRecordFile, newMessageID, noteDelivery, pruneMessageRecords, readMessageRecord, writeMessageRecord } from "./delivery.js";
+import { takeLock } from "./file-lock.js";
 import { shellQuote } from "./launch.js";
 import { deliveryReminder, enqueueMessage, enqueueRider, queueNames, readQueued } from "./messages.js";
 import { appInputState, userIsWriting } from "./user-input.js";
@@ -151,15 +152,10 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
   // sent again, without its text: the record keeps it.
   const id = params.id || newMessageID();
   const lock = messageRecordFile(program, id).replace(/\.json$/, ".lock");
-  fs.mkdirSync(path.dirname(lock), { recursive: true });
-  let lockFD;
-  try {
-    lockFD = fs.openSync(lock, "wx");
-  } catch {
-    fail(2, "messageBusy", `Another agent send of message ${id} is running.`, { messageId: id });
-  }
+  // A send that was killed holds nothing: its message can be sent again with the same id.
+  const release = takeLock(lock, 10 * 60_000) ?? fail(2, "messageBusy", `Another agent send of message ${id} is running.`, { messageId: id });
   // fail() exits without running finally blocks.
-  process.once("exit", () => fs.rmSync(lock, { force: true }));
+  process.once("exit", release);
   try {
     let existing = readMessageRecord(program, id);
     if (existing && existing.target !== targetUUID) {
@@ -357,8 +353,7 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
       }),
     };
   } finally {
-    fs.closeSync(lockFD);
-    fs.rmSync(lock, { force: true });
+    release();
   }
 }
 

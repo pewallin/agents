@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { withRecordLock } from "./record.js";
 
 export const THREAD_FILE = "thread.jsonl";
 export const REPLY_INLINE_BYTES = 16 * 1024;
@@ -76,29 +77,8 @@ function newEntryID(kind: "m" | "t", at: Date): string {
   return `${kind}-${at.getTime().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 }
 
-/** Runs `work` holding <program>/thread.lock; a lock older than 10 s is a writer that died. */
-function withThreadLock<T>(program: string, work: () => T): T {
-  const lock = path.join(program, "thread.lock");
-  fs.mkdirSync(program, { recursive: true });
-  const deadline = Date.now() + 5_000;
-  for (;;) {
-    try {
-      fs.closeSync(fs.openSync(lock, "wx"));
-      break;
-    } catch {
-      try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) { fs.rmSync(lock, { force: true }); continue; }
-      } catch { continue; }
-      if (Date.now() > deadline) throw new Error(`${lock} is held`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    }
-  }
-  try {
-    return work();
-  } finally {
-    fs.rmSync(lock, { force: true });
-  }
-}
+/** Runs `work` holding <program>/thread.lock: apart from the record's, which such work may take too. */
+const withThreadLock = <T>(program: string, work: () => T): T => withRecordLock(program, work, { name: "thread.lock" });
 
 function oneLine(text: string, limit: number): string {
   const line = text.replace(/\s+/g, " ").trim();

@@ -8,6 +8,7 @@ import { agentsCLI } from "./agent-state.js";
 import { runtimeDirectory } from "./app-socket.js";
 import { sharedCLIPath } from "./briefs.js";
 import { acpViewAgentOf, acpViewAgents, promptArgsForAgent, shellCommand, shellQuote } from "./launch.js";
+import { takeLock } from "./file-lock.js";
 import { fail, setFailureContext } from "./output.js";
 import { paneIDFromRef, runTMux, tmuxPaneOption } from "./panes.js";
 import { sleep } from "./placement.js";
@@ -254,22 +255,13 @@ export function spawnRecovery(newPane: string, command: { prompt: string }, laun
 
 export async function acquireSpawnLock(paneID: string) {
   const dir = path.join(runtimeDirectory(), "spawn-locks");
-  fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, `${String(paneID).replace(/[^A-Za-z0-9]/g, "_")}.lock`);
-  const release = () => fs.rmSync(lock, { recursive: true, force: true });
   for (let attempt = 0; attempt < 1500; attempt += 1) {
-    try {
-      fs.mkdirSync(lock);
+    // A spawn takes seconds.
+    const release = takeLock(lock, 120_000);
+    if (release) {
       process.on("exit", release);
       return release;
-    } catch (error) {
-      if ((error as CodedError).code !== "EEXIST") throw error;
-    }
-    try {
-      // A spawn takes seconds; a lock this old belongs to one that died.
-      if (Date.now() - fs.statSync(lock).mtimeMs > 120000) release();
-    } catch {
-      // Released meanwhile.
     }
     await sleep(100);
   }
