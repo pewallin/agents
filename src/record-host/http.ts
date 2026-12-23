@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { gzipSync } from "node:zlib";
 import { handlePeek, sendJson } from "../acp-host.js";
+import { PACKED_HEADERS, packedAsset } from "../packed-asset.js";
 import { failed, parseRequest, recordName, type RecordReply, type RecordRequest } from "./contract.js";
 import type { Follow, Line } from "./streams.js";
 
@@ -109,12 +109,8 @@ export function readBody(request: IncomingMessage, largest = LARGEST_BODY): Prom
   });
 }
 
-/** The bundle's files as they go over a network, made once each: they never change while served. */
-const packed = new Map<string, Buffer>();
-const PACKS = new Set([".js", ".mjs", ".css", ".json", ".svg"]);
-
 /** The bundle's files, read-only, nothing outside it; every other address is the page's shell.
- *  `pack` sends its scripts and styles compressed, for a client that is not on this computer. */
+ *  `pack` sends its scripts and styles compressed to every client (packedAsset). */
 export function serveBundle(webRoot: string, url: URL, request: IncomingMessage, response: ServerResponse, pack = false): void {
   const isAsset = url.pathname.startsWith("/assets/");
   let asked = "/index.html";
@@ -124,9 +120,9 @@ export function serveBundle(webRoot: string, url: URL, request: IncomingMessage,
     response.writeHead(404, { "Cache-Control": "no-store" }).end("not found");
     return;
   }
-  const small = pack && isAsset && PACKS.has(path.extname(file)) && /\bgzip\b/.test(String(request.headers["accept-encoding"] ?? ""));
+  const small = isAsset ? packedAsset(file, request, pack) : undefined;
   response.writeHead(200, {
-    ...(small ? { "Content-Encoding": "gzip", Vary: "Accept-Encoding" } : {}),
+    ...(small ? PACKED_HEADERS : {}),
     "Content-Type": CONTENT_TYPES[path.extname(file)] ?? "application/octet-stream",
     "Cache-Control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
     "X-Content-Type-Options": "nosniff",
@@ -134,6 +130,5 @@ export function serveBundle(webRoot: string, url: URL, request: IncomingMessage,
     ...(isAsset ? {} : { "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }),
   });
   if (request.method === "HEAD") { response.end(); return; }
-  if (small && !packed.has(file)) packed.set(file, gzipSync(fs.readFileSync(file)));
-  response.end(small ? packed.get(file) : fs.readFileSync(file));
+  response.end(small ?? fs.readFileSync(file));
 }

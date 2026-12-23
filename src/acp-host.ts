@@ -32,6 +32,7 @@ import { replayTimed } from "./replay-times.js";
 import { answeredInWords, appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, endsOnQuietMark, notifyOptionValue, QUIET_MARK, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
+import { PACKED_HEADERS, packedAsset } from "./packed-asset.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import { askWords } from "./permission-ask.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
@@ -2836,7 +2837,9 @@ function handleHttp(
     response.writeHead(404, { "Cache-Control": "no-store" }).end("not found");
     return;
   }
+  const small = isAsset ? packedAsset(filePath, request) : undefined;
   response.writeHead(200, {
+    ...(small ? PACKED_HEADERS : {}),
     "Content-Type": CONTENT_TYPES[extname(filePath)] ?? "application/octet-stream",
     "Cache-Control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
     "X-Content-Type-Options": "nosniff",
@@ -2849,7 +2852,7 @@ function handleHttp(
   });
   if (request.method === "HEAD") { response.end(); return; }
   // The page's first frame names the agent (the field's "Ask Claude"), before it asks the host.
-  response.end(isAsset ? readFileSync(filePath) : withAgentName(readFileSync(filePath, "utf8"), context.agent.name));
+  response.end(isAsset ? small ?? readFileSync(filePath) : withAgentName(readFileSync(filePath, "utf8"), context.agent.name));
 }
 
 /** The app shell with the agent's name in a meta tag the page reads at once. */
