@@ -26,6 +26,7 @@ import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { ensureStartMessage } from "./start-message.js";
 import { threadStateOf } from "./thread-state.js";
 import { workUnderWay } from "../record-work.js";
 import type { AgentSetting, RecordSettings } from "../record-settings.js";
@@ -225,6 +226,8 @@ export interface WatchOptions { entries?: boolean; tail?: number; asked?: Readon
 /** What changed in the program since `seen`: lines to emit. `seen` is updated in place. */
 export function watchStep(program: string, seen: Map<string, Watched>, options: WatchOptions = {}): WatchLine[] {
   const out: WatchLine[] = [];
+  // A new project's page opens on its coordinator's start message.
+  if (!seen.has("coordinator")) ensureStartMessage(program);
   const all = records(program);
   for (const { name, dir } of all) {
     if (options.asked && name !== "coordinator") {

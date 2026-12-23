@@ -44,6 +44,8 @@ export interface ProgramMeta extends ProjectFolder {
   language?: string;
   created?: string;
   archived?: string | boolean;
+  /** Made with a start message, and whether it asks for a goal (start-message.ts). */
+  startMessage?: "ask" | "goal";
 }
 
 /** How a thread ended (task.json `outcome`). */

@@ -28,6 +28,7 @@ import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { linesAreIn } from "./taken.js";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
 import { resumeLaunch } from "./record-resume.js";
+import { ensureStartMessage } from "./start-message.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
 import { spawnSync } from "node:child_process";
 import { sameAgent } from "../agent-registry.js";
@@ -253,6 +254,8 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // Refused before anything is recorded: the page keeps what was written, marked not sent, with why.
   if (!effectiveSettings(program, task || undefined).agent) fail(2, "noAgent", `${NO_AGENT}.`);
   ensureSharedCLI();
+  // A new project's goal goes under its start message, also when no page has opened yet.
+  if (!task) ensureStartMessage(program);
   // An open card waits on the user: this is its answer (the card leaves), else a message. A card
   // for what a subagent asks in its terminal is answered there (Open Terminal), never here.
   const open = from === "user" ? openCard(liveEntries(readRecord(dir))) : undefined;
@@ -607,7 +610,7 @@ export async function runProjectNew(args: string[]) {
   const { newProgram, writeFileAtomic } = await import("./program.js");
   const made = newProgram({ folder, name: name.trim() });
   fs.mkdirSync(made.program, { recursive: true });
-  writeFileAtomic(path.join(made.program, "program.json"), `${JSON.stringify({ ...made.meta, agent }, null, 2)}\n`);
+  writeFileAtomic(path.join(made.program, "program.json"), `${JSON.stringify({ ...made.meta, agent, startMessage: goal ? "goal" : "ask" }, null, 2)}\n`);
   const who = agent.split(/\s+/)[0];
   const started = goal ? await deliverToRecord(made.program, undefined, goal, { via: "cli", from: "agent", who }) : undefined;
   return { id: requestID("cli"), ok: true, result: { program: made.program, name: name.trim(), folder, agent, started: Boolean(started?.delivered) } };

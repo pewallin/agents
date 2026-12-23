@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, recordAddress, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, REST_COMPACT_WARM_MS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
+import { startMessageText } from "./start-message.js";
 import { writeQuestion } from "./questions.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { resumeLaunch } from "./record-resume.js";
@@ -422,7 +423,10 @@ exec '${real}' "$@"
     const made = await runProjectNew(["--name", "Butik", "--folder", root, "--goal", "Bygg en butik", "--agent", "cat"]);
     const madeProgram = made.result.program;
     expect(JSON.parse(fs.readFileSync(path.join(madeProgram, "program.json"), "utf8"))).toMatchObject({ name: "Butik", folder: root, agent: "cat" });
-    expect(readRecord(recordDir(madeProgram))[0]).toMatchObject({ kind: "message", from: "agent", who: "cat", text: "Bygg en butik" });
+    // Under the project's start message, which asks for no goal: it has one.
+    expect(readRecord(recordDir(madeProgram)).slice(0, 2)).toMatchObject([
+      { kind: "post", text: startMessageText("goal") }, { kind: "message", from: "agent", who: "cat", text: "Bygg en butik" },
+    ]);
     const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(madeProgram, undefined)!.pane, "@agents_uuid");
     const queued = fs.readdirSync(path.join(madeProgram, ".queue", uuid)).filter((name) => name.endsWith(".txt"))
       .map((name) => fs.readFileSync(path.join(madeProgram, ".queue", uuid, name), "utf8")).join("\n");

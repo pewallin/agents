@@ -708,6 +708,9 @@ describe("the order of a page as things arrive in any order", () => {
     expect(worked.get("p2")).toMatchObject({ last: true, turnAt: at(1) });
     // A turn under way gives none.
     expect(workedForPosts(pageItems([m1, t1, p1], [])).size).toBe(0);
+    // A new project's start message, before any turn, is not the first turn's work.
+    const start: RecordEntry = { id: "p0", at: new Date(Date.parse(m1.at) - 60_000).toISOString(), kind: "post", text: "Tell me what you want done" };
+    expect([...workedForPosts(pageItems([start, m1, t1, p1, end], [])).keys()]).toEqual(["p1"]);
   });
 
   it("puts the coordinator's message steered into the turn under way in that turn, and leaves no row waiting after it", () => {
