@@ -874,6 +874,8 @@ function CardRow({ label, value, title, current, inherit, children, onChange }: 
  *  without asking), the model, and the effort first to go under ⋯. */
 const KEEP = ["agent", "approvals", "model", "effort"];
 const GAP = 4;
+/** The least room between the settings card and the page's edges. */
+const EDGE = 8;
 
 /** The field's figures keep the widest room they have had on this page: figures that shrink (a
  *  turn's before its cost comes, none yet at a new run's start) would hand their room to the
@@ -978,6 +980,22 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
   }, [open]);
+  const card = useRef<HTMLDivElement>(null);
+  // The card stands at its button's end, which in a narrow pane is far to the left, and above the
+  // field, where a low pane has little room: it is moved in whole, and scrolls what does not fit.
+  useLayoutEffect(() => {
+    if (!open || !card.current || document.documentElement.hasAttribute("data-phone")) return;
+    const element = card.current;
+    const place = () => {
+      element.style.right = element.style.maxHeight = "";
+      const { left, bottom } = element.getBoundingClientRect();
+      element.style.right = left < EDGE ? `${left - EDGE}px` : "";
+      element.style.maxHeight = `${bottom - EDGE}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, compact]);
   const workers = settings.workers;
   const thread = Boolean(data.task);
   // Workers that follow run as the coordinator: their row says what that is, dimmed.
@@ -1004,7 +1022,7 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
           : <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="2.5" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="9.5" cy="6" r="1.1" fill="currentColor" /></svg>}
       </button>
       {open && (thread ? (
-        <div className="pop more-pop settings-card" role="group" aria-label="Thread settings">
+        <div ref={card} className="pop more-pop settings-card" role="group" aria-label="Thread settings">
           <CardRow value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)} title={follows ? `Agent: ${title}, as the workers` : `Agent: ${title}`}
             onChange={(value) => choose(data, "thread", value === FOLLOW ? { follow: true } : { agent: value })}>
             <option value={FOLLOW}>{`Workers' default (${workersTitle})`}</option>
@@ -1013,7 +1031,7 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
           {modelAndEffort(data, settings, settings, target, CardRow)}
         </div>
       ) : (
-        <div className="pop more-pop settings-card" role="group" aria-label="Project settings">
+        <div ref={card} className="pop more-pop settings-card" role="group" aria-label="Project settings">
           <div className="gh">Coordinator</div>
           <CardRow value={title} current={agentValue(data.agents, settings)} title="The coordinator's agent"
             onChange={(value) => choose(data, "coordinator", { agent: value })}>
