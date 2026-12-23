@@ -41,7 +41,7 @@ import { makePageSize } from "./fold";
 import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, optionTarget, slashDraft, viewCommandPicks, viewCommands, type Choice, type SlashCommand, type ViewCommandId } from "./slash";
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
-import { openHostedLink } from "./record-host-client";
+import { coveredTop, openHostedLink } from "./record-host-client";
 import { PHONE } from "./phone";
 import { HUB, isHub } from "./hub-client";
 import { HubAway, HubCrumb, HubProjectsPage, useHubRefusal } from "./hub-pages";
@@ -202,8 +202,12 @@ function ScrollThumb({ target }: { target: React.RefObject<HTMLDivElement | null
       if (scrollHeight <= clientHeight + 1) { setGeometry(null); return; }
       // Pulled past an end it gets shorter there, as the native one.
       const past = Math.max(0, -scrollTop, scrollTop - (scrollHeight - clientHeight));
-      const height = Math.max(8, Math.max(28, (clientHeight / scrollHeight) * clientHeight) - past);
-      const top = Math.min(1, Math.max(0, scrollTop / (scrollHeight - clientHeight))) * (clientHeight - height);
+      // On a phone it runs between the app's bar and the field, which lie over the page.
+      const above = PHONE ? coveredTop() : 0;
+      const below = PHONE ? parseFloat(getComputedStyle(element).getPropertyValue("--dock-space")) || 0 : 0;
+      const track = clientHeight - above - below;
+      const height = Math.max(8, Math.max(28, (clientHeight / scrollHeight) * track) - past);
+      const top = above + Math.min(1, Math.max(0, scrollTop / (scrollHeight - clientHeight))) * (track - height);
       setGeometry({ top, height });
     };
     // The view opens at the end of the conversation: that first scroll shows no thumb.

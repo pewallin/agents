@@ -4,7 +4,7 @@
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
-import { hostedAct, isHosted } from "./record-host-client";
+import { coveredTop, hostedAct, isHosted } from "./record-host-client";
 import { isHub } from "./hub-client";
 import { HubCrumb, HubWaiting } from "./hub-pages";
 import { FINGER, PHONE, usePageBar } from "./phone";
@@ -473,7 +473,7 @@ function arrivingPostTop(scroll: HTMLElement): number | null {
   for (let row = post.closest(".record-item")?.nextElementSibling; row; row = row.nextElementSibling) {
     if (row.querySelector(".you")) return null;
   }
-  return post.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+  return post.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop - coveredTop();
 }
 
 /** A post that arrives while the page is open comes in word by word with the ACP view's fade, in

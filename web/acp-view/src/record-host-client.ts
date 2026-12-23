@@ -268,7 +268,13 @@ function follow(): void {
   };
 }
 
-/** The page's top went out of sight by this much: the room is added above its first line, and what
+/** How much of the page's top the app's bar lies over, and with the keyboard up what went out of
+ *  sight above that. The app says so before the page's first paint. */
+export function coveredTop(): number {
+  return parseFloat(document.documentElement.style.getPropertyValue("--covered-top")) || 0;
+}
+
+/** The page's top is covered by this much: the room is added above its first line, and what
  *  is in sight stays where it is. A page too short to scroll cannot hold it there, so its lines go
  *  to their new place as the keyboard moves, in its time. */
 export function coverTop(height: unknown, milliseconds: unknown = 0): void {

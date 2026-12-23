@@ -1365,6 +1365,20 @@ samp,
 :root[data-phone] .scroll > .col { min-height: calc(100% + 1px); }
 :root[data-phone] .col { padding-left: 16px; padding-right: 16px; }
 :root[data-phone] .dock { padding: 0 8px 8px; }
+/* In the app the page runs from edge to edge: under the bar, whose height is part of --covered-top
+   (coverTop), and under the field, which stands --page-bottom above the screen's edge. Its first and
+   last lines rest clear of both. */
+:root[data-phone="app"] .scroll { scroll-padding: var(--covered-top, 0px) 0 var(--dock-space, 0px); }
+:root[data-phone="app"] .main:has(> .dock) > .scroll-wrap:has(> .scroll.under-dock) { margin-bottom: 0; }
+:root[data-phone="app"] .scroll.under-dock > .col { padding-bottom: calc(var(--dock-space, 150px) + 12px); }
+:root[data-phone="app"] .scroll:not(.under-dock) > .col { padding-top: calc(12px + var(--covered-top, 0px)); padding-bottom: calc(24px + var(--page-bottom, 0px)); }
+:root[data-phone="app"] .dock { padding-bottom: calc(8px + var(--page-bottom, 0px)); }
+/* What passes under the field dims towards the edge, so the field stays the thing to read. */
+:root[data-phone="app"] .dock::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 65%, transparent)); }
+:root[data-phone="app"] .dock .box { background: color-mix(in srgb, var(--field) 55%, transparent); }
+:root[data-phone="app"] .dock .inner > :is(.note-line, .outdated-host, .resolved-bar, .qd), :root[data-phone="app"] .keys-line .works-on {
+  background: color-mix(in srgb, var(--bg) 70%, transparent); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border-radius: var(--radius-lg); }
+:root[data-phone="app"] .dock .inner > .note-line { padding: 4px 12px; }
 /* Return makes a new line and Send sends, so there are no keys to explain. */
 :root[data-phone] .keys-line { height: 0; margin-bottom: -6px; padding: 0; }
 :root[data-phone] .keys-line > :not(.works-on) { display: none; }
@@ -1385,7 +1399,7 @@ samp,
 :root[data-phone] .go svg { width: 15px; height: 15px; }
 /* Inside the field's own glass nothing behind the card is blurred: it is solid instead. */
 :root[data-phone] .box .pop { background: linear-gradient(var(--pop), var(--pop)), var(--bg); }
-:root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: 60vh; overflow-y: auto; }
+:root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: min(60vh, calc(100vh - var(--covered-top, 0px) - var(--dock-space, 150px))); overflow-y: auto; }
 :root[data-phone] .record-page .box .row .settings-chips { position: static; }
 :root[data-phone] .record-page .box .row .settings-chips .more { position: static; }
 :root[data-phone] .pop .it, :root[data-phone] .pop.more-pop button.it { min-height: 44px; box-sizing: border-box; padding: 0 12px; font-size: var(--fs); }
@@ -1393,6 +1407,7 @@ samp,
 .pop.hold-pop { left: auto; right: 0; width: auto; min-width: 120px; }
 .pop.hold-pop .it { all: unset; display: flex; align-items: center; cursor: pointer; }
 :root[data-phone] .threads-page .col { padding: 4px 6px 24px; gap: 12px; }
+:root[data-phone="app"] .threads-page .scroll > .col { padding-top: calc(4px + var(--covered-top, 0px)); }
 :root[data-phone] .threads-page .thread-section { padding-left: 10px; }
 :root[data-phone] .thread-row { min-height: 44px; padding: 9px 10px; border-radius: var(--radius-lg); line-height: 21px; }
 :root[data-phone] .thread-row:hover:not(:disabled) { background: transparent; }
