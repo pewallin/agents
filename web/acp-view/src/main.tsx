@@ -904,7 +904,7 @@ function SentMessage({ user }: { user: NonNullable<Turn["user"]> }) {
 /** One turn; drawn again only when its props change (a streamed chunk changes the last turn). */
 const TurnView = memo(function TurnView({ turn: written, last, working, cwd }: { turn: Turn; last: boolean; working: boolean; cwd: string }) {
   const streaming = last && working;
-  const stopped = useSession((s) => s.stoppedTurns?.includes(turn.id) ?? false);
+  const stopped = useSession((s) => s.stoppedTurns?.includes(written.id) ?? false);
   // In a project's agent, and in any turn the agents' messages began, the "·" a quiet turn ends on is
   // a mark for the CLI: it does not show, and a turn of only that has no answer.
   const inProject = useCoordination((state) => state.role !== undefined);
