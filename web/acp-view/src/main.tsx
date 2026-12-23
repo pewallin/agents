@@ -42,7 +42,7 @@ import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, opti
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
 import { coveredTop, openHostedLink } from "./record-host-client";
-import { PHONE } from "./phone";
+import { FINGER, PHONE } from "./phone";
 import { HUB, isHub } from "./hub-client";
 import { HubAway, HubCrumb, HubProjectsPage, useHubRefusal } from "./hub-pages";
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, HOSTED_APP, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
@@ -3105,7 +3105,8 @@ function ThreadAgent({ thread }: { thread: ThreadRow }) {
     event.stopPropagation();
     recordAct({ action: "open-agent", task: thread.task, run, gesture: event.button === 1 ? "tab" : agentGesture(event) });
   };
-  if (!run) return <span className="thread-agent" title={`${name} ran its latest turn`}><AgentMark agent={agent} size={13} /></span>;
+  // A mark this small is no target for a finger, so on a phone it is only a picture, also to VoiceOver.
+  if (!run || FINGER) return <span className="thread-agent" role="img" aria-label={name} title={`${name} ran its latest turn`}><AgentMark agent={agent} size={13} /></span>;
   return (
     <span className="thread-agent opens" role="button" aria-label={`Show ${name}`}
       title={`${name} ran its latest turn · Click: show the agent · ⌥-click: as a tab`}
