@@ -297,3 +297,19 @@ test("what cannot be reached says why, and nothing is sent", async () => {
   assert.equal(await code("Garden"), "noAgent");
   assert.equal(entries(hub, undefined, "message").length, before);
 });
+
+test("an agent that cannot start is said on both pages, and leaves no window that stands for it", async () => {
+  const broken = await newProject("Broken");
+  // A tmux that makes the window and cannot start the agent in it.
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  const real = spawnSync("sh", ["-c", "command -v tmux"], { encoding: "utf8", env }).stdout.trim();
+  fs.writeFileSync(path.join(bin, "tmux"), `#!/bin/sh\ncase "$*" in *respawn-pane*) echo "respawn pane failed: no such thing" >&2; exit 1;; esac\nexec ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
+  const asked = await new Promise((resolve) => {
+    execFile(cli, ["ask", "Are you there?", "--project", "Broken", "--timeout", "5", "--json"], { env: { ...env, PATH: `${bin}:${env.PATH}`, AGENTS_APP_TMUX_PANE_ID: windowOf(shop, cart) }, cwd: folder }, (_error, stdout) => resolve(JSON.parse(stdout.trim().split("\n").pop())));
+  });
+  assert.equal(asked.error.code, "agentUnavailable", JSON.stringify(asked));
+  assert.deepEqual(entries(shop, cart, "sent").at(-1).failed, "its agent could not start");
+  assert.equal(windowOf(broken), undefined);
+  assert.match(readLines(path.join(broken, "runs.jsonl")).at(-1).why, /its start failed: .*no such thing/);
+});

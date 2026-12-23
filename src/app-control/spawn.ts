@@ -12,7 +12,7 @@ import { requireTitle, titleSeed } from "./threads.js";
 import { paneApprovals, withApprovals } from "./approvals.js";
 import { agentLaunch, agentNameFromLaunchCommand, agentProfile, assertOK, buildNewAgentArgv, controlHasArgument, normalizeAgentName, renderLaunchCommand } from "./launch.js";
 import { fail, setFailureContext } from "./output.js";
-import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, setPaneOption, tmuxPaneOption } from "./panes.js";
+import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, setPaneOption, startOrFail, tmuxPaneOption } from "./panes.js";
 import { createPaneThroughApp, waitForExecutableShell, waitForPaneAddressable } from "./placement.js";
 import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, resolveCoordinatorProgram, taskPaths, uniqueTaskName } from "./program.js";
 import { acpPromptSupported, acquireSpawnLock, briefInViewLaunch, failStartup, paneProcesses, spawnRecovery, startupWaitMs, subWorkerLead, watchAgentStartup, type StartupResult } from "./spawn-support.js";
@@ -180,11 +180,11 @@ export async function runAgentSpawn(command: CommandOf<"agent-spawn">, currentSo
     // The user can write in the thread as soon as it is there: their message may have started its
     // agent meanwhile (with its brief), and then that one is the thread's, never a second beside it.
     const home: string = program;
-    const started = whileStarting(home, task, () => {
+    const started = startOrFail(() => whileStarting(home, task, () => {
       const meanwhile = runningSubagent(home, task);
       if (meanwhile) return { ...meanwhile, home: homeSessionName(home), begun: true };
       return { ...startSubagent(home, task, { command: threadCommand, agent: threadCommand.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" }), begun: false };
-    });
+    }));
     setPaneOption(localPaneRef(started.pane), "@agents_parent", parentUUID);
     if (title) setPaneOption(localPaneRef(started.pane), "@agents_title", title);
     // The project chat says a thread was started from the record, not from the coordinator's

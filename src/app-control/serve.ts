@@ -16,7 +16,7 @@ import { ensureHome, HIDDEN_OPTION } from "./home.js";
 import { assertOK, shellQuote } from "./launch.js";
 import { fail } from "./output.js";
 import { viewURL } from "./pane-lookup.js";
-import { failIfTMuxUnreachable, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, runTMuxRequired } from "./panes.js";
+import { failIfTMuxUnreachable, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, runTMuxRequired, runTMuxStart, startOrFail } from "./panes.js";
 import { createPaneThroughApp, paneShellState, sleep, spawnTimeoutMs } from "./placement.js";
 import { isShell, processTable, type ProcessTable } from "./processes.js";
 import { readJSON, taskPaths } from "./program.js";
@@ -226,7 +226,7 @@ async function newPane(caller: Caller, name: string, cwd: string) {
   if (!caller.home) {
     fail(2, "noApp", "Agents Next is not running here, so there is no tab to show a server in. Run it yourself, as you would anywhere else.");
   }
-  const pane = runTMuxRequired(["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", `=${ensureHome(caller.program!)}:`, "-n", name, "-c", cwd], "tmux new-window (a server in the agents' home)");
+  const pane = startOrFail(() => runTMuxStart(["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", `=${ensureHome(caller.program!)}:`, "-n", name, "-c", cwd], "tmux new-window (a server in the agents' home)"));
   // The identity the app gives a pane it makes: a tab's place is kept by it once this is linked in.
   runTMux(["set-option", "-p", "-t", pane, "@agents_uuid", crypto.randomUUID().toLowerCase()]);
   return pane;

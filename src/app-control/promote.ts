@@ -7,7 +7,7 @@ import { asHint, coordinatorCLIName, ensureSharedCLI } from "./briefs.js";
 import { programNotes, protocolFile, protocolText } from "./coordinator.js";
 import { shellQuote } from "./launch.js";
 import { fail } from "./output.js";
-import { localPaneRef, runTMux } from "./panes.js";
+import { localPaneRef, runTMux, startOrFail } from "./panes.js";
 import { coordinatorProgram, ensurePaneUUID, ownCoordinationRecord, programLanguage, readJSON, recordedCoordinatorProgram, taskPaths } from "./program.js";
 import type { CommandOf, TaskMeta } from "./types.js";
 
@@ -52,10 +52,10 @@ export async function runAgentRespawn(command: CommandOf<"agent-respawn">) {
   const { namedAgentNote } = await import("./agent-settings.js");
   const note = namedAgentNote(program, command.task, { agent: params.profile || params["launch-command"], model: params.model });
   const launch = recordAgent(program, command.task);
-  const started = whileStarting(program, command.task, () => {
+  const started = startOrFail(() => whileStarting(program, command.task, () => {
     restSubagent(program, command.task, why ? `replaced: ${why}` : "replaced");
     return startSubagent(program, command.task, { command: launch, agent: launch.split(/\s+/)[0], start: "replaced", why: why || "its coordinator started it again" });
-  });
+  }));
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
   if (uuid) enqueueStart(program, uuid, command.task);
   ensureSupervisor(program);
