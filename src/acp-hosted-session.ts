@@ -93,6 +93,11 @@ function settled(work: Promise<unknown>): Promise<void> {
   return done;
 }
 
+/** The longest a steer waits for the agent to begin on the prompt before it. */
+const STEER_WAIT_MS = 5_000;
+/** How long after a steer the agent may still send words of the step it broke off. */
+const STEER_ECHO_MS = 500;
+
 export class HostedSession {
   sessionId: string | undefined;
   private nextId = 1;
@@ -319,6 +324,35 @@ export class HostedSession {
   /** Called at the agent's first sign that it took the prompt last sent. */
   private onTaken: (() => void) | undefined;
 
+  /** The prompt or steer last sent, while the agent has not begun on it: a steer waits for that.
+   *  Claude has a line on its input a moment before it reads it, and takes a steer that comes
+   *  meanwhile first, so a third quick message was answered before the second. */
+  private beginning: { id?: string; steer: boolean; signFrom: number; begun: Promise<void>; done: () => void } | undefined;
+
+  /** `id`: the agent's id of a view's prompt, whose answer ends the wait too. `steer`: what the
+   *  agent still says of the step the steer broke off is no sign of it. */
+  private lineSent({ id, steer = false }: { id?: string; steer?: boolean } = {}): void {
+    this.beginning?.done();
+    if (id !== undefined) this.turns.add(id);
+    let settle = (): void => {};
+    const begun = new Promise<void>((resolve) => { settle = resolve; });
+    const beginning = {
+      id,
+      steer,
+      signFrom: steer ? Date.now() + STEER_ECHO_MS : 0,
+      begun,
+      done: () => {
+        clearTimeout(timer);
+        if (this.beginning === beginning) this.beginning = undefined;
+        settle();
+      },
+    };
+    // An agent that says nothing for long has read it by then.
+    const timer = setTimeout(beginning.done, STEER_WAIT_MS);
+    timer.unref();
+    this.beginning = beginning;
+  }
+
   /** Prompts the agent with `text`, as typed into its TUI; resolves when its turn ends. `taken` is
    *  called once the agent works on it: having it on its input says nothing. `shown`: false for a
    *  line asked again, which the view shows once. */
@@ -328,9 +362,33 @@ export class HostedSession {
     // The agent does not repeat a prompt back: the view sees it from here.
     if (shown) this.userMessage(prompt, true);
     this.onTaken = taken;
-    const result = await this.request("session/prompt", { sessionId, prompt }).finally(() => { if (this.onTaken === taken) this.onTaken = undefined; });
+    const id = `prompt-${this.nextId}`;
+    this.lineSent({ id });
+    const result = await this.request("session/prompt", { sessionId, prompt }).finally(() => {
+      if (this.onTaken === taken) this.onTaken = undefined;
+      this.turnOver(id);
+    });
     taken?.();
     return typeof result.stopReason === "string" ? result.stopReason : undefined;
+  }
+
+  /** Settles when a steer may go: the agent has begun on the line before it. In the order asked. */
+  private steerTurn(): Promise<void> {
+    this.steerLine = this.steerLine.then(async () => {
+      while (this.beginning) await this.beginning.begun;
+      if (this.turns.size) this.lineSent({ steer: true });
+    });
+    return this.steerLine;
+  }
+
+  private steerLine: Promise<void> = Promise.resolve();
+  /** The prompts whose turn is not over, by the agent's id of each. */
+  private readonly turns = new Set<string>();
+
+  /** The turn of the prompt with `id` is over: nothing is left to begin on, but for a later prompt. */
+  private turnOver(id: string | undefined): void {
+    if (id !== undefined) this.turns.delete(id);
+    if (this.beginning?.steer || (id !== undefined && this.beginning?.id === id)) this.beginning.done();
   }
 
   /** Whether the agent takes steering over ACP (`_session/steering`, its initialize says so). */
@@ -344,6 +402,7 @@ export class HostedSession {
   async steer(text: string): Promise<"steered" | "idle" | "unsupported"> {
     const sessionId = await this.ready();
     if (!this.steers) return "unsupported";
+    await this.steerTurn();
     const prompt = [{ type: "text", text }];
     const result = await this.request("_session/steering", {
       sessionId, prompt, _meta: { steering: { idleBehavior: "promptRequired" } },
@@ -436,13 +495,16 @@ export class HostedSession {
     const message = parse(line);
     if (!message) return;
     this.followSettings(message);
-    if (this.onTaken && worksOnPrompt(message, this.sessionId)) {
+    if ((this.onTaken || this.beginning) && worksOnPrompt(message, this.sessionId)) {
       const taken = this.onTaken;
       this.onTaken = undefined;
-      taken();
+      if (this.beginning && Date.now() >= this.beginning.signFrom) this.beginning.done();
+      taken?.();
     }
     const key = message.id === undefined || message.id === null ? undefined : String(message.id);
     if (key !== undefined && message.method === undefined) {
+      if (typeof (message.result as { stopReason?: unknown } | undefined)?.stopReason === "string" || message.error) this.turnOver(key);
+      if ((message.result as { outcome?: unknown } | undefined)?.outcome === "promptRequired") this.turnOver(undefined);
       const own = this.pending.get(key);
       if (own) {
         this.pending.delete(key);
@@ -557,9 +619,14 @@ export class HostedSession {
     }
     const agentId = `view-${this.nextViewId++}`;
     const prompt = message.params?.sessionId === this.sessionId && Array.isArray(message.params?.prompt) ? message.params.prompt as unknown[] : undefined;
-    if (prompt && message.method === "session/prompt") this.userMessage(prompt, false);
+    if (prompt && message.method === "session/prompt") {
+      this.userMessage(prompt, false);
+      this.lineSent({ id: agentId });
+    }
     if (prompt && message.method === "_session/steering") this.steered.set(agentId, prompt);
     view.ids.set(agentId, id);
-    this.toAgent(JSON.stringify({ ...message, id: agentId }));
+    const send = () => this.toAgent(JSON.stringify({ ...message, id: agentId }));
+    if (message.method !== "_session/steering") send();
+    else void this.steerTurn().then(send);
   }
 }

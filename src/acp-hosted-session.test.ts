@@ -9,7 +9,7 @@ import { readSessionLog } from "./session-log.js";
 
 // A small ACP agent: one session; a prompt answers "echo: <text>", and a prompt "ask" first asks
 // for a permission and ends its turn with the answer it got. It takes a steer, except one that
-// says "late". A load replays two messages, the
+// says "late"; "slow" is a prompt it begins on a while after it came. A load replays two messages, the
 // second a moment after the first, and answers a while later, as Claude does while Claude Code
 // starts; a load of "broken" fails.
 const FAKE_AGENT = `
@@ -31,6 +31,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   else if (message.method === "_session/steering") send({ id: message.id, result: { outcome: message.params.prompt[0].text === "late" ? "promptRequired" : "injected" } });
   else if (message.method === "session/prompt") {
     const text = message.params.prompt.map((block) => block.text ?? "").join("");
+    if (text === "slow") {
+      const thinks = (text) => send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } } } });
+      setTimeout(() => thinks("begun"), 200);
+      setTimeout(() => thinks("of the step broken off"), 300);
+      setTimeout(() => thinks("begun again"), 900);
+      setTimeout(() => send({ id: message.id, result: { stopReason: "end_turn" } }), 1100);
+      return;
+    }
     if (text === "ask") {
       asked = message.id;
       send({ id: "perm-1", method: "session/request_permission", params: { sessionId: "s1", toolCall: { toolCallId: "call-1" }, options: [{ optionId: "ok" }] } });
@@ -170,6 +178,30 @@ describe("a session the host holds", () => {
       { sessionUpdate: "user_message_chunk", content: { type: "text", text: "and this" } },
       { sessionUpdate: "user_message_chunk", content: image },
     ]);
+  });
+
+  it("holds a steer until the agent has begun on the prompt before it", async () => {
+    const session = hosted();
+    await session.start("/tmp");
+    const { view, received, next } = viewOf(session);
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "session/load", params: { sessionId: "s1", cwd: "/tmp" } }));
+    await next((message) => message.id === 0);
+    const steer = (id: number) => view.fromView(JSON.stringify({ jsonrpc: "2.0", id, method: "_session/steering", params: { sessionId: "s1", prompt: [{ type: "text", text: `steer ${id}` }] } }));
+    const order = () => received.map((message) => message.id ?? (message.params as { update: { content: { text: string } } }).update.content.text);
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/prompt", params: { sessionId: "s1", prompt: [{ type: "text", text: "slow" }] } }));
+    steer(2);
+    steer(3);
+    await next((message) => message.id === 1);
+    // The second waits for the agent to begin on the first, not on what it still said before.
+    expect(order()).toEqual([0, "begun", 2, "of the step broken off", "begun again", 3, 1]);
+    // The same behind a prompt of the host's own, as a project's message is; a steer the turn ended
+    // before waits no longer than that.
+    const turn = session.prompt("slow");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const id of [4, 5, 6]) steer(id);
+    await turn;
+    await next((message) => message.id === 6);
+    expect(order().slice(7)).toEqual([expect.any(String), "begun", 4, "of the step broken off", "begun again", 5, 6]);
   });
 
   it("keeps the agent's question for a view that attaches later, and says when the view answered it", async () => {
