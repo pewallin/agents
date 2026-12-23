@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectHub, eventLines, FollowedRecord, followHub, hubBase, hubInvitation, hubKey, hubName, retryDelay, SAY_AWAY_MS, type Connection, type Line } from "./hub-client";
 
 const entry = (id: string, more: Record<string, unknown> = {}): Line => ({ type: "entry", record: "a", entry: { id, at: "2026-12-22T10:00:00.000Z", kind: "message", from: "user", text: id, ...more } });
-const hello = (resumed: boolean): Line => ({ type: "hello", record: "", contract: 4, project: "Shop", resumed });
+const hello = (resumed: boolean): Line => ({ type: "hello", record: "", contract: 5, project: "Shop", resumed });
 const ready: Line = { type: "ready", record: "a" };
 const ids = (record: FollowedRecord) => (record.page().entries as Array<{ id: string }>).map((each) => each.id);
 

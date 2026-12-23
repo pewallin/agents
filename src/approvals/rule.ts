@@ -38,4 +38,5 @@ export function keptElsewhere(program: string, copies = copiesFolder()): boolean
 /** This computer, as the user calls it. */
 export const thisComputer = (): string => os.hostname().split(".")[0];
 
-export const whereToAllow = (computer: string): string => `Only ${computer} itself takes a yes to this: in Agents Next there, or with \`agents approve\` at a terminal of it, also over SSH.`;
+/** `runs`: it runs the thread for a project kept elsewhere, which its app does not have (docs/runner.md). */
+export const whereToAllow = (computer: string, runs = false): string => `Only ${computer} itself takes a yes to this: ${runs ? "" : "in Agents Next there, or "}with \`agents approve\` at a terminal of it, also over SSH.`;

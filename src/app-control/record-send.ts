@@ -15,7 +15,7 @@ import { ensureSupervisor } from "./supervisor-control.js";
 import { inOrder, takeLock } from "./file-lock.js";
 import { COORDINATOR_ADDRESS, followSettings, recordAddress, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownCards, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
+import { addEntries, appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownCards, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./user-act.js";
@@ -27,6 +27,8 @@ import { NO_AGENT, approvalsOf, effectiveSettings, noEffortReason, threadOwnChoi
 import { acpViewHost, hostsSession, promptHosted, type ViewHost } from "./spawn-support.js";
 import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { linesAreIn } from "./taken.js";
+import { askRunner, refuseElsewhere, runnerOf, runnersLine, runnerState, type RunnerPin } from "./runner-threads.js";
+import { workUnderWay } from "../record-work.js";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
 import { resumeLaunch } from "./record-resume.js";
 import { ensureStartMessage } from "./start-message.js";
@@ -85,6 +87,7 @@ export function freshPrompt(program: string, task: string | undefined) {
       : `ROLE: coordinator of the project in ${program}. Your protocol: ${protocolFile() || "the agents-coordinator skill's coordinator.md"}; read it first. Run the CLI as ${sharedCLIPath()}.`,
     brief && fs.existsSync(brief) ? `Your brief: ${brief}. Read it first.` : undefined,
     fs.existsSync(memory) ? `The project's memory: ${memory}.` : undefined,
+    task ? undefined : runnersLine(program),
     // A thread whose page has nothing of its own yet (one from before the threads rework, whose
     // worker only reported) first says where it stands, where the user reads it.
     task && !readRecord(dir).some((entry) => entry.kind === "post") ? `Its page shows the user nothing from this thread yet: before anything else, post where it stands in a few plain sentences (what is done, what is left, what it waits on), from your brief${fs.existsSync(path.join(dir, "report.md")) ? ` and ${path.join(dir, "report.md")}` : ""}.` : undefined,
@@ -148,6 +151,7 @@ interface SubagentWanted { start?: boolean; starter?: typeof startSubagent; resu
 export function subagentFor(program: string, task: string | undefined, { start = false, starter = startSubagent, resume = resumeLaunch, why = undefined }: SubagentWanted = {}) {
   const running = runningSubagent(program, task);
   if (running && followSettings(program, task, running) !== "now") return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
+  if (runnerOf(program, task)) return undefined;
   // No agent chosen: what waits stays until the user chooses one and writes, never a failure a tick.
   if (!start || !effectiveSettings(program, task).agent) return undefined;
   try {
@@ -249,11 +253,14 @@ interface RecordDelivery {
   /** From another thread or project (peers.ts): its line as it says it, under the message's own
    *  id, what its entry says of the exchange, and why it starts an agent. */
   peer?: { id: string; line: string; summary: string; event: MessageEvent; said?: PassedOn[]; entry: Pick<Extract<RecordEntry, { kind: "message" }>, "exchange" | "as" | "project">; why: string };
+  /** The entry it is already, written on the computer that keeps the project (docs/runner.md): the
+   *  record gets that one, and what the project's coordinator hears of it that computer has told. */
+  entry?: Extract<RecordEntry, { kind: "message" | "answer" }>;
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, by = "computer", steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined }: RecordDelivery = {}) {
+export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, by = "computer", steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined, entry = undefined }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   // The page asks again with the same id when it never heard how the first time went (the
@@ -274,16 +281,21 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // Words sent to wait for the turn's end (⏎) leave the card open: writing on while the agent
   // works never refuses what it asked (Peter's flow, 2026-12-04: its command was refused and the
   // card went from under him).
-  const picked = card?.ask === "permission" && !files.length && (card.options ?? []).includes(text);
-  if (card && picked && !mayAnswer(card, text, by)) fail(2, "approveThere", whereToAllow(thisComputer()));
+  // On a runner (`entry`) only an answer is one: a message that waited for it may read as an option.
+  const picked = card?.ask === "permission" && !files.length && entry?.kind !== "message" && (card.options ?? []).includes(text);
+  const pin = runnerOf(program, task);
+  // To the computer a thread runs on, everyone who writes from here has the project alone.
+  if (card && picked && !mayAnswer(card, text, pin ? "project" : by)) fail(2, "approveThere", whereToAllow(pin?.name ?? thisComputer(), Boolean(pin)));
   if (card?.ask === "permission" && (picked || steer)) {
-    appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text, ...(cid ? { cid } : {}) } : {}) });
+    if (entry?.kind === "answer") addEntries(dir, [entry]);
+    else appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text, ...(cid ? { cid } : {}) } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
   }
   // A resolved thread that is written to is open again (it reopens by itself).
   if (task && fs.existsSync(path.join(program, "tasks", task, "task.json")) && readJSON<TaskMeta>(path.join(program, "tasks", task, "task.json"), {})?.resolved) {
     threadsModule.markUnresolved(program, task, from === "user" ? "user" : from);
   }
+  if (pin && task) return writeForRunner(program, task, pin, text, { via, from, who, cid, sentFrom, files, forwarded, steer, card: card && card.ask !== "permission" ? card.card : undefined, supervise });
   // The page's own id for what it sent (its bubble's), and whether it went into the turn under way:
   // the page draws the recorded entry where and as it drew the sent one.
   // ⌥⏎ to a subagent at work: into its turn first, and marked steered only when it went there. A
@@ -296,7 +308,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // what is queued for it waits for that one (the supervisor holds it, then moves it over).
   if (running && followSettings(program, task, running) === "now") running = undefined;
   const question = card && card.ask !== "permission" ? card : undefined;
-  const attached = attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
+  const attached = entry ? files : attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
   const kept = attached.length ? { files: attached } : {};
   const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
   const place = from === "user" ? sentFromText(sentFrom) : undefined;
@@ -317,15 +329,16 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const steered = intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue, place) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
   const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
-  const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { ...mark, ...kept, ...written }) : [];
-  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept, ...written });
+  const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { recorded: Boolean(entry), ...mark, ...kept, ...written }) : [];
+  if (entry) addEntries(dir, [entry]);
+  else if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept, ...written });
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
   // its text is the whole of what the agent got.
-  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...written, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}), ...(peer ? { ...peer.entry, delivery: peer.id } : {}) });
+  const message = question ? { id: question.card } : entry ?? appendEntry(dir, { kind: "message", from, text, via, ...written, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}), ...(peer ? { ...peer.entry, delivery: peer.id } : {}) });
   // The coordinator hears of what the user tells a thread (it may change what another thread
   // builds on); it is told so that it knows, and starts for it only with its next real wake.
   const tellCoordinator = (pane: string) => {
-    if (from === "user" && task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text, undefined, place);
+    if (from === "user" && task && !entry) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text, undefined, place);
   };
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
   // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
@@ -403,6 +416,25 @@ function addressOf(pane: string) {
   return runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]) || undefined;
 }
 
+/** A message to a thread that runs on another computer (runner-threads.ts): it is in the record, in
+ *  its place among all that is said there, and the hub gives it to that computer from there, now or
+ *  when it is back. */
+function writeForRunner(program: string, task: string, pin: RunnerPin, text: string, { via, from = "user", who, cid, sentFrom, files = [], forwarded = [], steer, card, supervise }: RecordDelivery & { card?: string }) {
+  const dir = recordDir(program, task);
+  const attached = attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
+  const connected = Boolean(runnerState(program, task)?.connected);
+  const works = connected && workUnderWay(readRecord(dir), readRuns(dir)).working;
+  const mark = { ...(cid ? { cid } : {}), ...(steer && works ? { steer: true } : {}), ...(attached.length ? { files: attached } : {}), ...(from === "user" && sentFrom ? { sentFrom } : {}) };
+  const written = card
+    ? appendEntry(dir, { kind: "answer", card, text, ...mark })
+    : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...(forwarded.length ? { forwarded } : {}) });
+  if (from === "user") {
+    enqueueThreadEvent(program, COORDINATOR_ADDRESS, task, "user", text, undefined, sentFromText(sentFrom));
+    supervise?.(program);
+  }
+  return { message: card ?? written.id, delivered: true, started: false, runsOn: pin.name, ...(connected ? {} : { waits: `${pin.name} is not connected now; it gets this when it is.` }) };
+}
+
 /**
  * `agents subagent-window --program <dir> [--task <task>] --run <id> --wake` (a row in Agents, the
  * agent's name over its transcript): the agent itself, writable, as a pane the app links beside
@@ -411,6 +443,7 @@ function addressOf(pane: string) {
  * one that runs the thread now.
  */
 export function openAgent(program: string, task: string | undefined, runID: string, { start = startSubagent, resume = resumeLaunch } = {}) {
+  refuseElsewhere(program, task, "its agent is opened there.");
   const listing = runTMux(["list-windows", "-a", "-F", "#{window_id}\t#{pane_id}\t#{@agents_run}\t#{pane_dead}"]) || "";
   const live = (id: string) => listing.split("\n").map((line) => line.split("\t")).find(([, , run, dead]) => run === id && dead !== "1");
   const found = live(runID);
@@ -485,6 +518,8 @@ export async function runRecordSend(args: string[]) {
   const by = await requireUserAct();
   if (!program) fail(64, "usage", "agents send needs --program <dir>.");
   const [task, ...rest] = words;
+  const pin = runnerOf(path.resolve(program), task);
+  if (pin && (compact || fresh)) return { id: requestID("cli"), ok: true, result: await askRunner(path.resolve(program), task, pin, { action: compact ? "compact" : "fresh" }) };
   if (compact || fresh) {
     const result = (compact ? compactSubagent : startAfresh)(path.resolve(program), task === "coordinator" ? undefined : task);
     return { id: requestID("cli"), ok: true, result };
@@ -788,6 +823,8 @@ export async function runProjectStop(args: string[]) {
   const thread = flag("thread");
   if (!program) fail(64, "usage", "agents project stop --program <dir> [--thread <task>]");
   await requireUserAct();
+  const pin = runnerOf(path.resolve(program), thread);
+  if (pin) return { id: requestID("cli"), ok: true, result: await askRunner(path.resolve(program), thread!, pin, { action: "stop" }) };
   const stopped = stopRecord(path.resolve(program), thread);
   if (!stopped.stopped) fail(2, "notStopped", stopped.why!);
   return { id: requestID("cli"), ok: true, result: stopped };

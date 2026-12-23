@@ -19,6 +19,8 @@ const USAGE = `Usage: agents hub <command>   (experimental)
       --listen tailnet  also reached from your tailnet; without it only from this computer
       --address <url>   where clients reach it when something stands in front of it (tailscale serve)
   agents hub link [--name <client>]   a link to open on another device, once, within ten minutes: it gets a key
+      --runner --project <name>       a link that has another computer of yours run agents for that project
+                                      (\`agents runner join\` there); named as its coordinator will call it
   agents hub clients                  the clients that have a key, and when each was last here
   agents hub unlink <name|id>         takes a client's key back
 
@@ -42,6 +44,11 @@ function stop(message: string): never {
 /** The invitation goes after the #, which a browser sends to no server. */
 export function linkTo(url: string, invitation: string): string {
   return `${url.replace(/\/+$/, "")}/?page=projects#pair=${invitation}`;
+}
+
+/** A runner's link says which it is, so a browser that opens it does not take it for its own. */
+export function runnerLink(url: string, invitation: string): string {
+  return `${url.replace(/\/+$/, "")}/#runner=${invitation}`;
 }
 
 /** The projects `--project` names, by name or folder; an error names what there is. */
@@ -84,7 +91,7 @@ async function serve(words: string[]): Promise<never> {
   for (const name of ["AGENTS_APP_AGENT_UUID", "AGENTS_APP_TMUX_PANE_ID", "AGENTS_USER_ACT", "AGENTS_USER_ACT_SOCKET", "TMUX_PANE"]) delete process.env[name];
   const clients = new Clients();
   const made = listProjects(getProgramsDir()).map((project) => project.program);
-  const projects = chosen.programs.map((program) => new FolderProject(program, { position: made.indexOf(program) }));
+  const projects = chosen.programs.map((program) => new FolderProject(program, { position: made.indexOf(program), clients }));
   const hub = await startHub({ projects, clients, address: listen.address, port }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "EADDRINUSE") return stop(`Something already listens on port ${port} (another hub?). Stop it, or pass --port.`);
     if (error.code === "EADDRNOTAVAIL") return stop(`This computer has no address ${listen.address}.`);
@@ -110,8 +117,9 @@ export async function runHub(words: string[]): Promise<void> {
   const [command, ...rest] = words;
   if (command === "serve") await serve(rest);
   if (command === "link") {
-    const at = rest.indexOf("--name");
-    const name = at >= 0 ? rest[at + 1]?.trim() : "Client";
+    const flag = (word: string) => { const at = rest.indexOf(word); return at >= 0 ? rest[at + 1]?.trim() ?? "" : undefined; };
+    const runner = rest.includes("--runner");
+    const name = flag("--name") ?? (runner ? "Runner" : "Client");
     if (!name) stop("--name needs a name.");
     let url: string | undefined;
     try { url = JSON.parse(fs.readFileSync(servingFile(), "utf8")).url; } catch { /* none runs */ }
@@ -119,6 +127,13 @@ export async function runHub(words: string[]): Promise<void> {
     if (projectAgent()) stop("A project's agent makes no links to a hub: whoever opens one acts as the user. Ask the user to run it.");
     const clients = new Clients();
     if (clients.list().some((client) => client.name === name)) stop(`${name} has a key already. Give this one another name, or take that one back: agents hub unlink ${JSON.stringify(name)}.`);
+    if (runner) {
+      const project = flag("--project");
+      const chosen = chosenProjects(project ? [project] : [], false);
+      if ("error" in chosen) stop(chosen.error);
+      console.log(`Run this on ${name}, in your checkout there, within ten minutes. It works once:\n\n  agents runner join '${runnerLink(url, clients.invite(name, Date.now(), { runner: path.basename(chosen.programs[0]) }))}' --folder .\n`);
+      return;
+    }
     console.log(`Open this on ${name} within ten minutes. It works once:\n\n  ${linkTo(url, clients.invite(name))}\n`);
     return;
   }
@@ -126,7 +141,7 @@ export async function runHub(words: string[]): Promise<void> {
     const clients = new Clients();
     const seen = clients.seen();
     const lines = [
-      ...clients.list().map((client) => `${client.id}  ${client.name}  since ${client.createdAt.slice(0, 10)}, ${seen[client.id] ? `last here ${localTime(seen[client.id])}` : "not here yet"}`),
+      ...clients.list().map((client) => `${client.id}  ${client.name}  ${client.runner ? `runs agents for ${client.runner}, ` : ""}since ${client.createdAt.slice(0, 10)}, ${seen[client.id] ? `last here ${localTime(seen[client.id])}` : "not here yet"}`),
       ...clients.invited().map((link) => `${link.id}  ${link.name}  has a link not opened yet, good until ${localTime(link.until)}`),
     ];
     console.log(lines.join("\n") || "No client has a key.");

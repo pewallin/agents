@@ -39,6 +39,7 @@ import { oneLine } from "./processes.js";
 import { coordinationPaneRecords, ensurePaneUUID, ownCoordinationRecord, programMeta, programName, programsRoot, readJSON, taskPaths } from "./program.js";
 import { appendEntry, isThreadDir, liveEntries, readRecord, recordDir, type ForwardedMessage } from "./record.js";
 import { deliverToRecord } from "./record-send.js";
+import { runnerOf } from "./runner-threads.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { threadsDigest } from "./threads.js";
 import { sentFromText } from "./sent-from.js";
@@ -74,6 +75,7 @@ function envelopeFrom(end: PeerEnd, reader: PeerEnd) {
 
 function endOf(own: PaneRecord, commandName: string): PeerEnd {
   if (!own.program || (own.role !== "coordinator" && !own.task)) fail(2, "noProgram", `${commandName}: this pane is no project's coordinator or thread; nothing was sent.`);
+  if (programMeta(own.program)?.runsFor) fail(2, "runsElsewhere", `${commandName}: this thread runs on another computer than its project, and reaches its coordinator alone (--to parent); nothing was sent.`);
   return { program: own.program, ...(own.role === "coordinator" ? {} : { task: own.task }) };
 }
 
@@ -228,6 +230,8 @@ function check(own: PaneRecord, from: PeerEnd, to: PeerEnd, going: Pick<Going, "
   if (to.task && resolvedOf(to.program, to.task)) {
     fail(2, "threadResolved", `The thread ${to.task} ("${titleOf(to)}") is resolved, and a message does not open it again; nothing was sent. What it did: ${taskPaths(to.program, to.task).report}. If that does not answer it, ask your coordinator.`);
   }
+  const pin = runnerOf(to.program, to.task);
+  if (pin) refuse(own, from, to, going, "runsElsewhere", `it runs on ${pin.name}, where only the user's and the coordinator's messages reach it`);
   if (!paneOf(to) && !effectiveSettings(to.program, to.task).agent) refuse(own, from, to, going, "noAgent", "no agent is chosen for it");
 }
 

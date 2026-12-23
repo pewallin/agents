@@ -16,6 +16,7 @@ import { CONVERSATION_FILE, appendEntry, cutIndexes, liveEntries, readRecord, re
 import { dropQueued } from "./messages.js";
 import { purgeThreadSpan } from "./conversation.js";
 import { stopRecord } from "./record-send.js";
+import { askRunner, refuseElsewhere, runnerOf } from "./runner-threads.js";
 import { cutSession } from "../session-cut.js";
 
 type RecordMessage = Extract<RecordEntry, { kind: "message" }>;
@@ -215,6 +216,9 @@ export async function runRecordDelete(args: string[]) {
   await requireUserAct();
   const dir = path.resolve(program);
   const task = record === "coordinator" ? undefined : record;
+  const pin = runnerOf(dir, task);
+  if (pin && purge) refuseElsewhere(dir, task, "what was deleted cannot be purged there yet.");
+  if (pin) return { id: requestID("cli"), ok: true, result: await askRunner(dir, record, pin, undo ? { action: "undelete", deleted: undo } : { action: "delete", entry }) };
   const result = purge ? purgeCut(dir, task, purge) : undo ? undoDelete(dir, task, undo) : await deleteFrom(dir, task, entry!);
   return { id: requestID("cli"), ok: true, result };
 }

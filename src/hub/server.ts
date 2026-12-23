@@ -7,6 +7,8 @@
 //   GET  /api/record/events             the list of projects as lines: {type: "projects"} at once and
 //                                       whenever it changes
 //   POST /api/pair                      {invitation}: a link's invitation, for a key of the client's own
+//   …    /p/<project>/api/runner/…       one of the user's other computers that runs agents for the
+//                                       project (runners.ts), with a key for that alone
 //   …    /p/<project>/api/…             what a record host answers (record-host/http.ts), its lookups
 //                                       within the project (lookups.ts)
 //
@@ -26,6 +28,7 @@ import { pageBundleRoot } from "../record-host/loopback.js";
 import type { Line } from "../record-host/streams.js";
 import type { Client, Clients } from "./clients.js";
 import { urlOf } from "./address.js";
+import { PROOF_HEADER } from "../runner/proof.js";
 import { Load, type Limits } from "./load.js";
 import type { HubListing, HubProject } from "./project.js";
 
@@ -66,27 +69,42 @@ export function startHub(options: HubOptions): Promise<Hub> {
       serveBundle(webRoot, url, request, response, true);
       return;
     }
-    if (!named && inside === "/api/pair" && request.method === "POST") { pair(options.clients, request, response); return; }
+    if (!named && inside === "/api/pair" && request.method === "POST") { pair(options.clients, projects, request, response); return; }
     let project: HubProject | undefined;
     try { project = named ? projects.get(decodeURIComponent(named[1])) : undefined; } catch { /* no name of ours */ }
     const token = url.searchParams.get("token");
     if (token && project && inside === "/api/raw" && request.method === "GET") {
       const own = project;
-      if (!options.clients.list().some((client) => tokensMatch(pictures(client, own), token))) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+      if (!options.clients.list().some((client) => client.runner === undefined && tokensMatch(pictures(client, own), token))) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
       url.pathname = inside;
       own.lookup(request, response, url);
       return;
     }
     const key = request.headers.authorization?.replace(/^Bearer\s+/i, "");
-    const client = options.clients.find(key);
-    if (!client) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+    const signed = options.clients.signed(request.headers.authorization, request.method ?? "", request.url ?? "");
+    const client = signed?.client ?? options.clients.find(key);
+    if (signed) response.setHeader(PROOF_HEADER, signed.proof);
+    if (!client) {
+      const refusal = options.clients.refusal(request.headers.authorization, request.method ?? "", request.url ?? "");
+      response.writeHead(401, { "Cache-Control": "no-store", ...(refusal ? { [PROOF_HEADER]: refusal } : {}) }).end();
+      return;
+    }
     options.clients.saw(client);
-    const streams = inside === "/api/record/events";
+    const streams = inside === "/api/record/events" || inside === "/api/runner/work";
     const done = load.take(client.id, streams ? "streams" : "requests");
     if (!done) { response.setHeader("Retry-After", "2"); sendJson(response, 429, failed(undefined, "tooMany", "This client asks too much at once. Try again in a moment.")); return; }
     open.add(response);
     response.on("close", () => { open.delete(response); done(); });
-    const still = () => options.clients.find(key) !== undefined;
+    const still = () => options.clients.list().some((each) => each.id === client.id && each.hash === client.hash);
+    // A runner's key opens its project's work and nothing else, and no other key opens that. It signs
+    // and is never sent: one that came by itself is not from a runner.
+    if (client.runner !== undefined || inside.startsWith("/api/runner/")) {
+      if (!project && named) { sendJson(response, 404, failed(undefined, "unknownProgram", "The hub does not serve this project.")); return; }
+      if (!project || !signed || client.runner !== project.id || !inside.startsWith("/api/runner/")) { sendJson(response, 403, failed(undefined, "refused", "This key is for another use.")); return; }
+      url.pathname = inside;
+      project.work(client, request, response, url, still);
+      return;
+    }
     if (!named) {
       if (streams && request.method === "GET") { streamLines(request, response, (send) => list.follow(send), still); return; }
       if (inside === "/api/record" && request.method === "POST") { answerRecord(request, response, async (asked) => list.handle(asked)); return; }
@@ -128,10 +146,12 @@ export function startHub(options: HubOptions): Promise<Hub> {
 }
 
 /** Changes a link's invitation for a key: the only thing asked without one. */
-function pair(clients: Clients, request: IncomingMessage, response: ServerResponse): void {
+function pair(clients: Clients, projects: Map<string, HubProject>, request: IncomingMessage, response: ServerResponse): void {
   readBody(request, 1024).then((text) => {
-    const accepted = clients.accept((JSON.parse(text) as { invitation?: unknown } | null)?.invitation);
-    if (accepted) sendJson(response, 200, { key: accepted.key, name: accepted.client.name });
+    const given = (JSON.parse(text) ?? {}) as { invitation?: unknown; invited?: unknown; word?: unknown; proof?: unknown };
+    const runner = given.invited !== undefined ? clients.acceptRunner(given) : undefined;
+    const accepted = runner ?? clients.accept(given.invitation);
+    if (accepted) sendJson(response, 200, { key: accepted.key, name: accepted.client.name, ...(runner?.client.runner !== undefined ? { proof: runner.proof, runner: runner.client.runner, project: projects.get(runner.client.runner)?.listing()?.name } : {}) });
     else sendJson(response, 403, { message: "This link has been used, or is more than ten minutes old." });
   }).catch(() => { if (!response.headersSent) sendJson(response, 400, { message: "Not an invitation." }); });
 }

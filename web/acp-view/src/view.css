@@ -1059,6 +1059,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .thread-line2 .thread-detail { flex: 1; min-width: 0; }
 .thread-place { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 40%; font-size: var(--prose-caption); line-height: 17px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-place .pane-glyph { flex: none; width: 11px; height: 11px; }
+.thread-place > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .threads-empty { margin: 0 10px; color: var(--dim); }
 
 /* The specimen page (C6): each page as a frame, light and dark. */
@@ -1077,7 +1078,8 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
    sight never reads as part of them (2026-12-05 walk). */
 .record-page .crumb-bar.record-top { padding-bottom: 12px; }
 .record-top .crumb { flex: 1; min-width: 0; }
-.crumb-stale { margin-left: 8px; color: var(--dim); }
+.crumb-stale, .crumb-runner { margin-left: 8px; color: var(--dim); }
+.crumb-runner { white-space: nowrap; }
 .page-icons { display: flex; align-items: center; gap: 2px; flex: none; }
 .page-icon { all: unset; display: inline-flex; align-items: center; gap: 3px; color: var(--dim); padding: 2px 4px; border-radius: 4px; cursor: pointer; font-size: var(--prose-caption); line-height: 14px; }
 .page-icon:hover { color: var(--fg); background: var(--tint); }

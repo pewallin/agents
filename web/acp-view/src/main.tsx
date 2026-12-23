@@ -3318,9 +3318,10 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
           <span className="thread-age">{shortAge(thread.at)}</span>
           <ThreadAgent thread={thread} />
         </span>
-        {(thread.line || thread.place) && (
+        {(thread.line || thread.place || thread.on) && (
           <span className="thread-line2">
             <span className="thread-detail">{thread.line ?? ""}</span>
+            {thread.on && thread.mark !== "resolved" && <span className="thread-place" title={thread.away ? `${thread.on} is not connected` : undefined}><span>{thread.away ? `${thread.on} is away` : `on ${thread.on}`}</span></span>}
             {thread.place && <span className="thread-place"><PaneGlyph />{thread.place}</span>}
           </span>
         )}

@@ -21,6 +21,8 @@ export interface StoredRecord {
   report?: Record<string, unknown>;
   now?: Record<string, unknown>;
   usage?: Record<string, unknown>;
+  /** The user's other computer it runs on, and whether that is connected. */
+  runner?: Record<string, unknown>;
   ids: Set<string>;
   /** Older entries are left out (a long record comes in pages). */
   more: boolean;
@@ -35,7 +37,7 @@ export interface PageVersion { epoch: string; record: number; list: number }
 /** How many entries a long record's page takes at a time. */
 export const PAGE_ENTRIES = 120;
 
-const LIST_LINES = new Set(["state", "meta", "runs"]);
+const LIST_LINES = new Set(["state", "meta", "runs", "runner"]);
 
 export class PageStore {
   readonly records = new Map<string, StoredRecord>();
@@ -108,6 +110,9 @@ export class PageStore {
       case "usage":
         record.usage = object(line.usage);
         break;
+      case "runner":
+        record.runner = object(line.runner);
+        break;
       case "meta":
         if (typeof line.title === "string") record.title = line.title;
         if (typeof line.brief === "string") record.brief = line.brief;
@@ -142,6 +147,7 @@ export class PageStore {
     if (record.report) page.report = record.report;
     if (record.now) page.now = record.now;
     if (record.usage) page.usage = record.usage;
+    if (record.runner) page.runner = record.runner;
     if (this.host) page.host = this.host;
     if (record.steps) page.steps = record.steps;
     if (record.settings) page.settings = record.settings;
@@ -160,6 +166,7 @@ export class PageStore {
         if (record.createdAt) row.startedAt = record.createdAt;
         const turn = latestTurn(record.entries, record.runs);
         if (turn) { row.agent = turn.agent; row.run = turn.run; }
+        if (record.runner) { row.on = record.runner.name; if (record.runner.connected !== true) row.away = true; }
         return row;
       });
     return { program: this.program, name, threads: rows };
@@ -181,6 +188,7 @@ export class PageStore {
       if (record.report) lines.push({ type: "report", record: name, report: record.report });
       if (record.now) lines.push({ type: "now", record: name, now: record.now });
       if (record.usage) lines.push({ type: "usage", record: name, usage: record.usage });
+      if (record.runner) lines.push({ type: "runner", record: name, runner: record.runner });
     }
     return lines;
   }

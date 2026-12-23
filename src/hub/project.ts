@@ -6,8 +6,11 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { sendJson } from "../acp-host.js";
+import { sharedCLIPath } from "../app-control/briefs.js";
 import { listedProject } from "../app-control/project-list.js";
 import { wellFormedJSON } from "../app-control/record.js";
+import { superviseBesideApp } from "../app-control/supervisor-control.js";
 import { keepAgentsBesideApp, watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
 import type { CommandRunner } from "../record-host/actions.js";
 import { failed, RECORD_OPS, type RecordReply, type RecordRequest } from "../record-host/contract.js";
@@ -15,7 +18,9 @@ import { RecordSession } from "../record-host/session.js";
 import { PAGE_ENTRIES, RecordStore } from "../record-host/store.js";
 import { RecordStreams, type Follow, type Line } from "../record-host/streams.js";
 import { hasRecord, refusal } from "./asked.js";
+import type { Client, Clients } from "./clients.js";
 import { answerLookup, ProjectFiles } from "./lookups.js";
+import { RunnerDesk } from "./runners.js";
 
 /** A project as a hub's list names it. Its folder is the host's own business and is not said. */
 export interface HubListing {
@@ -37,6 +42,8 @@ export interface HubProject {
   handle(request: RecordRequest): Promise<RecordReply>;
   /** Answers what a page asks beside its record: the project's files, commits and beads. */
   lookup(request: IncomingMessage, response: ServerResponse, url: URL): boolean;
+  /** Answers one of the user's other computers that runs agents for the project (runners.ts). */
+  work(client: Client, request: IncomingMessage, response: ServerResponse, url: URL, still: () => boolean): void;
   close(): void;
 }
 
@@ -51,13 +58,14 @@ const SENDS_KEPT = 500;
  *  (AgentsAppCore's ProjectColor.palette). */
 const PALETTE = ["teal", "blue", "indigo", "plum", "rose", "green", "sky", "slate"];
 
-export interface FolderOptions { /** The project's place among this computer's, in the order made. */ position?: number; run?: CommandRunner; keep?: (program: string) => Promise<void>; followedMs?: number; aloneMs?: number }
+export interface FolderOptions { /** The project's place among this computer's, in the order made. */ position?: number; run?: CommandRunner; keep?: (program: string) => Promise<void>; /** Who may be a runner: without it none is. */ clients?: Pick<Clients, "list">; followedMs?: number; aloneMs?: number }
 
 export class FolderProject implements HubProject {
   readonly id: string;
   private readonly files: ProjectFiles;
   private readonly store: RecordStore;
   private readonly session: RecordSession;
+  private readonly desk?: RunnerDesk;
   private readonly streams: RecordStreams;
   private readonly seen = new Map<string, Watched>();
   private readonly asked = new Set<string>();
@@ -87,8 +95,14 @@ export class FolderProject implements HubProject {
       // The client reaches the lookups where it reached this, with the key it has.
       host: () => ({ type: "host", record: "", url: "", token: "", cwd: this.files.cwd }),
     });
+    if (options.clients) this.desk = new RunnerDesk({ program, folder: this.files.cwd, cli: sharedCLIPath() }, { id: this.id, clients: options.clients, ensure: options.keep ? (each) => { void options.keep!(each); } : superviseBesideApp });
     this.step();
     this.tick();
+  }
+
+  work(client: Client, request: IncomingMessage, response: ServerResponse, url: URL, still: () => boolean): void {
+    if (this.desk) this.desk.answer(client, request, response, url, still);
+    else sendJson(response, 404, { message: "not served here" });
   }
 
   listing(): HubListing | undefined {
@@ -153,6 +167,7 @@ export class FolderProject implements HubProject {
 
   close(): void {
     this.closed = true;
+    this.desk?.close();
     clearTimeout(this.timer);
   }
 

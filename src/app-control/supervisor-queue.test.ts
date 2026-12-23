@@ -65,6 +65,17 @@ describe("the queues the supervisor empties", () => {
     expect(readJSON<{ waiting?: string }>(deliveryFile(program, "w-uuid"), {}).waiting).toMatch(/is working, not waiting at its prompt/);
   });
 
+  it("leave what is for a coordinator on another computer to the runner that sends it there", async () => {
+    queue("coordinator", "m-1", { event: { kind: "wake", thread: "till" } });
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Shop", runsFor: "http://studio/p/shop" }));
+    expect(await tick([record], "idle")).toBe(0);
+    expect(waiting("coordinator")).toHaveLength(1);
+    // Kept here, it is this computer's to deliver or to say that it could not.
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Shop" }));
+    await tick([record], "idle");
+    expect(waiting("coordinator")).toHaveLength(0);
+  });
+
   it("hold a line while the screen still changes", async () => {
     queue("w-uuid", "m-1");
     panes.set(PANE, { text: "> ", hash: "h", stableTicks: 1 });

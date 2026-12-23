@@ -39,7 +39,7 @@ export interface WorkEntry {
 }
 
 /** The fields of a run this needs: whether its subagent has ended. */
-export interface WorkRun { id: string; endedAt?: string }
+export interface WorkRun { id: string; endedAt?: string; /** The other computer it runs on, if one. */ on?: string }
 
 export interface Work {
   /** A turn runs, or a message waits for one. */
@@ -52,8 +52,9 @@ export interface Work {
    *  or it waits): a turn under way will take it (behind), the turn it was written in took it
    *  (taken), the start made for it failed (failed), its agent has not begun on it and said why
    *  (unbegun), no subagent runs for it (no-agent: the page says so in its place), or it waits with
-   *  its record for the agent's limit to open again (resume). */
-  stale?: "behind" | "taken" | "failed" | "unbegun" | "no-agent" | "resume";
+   *  its record for the agent's limit to open again (resume), or the other computer its thread
+   *  runs on is not connected (away). */
+  stale?: "behind" | "taken" | "failed" | "unbegun" | "no-agent" | "resume" | "away";
   /** When this answer changes with time alone (ms): a reader that keeps it reads again then. */
   until?: number;
 }
@@ -62,9 +63,37 @@ function said(entry: WorkEntry): boolean {
   return (entry.kind === "message" && !entry.rides) || (entry.kind === "answer" && Boolean(entry.text || entry.files?.length));
 }
 
-/** `runs` undefined: its subagents are not known, so none counts as ended and none as missing. */
-export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkRun[] | undefined, now: number = Date.now()): Work {
+/** Two computers' clocks may differ this much without one being behind the other. */
+const CLOCKS_MS = 2000;
+
+/**
+ * A record in the order things happened. It is in that order as written, but for a thread that runs
+ * on another computer (docs/runner.md) while the network was gone: what its agent did then comes
+ * after what the user wrote meanwhile, which it had not seen. Read as written, the page would show an
+ * agent answering words it never got. Such entries go before the first message written after them.
+ * A record whose runs were all on this computer is as it was written, and is not looked through.
+ */
+export function inTime<T extends WorkEntry>(entries: readonly T[], runs: readonly WorkRun[] | undefined): readonly T[] {
+  if (!runs?.some((run) => run.on)) return entries;
+  let latest = Number.NEGATIVE_INFINITY;
+  const isLate = (entry: T) => !said(entry) && entry.kind !== "resolved" && entry.kind !== "reopened" && entry.kind !== "deleted" && Date.parse(entry.at) + CLOCKS_MS < latest;
+  const noted = (entry: T) => { if (said(entry)) latest = Math.max(latest, Date.parse(entry.at) || latest); };
+  if (!entries.some((entry) => { const late = isLate(entry); noted(entry); return late; })) return entries;
+  latest = Number.NEGATIVE_INFINITY;
+  const ordered: T[] = [];
+  for (const entry of entries) {
+    if (isLate(entry)) ordered.splice(ordered.findIndex((other) => said(other) && Date.parse(other.at) > Date.parse(entry.at)), 0, entry);
+    else ordered.push(entry);
+    noted(entry);
+  }
+  return ordered;
+}
+
+/** `runs` undefined: its subagents are not known, so none counts as ended and none as missing.
+ *  `away`: the other computer it runs on is not connected, so a message waits for that, not for work. */
+export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkRun[] | undefined, now: number = Date.now(), away = false): Work {
   const ended = (run: string | undefined) => Boolean(run && runs?.find((candidate) => candidate.id === run)?.endedAt);
+  entries = inTime(entries, runs);
   let running: { run?: string; woke: boolean } | undefined;
   // The message that waits: when it was written, the turn it was written in, when that turn took it.
   let pending: { at: string; users?: boolean; during?: { run?: string; woke: boolean }; taken?: string; failed?: boolean } | undefined;
@@ -108,6 +137,7 @@ export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkR
   // A message waits its turn behind one that runs (or ran in a subagent that went without its end).
   if (pending.failed) return { working, ...turn, stale: "failed" };
   if (running && !running.woke) return { working, ...turn, stale: "behind" };
+  if (away) return { working, ...turn, stale: "away" };
   const changes: number[] = [];
   if (pending.taken) {
     const lastStartAt = lastStart >= 0 ? Date.parse(entries[lastStart].at) : undefined;

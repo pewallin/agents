@@ -6,7 +6,7 @@
   "required": ["type", "record"],
   "additionalProperties": false,
   "properties": {
-    "type": { "enum": ["hello", "state", "entry", "steps", "runs", "meta", "settings", "report", "now", "usage", "removed", "window", "earlier", "host", "ready", "projects", "reply"] },
+    "type": { "enum": ["hello", "state", "entry", "steps", "runs", "meta", "settings", "report", "now", "usage", "runner", "removed", "window", "earlier", "host", "ready", "projects", "reply"] },
     "record": { "description": "\"coordinator\", a thread's task, or \"\" for what is about no record (hello, host, reply).", "type": "string" },
     "contract": { "description": "hello: the contract's version.", "type": "integer" },
     "program": { "description": "hello: the project's folder under the projects folder; from a hub that folder's name alone.", "type": "string" },
@@ -27,6 +27,7 @@
     "report": { "description": "report: what its worker last reported.", "$ref": "#/$defs/report" },
     "now": { "description": "now: what its subagent does right now.", "$ref": "#/$defs/now" },
     "usage": { "description": "usage: how full its subagent's context is; null when gone.", "$ref": "#/$defs/usage" },
+    "runner": { "description": "runner: the other computer of the user's a thread runs on; none is told of one that runs where the project is.", "$ref": "#/$defs/runner" },
     "more": { "description": "window, earlier, reply to read and earlier: older (or, after a cursor, newer) entries are left out.", "type": "boolean" },
     "before": { "description": "earlier: the entry the older page ends before.", "type": "string" },
     "entries": { "description": "earlier, reply to read: entries, oldest first.", "type": "array", "items": { "$ref": "#/$defs/entry" } },
@@ -87,6 +88,7 @@
     "steps": { "type": "object", "required": ["steps", "done"], "additionalProperties": false, "properties": { "steps": { "type": "array", "items": { "type": "string" } }, "done": { "type": "integer" }, "at": { "type": "string" } } },
     "report": { "type": "object", "required": ["state", "line"], "additionalProperties": false, "properties": { "state": { "type": "string" }, "line": { "type": "string" }, "at": { "type": "string" } } },
     "now": { "type": "object", "required": ["step"], "additionalProperties": false, "properties": { "step": { "type": "string" }, "run": { "type": "string" }, "at": { "type": "string" } } },
+    "runner": { "type": "object", "required": ["name", "connected"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "connected": { "type": "boolean" }, "since": { "description": "Since when it is, or is not.", "type": "string" } } },
     "usage": {
       "type": ["object", "null"],
       "required": ["tokens"],
@@ -121,6 +123,7 @@
         "report": { "$ref": "#/$defs/report" },
         "now": { "$ref": "#/$defs/now" },
         "usage": { "$ref": "#/$defs/usage" },
+        "runner": { "$ref": "#/$defs/runner" },
         "host": { "type": "object", "required": ["url", "token", "cwd"], "additionalProperties": false, "properties": { "url": { "type": "string" }, "token": { "type": "string" }, "cwd": { "type": "string" } } },
         "steps": { "$ref": "#/$defs/steps" },
         "settings": { "type": "object" }
@@ -148,7 +151,9 @@
               "at": { "type": "string" },
               "startedAt": { "type": "string" },
               "agent": { "type": "string" },
-              "run": { "type": "string" }
+              "run": { "type": "string" },
+              "on": { "description": "The other computer of the user's it runs on; none for one that runs where the project is.", "type": "string" },
+              "away": { "description": "That computer is not connected now.", "type": "boolean" }
             }
           }
         }

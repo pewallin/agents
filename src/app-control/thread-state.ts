@@ -7,6 +7,7 @@
 // its subagents come and go out of sight.
 import fs from "node:fs";
 import path from "node:path";
+import { runnerState } from "./runner-threads.js";
 import { readRuns, recordState, type RecordEntry, type RecordState, type RunLine } from "./record.js";
 
 /** An entry of a report's history: what the worker reported, or (with `by`) what the supervisor,
@@ -27,10 +28,15 @@ function readObject<T>(file: string): T | undefined {
   }
 }
 
+/** Whether the thread runs on another computer (runner-threads.ts) that is not connected now. */
+function awayOf(dir: string): boolean {
+  return fs.existsSync(path.join(dir, "runner.json")) && runnerState(path.dirname(path.dirname(dir)), path.basename(dir))?.connected === false;
+}
+
 /** The state of the thread whose folder is `dir`, from its live entries and its runs. */
 export function threadStateOf(dir: string, entries: RecordEntry[], runs: RunLine[] = readRuns(dir), now = Date.now()): ThreadState {
   if (readObject<{ resolved?: unknown }>(path.join(dir, "task.json"))?.resolved) return "resolved";
-  const state = recordState(entries, runs, now);
+  const state = recordState(entries, runs, now, awayOf(dir));
   if (state !== "idle") return state;
   const report = readObject<ThreadReport>(path.join(dir, "report.json"));
   const reported = reportStateOf(report?.state, report);

@@ -361,7 +361,7 @@ export function writeBrief(program: string, task: string, text: string, parentRe
     "",
     underWorker
       ? `Started ${new Date().toISOString()} by worker ${parentRecord.task} in tmux pane ${parentRecord.paneID}, for part of its task; it is your coordinator.`
-      : `Started ${new Date().toISOString()} by the coordinator in tmux pane ${parentRecord.paneID}${parentRecord.task ? ` (task ${parentRecord.task})` : ""}.`,
+      : `Started ${new Date().toISOString()} by the coordinator${parentRecord.paneID ? ` in tmux pane ${parentRecord.paneID}` : ""}${parentRecord.task ? ` (task ${parentRecord.task})` : ""}.`,
     `Program directory: ${program}${fs.existsSync(contextPath) ? ` (read CONTEXT.md there for background)` : ""}.`,
     "",
     "## Brief",

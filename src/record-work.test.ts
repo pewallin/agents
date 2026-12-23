@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_AGENT_MS, workUnderWay, type WorkEntry } from "./record-work.js";
+import { inTime, NO_AGENT_MS, workUnderWay, type WorkEntry } from "./record-work.js";
 
 const at = (seconds: number) => new Date(Date.parse("2026-12-17T10:00:00.000Z") + seconds * 1000).toISOString();
 const ms = (seconds: number) => Date.parse(at(seconds));
@@ -78,5 +78,27 @@ describe("work under way on a record", () => {
   it("knows no subagent as ended while its runs are not known", () => {
     expect(workUnderWay([message(0), start(1)], undefined, ms(3600)).working).toBe(true);
     expect(workUnderWay([message(0)], undefined, ms(3600)).working).toBe(true);
+  });
+});
+
+describe("a record another computer wrote in later", () => {
+  const e = (id: string, kind: string, at: string, more: Partial<WorkEntry> = {}): WorkEntry => ({ id, kind, at: `2026-12-22T${at}.000Z`, ...more });
+  const message = e("m", "message", "10:00:00", { from: "user" });
+  const elsewhere = [{ id: "r", on: "Laptop" }];
+  const turn = [e("s", "turn", "09:58:00", { phase: "start", run: "r" }), e("p", "post", "09:59:00"), e("t", "turn", "09:59:30", { phase: "end", run: "r" })];
+
+  it("is read in the order things happened: a turn that was over is not the message's", () => {
+    const after = e("s2", "turn", "10:05:00", { phase: "start", run: "r" });
+    expect(inTime([message, ...turn, after], elsewhere).map((entry) => entry.id)).toEqual(["s", "p", "t", "m", "s2"]);
+    expect(workUnderWay([message, ...turn], elsewhere, Date.parse("2026-12-22T10:00:05Z"))).toMatchObject({ working: true, waitsSince: message.at });
+  });
+
+  it("is left as it is otherwise, also where the clocks differ a little", () => {
+    const plain = [...turn, message, e("s2", "turn", "09:59:59", { phase: "start", run: "r" })];
+    expect(inTime(plain, elsewhere)).toBe(plain);
+    // One whose runs were all on this computer is not looked through at all.
+    const late = [message, ...turn];
+    expect(inTime(late, [{ id: "r" }])).toBe(late);
+    expect(inTime(late, undefined)).toBe(late);
   });
 });

@@ -1103,6 +1103,20 @@ describe("the page and the listing read work under way alike", () => {
     { name: "a message no subagent runs for", working: false, runs: [{ id: "r1", agent: "claude", start: "fresh", startedAt: t(0), endedAt: t(31) }],
       entries: [e("message", { text: "Bygg" }, t(0)), e("turn", { run: "r1", phase: "start" }, t(1)), e("turn", { run: "r1", phase: "end", outcome: "ok" }, t(30)), e("message", { text: "Mer" }, t(60))] },
   ];
+  it("a message that waits for a computer that is not connected is no work, on both; a turn it left under way is", () => {
+    const [turn, message] = [cases[3], cases[4]];
+    const at = (entries: RecordEntry[], runs: RecordRun[], away: boolean) => [
+      pageItems(entries, runs, now, undefined, away).some((item) => item.kind === "work" && item.working),
+      workUnderWay(entries, runs, now, away).working,
+    ];
+    expect(at(message.entries, message.runs, false)).toEqual([true, true]);
+    expect(at(message.entries, message.runs, true)).toEqual([false, false]);
+    expect(at(turn.entries, turn.runs, true)).toEqual([true, true]);
+    // The same from the press on, before the record has it.
+    const sent = [{ id: "c-9", text: "Mer", at: t(595) }];
+    const works = (away: boolean) => withPendingSends(pageItems(turn.entries.slice(0, 0), [], now, undefined, away), sent, now, [], undefined, away).some((item) => item.kind === "work");
+    expect([works(false), works(true)]).toEqual([true, false]);
+  });
   for (const { name, entries, runs, working: expected } of cases) {
     it(`${name}: ${expected ? "working" : "not working"} on both`, () => {
       const page = pageItems(entries, runs, now).some((item) => item.kind === "work" && item.working);

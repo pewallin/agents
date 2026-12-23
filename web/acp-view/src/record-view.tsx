@@ -32,7 +32,7 @@ import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight, sentRoom } from "./end-room";
 import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
-import { entryText, minutes, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { entryText, minutes, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, awayLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -172,6 +172,7 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
             )}
           </>
         )}
+        {data.runner && !data.stale && <span className="crumb-runner">on {data.runner.name}</span>}
         {data.stale && <span className="crumb-stale">{data.stale.host} does not answer · {clock(data.stale.since)}</span>}
       </nav>
       <span className="page-icons">
@@ -679,14 +680,15 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       // post?" with buttons out of line).
       if (!item.terminal && item.ask === "permission" && item.options && item.options.length > 0) {
         // Whoever has only the project says no; a yes takes the computer it runs on (docs/approvals.md).
+        const refuseOnly = isHub || data.runner !== undefined;
         const request = permissionRequest(item);
-        if (isHub) request.options = request.options.filter((option) => option.kind?.startsWith("reject"));
+        if (refuseOnly) request.options = request.options.filter((option) => option.kind?.startsWith("reject"));
         return (
           <div className="record-question" role="group" aria-label="Waits for your answer">
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
-            <AskCard inline focused={!isHub} request={request} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
+            <AskCard inline focused={!refuseOnly} request={request} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
               answer={(optionId) => { if (optionId !== null) act({ action: "send", task: data.task, text: optionId, card: item.card }); }} />
-            {isHub && <p className="record-approve-there">To allow it, open Agents Next on {whereItRuns(data)}, or run <code>agents approve</code> there or over SSH.</p>}
+            {refuseOnly && <p className="record-approve-there">To allow it, {data.runner ? <>run <code>agents approve</code> on {data.runner.name}, there or over SSH.</> : <>open Agents Next on {hubName}, or run <code>agents approve</code> there or over SSH.</>}</p>}
           </div>
         );
       }
@@ -743,11 +745,11 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         // An agent that failed is said plainly, in red, where it happened (Peter, 2026-12-04: the user
         // must learn of it); nothing to press, the next message goes on in the same session.
         <div className="record-failure" role="alert">
-          <span className="record-failure-text">{failureText(item, now)}</span>
+          <span className="record-failure-text">{failureText(item, now, data.runner?.name)}</span>
           <div className="record-failure-actions">
             {/* Its agent wants its login made again: the agent opens beside, where Enter in its
                 terminal logs it in (its pane offers the login), and the refused turn goes again. */}
-            {item.login && item.run
+            {item.login && item.run && !data.runner
               ? <button type="button" className="crumb-link" {...agentClicks({ action: "open-agent", task: data.task, run: item.run })}>Log In</button>
               : show}
           </div>
@@ -803,7 +805,7 @@ type Target = "coordinator" | "workers" | "thread";
 const FOLLOW = "\u0000follow";
 
 /** The computer the page's agent runs on, for a page read from another one. */
-const whereItRuns = (_data: RecordPageData): string => hubName(location.hostname) === "The hub" ? "the project's computer" : hubName(location.hostname);
+const whereItRuns = (data: RecordPageData): string => data.runner ? data.runner.name : hubName(location.hostname) === "The hub" ? "the project's computer" : hubName(location.hostname);
 
 /** Asks the app to save a choice for the coordinator, the workers or this thread. */
 function choose(data: RecordPageData, target: Target, change: { agent?: string; model?: string; effort?: string; approvals?: string; follow?: boolean }): void {
@@ -854,8 +856,8 @@ function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting:
         </Row>
       )}
       {/* What its agents may do unasked is chosen on the project's computer (docs/approvals.md). */}
-      {setting.approvals && isHub && <Off label="Approvals" why={`Chosen on ${whereItRuns(data)}`} value={choiceName(setting.approvals.levels, setting.approvals.value)} card={card} slot={slotOf("approvals")} />}
-      {setting.approvals && !isHub && (() => {
+      {setting.approvals && (isHub || data.runner) && <Off label="Approvals" why={`Chosen on ${whereItRuns(data)}`} value={data.runner ? `Chosen on ${data.runner.name}` : choiceName(setting.approvals.levels, setting.approvals.value)} card={card} slot={slotOf("approvals")} />}
+      {setting.approvals && !isHub && !data.runner && (() => {
         const { value, levels } = setting.approvals;
         const name = choiceName(levels, value);
         // The level that asks about nothing is marked, as the ACP view marks Allow all.
@@ -1203,6 +1205,7 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const settings = data.settings;
   // Above the box, so the chip under the pointer never moves.
   const switching = settings && switchLine(settings, agentTitle(data.agents, settings));
+  const away = data.state === "resolved" ? undefined : awayLine(data.runner);
   const large = contextWarning(data);
   // The pressed action shows at once in the warning's place, until the record shows it done.
   const [contextAction, setContextAction] = useState<{ kind: "compact" | "fresh"; at: string } | null>(null);
@@ -1212,7 +1215,7 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
       {data.task && data.state === "resolved" && <ResolvedBar task={data.task} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
-        : switching && <div className="note-line switch-line" role="status">{switching}</div>}
+        : (away || switching) && <div className="note-line switch-line" role="status">{away ?? switching}</div>}
       {/* What the keys do while the agent works, above the box as in the ACP view: in the field's
           row it stood on the chips (Peter, 2026-12-16). Its room stays when the turn ends, so the
           conversation does not drop by a line under the reader as the reply lands; it stays while a
@@ -1330,7 +1333,8 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!data) return [];
     // What it sent and the record has not yet, where the record will draw it (withPendingSends).
     const at = Date.now();
-    return withPendingSends(pageItems(data.entries, data.runs, at, data.settings), settledSends(sends.filter((send) => send.task === data.task), data.entries), at, data.runs, data.settings);
+    const away = data.runner?.connected === false;
+    return withPendingSends(pageItems(data.entries, data.runs, at, data.settings, away), settledSends(sends.filter((send) => send.task === data.task), data.entries), at, data.runs, data.settings, away);
   }, [data, sends, slowClock]);
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
   // A turn's row shows only while it works; once it has ended, how long it worked is under its

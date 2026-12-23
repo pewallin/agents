@@ -25,6 +25,9 @@ export interface ThreadRow {
   /** The agent that ran its latest turn ("claude", "codex"), and that turn's run, which opens it. */
   agent?: string;
   run?: string;
+  /** The other computer it runs on (docs/runner.md), and whether that one is not connected now. */
+  on?: string;
+  away?: boolean;
 }
 
 export interface ThreadsList {

@@ -11,6 +11,7 @@ import { sharedCLIPath } from "./briefs.js";
 import { lastPostEnd, liveEntries, readRecord, recordDir } from "./record.js";
 import { isFinished, notDoneReason } from "./thread-state.js";
 import { readSessionLines, sessionsFile, threadRows, threadTitleOf } from "./threads.js";
+import { runnerOf } from "./runner-threads.js";
 import type { PaneRecord, TaskRow, ThreadReport } from "./types.js";
 
 export const QUIET_THREAD_DAYS = 2;
@@ -44,6 +45,8 @@ export function threadActivityAt(program: string, row: TaskRow, { live, delivere
     row.report?.updatedAt,
     ...(row.report?.history || []).slice(-1).map(entry => entry.at),
     ...readSessionLines(sessionsFile(program, row.task)).slice(-1).map(entry => entry.at),
+    // One that runs on another computer has its sessions there: what was last said counts.
+    ...(runnerOf(program, row.task) ? readRecord(recordDir(program, row.task)).slice(-1).map(entry => entry.at) : []),
   ].map(at => Date.parse(at || "") || 0);
   if (live) {
     times.push((live.reportAt || 0) * 1000, deliveredAt(program, live.uuid));

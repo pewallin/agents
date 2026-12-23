@@ -106,6 +106,8 @@ export function lineFor(line: Line, record: string): Line | undefined {
       const pane = paneOf(runs);
       return { ...line, runs: runs.filter((run) => pane !== undefined && run.pane === pane).slice(0, 1) };
     }
+    case "runner":
+      return record === ROWS ? line : undefined;
     case "entry": {
       if (record !== ROWS) return undefined;
       const { id, at, kind } = (line.entry ?? {}) as Line;

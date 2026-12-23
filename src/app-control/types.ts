@@ -48,6 +48,8 @@ export interface ProgramMeta extends ProjectFolder {
   otherProjects?: "off";
   /** Made with a start message, and whether it asks for a goal (start-message.ts). */
   startMessage?: "ask" | "goal";
+  /** The address of the hub that keeps this project, for a runner's copy of it (docs/runner.md). */
+  runsFor?: string;
 }
 
 /** How a thread ended (task.json `outcome`). */
