@@ -10,7 +10,7 @@ import { shellQuote } from "./launch.js";
 import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
 import { fail } from "./output.js";
-import { runTMux, runTMuxRequired, tmuxArgs } from "./panes.js";
+import { runTMux, runTMuxStart, tmuxArgs } from "./panes.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
 import { paneRetry, retryText, type AgentRetry } from "./rate-limit.js";
@@ -206,7 +206,7 @@ export function ensureHome(program: string) {
   const name = homeSessionName(program);
   if (runTMux(["has-session", "-t", `=${name}`]) === undefined) {
     const folder = programMeta(program)?.folder || process.env.HOME!;
-    const session = runTMuxRequired(["new-session", "-d", "-P", "-F", "#{session_id}", "-s", name, "-c", folder], "tmux new-session (the agents' home)");
+    const session = runTMuxStart(["new-session", "-d", "-P", "-F", "#{session_id}", "-s", name, "-c", folder], "tmux new-session (the agents' home)");
     runTMux(["set-option", "-t", session, HIDDEN_OPTION, "1"]);
     // The app's inventory skips internal panes (@agents_internal, read through the session):
     // the home and its subagents are never listed or shown.
@@ -295,7 +295,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
   // midway, a shell left there stood for the agent for ever, and no message started another.
   const newWindow = () => ["new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${ensureHome(program)}:`, "-n", task || "coordinator", "-c", folder, `exec sleep ${START_SECONDS}`];
   // A home whose last pane closes goes with it, also between its look-up and this: made again once.
-  const created = runTMux(newWindow()) ?? runTMuxRequired(newWindow(), "tmux new-window (a subagent in the agents' home)");
+  const created = runTMux(newWindow()) ?? runTMuxStart(newWindow(), "tmux new-window (a subagent in the agents' home)");
   const [window, pane] = created.split("\t");
   const uuid = crypto.randomUUID().toLowerCase();
   // Whom a thread's subagent tells (its report, its question, its silence): the coordinator that
@@ -325,7 +325,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
     for (const earlier of readRuns(dir)) if (earlier.uuid) moveQueued(program, earlier.uuid, uuid);
     // And what was sent while none ran, which is why it starts.
     moveQueued(program, recordAddress(task), uuid);
-    runTMuxRequired(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
+    runTMuxStart(["respawn-pane", "-k", "-t", pane, "-c", folder, launch.shell], "tmux respawn-pane (start the subagent)");
   } catch (error) {
     // A start that went wrong leaves no window behind that would stand for its agent.
     runTMux(["kill-window", "-t", window]);

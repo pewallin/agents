@@ -61,6 +61,31 @@ export function runTMuxRequired(args: string[], action: string) {
   fail(1, "tmuxFailed", `${action} failed: ${detail}`);
 }
 
+const FORK_TRIES = 8;
+
+/** Runs a tmux command that starts a program in a window or pane, and throws where it cannot: who
+ *  starts an agent takes its window away again and says so on its page. macOS now and then refuses
+ *  a new terminal just as another closes ("fork failed: Device not configured"): tmux has then
+ *  started nothing, and a moment later it works. */
+export function runTMuxStart(args: string[], action: string): string {
+  for (let tries = 1; ; tries += 1) {
+    const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
+    if (result.status === 0) return result.stdout.trim();
+    const detail = (result.stderr || result.stdout || result.error?.message || "unknown error").trim();
+    if (!/fork failed/.test(detail) || tries === FORK_TRIES) throw new Error(`${action} failed: ${detail}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
+
+/** For a command that starts an agent itself: a start that could not be made is its error. */
+export function startOrFail<T>(start: () => T): T {
+  try {
+    return start();
+  } catch (error) {
+    fail(1, "tmuxFailed", error instanceof Error ? error.message : String(error));
+  }
+}
+
 // Inside a sandbox (Codex's, for one) tmux's socket refuses the connection, and every lookup in
 // tmux comes back empty: say so, rather than that the agent's pane or name does not exist.
 export function failIfTMuxUnreachable(commandName: string) {
