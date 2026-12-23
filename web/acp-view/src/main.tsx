@@ -2223,15 +2223,18 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   });
 
   // What is shown also grows after it was drawn (Markdown's first draw, a chip found to be a file, the
-  // changed files read from git): the end is followed then too.
+  // changed files read from git): the end is followed then too, as when the room for it changes (a
+  // phone's keyboard comes up).
   const column = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const content = column.current;
-    if (!content) return;
-    const observer = new ResizeObserver(() => {
-      if (!asksHold.current) follow.current({});
+    const room = scroller.current;
+    if (!content || !room) return;
+    const observer = new ResizeObserver((changes) => {
+      if (!asksHold.current) follow.current({ still: changes.some((change) => change.target === room) });
     });
     observer.observe(content);
+    observer.observe(room);
     return () => observer.disconnect();
   }, []);
 
