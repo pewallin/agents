@@ -80,7 +80,14 @@ export function screenChoiceText(text: string | undefined) {
 }
 
 /** A pane's screen as the supervisor keeps it between its ticks. */
-export interface WatchedScreen { text?: string; hash?: string; stableTicks?: number; deliveredAt?: number }
+export interface WatchedScreen {
+  text?: string;
+  hash?: string;
+  stableTicks?: number;
+  /** When a line was last given to its agent, and when the supervisor saw that agent begin on it. */
+  deliveredAt?: number;
+  begunAt?: number;
+}
 
 // The states a hook reports; anything else (nothing, or "unknown") leaves it to the screen.
 export const HOOK_STATES = new Set<string | undefined>(["working", "idle", "question", "attention", "compacting"]);
@@ -104,13 +111,22 @@ export function effectiveStatus(hookStatus: string | undefined, pane: WatchedScr
 // A pane whose ACP host holds the session (`hosted`) takes its lines as prompts through the host,
 // never typed: what its screen does says nothing, and waiting for it to stand still held each of
 // the user's messages to a coordinator 2-5 s after its turn ended (Peter's work Mac, 2026-12-19).
+//
+// An agent just given a line still says it is idle until it begins. So the next line waits until the
+// supervisor has seen it begin, and then for a state read after that; 10 s at most, for an agent
+// that shows nothing. It waited the 10 s always, so what was queued stood still that long after a
+// short turn or a Stop (Peter, 2026-12-23).
+export const BEGIN_PATIENCE_MS = 10000;
+
 export function deliveryHold(record: PaneRecord, status: string | undefined, pane: WatchedScreen, now: number, { hosted = false } = {}) {
   if (!AT_PROMPT_STATES.has(status as string)) return `the agent in pane ${record.paneID} is ${status || "in an unknown state"}, not waiting at its prompt`;
   if (record.inMode) return `pane ${record.paneID} is in copy mode`;
   const front = paneRunsAgent(record);
   if (!front.ok) return front.reason;
   if (!hosted && !((pane.stableTicks as number) >= 2)) return `the screen of pane ${record.paneID} is still changing`;
-  if (now - (pane.deliveredAt || 0) <= 10000) return `a line was typed into pane ${record.paneID} moments ago`;
+  const given = pane.deliveredAt || 0;
+  const begun = pane.begunAt || 0;
+  if (now - given <= BEGIN_PATIENCE_MS && !(begun > given && begun < now)) return `the agent in pane ${record.paneID} was given a line moments ago, and has not been seen to begin on it`;
   return undefined;
 }
 

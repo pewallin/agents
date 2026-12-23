@@ -24,6 +24,12 @@ test("a pane whose host holds the session takes its line without waiting for its
   // It still waits for its agent's turn to end, and a moment after a line went in.
   expect(deliveryHold(record, "working", changing, now, { hosted: true })).toMatch(/not waiting at its prompt/);
   expect(deliveryHold(record, "idle", { stableTicks: 0, deliveredAt: now - 2_000 }, now, { hosted: true })).toMatch(/moments ago/);
+  // Seen to begin in this very look: its state may be from before that. In the next it holds.
+  expect(deliveryHold(record, "idle", { deliveredAt: now - 4_000, begunAt: now }, now, { hosted: true })).toMatch(/moments ago/);
+  expect(deliveryHold(record, "idle", { deliveredAt: now - 4_000, begunAt: now - 2_000 }, now, { hosted: true })).toBeUndefined();
+  // Begun on the line before this one says nothing of this one.
+  expect(deliveryHold(record, "idle", { deliveredAt: now - 2_000, begunAt: now - 4_000 }, now, { hosted: true })).toMatch(/moments ago/);
+  expect(deliveryHold(record, "idle", { deliveredAt: now - 11_000 }, now, { hosted: true })).toBeUndefined();
 });
 
 test("the looked-at turns keep only the newest", () => {
