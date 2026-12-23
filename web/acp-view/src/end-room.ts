@@ -3,6 +3,8 @@
 // and rose again as the turn's rows came (measured 73 to 141 px, 2026-12-22). The room the box had
 // stays at the page's end until what comes next has filled it, so nothing drawn moves.
 
+import { drawnAway } from "./glide";
+
 /** The height a page keeps. `was`: its height as last drawn; `boxes`: the failures drawn as boxes
  *  then; `past`: the ones that are lines now; `filled`: how high its rows reach now. */
 export function endRoom(held: number | undefined, { was, boxes, past, filled }: { was: number; boxes: ReadonlySet<string>; past: readonly string[]; filled: number }): number | undefined {
@@ -14,5 +16,5 @@ export function endRoom(held: number | undefined, { was, boxes, past, filled }: 
 export function filledHeight(col: HTMLElement): number {
   const last = col.lastElementChild;
   if (!last) return 0;
-  return last.getBoundingClientRect().bottom - col.getBoundingClientRect().top + parseFloat(getComputedStyle(col).paddingBottom || "0");
+  return last.getBoundingClientRect().bottom - drawnAway(last) - col.getBoundingClientRect().top + parseFloat(getComputedStyle(col).paddingBottom || "0");
 }

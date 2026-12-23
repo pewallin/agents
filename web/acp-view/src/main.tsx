@@ -3694,7 +3694,7 @@ function LiveSaid({ since, from }: { since?: string; from?: string }) {
   const said = useMemo(() => (live ? latestSaid(live, from) : undefined), [live, from]);
   // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
   // they scroll away from it).
-  useLayoutEffect(followEnd);
+  useLayoutEffect(() => followEnd());
   // One box per Working block: it goes, fading (said-leaving.ts), when its post comes or the turn ends.
   return said ? <LatestSaid key={`${since ?? ""}|${from ?? ""}`} said={said} box={`${since ?? ""}|${from ?? ""}`} render={saidMarkdown} /> : null;
 }

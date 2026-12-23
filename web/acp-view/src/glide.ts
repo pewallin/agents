@@ -1,0 +1,201 @@
+// How a conversation read at its end moves as something comes: it glides to its new place instead
+// of standing still and jumping a whole line (Peter, 2026-12-23: text scrolled choppily, seen on
+// the iPhone). The scroll is set at once, so every rule of the page's scroll holds as before, and
+// each row in sight is drawn where it was and slides to where it is now. The slide is the
+// compositor's (`translate`), so it stays even while the page is busy drawing what came, and it
+// keeps its speed when more comes meanwhile.
+//
+// What stands still stays still: new text comes up from behind a line below it (a Working line).
+// The page has no colour of its own in the app, so the line cannot cover it: the text is cut there. Nothing glides as the page opens, as its size changes (the
+// keyboard, the field, a window), with a finger on it, over more than a page, or with Reduce Motion.
+
+/** A critically damped spring's stiffness, per millisecond: about 0.3 s to its place, no overshoot. */
+const STIFFNESS = 0.014;
+/** Closer than this to its place a row is there. */
+const REST_PX = 0.3;
+/** One drawn step of the slide, as on a 120 Hz screen. */
+const STEP_MS = 1000 / 120;
+const LONGEST_MS = 1000;
+/** A slide stands still for its first 50 ms: the time from asking for it until it is on the screen. */
+const HOLD_STEPS = 6;
+/** A page that opens settles for a moment: its moves are not gliding. */
+const OPENING_MS = 1000;
+
+/** How far a row is from its place, and its speed, a time after it was `x` away at speed `v`. */
+export function springAt(x: number, v: number, milliseconds: number): { x: number; v: number } {
+  const k = v + STIFFNESS * x;
+  const left = Math.exp(-STIFFNESS * milliseconds);
+  return { x: (x + k * milliseconds) * left, v: (v - STIFFNESS * k * milliseconds) * left };
+}
+
+/** The slide drawn step by step, from `x` away to its place. */
+export function slide(x: number, v: number): number[] {
+  const steps = [x];
+  for (let at = STEP_MS; at < LONGEST_MS; at += STEP_MS) {
+    const now = springAt(x, v, at);
+    if (Math.abs(now.x) < REST_PX && Math.abs(now.v) < 0.01) break;
+    steps.push(now.x);
+  }
+  steps.push(0);
+  return steps;
+}
+
+export interface Away { x: number; v: number }
+
+/** How far each row is drawn from its new place: a row that was here from where it showed, a new
+ *  one along with the row above it (the row below, when it is the first). Null when no row that
+ *  showed is left: another page, nothing to slide from. */
+export function awayFromPlace<Row>(rows: readonly { row: Row; top: number }[], before: ReadonlyMap<Row, number>, inFlight: (row: Row) => Away | undefined): Away[] | null {
+  const known = rows.map(({ row, top }) => {
+    const was = before.get(row);
+    if (was === undefined) return undefined;
+    const flight = inFlight(row);
+    return { x: was + (flight?.x ?? 0) - top, v: flight?.v ?? 0 };
+  });
+  const first = known.find((away) => away !== undefined);
+  if (!first) return null;
+  let above = first;
+  return known.map((away) => (above = away ?? above));
+}
+
+/** The first row that the ones above it slide out from behind: it stands nearer its place than the
+ *  row above it. The rows' count when there is none. */
+export function firstStill(away: readonly Away[]): number {
+  const at = away.findIndex((row, index) => index > 0 && away[index - 1].x - row.x > 1);
+  return at === -1 ? away.length : at;
+}
+
+/** `holds`: how long it stands still before it moves. */
+interface Flight { animations: Animation[]; column: HTMLElement; holds: number; x: number; v: number }
+interface Placed { row: HTMLElement; top: number; bottom: number }
+interface Places { tops: Map<HTMLElement, number>; width: number; height: number; since: number }
+
+const flights = new Map<HTMLElement, Flight>();
+const places = new WeakMap<HTMLElement, Places>();
+
+/** How far from its place a row is drawn now, for whoever measures it: a row's place is its
+ *  rectangle less this. */
+export function drawnAway(row: Element): number {
+  if (!flights.has(row as HTMLElement)) return 0;
+  const translate = getComputedStyle(row).translate;
+  return !translate || translate === "none" ? 0 : parseFloat(translate.split(" ")[1] ?? "0") || 0;
+}
+
+function awayNow(row: HTMLElement): Away | undefined {
+  const flight = flights.get(row);
+  if (!flight) return undefined;
+  const at = Number(flight.animations[0].currentTime ?? 0) - flight.holds;
+  return { x: drawnAway(row), v: at > 0 ? springAt(flight.x, flight.v, at).v : flight.v };
+}
+
+const columnOf = (scroll: HTMLElement) => scroll.querySelector<HTMLElement>(":scope > .col");
+
+/** What a row that is coming in rises by meanwhile (view.css `arrive`): it is at its place already. */
+function rising(row: HTMLElement): number {
+  if (!row.classList.contains("arrive")) return 0;
+  const { transform } = getComputedStyle(row);
+  return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
+}
+
+/** The rows in sight and a page above them, with their places in the scroll's window. */
+function rowsNear(scroll: HTMLElement): Placed[] {
+  const rows: Placed[] = [];
+  const top = scroll.getBoundingClientRect().top;
+  for (let row = columnOf(scroll)?.lastElementChild; row; row = row.previousElementSibling) {
+    if (!(row instanceof HTMLElement) || row.classList.contains("leaving")) continue;
+    const box = row.getBoundingClientRect();
+    const away = drawnAway(row) + rising(row);
+    const bottom = box.bottom - away - top;
+    rows.push({ row, top: box.top - away - top, bottom });
+    if (bottom < -scroll.clientHeight) break;
+  }
+  return rows.reverse();
+}
+
+function remember(scroll: HTMLElement, rows: Placed[], since: number): void {
+  places.set(scroll, { tops: new Map(rows.map(({ row, top }) => [row, top])), width: scroll.clientWidth, height: scroll.clientHeight, since });
+}
+
+/** Where the rows are after the reader has moved the page: what comes next slides from there. */
+export function placesMoved(scroll: HTMLElement): void {
+  remember(scroll, rowsNear(scroll), places.get(scroll)?.since ?? performance.now());
+}
+
+/** A page read further up does not follow what comes. */
+export function placesLost(scroll: HTMLElement): void {
+  const known = places.get(scroll);
+  if (known) known.tops.clear();
+}
+
+function land(row: HTMLElement, flight: Flight): void {
+  if (flights.get(row) !== flight) return;
+  flights.delete(row);
+  if (![...flights.values()].some((other) => other.column === flight.column)) delete flight.column.dataset.gliding;
+}
+
+/** Set while a slide waits for what came to be drawn. Drawing it takes the iPhone some 100 ms: a
+ *  slide on its way meanwhile showed first a third along, as a jump. */
+let waiting = false;
+
+function startWhenDrawn(): void {
+  if (waiting) return;
+  waiting = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    waiting = false;
+    for (const { animations } of flights.values()) for (const animation of animations) if (animation.playState === "paused") animation.play();
+  }));
+}
+
+/** `goesOn`: from a slide under way, so from the frame it is in. `past`: how far below the line it
+ *  comes up from behind the row would reach at its place, less than nothing when it ends above it. */
+function fly(row: HTMLElement, column: HTMLElement, away: Away, goesOn: boolean, past: number): void {
+  const before = flights.get(row);
+  const holds = goesOn && !waiting ? 0 : HOLD_STEPS;
+  const steps = [...Array<number>(holds).fill(away.x), ...slide(away.x, away.v)];
+  const timing = { duration: (steps.length - 1) * STEP_MS, easing: "linear" };
+  const animations = [row.animate(steps.map((x) => ({ translate: `0 ${x.toFixed(2)}px` })), timing)];
+  if (past + away.x > 0) animations.push(row.animate(steps.map((x) => ({ clipPath: `inset(-100vmax -100vmax ${Math.max(0, past + x).toFixed(2)}px)` })), timing));
+  for (const animation of animations) {
+    if (waiting) animation.pause();
+    else if (goesOn) animation.startTime = document.timeline.currentTime;
+  }
+  const flight = { animations, column, holds: holds * STEP_MS, ...away };
+  flights.set(row, flight);
+  before?.animations.forEach((animation) => animation.cancel());
+  animations[0].onfinish = () => land(row, flight);
+}
+
+const finish = (row: HTMLElement) => flights.get(row)?.animations.forEach((animation) => animation.finish());
+
+const calm = () => document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Moves the page with `move` (which sets its scroll) and lets the rows in sight slide to where
+ *  they are after it. `still`: at once, for a move the reader makes. */
+export function glide(scroll: HTMLElement, move: () => void, { still = false }: { still?: boolean } = {}): void {
+  const before = places.get(scroll);
+  move();
+  const now = performance.now();
+  const rows = rowsNear(scroll);
+  const sameSize = before && before.width === scroll.clientWidth && before.height === scroll.clientHeight;
+  const away = before ? awayFromPlace(rows, before.tops, awayNow) : null;
+  remember(scroll, rows, away || !before?.tops.size ? before?.since ?? now : now);
+  if (!before || !away || !sameSize || still || now - before.since < OPENING_MS || calm()) return;
+  const flying = rows.some(({ row }) => flights.has(row));
+  const moved = rows.some(({ row, top }) => { const was = before.tops.get(row); return was === undefined ? flying : Math.abs(was - top) >= 0.5; });
+  if (!moved) return;
+  if (away.some(({ x }) => Math.abs(x) > scroll.clientHeight)) {
+    for (const { row } of rows) finish(row);
+    return;
+  }
+  if (!flying) startWhenDrawn();
+  const behind = firstStill(away);
+  const line = behind < rows.length ? rows[behind].top : Infinity;
+  const column = columnOf(scroll)!;
+  rows.forEach(({ row, bottom }, index) => {
+    const { x, v } = away[index];
+    if (Math.abs(x) < REST_PX && Math.abs(v) < 0.01) finish(row);
+    // A row out of sight all the way is not drawn on its own.
+    else if (bottom + Math.max(0, x) > 0) fly(row, column, away[index], flying, index < behind ? bottom - line : -Infinity);
+  });
+  if (rows.some(({ row }) => flights.has(row))) column.dataset.gliding = "";
+}
