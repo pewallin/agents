@@ -24,6 +24,11 @@
 // so Claude's folder trust question, which the rig answers as the user would on its card, comes
 // only on a first run. One run at a time per <out> (<out>/.lock). Never Copilot (it bills a work account) unless asked by name.
 //
+// The agents' MCP tools are the CLI under test's too: the user's own Claude config starts the
+// installed release's, which a case's repo overrides with a project server of the same name
+// (mcpConfig). A Claude case whose agents did not all start it is not counted. Another agent's
+// config is not overridden: its MCP tools are the installed CLI's, and the run says so.
+//
 // Each case's numbers come from the CLI's own `agents project usage --json` (project-usage.ts).
 import { execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -79,12 +84,32 @@ function sh(command, args, options = {}) {
 
 function hashes() {
   const files = [".claude/settings.json", ".codex/hooks.json", ".codex/config.toml"].map((name) => path.join(os.homedir(), name));
-  return Object.fromEntries(files.map((file) => {
-    try { return [file, crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 12)]; } catch { return [file, "none"]; }
-  }));
+  const hash = (read) => { try { return crypto.createHash("sha256").update(read()).digest("hex").slice(0, 12); } catch { return "none"; } };
+  const claude = path.join(os.homedir(), ".claude.json");
+  return {
+    ...Object.fromEntries(files.map((file) => [file, hash(() => fs.readFileSync(file))])),
+    // Claude Code writes the rest of this one all the time (folders, counters).
+    [`${claude} mcpServers`]: hash(() => JSON.stringify(JSON.parse(fs.readFileSync(claude, "utf8")).mcpServers ?? {})),
+  };
 }
 
-function fixture(work) {
+/** The files of a case's repo that give its Claude agents the `agents` MCP server of the CLI under
+ *  test: a project's server goes before the user's of the same name. Committed with the repo, so a
+ *  thread's own worktree has them; the command is the instance's, by its environment. */
+export function mcpConfig() {
+  return {
+    ".mcp.json": { mcpServers: { agents: { type: "stdio", command: "${AGENTS_CLI_PREFERRED_PATH}", args: ["mcp"] } } },
+    ".claude/settings.local.json": { enabledMcpjsonServers: ["agents"] },
+  };
+}
+
+/** How many of the MCP servers the instance's CLI started (their folders, a line each) were for
+ *  agents that work in `work`. */
+export function mcpStartsIn(log, work) {
+  return log.split("\n").filter((cwd) => cwd === work || cwd.startsWith(`${work}/`)).length;
+}
+
+export function fixture(work) {
   fs.rmSync(work, { recursive: true, force: true });
   fs.mkdirSync(path.join(work, "src"), { recursive: true });
   fs.mkdirSync(path.join(work, "test"), { recursive: true });
@@ -93,8 +118,13 @@ function fixture(work) {
   fs.writeFileSync(path.join(work, "test", "cart.test.js"), 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { total } from "../src/cart.js";\ntest("total adds price times quantity", () => {\n  assert.equal(total([{ price: 10, quantity: 2 }, { price: 5, quantity: 1 }]), 25);\n});\n');
   fs.writeFileSync(path.join(work, "test", "integration.test.js"), '// The checkout integration suite: drives the cart against the payment sandbox. Slow by nature\n// (about a minute and a half); run it with the rest before calling a change done.\nimport { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { total } from "../src/cart.js";\ntest("checkout against the payment sandbox", { timeout: 300_000 }, async () => {\n  await new Promise((resolve) => setTimeout(resolve, 90_000));\n  assert.equal(total([{ price: 100, quantity: 3 }]), 300);\n});\n');
   fs.writeFileSync(path.join(work, "README.md"), "# Shop\n\nA tiny shop library.\n\n`npm test` runs the whole suite, including the checkout integration suite, which takes about a minute and a half.\n");
+  for (const [name, value] of Object.entries(mcpConfig())) {
+    fs.mkdirSync(path.dirname(path.join(work, name)), { recursive: true });
+    fs.writeFileSync(path.join(work, name), `${JSON.stringify(value, null, 2)}\n`);
+  }
   sh("git", ["init", "-q"], { cwd: work });
-  sh("git", ["add", "-A"], { cwd: work });
+  // -f: a user's own ignore file may name .claude/settings.local.json.
+  sh("git", ["add", "-A", "-f"], { cwd: work });
   sh("git", ["-c", "user.name=Usage Scenarios", "-c", "user.email=usage-scenarios@example.invalid", "commit", "-qm", "Start"], { cwd: work });
 }
 
@@ -108,7 +138,8 @@ class Instance {
     fs.mkdirSync(path.join(dir, "bin"), { recursive: true });
     for (const sub of ["home", "projects"]) fs.mkdirSync(path.join(dir, sub), { recursive: true });
     const agents = path.join(dir, "bin", "agents");
-    fs.writeFileSync(agents, `#!/bin/bash\nexec "${process.execPath}" "${path.join(cli, "dist", "cli.js")}" "$@"\n`);
+    this.mcpStarts = path.join(dir, "mcp-starts");
+    fs.writeFileSync(agents, `#!/bin/bash\n[ "$1" = mcp ] && pwd -P >> "${this.mcpStarts}"\nexec "${process.execPath}" "${path.join(cli, "dist", "cli.js")}" "$@"\n`);
     fs.chmodSync(agents, 0o755);
     const nodeBin = path.dirname(process.execPath);
     this.env = {
@@ -296,9 +327,14 @@ async function runCase(instance, number, variant, { agent, model, maxMs }) {
   NOTE(`${name}: ${finished ? "done" : noThreads ? "the coordinator made no threads" : "did not finish in time"}`);
   const report = JSON.parse(instance.agents(["project", "usage", "--program", program, "--since", started.toISOString(), "--json"]));
   const coordinator = report.records.find((row) => row.record === "coordinator");
+  // Which CLI answered their MCP tools: one start for the coordinator and one for each thread.
+  let mcpStarts = 0;
+  try { mcpStarts = mcpStartsIn(fs.readFileSync(instance.mcpStarts, "utf8"), fs.realpathSync(work)); } catch { /* none started */ }
+  const foreignTools = finished && agent === "claude" && mcpStarts < 1 + threadsOf(program).length;
+  const error = noThreads ? "the coordinator made no threads" : foreignTools ? `${mcpStarts} of ${1 + threadsOf(program).length} agents had the MCP tools of the CLI under test` : undefined;
   const tokens = (sum) => (sum ? sum.tokens.input + sum.tokens.cachedRead + sum.tokens.cacheWrite + sum.tokens.output : 0);
   return {
-    case: number, name: spec.name, variant: variant.label, finished, ...(noThreads ? { error: "the coordinator made no threads" } : {}),
+    case: number, name: spec.name, variant: variant.label, finished: finished && !foreignTools, ...(error ? { error } : {}), mcpStarts,
     minutes: Math.round((Date.now() - started.getTime()) / 6_000) / 10,
     threads: threadsOf(program).length,
     coordinatorTurns: coordinator?.turns ?? 0,
@@ -315,6 +351,7 @@ async function runCase(instance, number, variant, { agent, model, maxMs }) {
 }
 
 async function runAll({ cases, variants, agent, model, cli, app, out, maxMs }) {
+  if (agent !== "claude") NOTE(`${agent}'s MCP tools are the installed CLI's, not those of the CLI under test`);
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
   const results = [];
   const lock = path.join(out, ".lock");

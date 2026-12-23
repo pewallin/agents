@@ -1,7 +1,11 @@
 // node --test scripts/usage-scenarios/usage-scenarios.test.mjs
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
-import { globMatches, hits, jumps, meanOf, missingRuns, newestMacRelease, watchedPaths } from "./usage-scenarios.mjs";
+import { fixture, globMatches, hits, jumps, mcpStartsIn, meanOf, missingRuns, newestMacRelease, watchedPaths } from "./usage-scenarios.mjs";
 
 test("a watched glob matches within a folder with * and across with **", () => {
   assert.ok(globMatches("src/acp-host*.ts", "src/acp-host-cli.ts"));
@@ -54,4 +58,28 @@ test("runs that finished count, and only the missing ones are run", () => {
 test("the baseline is the newest release of the Mac app", () => {
   assert.equal(newestMacRelease(["windows-20261222-aaaaaaa", "build-20261222-ace17f39", "build-20261222-c5b53bd0"]), "build-20261222-ace17f39");
   assert.equal(newestMacRelease(["windows-20261222-aaaaaaa"]), undefined);
+});
+
+test("a case's repo gives its agents the MCP server of the CLI under test, in a worktree too", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "usage-"));
+  try {
+    const work = path.join(dir, "case2");
+    fixture(work);
+    const tree = path.join(dir, "tree");
+    execFileSync("git", ["-C", work, "worktree", "add", "-q", tree]);
+    for (const folder of [work, tree]) {
+      const read = (name) => JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
+      assert.deepEqual(read(".mcp.json").mcpServers.agents, { type: "stdio", command: "${AGENTS_CLI_PREFERRED_PATH}", args: ["mcp"] });
+      assert.deepEqual(read(".claude/settings.local.json").enabledMcpjsonServers, ["agents"]);
+    }
+    assert.equal(execFileSync("git", ["-C", work, "status", "--short"], { encoding: "utf8" }), "");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("MCP servers count for the case whose folder they started in", () => {
+  const log = "/w/case2-a\n/w/case2-a/.worktrees/price\n/w/case2-ab\n/w/case4-a\n";
+  assert.equal(mcpStartsIn(log, "/w/case2-a"), 2);
+  assert.equal(mcpStartsIn("", "/w/case2-a"), 0);
 });
