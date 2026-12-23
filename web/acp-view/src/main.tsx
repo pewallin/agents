@@ -2156,6 +2156,15 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   const lastTop = useRef(0);
   const touched = useRef(false);
   const onTouch = (event: React.TouchEvent) => { touched.current = event.touches.length > 0; };
+  /** When the user last moved anything (a flick goes on a while after the finger). */
+  const handledAt = useRef(-Infinity);
+  const lastRoom = useRef(0);
+  useEffect(() => {
+    const handled = (event: Event) => { if (!(event instanceof PointerEvent) || event.type !== "pointermove" || event.buttons) handledAt.current = performance.now(); };
+    const ways = ["wheel", "touchmove", "touchend", "pointerdown", "pointermove", "keydown"];
+    for (const way of ways) window.addEventListener(way, handled, { capture: true, passive: true });
+    return () => { for (const way of ways) window.removeEventListener(way, handled, { capture: true }); };
+  }, []);
   // A message of yours opened or folded: the end is followed only if it still shows.
   const youFolded = useCallback((shown: boolean) => { pinned.current = shown; }, []);
   // The line goes or comes with the pane's height: what is read higher up stays where it is.
@@ -2265,9 +2274,16 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           const element = event.currentTarget;
           const wasPinned = pinned.current;
           const cameBack = isPastEnd(element, lastTop.current) && !touched.current;
-          pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40 || (wasPinned && cameBack);
+          // Only the user's own move up leaves the end: as a page opens or changes size its lines
+          // move by themselves, and more can have come between that and the word of it.
+          const room = element.scrollHeight - element.clientHeight;
+          const byItself = room !== lastRoom.current && performance.now() - handledAt.current > 1500;
+          lastRoom.current = room;
+          const stays = cameBack || byItself || element.scrollTop >= lastTop.current - 1;
+          pinned.current = room - element.scrollTop < 40 || (wasPinned && stays);
           // Back from past the end: what came meanwhile is followed now.
           if (pinned.current && cameBack) follow.current({ still: true });
+          else if (pinned.current && byItself && !asksHold.current) follow.current({});
           if (pinned.current) placesMoved(element); else placesLost(element);
           lastTop.current = element.scrollTop;
           if (pinned.current && !wasPinned) backAtEnd();
