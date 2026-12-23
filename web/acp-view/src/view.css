@@ -1415,7 +1415,8 @@ samp,
 /* No pointer to show Copy on a block of code: it is always there, beside the language. */
 :root[data-phone] [data-streamdown="code-block"] [data-streamdown="code-block-actions"] { opacity: 1; }
 :root[data-phone] [data-streamdown="code-block"] [data-streamdown="code-block-header"] { opacity: 1; right: 34px; }
-:root[data-phone] .thread-row:active { background: var(--tint2); }
+/* Opaque: held, the system lifts a picture of the row over the row itself. */
+:root[data-phone] .thread-row:active { background: color-mix(in srgb, var(--fg) 12%, var(--bg)); }
 :root[data-phone] .thread-row.selected:not(:active) { background: transparent; }
 :root[data-phone] .thread-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 :root[data-phone] .thread-fold, :root[data-phone] .thread-fold.in-section { min-height: 44px; }

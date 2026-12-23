@@ -92,6 +92,11 @@ describe("acp-host", () => {
     const asset = await fetch(`${h.url}/assets/app-abc123.js`);
     expect(asset.status).toBe(200);
     expect(asset.headers.get("cache-control")).toContain("immutable");
+    expect(asset.headers.get("content-encoding")).toBeNull();
+    // To the iPhone it goes over a network: compressed.
+    const phone = await fetch(`${h.url}/assets/app-abc123.js`, { headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X)" } });
+    expect(phone.headers.get("content-encoding")).toBe("gzip");
+    expect(await phone.text()).toBe(await asset.text());
 
     expect((await fetch(`${h.url}/assets/..%2f..%2fsecret.txt`)).status).toBe(404);
     expect((await fetch(`${h.url}/assets/missing.js`)).status).toBe(404);
