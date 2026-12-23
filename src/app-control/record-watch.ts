@@ -477,13 +477,15 @@ export async function runWatch(program: string, options: { entries?: boolean; ta
 
 /** Subagents gone without a word (a tmux restart) end, and ones that run have their supervisor,
  *  started again when it went (a crash, a kill, an older CLI's that a newer one replaces), so their
- *  turns end on the page. Whoever follows a project does it at its start and every ten seconds. */
+ *  turns end on the page and what they asked to be told comes. Whoever follows a project does it at its start and every ten seconds. */
 export async function keepAgents(program: string, supervise?: (program: string) => void): Promise<void> {
   const { endGoneRuns, homeHasRuns } = await import("./home.js");
   const { reviveForResume } = await import("./resume.js");
   const start = supervise ?? (await import("./supervisor-control.js")).ensureSupervisor;
   try { endGoneRuns(program); } catch { /* tmux could not say */ }
-  try { if (!reviveForResume(program, start) && homeHasRuns(program)) start(program); } catch { /* the next look */ }
+  const { readWatches } = await import("./watch.js");
+  // A reminder or a watch waits for a supervisor too, also after the machine started again.
+  try { if (!reviveForResume(program, start) && (homeHasRuns(program) || readWatches(program).length > 0)) start(program); } catch { /* the next look */ }
 }
 
 /** keepAgents for a host that may run beside an app of another version (the phone's, a hub): a

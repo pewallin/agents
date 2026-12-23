@@ -227,6 +227,27 @@ test("two messages at once to a thread that rests start one agent, which gets th
   await eventually(() => received(running[0].pane).includes("Visa momsen.") && received(running[0].pane).includes("Runda till hela kronor."));
 });
 
+test("what an agent asked to be reminded of starts it again when it rests, a thread's and the coordinator's", async () => {
+  const task = homeWindows("Shop").find(window => window.task && window.task !== "coordinator").task;
+  for (const name of [task, "coordinator"]) {
+    const pane = homeWindows("Shop").find(window => window.task === name).pane;
+    // It has got and begun on all that waited, so nothing but the reminder starts another.
+    const waits = (...folder) => { try { return fs.readdirSync(path.join(program, ...folder), { recursive: true }).some(file => /\.(txt|json|sending)$/.test(file) && !file.startsWith(".undelivered")); } catch { return false; } };
+    const all = status => setRuntime(homeWindows("Shop").map(window => ({ session: window.pane, status })));
+    all("idle");
+    await eventually(() => !waits(".queue"), 60000);
+    all("working");
+    await eventually(() => !waits(".run", "sent"));
+    const reminder = run(pane, "remind", `Titta till bygget (${name})`, "--in", "3s");
+    assert.equal(reminder.ok, true, JSON.stringify(reminder));
+    tmux("kill-pane", "-t", pane);
+    await eventually(() => !homeWindows("Shop").some(window => window.pane === pane));
+    const again = await eventually(() => homeWindows("Shop").find(window => window.task === name));
+    all("idle");
+    await eventually(() => received(again.pane).includes(`Titta till bygget (${name})`));
+  }
+});
+
 test("a thread starts only from a project's coordinator in its home", () => {
   const ordinary = tmux("display-message", "-p", "-t", "work:main", "#{pane_id}");
   tmux("set-option", "-p", "-t", ordinary, "@agents_role", "coordinator");

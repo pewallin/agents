@@ -24,11 +24,11 @@ import type { CodedError, MessageEvent, PaneRecord, QueuedMessage, TaskMeta, Thr
 // paragraphs and lists stay: the prompt only names the file that holds it.
 // `event` is what its envelope says of it (agent-envelope.ts): kind, from, words, thread and
 // replyTo; a wake from the CLI by default.
-export function enqueueMessage(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), { lines = false, event = {}, at = undefined }: { lines?: boolean; event?: MessageEvent; at?: number } = {}) {
+export function enqueueMessage(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), { lines = false, event = {}, at = undefined, starts = false }: { lines?: boolean; event?: MessageEvent; at?: number; starts?: boolean } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
   const body = lines ? String(text || "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : oneLine(text, 2000);
-  const entry = { id, summary: oneLine(summary, summaryLimit(event)), text: body, event: messageEvent(event) };
+  const entry = { id, summary: oneLine(summary, summaryLimit(event)), text: body, event: messageEvent(event), ...(starts ? { starts: true } : {}) };
   // `at` orders it among the queued lines (a fresh run's start goes before the wake that came).
   writeFileAtomic(path.join(dir, `${at ?? Date.now()}-${id}.txt`), `${JSON.stringify(entry)}\n`);
   return id;
@@ -75,9 +75,10 @@ export const RESTED_NOTE_DELAY_MS = 8 * 60 * 1000;
 
 /** Whether a line for a coordinator that rested starts one: anything but a note does at once; a
  *  thread's question once it waited RESTED_NOTE_DELAY_MS past its time, with the rest that came; a
- *  note only for knowing (held) never does, and waits for what starts it next. */
+ *  note only for knowing (held) never does, and waits for what starts it next. What it asked to be
+ *  told (`starts`: its own reminder or watch) does at once: it ended its turn on it. */
 export function startsRestedCoordinator(entry: QueuedMessage | undefined, now = Date.now()) {
-  if (entry?.event?.kind !== "thread" && entry?.event?.kind !== "note") return true;
+  if (entry?.starts || (entry?.event?.kind !== "thread" && entry?.event?.kind !== "note")) return true;
   // A screened note: as its screening said; one still to be screened waits for it.
   if (entry.screened === "wake") return true;
   if (entry.screened === "hold" || (entry.held && !entry.screened)) return false;
@@ -148,7 +149,7 @@ export function readQueued(file: string): QueuedMessage | undefined {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(entry.starts === true ? { starts: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}) };
     }
   } catch {
     // The bare line.

@@ -8,7 +8,7 @@ import { deliveryHold, noteDelivery, updateMessageRecord } from "./delivery.js";
 import { handsOver, recordOfAddress } from "./home.js";
 import { deliveryReminder, promoteDueRiders, queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, usersTurn, type WaitingLine } from "./messages.js";
 import { screenNotes } from "./note-screening.js";
-import { recordDir } from "./record.js";
+import { readRecord, readRuns, recordDir, recordState } from "./record.js";
 import { subagentFor } from "./record-send.js";
 import { holdsForLimit } from "./resume.js";
 import { hostsSession } from "./spawn-support.js";
@@ -100,6 +100,13 @@ function setAside(program: string, uuid: string, names: string[], why: string) {
   }
 }
 
+/** Whether a thread was resolved, or its agent closed: a watch it left behind starts none again. */
+function isOver(program: string, task: string) {
+  const dir = recordDir(program, task);
+  const runs = readRuns(dir);
+  return Boolean(runs[0]?.closed) || recordState(readRecord(dir), runs) === "resolved";
+}
+
 /** A record's lines go to the subagent that runs it now. How many wait here for one. */
 function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget, task: string | undefined, messages: string[], agentOf: AgentOf) {
   const dir = queueOf(program, uuid);
@@ -112,7 +119,9 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
   if (moving.length === 0) return 0;
   // Its agent is out of usage: what agents sent it waits in its queue until it goes on by itself.
   if (!moving.some(({ entry }) => entry!.event?.from === "user") && holdsForLimit(program, task, agentOf(task), now)) return 0;
-  const starts = task ? ({ entry }: WaitingLine) => entry!.event?.kind === "message" : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
+  // What its agent asked to be told starts it again: it ended its turn on that reminder or watch,
+  // and was told nothing once it had rested (2026-12-23).
+  const starts = task ? ({ entry }: WaitingLine) => entry!.event?.kind === "message" || entry!.event?.kind === "answer" || (Boolean(entry!.starts) && !isOver(program, task)) : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
   const target = subagentFor(program, task, { start: moving.some(starts) });
   if (target && target !== uuid) {
     fs.mkdirSync(queueOf(program, target), { recursive: true });

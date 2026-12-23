@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deliveryFile, type WatchedScreen } from "./delivery.js";
 import { queueNames, readQueued, RIDER_SUFFIX } from "./messages.js";
 import { readJSON } from "./program.js";
-import { recordDir } from "./record.js";
+import { readRecord, readRuns, recordDir } from "./record.js";
 import { emptyQueues, queuedAddresses } from "./supervisor-queue.js";
 import type { SupervisorTick } from "./supervisor-tick.js";
 import type { PaneRecord, QueuedMessage } from "./types.js";
@@ -113,6 +113,29 @@ describe("the queues the supervisor empties", () => {
     fs.writeFileSync(note, JSON.stringify({ id: "m-1", summary: "Note", text: "Halfway", due: Date.now() + 60_000, event: { kind: "note" } }));
     expect(await tick([])).toBeGreaterThan(0);
     expect(fs.existsSync(note)).toBe(true);
+  });
+
+  it("start the thread's agent again for what it asked to be told, and not for a note", async () => {
+    threadRecord();
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ workers: { agent: "sh -c true" } }));
+    queue("w-uuid", "m-1", { event: { kind: "note" } });
+    await tick([]);
+    expect(state("m-1")).toBe("undelivered");
+    expect(readRuns(recordDir(program, "till"))).toHaveLength(1);
+    queue("w-uuid", "m-2", { starts: true, event: { kind: "note" } });
+    await tick([]);
+    // The tmux here starts nothing: that it was tried is what counts.
+    expect(readRecord(recordDir(program, "till")).length + readRuns(recordDir(program, "till")).length).toBeGreaterThan(1);
+  });
+
+  it("start no agent for a watch left behind by a thread that was resolved", async () => {
+    threadRecord();
+    fs.writeFileSync(path.join(recordDir(program, "till"), "conversation.jsonl"), `${JSON.stringify({ kind: "resolved", id: "e1", at: "2026-12-01T12:20:00Z", by: "user" })}\n`);
+    fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ workers: { agent: "sh -c true" } }));
+    queue("w-uuid", "m-1", { starts: true, event: { kind: "note" } });
+    expect(await tick([])).toBe(0);
+    expect(state("m-1")).toBe("undelivered");
+    expect(readRuns(recordDir(program, "till"))).toHaveLength(1);
   });
 
   it("are gone once empty", async () => {

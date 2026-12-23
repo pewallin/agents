@@ -12,7 +12,7 @@ import { oneLine } from "./processes.js";
 import { coordinatorProgram, ensurePaneUUID, ownCoordinationRecord, readJSON, writeFileAtomic } from "./program.js";
 import { supervisorLog } from "./supervisor-tick.js";
 import { ensureSupervisor, readFileOr } from "./supervisor-control.js";
-import type { CommandOf, CommandParams, Watch, WatchProcess } from "./types.js";
+import type { CommandOf, CommandParams, PollWatch, Watch, WatchProcess } from "./types.js";
 
 export function parseDuration(text: string, flag: string) {
   const value = String(text || "").trim();
@@ -167,18 +167,82 @@ export function elapsedText(ms: number) {
   return minutes < 1 ? `${Math.round(ms / 1000)}s` : minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
 }
 
+/** Tells the agent that asked: also one that rested meanwhile, which it starts again. */
+function finish(program: string, watch: Watch, line: string, summary: string) {
+  enqueueMessage(program, watch.target, line, summary, undefined, { event: { kind: "note" }, starts: true });
+  removeWatch(program, watch.id);
+  supervisorLog(`${watch.id} done`);
+}
+
+// How long one look of a poll may take.
+export const POLL_TIMEOUT_MS = 60000;
+
+// The polls whose command runs now, by file.
+const polling = new Set<string>();
+
+/** Runs a poll's command beside the supervisor's loop: one that hung (a network that went away)
+ *  held up every agent of the project for a minute, each time. Its status is null when it was
+ *  stopped at its time or could not start. */
+function runPoll(watch: PollWatch, timeout: number): Promise<{ status: number | null; output: string }> {
+  return new Promise(resolve => {
+    let output = "";
+    // A group of its own, so what the command started ends with it.
+    const child = spawn("/bin/sh", ["-c", watch.cmd], { cwd: watch.cwd, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const done = (status: number | null) => {
+      clearTimeout(timer);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve({ status, output });
+    };
+    const timer = setTimeout(() => {
+      try {
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Ended just now.
+      }
+      done(null);
+    }, timeout);
+    const take = (chunk: string) => { if (output.length < 1024 * 1024) output += chunk; };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    child.on("error", () => done(null));
+    child.on("close", status => done(status));
+  });
+}
+
+async function poll(program: string, watch: PollWatch, timeout: number) {
+  const now = Date.now();
+  const { status, output } = await runPoll(watch, timeout);
+  // As it is now: one cancelled while its command ran is not saved again.
+  const current = readWatches(program).find(candidate => candidate.id === watch.id);
+  if (current?.kind !== "poll") return;
+  const tail = outputTail(output);
+  const polls = (current.polls || 0) + 1;
+  // One that was stopped at its time said nothing new.
+  const met = current.until === "change"
+    ? status !== null && current.firstOutput !== undefined && output !== current.firstOutput
+    : status === 0;
+  if (met) {
+    finish(program, current, current.until === "change"
+      ? `Watch "${current.label}": the output of \`${oneLine(current.cmd, 200)}\` changed after ${elapsedText(now - current.createdAt)}. Now: ${tail}`
+      : `Watch "${current.label}": \`${oneLine(current.cmd, 200)}\` succeeded after ${polls} tries (${elapsedText(now - current.createdAt)}).${tail ? ` Output: ${tail}` : ""}`,
+    current.until === "change" ? `Watch "${current.label}" changed` : `Watch "${current.label}" succeeded`);
+  } else if (now > current.deadline) {
+    finish(program, current, `Watch "${current.label}" gave up after ${polls} tries (${elapsedText(now - current.createdAt)}): \`${oneLine(current.cmd, 200)}\` last exited with ${status ?? "a timeout"}.${tail ? ` Output: ${tail}` : ""}`, `Watch "${current.label}" gave up`);
+  } else {
+    saveWatch(program, { ...current, polls, nextAt: now + current.every, firstOutput: current.firstOutput ?? (status === null ? undefined : output) });
+  }
+}
+
 // One supervisor tick for the program's reminders and watches.
-export function processWatches(program: string) {
+export function processWatches(program: string, { pollTimeout = POLL_TIMEOUT_MS } = {}) {
   const now = Date.now();
   const watches = readWatches(program);
   for (const watch of watches) {
-    const finish = (line: string, summary: string) => {
-      enqueueMessage(program, watch.target, line, summary, undefined, { event: { kind: "note" } });
-      removeWatch(program, watch.id);
-      supervisorLog(`${watch.id} done`);
-    };
     if (watch.kind === "remind") {
-      if (now >= watch.dueAt) finish(`Reminder you set at ${clockText(watch.createdAt)}: ${watch.text}`, `Reminder: ${watch.text}`);
+      if (now >= watch.dueAt) finish(program, watch, `Reminder you set at ${clockText(watch.createdAt)}: ${watch.text}`, `Reminder: ${watch.text}`);
       continue;
     }
     if (watch.kind === "cmd") {
@@ -201,35 +265,23 @@ export function processWatches(program: string) {
       const exit = readFileOr(exitFile, "").trim();
       if (exit !== "") {
         const tail = outputTail(readFileOr(outFile, ""));
-        finish(`Watch "${watch.label}" ended: \`${oneLine(watch.cmd, 200)}\` exited with ${exit} after ${elapsedText(now - watch.startedAt!)}.${tail ? ` Last output: ${tail}` : ""}`, `Watch "${watch.label}" ended (exit ${exit})`);
+        finish(program, watch, `Watch "${watch.label}" ended: \`${oneLine(watch.cmd, 200)}\` exited with ${exit} after ${elapsedText(now - watch.startedAt!)}.${tail ? ` Last output: ${tail}` : ""}`, `Watch "${watch.label}" ended (exit ${exit})`);
       } else if (!watchProcessIsOurs(watch)) {
         // It may have ended between the two looks; then the next tick has its exit status.
         if (readFileOr(exitFile, "").trim() !== "") continue;
-        finish(`Watch "${watch.label}" was lost: \`${oneLine(watch.cmd, 200)}\` stopped without an exit status.`, `Watch "${watch.label}" was lost`);
+        finish(program, watch, `Watch "${watch.label}" was lost: \`${oneLine(watch.cmd, 200)}\` stopped without an exit status.`, `Watch "${watch.label}" was lost`);
       } else if (now > watch.deadline) {
         stopWatchProcess(watch);
-        finish(`Watch "${watch.label}" timed out after ${elapsedText(now - watch.startedAt!)}; \`${oneLine(watch.cmd, 200)}\` was stopped.`, `Watch "${watch.label}" timed out`);
+        finish(program, watch, `Watch "${watch.label}" timed out after ${elapsedText(now - watch.startedAt!)}; \`${oneLine(watch.cmd, 200)}\` was stopped.`, `Watch "${watch.label}" timed out`);
       }
       continue;
     }
-    if (watch.kind === "poll" && now >= watch.nextAt) {
-      const result = spawnSync("/bin/sh", ["-c", watch.cmd], { cwd: watch.cwd, encoding: "utf8", timeout: 60000 });
-      const output = `${result.stdout || ""}${result.stderr || ""}`;
-      const tail = outputTail(output);
-      const polls = (watch.polls || 0) + 1;
-      const met = watch.until === "change"
-        ? watch.firstOutput !== undefined && output !== watch.firstOutput
-        : result.status === 0;
-      if (met) {
-        finish(watch.until === "change"
-          ? `Watch "${watch.label}": the output of \`${oneLine(watch.cmd, 200)}\` changed after ${elapsedText(now - watch.createdAt)}. Now: ${tail}`
-          : `Watch "${watch.label}": \`${oneLine(watch.cmd, 200)}\` succeeded after ${polls} tries (${elapsedText(now - watch.createdAt)}).${tail ? ` Output: ${tail}` : ""}`,
-        watch.until === "change" ? `Watch "${watch.label}" changed` : `Watch "${watch.label}" succeeded`);
-      } else if (now > watch.deadline) {
-        finish(`Watch "${watch.label}" gave up after ${polls} tries (${elapsedText(now - watch.createdAt)}): \`${oneLine(watch.cmd, 200)}\` last exited with ${result.status ?? "a timeout"}.${tail ? ` Output: ${tail}` : ""}`, `Watch "${watch.label}" gave up`);
-      } else {
-        saveWatch(program, { ...watch, polls, nextAt: now + watch.every, firstOutput: watch.firstOutput ?? output });
-      }
+    const key = path.join(watchesDirectory(program), watch.id);
+    if (watch.kind === "poll" && now >= watch.nextAt && !polling.has(key)) {
+      polling.add(key);
+      void poll(program, watch, pollTimeout)
+        .catch(error => supervisorLog(`${watch.id} could not be looked at: ${oneLine(String(error?.message || error), 160)}`))
+        .finally(() => polling.delete(key));
     }
   }
   return readWatches(program).length;

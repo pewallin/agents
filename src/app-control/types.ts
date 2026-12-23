@@ -189,6 +189,8 @@ export interface QueuedMessage {
   due?: number;
   held?: boolean;
   screened?: string;
+  /** What its agent asked to be told (a reminder, the end of a watch): it starts one that rested. */
+  starts?: boolean;
   /** Goes in after the user's own words, for knowing only. */
   riding?: boolean;
 }
