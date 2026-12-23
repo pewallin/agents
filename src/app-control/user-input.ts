@@ -7,7 +7,6 @@ import { readAgentStateForPane } from "./agent-state.js";
 import { requestID, sendRequest, socketPath, tokenPath } from "./app-socket.js";
 import { deliveryFile, type DeliveryNote } from "./delivery.js";
 import { localPaneRef } from "./panes.js";
-import { sleep } from "./placement.js";
 import { readJSON } from "./program.js";
 import type { CommandParams, PaneRecord } from "./types.js";
 
@@ -18,19 +17,22 @@ export const DRAFT_HOLD_MS = 10 * 60 * 1000;
 
 // An app-control request whose failure changes nothing: no app, an older app, or a slow one
 // answer undefined.
-export async function appRequestIfRunning(method: string, params: CommandParams) {
+export async function appRequestIfRunning(method: string, params: CommandParams, timeoutMs = 3000) {
   const currentSocketPath = socketPath();
   if (!fs.existsSync(currentSocketPath)) return undefined;
+  let timer: NodeJS.Timeout | undefined;
   try {
     const token = process.env.AGENTS_APP_TOKEN || fs.readFileSync(tokenPath(), "utf8").trim();
     const line = await Promise.race([
       sendRequest(currentSocketPath, { id: requestID("cli"), method, params: { ...params, token } }),
-      sleep(3000).then(() => { throw new Error("timed out"); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timed out")), timeoutMs); }),
     ]);
     const response = JSON.parse(line);
     return response.ok === false ? undefined : (response.result ?? {});
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

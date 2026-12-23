@@ -5,6 +5,9 @@ import net from "node:net";
 import { fail } from "./output.js";
 import { appRequestIfRunning } from "./user-input.js";
 
+/** How long the app may take to answer: a busy Mac took over 3 s, and the message was refused. */
+const ANSWER_WAIT_MS = 15_000;
+
 // The app runs what the user does on a page (`agents project send`, and the like) with a token of
 // its own (AGENTS_USER_ACT) and confirms it over its control socket; anything else that claims to be
 // the user is refused.
@@ -17,7 +20,7 @@ export async function requireUserAct() {
   const act = forwarded ? givenAct ?? await firstLineOfStdin() : process.env.AGENTS_USER_ACT || "";
   const answer = !act ? undefined
     : forwarded ? await verifyOverSocket(forwarded, act).finally(() => { try { fs.unlinkSync(forwarded); } catch { /* sshd's to clean */ } })
-      : await appRequestIfRunning("user.act.verify", { act });
+      : await appRequestIfRunning("user.act.verify", { act }, ANSWER_WAIT_MS);
   if (answer?.verified !== true) fail(2, "userActRefused", "Only Agents Next sends a message as the user's; nothing was sent.");
 }
 
@@ -45,7 +48,7 @@ export function firstLineOfStdin(timeoutMs = 5000, input = process.stdin) {
 }
 
 /** Asks the app's act socket (one JSON line each way) whether `act` is one it gave. */
-export function verifyOverSocket(socketPath: string, act: string, timeoutMs = 5000) {
+export function verifyOverSocket(socketPath: string, act: string, timeoutMs = ANSWER_WAIT_MS) {
   return new Promise<unknown>((resolve) => {
     let settled = false;
     let text = "";
