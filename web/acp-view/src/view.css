@@ -1403,6 +1403,8 @@ samp,
 /* Inside the field's own glass nothing behind the card is blurred: it is solid instead. */
 :root[data-phone] .box .pop { background: linear-gradient(var(--pop), var(--pop)), var(--bg); }
 :root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: min(60vh, calc(100vh - var(--covered-top, 0px) - var(--dock-space, 150px))); overflow-y: auto; }
+/* The files, panes and commands to pick from end below the app's bar, also with the keyboard up. */
+:root[data-phone] .dock .inner > .pop { max-height: min(320px, 45vh, calc(100vh - var(--covered-top, 0px) - var(--dock-space, 150px))); overflow-y: auto; overscroll-behavior: contain; }
 :root[data-phone] .record-page .box .row .settings-chips { position: static; }
 :root[data-phone] .record-page .box .row .settings-chips .more { position: static; }
 :root[data-phone] .pop .it, :root[data-phone] .pop.more-pop button.it { min-height: 44px; box-sizing: border-box; padding: 0 12px; font-size: var(--fs); }
