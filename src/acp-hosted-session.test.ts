@@ -9,9 +9,10 @@ import { readSessionLog } from "./session-log.js";
 
 // A small ACP agent: one session; a prompt answers "echo: <text>", and a prompt "ask" first asks
 // for a permission and ends its turn with the answer it got. It takes a steer, except one that
-// says "late"; "slow" is a prompt it begins on a while after it came. A load replays two messages, the
+// says "late"; "die" ends it; "slow" is a prompt it begins on a while after it came. A load replays two messages, the
 // second a moment after the first, and answers a while later, as Claude does while Claude Code
 // starts; a load of "broken" fails.
+// (STEERED_AGENT also says that it takes steers.)
 const FAKE_AGENT = `
 const readline = require("node:readline");
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
@@ -31,6 +32,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   else if (message.method === "_session/steering") send({ id: message.id, result: { outcome: message.params.prompt[0].text === "late" ? "promptRequired" : "injected" } });
   else if (message.method === "session/prompt") {
     const text = message.params.prompt.map((block) => block.text ?? "").join("");
+    if (text === "die") { setTimeout(() => process.exit(1), 100); return; }
     if (text === "slow") {
       const thinks = (text) => send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } } } });
       setTimeout(() => thinks("begun"), 200);
@@ -52,6 +54,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   }
 });
 `;
+
+const STEERED_AGENT = FAKE_AGENT.replace("protocolVersion: 1,", "protocolVersion: 1, _meta: { steering: { supported: true } },");
 
 describe("a session the host holds", () => {
   const sessions: HostedSession[] = [];
@@ -319,6 +323,34 @@ describe("a view that attaches while the host opens the session", () => {
 });
 
 describe("the host's own session", () => {
+  it("refuses a steer that waited for an agent that died, so whoever sent it keeps it for the next", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "acp-hosted-"));
+    mkdirSync(join(dir, "web"));
+    writeFileSync(join(dir, "web", "index.html"), "<!doctype html>");
+    const host = await startAcpHost({
+      paneId: "%9",
+      agent: { id: "test-acp", name: "Test" },
+      runtimeTempDir: join(dir, "rt"),
+      webRoot: join(dir, "web"),
+      cwd: dir,
+      agentCommand: { command: process.execPath, args: ["-e", STEERED_AGENT], env: process.env },
+    });
+    try {
+      const post = (text: string, steer = false) => fetch(`${host.url}/api/prompt`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${host.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ text, steer }),
+        signal: AbortSignal.timeout(3_000),
+      });
+      await host.startHostedSession();
+      expect((await post("die")).status).toBe(202);
+      expect((await post("and this", true)).status).toBe(409);
+    } finally {
+      await host.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("takes prompts over HTTP only while it holds a session, and runs them as turns", async () => {
     const dir = mkdtempSync(join(tmpdir(), "acp-hosted-"));
     mkdirSync(join(dir, "web"));

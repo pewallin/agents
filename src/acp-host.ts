@@ -1484,6 +1484,8 @@ ${ENVELOPE_CLOSE}`);
           log(`steer failed: ${error instanceof Error ? error.message : String(error)}`);
           return "unsupported" as const;
         });
+        // The agent went meanwhile: refused, so whoever sent it keeps it for the next one.
+        if (!session.alive) { sendJson(response, 409, { message: "The agent exited before it took the message." }); return; }
         if (steered === "steered") { sendJson(response, 200, { sessionId: session.sessionId, state: "steered" }); return; }
         if (steered === "idle") { prompt("prompted"); return; }
         const offered = await queue.steer(text);

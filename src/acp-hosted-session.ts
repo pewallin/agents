@@ -437,6 +437,8 @@ export class HostedSession {
   private request(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> {
     const id = `host-${this.nextId++}`;
     return new Promise((resolve, reject) => {
+      // One that went while a steer waited its turn answers nothing any more.
+      if (!this.alive) { reject(new Error("the agent exited")); return; }
       const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
         if (!this.pending.delete(id)) return;
         reject(new Error(`the agent did not answer ${method} within ${Math.round(timeoutMs / 1000)} s`));
