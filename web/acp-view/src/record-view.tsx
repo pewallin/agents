@@ -230,17 +230,30 @@ function ResolvedBar({ task }: { task: string }) {
   );
 }
 
+/** Whether a row stands open, and what opens or folds it. What was pressed keeps its place: a page
+ *  that follows its end follows on only if it still shows it, or it would scroll the line away. */
+function useRowOpen(): [boolean, () => void] {
+  const [open, setOpen] = useState(false);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    const scroll = pressed.current ? pageScroll() : null;
+    if (scroll) pageFollow.atEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 2;
+    pressed.current = false;
+  }, [open]);
+  return [open, () => { pressed.current = true; setOpen(!open); }];
+}
+
 /** Another agent's message to this one (its coordinator's): one quiet line, folded, that opens to
  *  the whole message under it (Peter, 2026-12-08: a cut-off preview of agent-to-agent text is
  *  noise; it is there for the curious, like the brief). What is above never moves. */
 function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
-  const [open, setOpen] = useState(false);
+  const [open, toggle] = useRowOpen();
   const note = item.text.trim();
   if (!note) return null;
   const from = item.who === "Coordinator" ? "coordinator" : item.who;
   return (
     <div className={`record-relay${open ? " open" : ""}`}>
-      <button type="button" className="relay-line" aria-expanded={open} title={clock(item.at)} onClick={() => setOpen(!open)}>
+      <button type="button" className="relay-line" aria-expanded={open} title={clock(item.at)} onClick={toggle}>
         <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
         {item.as === "question" ? "Question" : item.as === "answer" ? "Answer" : "Message"} from {from} {open ? "‹" : "›"}
       </button>
@@ -257,11 +270,11 @@ function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
  *  sees what was sent): one quiet line on the agent's side, folded, that opens to the whole of it.
  *  A question's line says in place that its answer came, and holds it. */
 function Sent({ item }: { item: Extract<PageItem, { kind: "sent" }> }) {
-  const [open, setOpen] = useState(false);
+  const [open, toggle] = useRowOpen();
   return (
     <div className={`record-relay sent${open ? " open" : ""}${item.failed ? " failed" : ""}`}>
       <div className="relay-row">
-        <button type="button" className="relay-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="relay-line" aria-expanded={open} onClick={toggle}>
           <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
           {sentLine(item)} {open ? "‹" : "›"}
         </button>
@@ -288,17 +301,17 @@ function Sent({ item }: { item: Extract<PageItem, { kind: "sent" }> }) {
  *  as forwarded, like a forwarded message in Claude; a click opens the whole message the agent got
  *  (what the coordinator added too), for full traceability (Peter, 2026-12-06). */
 function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> }) {
-  const [open, setOpen] = useState(false);
-  const toggle = (event: React.MouseEvent | React.KeyboardEvent) => {
+  const [open, toggle] = useRowOpen();
+  const press = (event: React.MouseEvent | React.KeyboardEvent) => {
     if ((event.target as HTMLElement).closest(".snap, a, .chip") || window.getSelection()?.toString()) return;
-    setOpen(!open);
+    toggle();
   };
   return (
     <div className={`record-forwarded${open ? " open" : ""}`}>
       {item.messages.map((message) => (
         <YouBubble key={message.id} className="forwarded" text={message.text} attachments={message.attachments}
           data-entry={item.id} title={`${clock(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
-          onClick={toggle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(event); } }}
+          onClick={press} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); press(event); } }}
           head={(
             <span className="from">
               <svg className="fwd" viewBox="0 0 12 12" aria-hidden="true"><path d="M7 2.5l3 3-3 3M10 5.5H5.5A3.5 3.5 0 0 0 2 9v.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
