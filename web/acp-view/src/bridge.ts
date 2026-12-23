@@ -71,8 +71,10 @@ export const HOSTED_APP = {
   /** The app calls it when the page's host started again: its new token. The page keeps what it
    *  shows and what is written in its field, and follows the new host. */
   reconnected: "__agentsNextHostReconnected",
-  /** The app calls it as the keyboard comes and goes: how many points of the page's top are out of
-   *  sight, since the page rides on the keyboard whole. They are added above its first line. */
+  /** The app calls it as the keyboard comes and goes: how many points of the page's top its bar
+   *  covers or are out of sight, since the page rides on the keyboard whole. They are added above
+   *  its first line. `data-page-edges` on the page's html says that it keeps clear of the bar and
+   *  of the screen's end (--page-bottom) itself; without it the app lays the page between them. */
   coveredTop: "__agentsNextCoveredTop",
   /** What the user chose in the app's bar or menu, done as the page's own control does it. */
   act: "__agentsNextPageAct",

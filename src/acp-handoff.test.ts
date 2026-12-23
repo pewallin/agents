@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACP_AGENTS } from "./acp-host-cli.js";
-import { agentPaneTitle, namesAgentOnly, plainText, REPLAYED_LINES, reportedAgentSession, reportedAgentState, TranscriptPrinter } from "./acp-handoff.js";
+import { agentPaneTitle, asksForHeldSession, namesAgentOnly, plainText, REPLAYED_LINES, reportedAgentSession, reportedAgentState, TranscriptPrinter } from "./acp-handoff.js";
 
 describe("the pane's title across a view switch (bd-3f39)", () => {
   it("is the TUI's without its status glyphs, and nothing for what runs in an agent's place", () => {
@@ -132,6 +132,19 @@ describe("the session a TUI command picks", () => {
     expect(claude("claude --continue")).toBe("unknown");
     expect(claude("claude --resume")).toBe("unknown");
     expect(ACP_AGENTS.opencode.pickedSession!("opencode --fork ses_1")).toBe("unknown");
+  });
+});
+
+describe("the session a view asks a pane's host for", () => {
+  const of = { continued: (id: string) => (id === "old" ? "held" : id), written: (id: string) => id !== "never-written" };
+  it("is the held one by its id, as the pane's own, or by the id it went on from", () => {
+    expect(["current", "held", "old"].map((id) => asksForHeldSession(id, "held", of))).toEqual([true, true, true]);
+  });
+  it("is the held one where the asked was never written in, and never one with a conversation", () => {
+    expect(asksForHeldSession("never-written", "held", of)).toBe(true);
+    expect(asksForHeldSession("another", "held", of)).toBe(false);
+    expect(asksForHeldSession("another", "held", { continued: (id) => id })).toBe(false);
+    expect(asksForHeldSession("never-written", null, of)).toBe(false);
   });
 });
 
