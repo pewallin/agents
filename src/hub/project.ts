@@ -8,8 +8,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { listedProject } from "../app-control/project-list.js";
 import { wellFormedJSON } from "../app-control/record.js";
-import { keepAgents, watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
-import { ensureSupervisor, runningSupervisor, SUPERVISOR_STUCK_MS } from "../app-control/supervisor-control.js";
+import { keepAgentsBesideApp, watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
 import type { CommandRunner } from "../record-host/actions.js";
 import { failed, RECORD_OPS, type RecordReply, type RecordRequest } from "../record-host/contract.js";
 import { RecordSession } from "../record-host/session.js";
@@ -40,13 +39,6 @@ export interface HubProject {
   lookup(request: IncomingMessage, response: ServerResponse, url: URL): boolean;
   close(): void;
 }
-
-/** The agents kept going as every host of a project does, but a supervisor that runs is left alone:
- *  the app beside this hub may be of another version, and the two would take turns replacing it. */
-const keepRunning = (program: string) => keepAgents(program, (each) => {
-  const running = runningSupervisor(each);
-  if (!running || (running.beatAt && Date.now() - running.beatAt > SUPERVISOR_STUCK_MS)) ensureSupervisor(each);
-});
 
 /** How often the records are looked at while a client follows the project, and while none does. */
 const FOLLOWED_MS = 300;
@@ -201,7 +193,7 @@ export class FolderProject implements HubProject {
       try { this.step(); } catch { /* a record that could not be read now: the next look */ }
       if (Date.now() - this.keptAt >= AGENTS_MS) {
         this.keptAt = Date.now();
-        void (this.options.keep ?? keepRunning)(this.program).catch(() => { /* the next look */ });
+        void (this.options.keep ?? keepAgentsBesideApp)(this.program).catch(() => { /* the next look */ });
       }
       this.tick();
     }, this.streams.size ? this.options.followedMs ?? FOLLOWED_MS : this.options.aloneMs ?? ALONE_MS);
