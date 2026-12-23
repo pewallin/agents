@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOSTED_APP, PAGE_ENTRIES } from "./bridge";
-import { concernsPage, hostedAct, isHosted, throughThisPage, type HostReply } from "./record-host-client";
+import { concernsPage, coveredTop, coverTop, fingerOnPage, hostedAct, isHosted, throughThisPage, type HostReply } from "./record-host-client";
 
 const settled = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -172,5 +172,29 @@ describe("a hosted page that follows its host", () => {
     asked[0]({ state: "idle" });
     await settled(10);
     expect(page()).toEqual({ state: "working" });
+  });
+});
+
+describe("what covers a page's top", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("changes at once, but not under a finger that takes the keyboard down: then once it lets go", () => {
+    const style = new Map<string, string>();
+    vi.stubGlobal("document", {
+      querySelector: () => null,
+      documentElement: { style: { setProperty: (name: string, value: string) => style.set(name, value), getPropertyValue: (name: string) => style.get(name) ?? "" } },
+    });
+    coverTop(396);
+    expect(coveredTop()).toBe(396);
+    fingerOnPage(true);
+    coverTop(200);
+    coverTop(116);
+    expect(coveredTop()).toBe(396);
+    fingerOnPage(false);
+    expect(coveredTop()).toBe(116);
+    // A finger that only scrolls leaves it as it is.
+    fingerOnPage(true);
+    fingerOnPage(false);
+    expect(coveredTop()).toBe(116);
   });
 });

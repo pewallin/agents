@@ -218,7 +218,8 @@ export function useComposer({ draft, setDraft, onNotice }: {
     if (settle) markTimer.current = setTimeout(() => setMark(null), 160);
     caret.current = at;
     if (element && focused) element.setSelectionRange(at, at);
-    if (element && settle && !focused) {
+    // Not on a phone: its keyboard would come up over what is read.
+    if (element && settle && !focused && !FINGER) {
       element.focus();
       element.setSelectionRange(at, at);
     }
@@ -238,6 +239,10 @@ export function useComposer({ draft, setDraft, onNotice }: {
     },
   });
   const [sending, setSending] = useState<{ alt: boolean } | null>(null);
+  // A finger has no hover for the microphone's tooltip; a message that waited says it itself.
+  useEffect(() => {
+    if (FINGER && dictation.error && !sending) notice.current(dictation.error);
+  }, [dictation.error]);
   const typed = (previous: string, next: string) => {
     // Still writing: the message is not done after all, and waits for another Send.
     setSending(null);

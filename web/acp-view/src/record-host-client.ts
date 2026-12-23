@@ -274,11 +274,26 @@ export function coveredTop(): number {
   return parseFloat(document.documentElement.style.getPropertyValue("--covered-top")) || 0;
 }
 
+let fingerDown = false;
+/** What covers the top by now, told while a finger was on the page. */
+let covering: number | undefined;
+/** The time the page takes to its place after the finger: the keyboard's own. */
+const LET_GO_MS = 250;
+
+/** A finger came down on the page, or the last one left it. */
+export function fingerOnPage(down: boolean): void {
+  fingerDown = down;
+  if (!down && covering !== undefined) coverTop(covering, LET_GO_MS);
+}
+
 /** The page's top is covered by this much: the room is added above its first line, and what
  *  is in sight stays where it is. A page too short to scroll cannot hold it there, so its lines go
- *  to their new place as the keyboard moves, in its time. */
+ *  to their new place as the keyboard moves, in its time. A finger that takes the keyboard down has
+ *  the page with it: moved under it the page would jerk, so it waits until the finger lets go. */
 export function coverTop(height: unknown, milliseconds: unknown = 0): void {
   if (typeof height !== "number" || !(height >= 0)) return;
+  covering = undefined;
+  if (fingerDown) { covering = height; return; }
   const scroll = document.querySelector<HTMLElement>(".scroll");
   const lines = scroll?.querySelector<HTMLElement>(":scope > .col");
   const place = () => lines?.lastElementChild?.getBoundingClientRect().top ?? 0;

@@ -3,7 +3,7 @@
 // view.css). Everything else is the page the Mac shows.
 import { useEffect } from "react";
 import { HOSTED_APP } from "./bridge";
-import { askApp, coverTop, hostedAct, hostedApp, isHosted } from "./record-host-client";
+import { askApp, coverTop, fingerOnPage, hostedAct, hostedApp, isHosted } from "./record-host-client";
 import { isHub } from "./hub-client";
 import type { RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName, latestTurnAgent } from "./agent-marks";
@@ -30,6 +30,7 @@ if (FINGER) {
 }
 if (PHONE) {
   (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
+  for (const type of ["touchstart", "touchend", "touchcancel"]) window.addEventListener(type, (event) => fingerOnPage((event as TouchEvent).touches.length > 0), { capture: true, passive: true });
 }
 if (PHONE && isHosted()) {
   // What a row's menu in Threads does to its thread; a record's page takes over its own (usePageBar).
