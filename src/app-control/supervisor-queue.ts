@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { deliveryHold, noteDelivery, updateMessageRecord } from "./delivery.js";
-import { handsOver, recordOfAddress, runningSubagent } from "./home.js";
+import { handsOver, recordOfAddress } from "./home.js";
 import { deliveryReminder, promoteDueRiders, queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator, THREADS_NOW, usersTurn, type WaitingLine } from "./messages.js";
 import { screenNotes } from "./note-screening.js";
 import { readRecord, readRuns, recordDir, recordState } from "./record.js";
@@ -134,9 +134,6 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
     noteDelivery(program, uuid, record?.paneID as string, { queued: moving.length, waiting: "its agent hands over to another once its turn ends" }, now);
     return moving.length;
   }
-  // One is being started this moment (its window is there, its address not yet), or its start stopped
-  // midway and its window goes soon: it, or the one after it, gets them.
-  if (runningSubagent(program, task)) return moving.length;
   // Threads' notes wait for a coordinator to start for them: this supervisor waits too.
   if (!task) return moving.filter(({ entry }) => entry!.due && !entry!.held).length;
   setAside(program, uuid, moving.map(({ name }) => name), "nothing runs its thread to take it");

@@ -1,5 +1,5 @@
-import { inHome, startSubagent } from "./home.js";
-import { freshPrompt, recordAgent } from "./record-send.js";
+import { homeSessionName, inHome, runningSubagent, startSubagent, whileStarting } from "./home.js";
+import { enqueueStart, recordAgent } from "./record-send.js";
 import { appendEntry, recordDir } from "./record.js";
 import { effectiveSettings, namedAgentNote } from "./agent-settings.js";
 // agents spawn.
@@ -13,7 +13,6 @@ import { paneApprovals, withApprovals } from "./approvals.js";
 import { agentLaunch, agentNameFromLaunchCommand, agentProfile, assertOK, buildNewAgentArgv, controlHasArgument, normalizeAgentName, renderLaunchCommand } from "./launch.js";
 import { fail, setFailureContext } from "./output.js";
 import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, setPaneOption, tmuxPaneOption } from "./panes.js";
-import { enqueueMessage } from "./messages.js";
 import { createPaneThroughApp, waitForExecutableShell, waitForPaneAddressable } from "./placement.js";
 import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, resolveCoordinatorProgram, taskPaths, uniqueTaskName } from "./program.js";
 import { acpPromptSupported, acquireSpawnLock, briefInViewLaunch, failStartup, paneProcesses, spawnRecovery, startupWaitMs, subWorkerLead, watchAgentStartup, type StartupResult } from "./spawn-support.js";
@@ -178,14 +177,21 @@ export async function runAgentSpawn(command: CommandOf<"agent-spawn">, currentSo
     const note = namedAgentNote(program, task, { agent: params.profile || params["launch-command"], model: params.model });
     // A level the user chose in the project's settings stands; else the coordinator's as it is now.
     const threadCommand = effectiveSettings(program, task).approvals ? recordAgent(program, task) : withApprovals(recordAgent(program, task), approvals);
-    const started = startSubagent(program, task, { command: threadCommand, agent: threadCommand.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" });
+    // The user can write in the thread as soon as it is there: their message may have started its
+    // agent meanwhile (with its brief), and then that one is the thread's, never a second beside it.
+    const home: string = program;
+    const started = whileStarting(home, task, () => {
+      const meanwhile = runningSubagent(home, task);
+      if (meanwhile) return { ...meanwhile, home: homeSessionName(home), begun: true };
+      return { ...startSubagent(home, task, { command: threadCommand, agent: threadCommand.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" }), begun: false };
+    });
     setPaneOption(localPaneRef(started.pane), "@agents_parent", parentUUID);
     if (title) setPaneOption(localPaneRef(started.pane), "@agents_title", title);
     // The project chat says a thread was started from the record, not from the coordinator's
     // judgement of whether to post (Peter, 2026-12-09: a quiet turn started one unseen).
     if (!sub) appendEntry(recordDir(program), { kind: "started", task, ...(title ? { title } : {}) });
     const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
-    enqueueMessage(program, uuid!, freshPrompt(program, task), "Your start", undefined, { lines: true, event: { kind: "start", thread: task } });
+    if (!started.begun) enqueueStart(program, uuid!, task);
     ensureSupervisor(program);
     return { id: requestID("cli"), ok: true, result: { task, program, title, home: started.home, run: started.run, placement: "home", agent: threadCommand.split(/\s+/)[0], ...(note ? { note } : {}) } };
   }

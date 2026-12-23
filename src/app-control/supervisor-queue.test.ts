@@ -115,16 +115,6 @@ describe("the queues the supervisor empties", () => {
     expect(fs.existsSync(note)).toBe(true);
   });
 
-  it("wait while the thread's agent is being started, its window there and its address not yet", async () => {
-    threadRecord();
-    fs.appendFileSync(path.join(recordDir(program, "till"), "runs.jsonl"), `${JSON.stringify({ id: "r2", startedAt: "2026-12-01T12:30:00Z" })}\n`);
-    fs.writeFileSync(path.join(program, "bin", "tmux"), `#!/bin/sh\ncase "$*" in *list-windows*) printf '${program}\\t@1\\t%%9\\ttill\\tr2\\t0\\n';; esac\n`, { mode: 0o755 });
-    queue("w-uuid", "m-1", { event: { kind: "message", from: "user" } });
-    expect(await tick([])).toBe(1);
-    expect(state("m-1")).toBe("queued");
-    expect(waiting("w-uuid")).toHaveLength(1);
-  });
-
   it("start the thread's agent again for what it asked to be told, and not for a note", async () => {
     threadRecord();
     fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ workers: { agent: "sh -c true" } }));

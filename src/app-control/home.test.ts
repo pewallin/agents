@@ -1526,6 +1526,28 @@ exec '${real}' "$@"
   });
 });
 
+describe("a start that is under way or was cut off", () => {
+  /** What a CLI that died in the middle of a start leaves: the window and its run, no agent. */
+  function halfStarted() {
+    appendRun(recordDir(program), { id: "run-half", agent: STAND_IN, start: "fresh", startedAt: new Date().toISOString() });
+    const [window, pane] = tmux("new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `=${ensureHome(program)}:`, "exec sleep 30").split("\t");
+    tmux("set-option", "-w", "-t", window, "@agents_task", "coordinator");
+    tmux("set-option", "-w", "-t", window, "@agents_run", "run-half");
+    tmux("set-option", "-p", "-t", pane, "@agents_program", program);
+    return pane;
+  }
+
+  it("is no agent yet: a message to it starts one, and reaches it", async () => {
+    const half = halfStarted();
+    expect(runningSubagent(program, undefined)).toBeUndefined();
+    const sent = await deliverToRecord(program, undefined, "Hello", { supervise: () => undefined });
+    expect(sent).toMatchObject({ delivered: true, started: true });
+    const running = runningSubagent(program, undefined);
+    expect(running?.pane).not.toBe(half);
+    expect(queueNames(program, runUUID(running!.pane), ".txt").length).toBeGreaterThan(0);
+  });
+});
+
 describe("the user's message to a coordinator", () => {
   it("carries the threads' notes it held after the user's words, and the line stays theirs", () => {
     const pane = tmux("display-message", "-p", "-t", "work", "#{pane_id}");

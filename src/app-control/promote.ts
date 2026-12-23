@@ -43,8 +43,7 @@ export async function runAgentRespawn(command: CommandOf<"agent-respawn">) {
   // A thread's subagent runs in the project's agents' home (threads rework): the one that runs
   // rests, and a new one starts there from the record.
   const { restSubagent, runningSubagent, startSubagent, whileStarting } = await import("./home.js");
-  const { freshPrompt, recordAgent } = await import("./record-send.js");
-  const { enqueueMessage } = await import("./messages.js");
+  const { enqueueStart, recordAgent } = await import("./record-send.js");
   const { ensureSupervisor } = await import("./supervisor-control.js");
   const why = typeof params.why === "string" && params.why.trim() ? params.why.trim().slice(0, 300) : undefined;
   if (runningSubagent(program, command.task) && !params.replace) fail(2, "taskRunning", `Task '${command.task}' has a running subagent. Pass --replace to start another in its place.`);
@@ -58,7 +57,7 @@ export async function runAgentRespawn(command: CommandOf<"agent-respawn">) {
     return startSubagent(program, command.task, { command: launch, agent: launch.split(/\s+/)[0], start: "replaced", why: why || "its coordinator started it again" });
   });
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
-  if (uuid) enqueueMessage(program, uuid, freshPrompt(program, command.task), "Your start", undefined, { lines: true, event: { kind: "start", thread: command.task } });
+  if (uuid) enqueueStart(program, uuid, command.task);
   ensureSupervisor(program);
   return { id: requestID("cli"), ok: true, result: { program, task: command.task, run: started.run, home: started.home, agent: launch.split(/\s+/)[0], ...(note ? { note } : {}) } };
 }

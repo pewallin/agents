@@ -241,7 +241,7 @@ export function homeHasRuns(program: string) {
 
 /** The record's running subagent: its run and window, if one runs in the home. */
 export function runningSubagent(program: string, task: string | undefined) {
-  const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`);
+  const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{@agents_uuid}`);
   if (!listing) return undefined;
   const own = task || "coordinator";
   // Only a run its record has and that has not ended is its subagent: a window left by a start
@@ -249,8 +249,10 @@ export function runningSubagent(program: string, task: string | undefined) {
   // 2026-12-07: "Its agent has not begun on the message").
   const runs = readRuns(recordDir(program, task || undefined));
   for (const line of listing.split("\n")) {
-    const [window, pane, windowTask, run, dead] = line.split("\t");
-    if (windowTask === own && run && dead !== "1" && runs.some((entry) => entry.id === run && !entry.endedAt)) return { window, pane, run };
+    const [window, pane, windowTask, run, dead, uuid] = line.split("\t");
+    // Without an address it is only being started, or its start was cut off: a message that took it
+    // for the agent found nobody to deliver to. Who waits for the start (whileStarting) finds it.
+    if (windowTask === own && run && uuid && dead !== "1" && runs.some((entry) => entry.id === run && !entry.endedAt)) return { window, pane, run };
   }
   return undefined;
 }
@@ -297,9 +299,11 @@ export function startSubagent(program: string, task: string | undefined, { comma
     runTMux(["set-option", "-w", "-t", window, RUN_OPTION, run]);
     for (const [key, value] of [
       ["@agents_program", program], ["@agents_task", task || ""], ["@agents_role", task ? "worker" : "coordinator"],
-      ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_uuid", uuid], ["@agents_parent", parent],
+      ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_parent", parent],
       // What it runs, so a coordinator here starts its threads with the same agent.
       ["@agents_command_launch", String(command).trim()], ["@agents_command_cwd", folder],
+      // Last: from now on it is the record's agent (runningSubagent).
+      ["@agents_uuid", uuid],
     ] as Array<[string, string | undefined]>) {
       if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
     }
