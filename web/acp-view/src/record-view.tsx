@@ -8,6 +8,7 @@ import { coveredTop, hostedAct, isHosted } from "./record-host-client";
 import { isHub } from "./hub-client";
 import { HubCrumb, HubWaiting } from "./hub-pages";
 import { FINGER, PHONE, usePageBar } from "./phone";
+import { keep, readKept, useDraft } from "./kept";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
@@ -1057,8 +1058,11 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
     : { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data ?? "" };
 }
 
+// Before the page draws anything: what did not go when it was last here.
+if (FINGER) usePendingSends.setState({ sends: readKept().sends ?? [] });
+
 export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft();
   // The field, its files, its microphone and Send: the composer every page shares with the ACP
   // view (composer.tsx). A screenshot pasted (or a file dropped) goes with the message (Peter,
   // 2026-12-05: pasting one did nothing).
@@ -1215,6 +1219,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     return () => clearTimeout(timer);
   }, [recorded, acts]);
   const sends = usePendingSends((state) => state.sends);
+  useEffect(() => { if (FINGER) keep({ sends }); }, [sends]);
   const data = useMemo(() => (recorded ? reopenedBySends(acts.length ? withPendingActs(recorded, acts) : recorded, sends) : recorded), [recorded, acts, sends]);
   usePageBar(data, act);
   const [now, setNow] = useState(() => Date.now());

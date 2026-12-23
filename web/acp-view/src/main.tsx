@@ -44,6 +44,7 @@ import { filterConversations, openInLabel, pickConversation, relativeTime, type 
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
 import { coveredTop, openHostedLink } from "./record-host-client";
 import { FINGER, PHONE } from "./phone";
+import { useDraft } from "./kept";
 import { HUB, isHub } from "./hub-client";
 import { HubAway, HubCrumb, HubProjectsPage, useHubRefusal } from "./hub-pages";
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, HOSTED_APP, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
@@ -1236,7 +1237,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
   /** What the empty field asks while the agent rests, in place of its own words. */
   placeholder?: string;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft();
   const [notice, setNotice] = useState<string | null>(null);
   // The field, its files, its microphone and Send: the composer every page shares (composer.tsx).
   const composer = useComposer({ draft, setDraft, onNotice: setNotice });
