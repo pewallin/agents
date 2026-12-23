@@ -83,6 +83,20 @@ describe("session log", () => {
     expect(typeof log[7].ms).toBe("number");
   });
 
+  it("keeps nothing of a step the agent dropped before it ran", () => {
+    const tap = new SessionLogTap({ harness: "claude", root });
+    newSession(tap, "host-1", "s4");
+    tap.clientLine("host-1", request("host-2", "session/prompt", { sessionId: "s4", prompt: [{ type: "text", text: "go" }] }));
+    tap.agentLine("host-1", update("s4", { sessionUpdate: "tool_call", toolCallId: "t1", title: "echo a", kind: "execute", status: "pending" }));
+    tap.agentLine("host-1", update("s4", { sessionUpdate: "tool_call", toolCallId: "t2", title: "echo a b", kind: "execute", status: "pending" }));
+    tap.agentLine("host-1", update("s4", { sessionUpdate: "tool_call_update", toolCallId: "t2", status: "completed" }));
+    tap.agentLine("host-1", update("s4", { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed", content: [{ type: "content", content: { type: "text", text: "Claude stopped this tool call before it ran." } }] }));
+    tap.agentLine("host-1", answer("host-2", { stopReason: "end_turn" }));
+    const log = lines("s4", "claude");
+    expect(log.map((line) => line.kind)).toEqual(["start", "user", "tool", "turnEnd"]);
+    expect(log[3]).toMatchObject({ failed: 0, tools: 1 });
+  });
+
   it("writes a permission question and the choice made", () => {
     const tap = new SessionLogTap({ harness: "kiro", root });
     newSession(tap, "host-1", "s2");

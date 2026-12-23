@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getSharedAgentsHome } from "./paths.js";
+import { neverRan } from "./unrun-step.js";
 
 export const SESSION_LOG_VERSION = 1;
 /** Lines of a tool's output the log keeps: the end, where results and errors are. */
@@ -848,6 +849,11 @@ export class SessionLogTap {
       const toolCallId = update.toolCallId;
       if (typeof toolCallId !== "string") return;
       let tool = open.tools.get(toolCallId);
+      if (neverRan(update)) {
+        if (tool && open.turn) open.turn.tools -= 1;
+        open.tools.delete(toolCallId);
+        return;
+      }
       if (!tool) {
         tool = { id: toolCallId, startedAt: Date.now() };
         open.tools.set(toolCallId, tool);

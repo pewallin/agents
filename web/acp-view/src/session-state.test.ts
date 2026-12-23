@@ -35,6 +35,20 @@ describe("session state", () => {
     expect(state.toolCalls.t1.content).toHaveLength(1);
   });
 
+  it("drops a step the agent began to write and never ran, and keeps one that failed", () => {
+    const steps = [
+      { type: "update" as const, at: 1, update: { sessionUpdate: "tool_call" as const, toolCallId: "t1", title: "echo a", kind: "execute" as const, status: "pending" as const } },
+      { type: "update" as const, at: 2, update: { sessionUpdate: "tool_call" as const, toolCallId: "t2", title: "echo a b", kind: "execute" as const, status: "completed" as const } },
+    ];
+    const end = (words: string) => ({ type: "update" as const, at: 3, update: { sessionUpdate: "tool_call_update" as const, toolCallId: "t1", status: "failed" as const, content: [{ type: "content" as const, content: text(words) }] } });
+    const dropped = run([...steps, end("Claude stopped this tool call before it ran.")]);
+    expect(dropped.items.map((item) => item.type === "tool" && item.id)).toEqual(["t2"]);
+    expect(Object.keys(dropped.toolCalls)).toEqual(["t2"]);
+    const failed = run([...steps, end("Exit code 1")]);
+    expect(failed.items).toHaveLength(2);
+    expect(failed.toolCalls.t1.status).toBe("failed");
+  });
+
   it("gives a replayed history no times", () => {
     const state = run([
       { type: "loading" },

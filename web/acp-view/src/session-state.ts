@@ -16,6 +16,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 import { isPlanTool, planEntries, planFromToolInput } from "./plan";
 import { modelStateOf, type ModelState } from "./session-options";
+import { neverRan } from "../../../src/unrun-step";
 
 export type ToolStatus = "pending" | "in_progress" | "completed" | "failed";
 
@@ -389,6 +390,10 @@ export function applyUpdate(state: SessionState, update: SessionUpdate, eventAt?
     case "tool_call_update": {
       state = delivered(state);
       const previous = state.toolCalls[update.toolCallId];
+      if (neverRan(update)) {
+        const { [update.toolCallId]: _dropped, ...toolCalls } = state.toolCalls;
+        return { ...state, toolCalls, items: state.items.filter((item) => !(item.type === "tool" && item.id === update.toolCallId)) };
+      }
       const toolCalls = { ...state.toolCalls, [update.toolCallId]: mergeToolCall(previous, update, at) };
       // A todo tool call shows as the plan line, not as a row of the conversation, and Claude
       // Code's ToolSearch only loads tools (its todo tools among them): neither is work to show.
