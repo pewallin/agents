@@ -12,6 +12,7 @@ import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
 import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
+import { drawnAway, glide, placesLost, placesMoved } from "./glide";
 import { isPastEnd, toPageEnd } from "./page-follow";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
@@ -1033,7 +1034,7 @@ function Asks({ requests, agentName, session, cwd, working, scroller, holding }:
     // place in the conversation is what is compared, so the user's own scrolling stays theirs.
     const box = scroller.current;
     if (!box) return;
-    const place = element.getBoundingClientRect().top + box.scrollTop;
+    const place = element.getBoundingClientRect().top - drawnAway(element) + box.scrollTop;
     if (holds && heldTop.current !== null && place !== heldTop.current) box.scrollTop += place - heldTop.current;
     heldTop.current = place;
   });
@@ -2166,16 +2167,30 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     const before = scrollerTop.current;
     scrollerTop.current = null;
     if (!element || before === null) return;
-    if (pinned.current) toPageEnd(element);
+    if (pinned.current) follow.current({ still: true });
     else element.scrollTop -= before - element.getBoundingClientRect().top;
   }, [lowPane]);
   // An answered card's space is held under the pointer: the conversation does not scroll to its end.
   const asksHold = useRef(false);
+  const lastTurn = turns.at(-1);
+  // Follows the conversation's end. An answer being written glides up as its lines come (glide.ts),
+  // as on a thread's page (Peter, 2026-12-23); a turn that begins, ends or folds its steps is
+  // drawn anew, and is at its place at once.
+  const writes = useRef<{ turn: string | undefined; height: number }>({ turn: undefined, height: 0 });
+  const follow = useRef((_: { still?: boolean }) => {});
+  follow.current = ({ still = false }) => {
+    const element = scroller.current;
+    if (!element || !pinned.current) return;
+    const before = writes.current;
+    const now = { turn: working ? lastTurn?.id : undefined, height: element.scrollHeight };
+    writes.current = now;
+    const writesOn = now.turn !== undefined && now.turn === before.turn && now.height >= before.height;
+    glide(element, () => toPageEnd(element), { still: still || touched.current || !writesOn });
+  };
   const main = useRef<HTMLDivElement>(null);
   const onDockHeight = useCallback((height: number) => {
     main.current?.style.setProperty("--dock-space", `${Math.round(height + 18)}px`);
-    const element = scroller.current;
-    if (element && pinned.current) toPageEnd(element);
+    follow.current({ still: true });
   }, []);
   // Sending brings the conversation to its end, where the message and the reply to it show,
   // however far up it was read.
@@ -2192,8 +2207,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }, [shownTitle, info.agent.name]);
   // Follow the conversation while it is read at the bottom; stay put while reading higher up.
   useEffect(() => {
-    const element = scroller.current;
-    if (element && pinned.current && !asksHold.current) toPageEnd(element);
+    if (!asksHold.current) follow.current({});
   });
 
   // What is shown also grows after it was drawn (Markdown's first draw, a chip found to be a file, the
@@ -2203,8 +2217,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     const content = column.current;
     if (!content) return;
     const observer = new ResizeObserver(() => {
-      const element = scroller.current;
-      if (element && pinned.current && !asksHold.current) toPageEnd(element);
+      if (!asksHold.current) follow.current({});
     });
     observer.observe(content);
     return () => observer.disconnect();
@@ -2236,7 +2249,6 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   };
   atEnd.current = backAtEnd;
 
-  const lastTurn = turns.at(-1);
   return (
     <ChipHostContext.Provider value={chipHost}>
     <DetailContext.Provider value={detail}>
@@ -2254,7 +2266,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           const cameBack = isPastEnd(element, lastTop.current) && !touched.current;
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40 || (wasPinned && cameBack);
           // Back from past the end: what came meanwhile is followed now.
-          if (pinned.current && cameBack) toPageEnd(element);
+          if (pinned.current && cameBack) follow.current({ still: true });
+          if (pinned.current) placesMoved(element); else placesLost(element);
           lastTop.current = element.scrollTop;
           if (pinned.current && !wasPinned) backAtEnd();
         }} onTouchStart={onTouch} onTouchEnd={onTouch} onTouchCancel={onTouch}>
