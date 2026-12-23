@@ -215,7 +215,7 @@ function lookAround({ program, workers, panes }: Supervision, records: PaneRecor
   for (const paneID of watched) {
     const { text, hash } = paneContent(paneID);
     const previous = panes.get(paneID) || {};
-    panes.set(paneID, { text, hash, stableTicks: hash && hash === previous.hash ? (previous.stableTicks || 0) + 1 : 0, deliveredAt: previous.deliveredAt || 0 });
+    panes.set(paneID, { text, hash, stableTicks: hash && hash === previous.hash ? (previous.stableTicks || 0) + 1 : 0, deliveredAt: previous.deliveredAt || 0, begunAt: previous.begunAt });
   }
   const statusOf = (paneID: string) => effectiveStatus(statuses.get(paneID)?.status, panes.get(paneID), { hosted: () => hostsSession(paneID) });
   // What each task's coordinator was last told of (a silence, a start that never began): kept

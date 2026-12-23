@@ -60,7 +60,11 @@ async function followSentLine(tick: SupervisorTick, uuid: string, file: string, 
   const hook = statuses.get(record.paneID)?.status;
   const taken = takenState(sent, { status, hook: HOOK_STATES.has(hook) ? hook : undefined, screen });
   if (taken === "taken" || taken === "unknown") {
-    if (taken === "taken") mark(program, sent, "begun", "its agent works on it");
+    if (taken === "taken") {
+      mark(program, sent, "begun", "its agent works on it");
+      const pane = panes.get(record.paneID);
+      if (pane) pane.begunAt = now;
+    }
     // An agent nothing is known of has it, unless it stands at a question.
     if (taken === "taken" || !["attention", "question"].includes(status!)) dropGoal(program, sent.queued.map(item => item.entry?.id));
     dropSent(file);
