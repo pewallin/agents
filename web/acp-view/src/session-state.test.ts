@@ -298,6 +298,20 @@ describe("how a message of ours went", () => {
     expect(users(state).map((item) => [item.text, Boolean(item.steered)])).toEqual([["Bygg det", false], ["och testerna", true], ["hoppa över iOS", true]]);
   });
 
+  it("shows a steer where it was sent, whatever the agent says before it takes it, and stops only the turn before", () => {
+    const sent = run([
+      { type: "promptSent", blocks: [text("Bygg det")], at: 1 },
+      { type: "steering", key: "one", blocks: [text("och testerna")], at: 2 },
+      { type: "steering", key: "two", blocks: [text("och iOS")], at: 3 },
+      { type: "update", update: { sessionUpdate: "agent_message_chunk", content: text("Jag börjar") } },
+    ]);
+    const taken = reduce(sent, { type: "steered", key: "one", blocks: [text("och testerna")], at: 4 });
+    expect(taken.items.map((item) => item.id)).toEqual(sent.items.map((item) => item.id));
+    expect(users(taken).map((item) => [item.text, item.steering])).toEqual([["Bygg det", undefined], ["och testerna", undefined], ["och iOS", "two"]]);
+    expect(reduce(sent, { type: "stopped" }).stoppedTurns).toEqual([users(sent)[0].id]);
+    expect(users(reduce(taken, { type: "steerDropped", key: "two" })).map((item) => item.text)).toEqual(["Bygg det", "och testerna"]);
+  });
+
   it("marks a prompt the agent never began on as not sent, but not one it answered or the view stopped", () => {
     let state = run([{ type: "promptSent", blocks: [text("Hej")] }, { type: "promptFailed", why: "Not logged in" }, { type: "promptEnded" }]);
     expect(users(state)[0]).toMatchObject({ unsent: { why: "Not logged in" } });

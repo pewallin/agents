@@ -133,6 +133,7 @@ export function connectSession(options: {
   /** The tool call each permission on show asks for, by the permission's id. */
   const asked = new Map<string, string>();
   let nextPermission = 1;
+  let nextSteer = 1;
   let allowAllListener: ((state: AllowAll) => void) | undefined;
   let lastWake = 0;
   let lastFocus: boolean | undefined;
@@ -244,6 +245,9 @@ export function connectSession(options: {
         await this.prompt(blocks);
         return "prompted";
       }
+      // Shown at once: its host may hold it until the agent has begun on the message before it.
+      const key = `steer-${nextSteer++}`;
+      dispatch({ type: "steering", key, blocks, at: Date.now() });
       // promptRequired: a turn that ended meanwhile gets the message as a prompt of the view's own,
       // whose answer the view follows like any other.
       let result: { outcome?: string } | undefined;
@@ -252,15 +256,17 @@ export function connectSession(options: {
           sessionId, prompt: blocks, _meta: { steering: { idleBehavior: "promptRequired" } },
         } as never)) as { outcome?: string } | undefined;
       } catch {
+        dispatch({ type: "steerDropped", key });
         return "refused";
       }
       if (result?.outcome === "promptRequired") {
+        dispatch({ type: "steerDropped", key });
         await this.prompt(blocks);
         return "prompted";
       }
       // The agent does not show what it was steered with as a message of its own: the view shows
       // it, marked as steered into the turn.
-      dispatch({ type: "steered", blocks, at: Date.now() });
+      dispatch({ type: "steered", key, blocks, at: Date.now() });
       return "steered";
     },
     async promptCapabilities() {
