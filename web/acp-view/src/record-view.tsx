@@ -8,13 +8,14 @@ import { coveredTop, hostedAct, isHosted } from "./record-host-client";
 import { isHub } from "./hub-client";
 import { HubCrumb, HubWaiting } from "./hub-pages";
 import { FINGER, PHONE, usePageBar } from "./phone";
+import { keep, readKept, useDraft } from "./kept";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
 import type { Attachment } from "./attachments";
 import { PostFiles } from "./post-files-view";
 import { ComposerBox, useComposer } from "./composer";
-import { drawnAway, glide, placesLost, placesMoved } from "./glide";
+import { glide, placesLost, placesMoved, placeTop } from "./glide";
 import { followSent, followsAfterScroll, isPastEnd, keepAtEnd, pageFollow } from "./page-follow";
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
@@ -476,8 +477,10 @@ function arrivingPostTop(scroll: HTMLElement): number | null {
   for (let row = post.closest(".record-item")?.nextElementSibling; row; row = row.nextElementSibling) {
     if (row.querySelector(".you")) return null;
   }
-  const row = post.closest(".record-item");
-  return post.getBoundingClientRect().top - (row ? drawnAway(row) : 0) - scroll.getBoundingClientRect().top + scroll.scrollTop - coveredTop();
+  // Its own place in its row, and the row's: the row may be on its way there.
+  const row = post.closest<HTMLElement>(".record-item");
+  const inRow = row ? post.getBoundingClientRect().top - row.getBoundingClientRect().top + placeTop(row) : post.getBoundingClientRect().top;
+  return inRow - scroll.getBoundingClientRect().top + scroll.scrollTop - coveredTop();
 }
 
 /** How long a post that arrives takes to come in, and one word's fade (markdown.tsx). */
@@ -1057,8 +1060,11 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
     : { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data ?? "" };
 }
 
+// Before the page draws anything: what did not go when it was last here.
+if (FINGER) usePendingSends.setState({ sends: readKept().sends ?? [] });
+
 export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft();
   // The field, its files, its microphone and Send: the composer every page shares with the ACP
   // view (composer.tsx). A screenshot pasted (or a file dropped) goes with the message (Peter,
   // 2026-12-05: pasting one did nothing).
@@ -1215,6 +1221,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     return () => clearTimeout(timer);
   }, [recorded, acts]);
   const sends = usePendingSends((state) => state.sends);
+  useEffect(() => { if (FINGER) keep({ sends }); }, [sends]);
   const data = useMemo(() => (recorded ? reopenedBySends(acts.length ? withPendingActs(recorded, acts) : recorded, sends) : recorded), [recorded, acts, sends]);
   usePageBar(data, act);
   const [now, setNow] = useState(() => Date.now());
@@ -1326,7 +1333,7 @@ export function RecordApp({ threads }: { threads?: number }) {
       if (rows[middle].getBoundingClientRect().bottom > top) high = middle; else low = middle + 1;
     }
     const row = rows[low];
-    anchor.current = row ? { id: row.dataset.id ?? "", top: row.getBoundingClientRect().top - drawnAway(row) - top, scrollTop: scroll.scrollTop } : null;
+    anchor.current = row ? { id: row.dataset.id ?? "", top: placeTop(row) - top, scrollTop: scroll.scrollTop } : null;
   };
   const keepAnchor = () => {
     const scroll = scrollRef.current;
@@ -1340,12 +1347,17 @@ export function RecordApp({ threads }: { threads?: number }) {
     const end = scroll.scrollHeight - scroll.clientHeight;
     const scrolled = held.scrollTop > end && scroll.scrollTop >= end - 1 ? 0 : scroll.scrollTop - held.scrollTop;
     const expected = held.top - scrolled;
-    const moved = row.getBoundingClientRect().top - drawnAway(row) - scroll.getBoundingClientRect().top - expected;
+    const moved = placeTop(row) - scroll.getBoundingClientRect().top - expected;
     if (Math.abs(moved) >= 0.5) {
       scroll.scrollTop += moved;
       lastTop.current = scroll.scrollTop;
     }
     rememberAnchor();
+  };
+  const mainRef = useRef<HTMLDivElement>(null);
+  const keepDockSpace = () => {
+    const dock = mainRef.current?.querySelector<HTMLElement>(".dock");
+    if (dock) mainRef.current?.style.setProperty("--dock-space", `${Math.round(dock.getBoundingClientRect().height + 18)}px`);
   };
   // The room a failure's box had stays when it becomes a line (end-room.ts); before the follow below.
   const colRef = useRef<HTMLDivElement>(null);
@@ -1365,7 +1377,9 @@ export function RecordApp({ threads }: { threads?: number }) {
   keepRoomRef.current = keepRoom;
   useLayoutEffect(keepRoom, [drawn]);
   useLayoutEffect(keepAnchor, [drawn]);
-  useLayoutEffect(() => followEnd(), [items, data?.steps]);
+  // The field may have changed with them (a sent line leaves it a line lower): its room is set
+  // first, or the page moved down by that line and then up by the message.
+  useLayoutEffect(() => { keepDockSpace(); followEnd(); }, [items, data?.steps]);
   const prepared = usePagePrepared(data);
   const hasData = Boolean(data) && prepared;
   // It also follows its end when it settles without a new render: right after it opens its rows
@@ -1394,13 +1408,11 @@ export function RecordApp({ threads }: { threads?: number }) {
   }, [hasData]);
   // The field and the steps above it take the room they need at the bottom: the conversation
   // ends above them, never under them (Peter, 2026-12-03), as the ACP view measures its dock.
-  const mainRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const main = mainRef.current;
-    const dock = main?.querySelector<HTMLElement>(".dock");
-    if (!main || !dock) return;
+    const dock = mainRef.current?.querySelector<HTMLElement>(".dock");
+    if (!dock) return;
     const apply = () => {
-      main.style.setProperty("--dock-space", `${Math.round(dock.getBoundingClientRect().height + 18)}px`);
+      keepDockSpace();
       followEnd({ still: true });
     };
     apply();

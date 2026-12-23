@@ -370,6 +370,12 @@ describe("withTurnTimes", () => {
     expect(withTurnTimes(sent, [{ startedAt: 30 }])[0].startedAt).toBe(500);
   });
 
+  it("leaves out a turn that began after the log was read, so no other turn gets its neighbour's time", () => {
+    const user = { type: "user", id: "u", text: "Go" } as never;
+    const turns = [{ id: "a", user, changes: [] as FileChange[] }, { id: "b", user, changes: [] as FileChange[] }, { id: "c", user, changes: [] as FileChange[], startedAt: 90 }] as Array<{ id: string; user: never; changes: FileChange[]; startedAt?: number; endedAt?: number }>;
+    expect(withTurnTimes(turns, [{ startedAt: 1, endedAt: 2 }, { startedAt: 3, endedAt: 9 }], 1).map((turn) => [turn.startedAt, turn.endedAt])).toEqual([[1, 2], [3, 9], [90, undefined]]);
+  });
+
   it("gives replayed turns the times the log has, lined up from the end", () => {
     const turns = [{ id: "a", changes: [] }, { id: "b", changes: [] }, { id: "c", startedAt: 50, endedAt: 60, changes: [] }] as Array<{ id: string; startedAt?: number; endedAt?: number; changes: FileChange[] }>;
     const shown = withTurnTimes(turns, [{ startedAt: 30 }, { startedAt: 40, endedAt: 45 }]);

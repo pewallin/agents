@@ -6,7 +6,9 @@
 // keeps its speed when more comes meanwhile.
 //
 // What stands still stays still: new text comes up from behind a line below it (a Working line).
-// The page has no colour of its own in the app, so the line cannot cover it: the text is cut there. Nothing glides as the page opens, as its size changes (the
+// The page has no colour of its own in the app, so the line cannot cover it: the text is cut there.
+// What the user sends is at its place at once, and what stands above it moves up from behind it.
+// Nothing glides as the page opens, as its size changes (the
 // keyboard, the field, a window), with a finger on it, over more than a page, or with Reduce Motion.
 
 /** A critically damped spring's stiffness, per millisecond: about 0.3 s to its place, no overshoot. */
@@ -43,17 +45,20 @@ export function slide(x: number, v: number): number[] {
 export interface Away { x: number; v: number }
 
 /** How far each row is drawn from its new place: a row that was here from where it showed, a new
- *  one along with the row above it (the row below, when it is the first). Null when no row that
- *  showed is left: another page, nothing to slide from. */
-export function awayFromPlace<Row>(rows: readonly { row: Row; top: number }[], before: ReadonlyMap<Row, number>, inFlight: (row: Row) => Away | undefined): Away[] | null {
-  const known = rows.map(({ row, top }) => {
+ *  one along with the row above it (the row below, when it is the first), and one the user `sent`
+ *  not at all. With the page's height `resized` (the field, the keyboard) only what is on its way
+ *  goes on from where it showed. Null when no row that showed is left: another page. */
+export function awayFromPlace<Row>(rows: readonly { row: Row; top: number; sent?: boolean }[], before: ReadonlyMap<Row, number>, inFlight: (row: Row) => Away | undefined, resized = false): Away[] | null {
+  const known = rows.map(({ row, top, sent }) => {
     const was = before.get(row);
-    if (was === undefined) return undefined;
+    if (was === undefined) return sent ? { x: 0, v: 0 } : undefined;
     const flight = inFlight(row);
-    return { x: was + (flight?.x ?? 0) - top, v: flight?.v ?? 0 };
+    // Places are whole pixels while a row slides: less than one is no move.
+    const moved = Math.abs(was - top) < 1 || (resized && !flight) ? 0 : was - top;
+    return { x: moved + (flight?.x ?? 0), v: flight?.v ?? 0 };
   });
   const first = known.find((away) => away !== undefined);
-  if (!first) return null;
+  if (!first || !rows.some(({ row }) => before.has(row))) return null;
   let above = first;
   return known.map((away) => (above = away ?? above));
 }
@@ -67,35 +72,34 @@ export function firstStill(away: readonly Away[]): number {
 
 /** `holds`: how long it stands still before it moves. */
 interface Flight { animations: Animation[]; column: HTMLElement; holds: number; x: number; v: number }
-interface Placed { row: HTMLElement; top: number; bottom: number }
+interface Placed { row: HTMLElement; top: number; bottom: number; sent: boolean }
 interface Places { tops: Map<HTMLElement, number>; width: number; height: number; since: number }
 
 const flights = new Map<HTMLElement, Flight>();
 const places = new WeakMap<HTMLElement, Places>();
 
-/** How far from its place a row is drawn now, for whoever measures it: a row's place is its
- *  rectangle less this. */
-export function drawnAway(row: Element): number {
-  if (!flights.has(row as HTMLElement)) return 0;
-  const translate = getComputedStyle(row).translate;
-  return !translate || translate === "none" ? 0 : parseFloat(translate.split(" ")[1] ?? "0") || 0;
+/** Where a row's place is in the window, whatever it slides or rises by now. Not its rectangle less
+ *  what its style says: WebKit reads the two at different moments of a slide, and a row whose slide
+ *  had just begun was taken for standing 50 px off (seen 1 time in 9 as a post landed on another's
+ *  slide, 2026-12-23). A row drawn at its place is measured to the fraction. */
+export function placeTop(row: HTMLElement): number {
+  const column = row.parentElement;
+  if (!column || (!flights.has(row) && !row.classList.contains("arrive"))) return row.getBoundingClientRect().top;
+  const inside = row.offsetParent === column ? row.offsetTop + column.clientTop : row.offsetTop - column.offsetTop;
+  return column.getBoundingClientRect().top + inside;
 }
 
+/** How far from its place a slide has its row on the screen now. The screen is ahead of the frame
+ *  the page draws, by as long as that takes: the clock says where, not the animation's own time. */
 function awayNow(row: HTMLElement): Away | undefined {
   const flight = flights.get(row);
   if (!flight) return undefined;
-  const at = Number(flight.animations[0].currentTime ?? 0) - flight.holds;
-  return { x: drawnAway(row), v: at > 0 ? springAt(flight.x, flight.v, at).v : flight.v };
+  const { startTime } = flight.animations[0];
+  const at = startTime === null ? 0 : performance.now() - Number(startTime) - flight.holds;
+  return at > 0 ? springAt(flight.x, flight.v, at) : { x: flight.x, v: flight.v };
 }
 
 const columnOf = (scroll: HTMLElement) => scroll.querySelector<HTMLElement>(":scope > .col");
-
-/** What a row that is coming in rises by meanwhile (view.css `arrive`): it is at its place already. */
-function rising(row: HTMLElement): number {
-  if (!row.classList.contains("arrive")) return 0;
-  const { transform } = getComputedStyle(row);
-  return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
-}
 
 /** The rows in sight and a page above them, with their places in the scroll's window. */
 function rowsNear(scroll: HTMLElement): Placed[] {
@@ -103,10 +107,9 @@ function rowsNear(scroll: HTMLElement): Placed[] {
   const top = scroll.getBoundingClientRect().top;
   for (let row = columnOf(scroll)?.lastElementChild; row; row = row.previousElementSibling) {
     if (!(row instanceof HTMLElement) || row.classList.contains("leaving")) continue;
-    const box = row.getBoundingClientRect();
-    const away = drawnAway(row) + rising(row);
-    const bottom = box.bottom - away - top;
-    rows.push({ row, top: box.top - away - top, bottom });
+    const place = placeTop(row) - top;
+    const bottom = place + row.getBoundingClientRect().height;
+    rows.push({ row, top: place, bottom, sent: row.querySelector(".you") !== null });
     if (bottom < -scroll.clientHeight) break;
   }
   return rows.reverse();
@@ -146,18 +149,18 @@ function startWhenDrawn(): void {
   }));
 }
 
-/** `goesOn`: from a slide under way, so from the frame it is in. `past`: how far below the line it
+/** `goesOn`: from a slide under way, so from this moment. `past`: how far below the line it
  *  comes up from behind the row would reach at its place, less than nothing when it ends above it. */
 function fly(row: HTMLElement, column: HTMLElement, away: Away, goesOn: boolean, past: number): void {
   const before = flights.get(row);
   const holds = goesOn && !waiting ? 0 : HOLD_STEPS;
   const steps = [...Array<number>(holds).fill(away.x), ...slide(away.x, away.v)];
-  const timing = { duration: (steps.length - 1) * STEP_MS, easing: "linear" };
+  const timing: KeyframeAnimationOptions = { duration: (steps.length - 1) * STEP_MS, easing: "linear", fill: "backwards" };
   const animations = [row.animate(steps.map((x) => ({ translate: `0 ${x.toFixed(2)}px` })), timing)];
   if (past + away.x > 0) animations.push(row.animate(steps.map((x) => ({ clipPath: `inset(-100vmax -100vmax ${Math.max(0, past + x).toFixed(2)}px)` })), timing));
   for (const animation of animations) {
     if (waiting) animation.pause();
-    else if (goesOn) animation.startTime = document.timeline.currentTime;
+    else if (goesOn) animation.startTime = performance.now();
   }
   const flight = { animations, column, holds: holds * STEP_MS, ...away };
   flights.set(row, flight);
@@ -176,12 +179,12 @@ export function glide(scroll: HTMLElement, move: () => void, { still = false }: 
   move();
   const now = performance.now();
   const rows = rowsNear(scroll);
-  const sameSize = before && before.width === scroll.clientWidth && before.height === scroll.clientHeight;
-  const away = before ? awayFromPlace(rows, before.tops, awayNow) : null;
-  remember(scroll, rows, away || !before?.tops.size ? before?.since ?? now : now);
-  if (!before || !away || !sameSize || still || now - before.since < OPENING_MS || calm()) return;
   const flying = rows.some(({ row }) => flights.has(row));
-  const moved = rows.some(({ row, top }) => { const was = before.tops.get(row); return was === undefined ? flying : Math.abs(was - top) >= 0.5; });
+  const resized = before !== undefined && before.height !== scroll.clientHeight;
+  const away = before ? awayFromPlace(rows, before.tops, awayNow, resized) : null;
+  remember(scroll, rows, away || !before?.tops.size ? before?.since ?? now : now);
+  if (!before || !away || before.width !== scroll.clientWidth || (resized && !flying) || still || now - before.since < OPENING_MS || calm()) return;
+  const moved = rows.some(({ row, top }) => { const was = before.tops.get(row); return was === undefined ? flying : Math.abs(was - top) >= 1; });
   if (!moved) return;
   if (away.some(({ x }) => Math.abs(x) > scroll.clientHeight)) {
     for (const { row } of rows) finish(row);

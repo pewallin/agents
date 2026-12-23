@@ -37,7 +37,23 @@ describe("Gliding to a new place", () => {
     expect(firstStill([{ x: 80, v: 0 }, { x: 80, v: 0 }])).toBe(2);
   });
 
+  it("shows what the user sends at its place at once, and moves what is above it up from behind it", () => {
+    const before = new Map([["a", 100], ["b", 400]]);
+    const away = awayFromPlace([{ row: "a", top: 40 }, { row: "b", top: 340 }, { row: "mine", top: 440, sent: true }, { row: "working", top: 500 }], before, () => undefined)!;
+    expect(away.map(({ x }) => x)).toEqual([60, 60, 0, 0]);
+    expect(firstStill(away)).toBe(2);
+    // Once it is there it moves as every other row.
+    expect(awayFromPlace([{ row: "mine", top: 400, sent: true }], new Map([["mine", 440]]), () => undefined)).toEqual([{ x: 40, v: 0 }]);
+  });
+
+  it("goes on with a slide as the field gets lower, and leaves what stood still at its new place", () => {
+    const before = new Map([["a", 184], ["mine", 426]]);
+    const inFlight = (row: string) => (row === "a" ? { x: 159, v: 0 } : undefined);
+    expect(awayFromPlace([{ row: "a", top: 206 }, { row: "mine", top: 448 }], before, inFlight, true)!.map(({ x }) => x)).toEqual([137, 0]);
+  });
+
   it("does not slide in another page", () => {
     expect(awayFromPlace([{ row: "x", top: 0 }], new Map([["a", 100]]), () => undefined)).toBeNull();
+    expect(awayFromPlace([{ row: "x", top: 0, sent: true }], new Map([["a", 100]]), () => undefined)).toBeNull();
   });
 });

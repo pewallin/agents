@@ -12,6 +12,7 @@ import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
 import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
+import { glide, placeTop, placesLost, placesMoved } from "./glide";
 import { isPastEnd, toPageEnd } from "./page-follow";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
@@ -42,7 +43,8 @@ import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, opti
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
 import { coveredTop, openHostedLink } from "./record-host-client";
-import { PHONE } from "./phone";
+import { FINGER, PHONE } from "./phone";
+import { useDraft } from "./kept";
 import { HUB, isHub } from "./hub-client";
 import { HubAway, HubCrumb, HubProjectsPage, useHubRefusal } from "./hub-pages";
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, HOSTED_APP, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
@@ -1033,7 +1035,7 @@ function Asks({ requests, agentName, session, cwd, working, scroller, holding }:
     // place in the conversation is what is compared, so the user's own scrolling stays theirs.
     const box = scroller.current;
     if (!box) return;
-    const place = element.getBoundingClientRect().top + box.scrollTop;
+    const place = placeTop(element) + box.scrollTop;
     if (holds && heldTop.current !== null && place !== heldTop.current) box.scrollTop += place - heldTop.current;
     heldTop.current = place;
   });
@@ -1235,7 +1237,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
   /** What the empty field asks while the agent rests, in place of its own words. */
   placeholder?: string;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useDraft();
   const [notice, setNotice] = useState<string | null>(null);
   // The field, its files, its microphone and Send: the composer every page shares (composer.tsx).
   const composer = useComposer({ draft, setDraft, onNotice: setNotice });
@@ -2016,10 +2018,12 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     lastBuilt.current = built;
     return built;
   }, [items, toolCalls]);
-  const turnTimes = useTurnTimes(working);
+  // A turn the page saw begin has a time of its own; one replayed from history has none.
+  const liveTurns = builtTurns.filter((turn) => turn.startedAt !== undefined).length;
+  const { times: turnTimes, live: liveThen } = useTurnTimes(working, liveTurns);
   const gitTurns = useGitTurns(working, builtTurns.length);
   const merged = useRef(new WeakMap<Turn, { git: unknown; turn: Turn }>());
-  const timedTurns = useMemo(() => withTurnTimes(builtTurns, turnTimes), [builtTurns, turnTimes]);
+  const timedTurns = useMemo(() => withTurnTimes(builtTurns, turnTimes, Math.max(0, liveTurns - liveThen)), [builtTurns, turnTimes, liveTurns, liveThen]);
   const gitMerged = useMemo(() => timedTurns.map((turn, index) => {
     const git = gitTurns[index];
     if (!git) return turn;
@@ -2154,6 +2158,15 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   const lastTop = useRef(0);
   const touched = useRef(false);
   const onTouch = (event: React.TouchEvent) => { touched.current = event.touches.length > 0; };
+  /** When the user last moved anything (a flick goes on a while after the finger). */
+  const handledAt = useRef(-Infinity);
+  const lastRoom = useRef(0);
+  useEffect(() => {
+    const handled = (event: Event) => { if (!(event instanceof PointerEvent) || event.type !== "pointermove" || event.buttons) handledAt.current = performance.now(); };
+    const ways = ["wheel", "touchmove", "touchend", "pointerdown", "pointermove", "keydown"];
+    for (const way of ways) window.addEventListener(way, handled, { capture: true, passive: true });
+    return () => { for (const way of ways) window.removeEventListener(way, handled, { capture: true }); };
+  }, []);
   // A message of yours opened or folded: the end is followed only if it still shows.
   const youFolded = useCallback((shown: boolean) => { pinned.current = shown; }, []);
   // The line goes or comes with the pane's height: what is read higher up stays where it is.
@@ -2166,16 +2179,30 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     const before = scrollerTop.current;
     scrollerTop.current = null;
     if (!element || before === null) return;
-    if (pinned.current) toPageEnd(element);
+    if (pinned.current) follow.current({ still: true });
     else element.scrollTop -= before - element.getBoundingClientRect().top;
   }, [lowPane]);
   // An answered card's space is held under the pointer: the conversation does not scroll to its end.
   const asksHold = useRef(false);
+  const lastTurn = turns.at(-1);
+  // Follows the conversation's end. An answer being written glides up as its lines come (glide.ts),
+  // as on a thread's page (Peter, 2026-12-23); a turn that begins, ends or folds its steps is
+  // drawn anew, and is at its place at once.
+  const writes = useRef<{ turn: string | undefined; height: number }>({ turn: undefined, height: 0 });
+  const follow = useRef((_: { still?: boolean }) => {});
+  follow.current = ({ still = false }) => {
+    const element = scroller.current;
+    if (!element || !pinned.current) return;
+    const before = writes.current;
+    const now = { turn: working ? lastTurn?.id : undefined, height: element.scrollHeight };
+    writes.current = now;
+    const writesOn = now.turn !== undefined && now.turn === before.turn && now.height >= before.height;
+    glide(element, () => toPageEnd(element), { still: still || touched.current || !writesOn });
+  };
   const main = useRef<HTMLDivElement>(null);
   const onDockHeight = useCallback((height: number) => {
     main.current?.style.setProperty("--dock-space", `${Math.round(height + 18)}px`);
-    const element = scroller.current;
-    if (element && pinned.current) toPageEnd(element);
+    follow.current({ still: true });
   }, []);
   // Sending brings the conversation to its end, where the message and the reply to it show,
   // however far up it was read.
@@ -2192,8 +2219,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }, [shownTitle, info.agent.name]);
   // Follow the conversation while it is read at the bottom; stay put while reading higher up.
   useEffect(() => {
-    const element = scroller.current;
-    if (element && pinned.current && !asksHold.current) toPageEnd(element);
+    if (!asksHold.current) follow.current({});
   });
 
   // What is shown also grows after it was drawn (Markdown's first draw, a chip found to be a file, the
@@ -2203,8 +2229,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     const content = column.current;
     if (!content) return;
     const observer = new ResizeObserver(() => {
-      const element = scroller.current;
-      if (element && pinned.current && !asksHold.current) toPageEnd(element);
+      if (!asksHold.current) follow.current({});
     });
     observer.observe(content);
     return () => observer.disconnect();
@@ -2236,7 +2261,6 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   };
   atEnd.current = backAtEnd;
 
-  const lastTurn = turns.at(-1);
   return (
     <ChipHostContext.Provider value={chipHost}>
     <DetailContext.Provider value={detail}>
@@ -2252,9 +2276,17 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           const element = event.currentTarget;
           const wasPinned = pinned.current;
           const cameBack = isPastEnd(element, lastTop.current) && !touched.current;
-          pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40 || (wasPinned && cameBack);
+          // Only the user's own move up leaves the end: as a page opens or changes size its lines
+          // move by themselves, and more can have come between that and the word of it.
+          const room = element.scrollHeight - element.clientHeight;
+          const byItself = room !== lastRoom.current && performance.now() - handledAt.current > 1500;
+          lastRoom.current = room;
+          const stays = cameBack || byItself || element.scrollTop >= lastTop.current - 1;
+          pinned.current = room - element.scrollTop < 40 || (wasPinned && stays);
           // Back from past the end: what came meanwhile is followed now.
-          if (pinned.current && cameBack) toPageEnd(element);
+          if (pinned.current && cameBack) follow.current({ still: true });
+          else if (pinned.current && byItself && !asksHold.current) follow.current({});
+          if (pinned.current) placesMoved(element); else placesLost(element);
           lastTop.current = element.scrollTop;
           if (pinned.current && !wasPinned) backAtEnd();
         }} onTouchStart={onTouch} onTouchEnd={onTouch} onTouchCancel={onTouch}>
@@ -2303,9 +2335,12 @@ function nearFolders(): string[] {
  *  working, compared with the tree when it stops (the host writes both with a temporary index).
  *  Keyed by the turn's place in the conversation. Outside a git repository there are none. */
 /** When the session's turns began and ended, from its log (C5): asked when the page opens and
- *  each time a turn ends, so turns replayed from its history keep their work line and time. */
-function useTurnTimes(working: boolean): TurnTimes {
-  const [times, setTimes] = useState<TurnTimes>(NO_TURN_TIMES);
+ *  each time a turn ends, so turns replayed from its history keep their work line and time.
+ *  `live`: how many turns the page had seen begin when the log was read; later ones are not in it. */
+function useTurnTimes(working: boolean, live: number): { times: TurnTimes; live: number } {
+  const [read, setRead] = useState<{ times: TurnTimes; live: number }>(NO_TURN_TIMES);
+  const liveNow = useRef(live);
+  liveNow.current = live;
   const asked = useRef(false);
   useEffect(() => {
     // A page opened while its agent works asks too: how long the turn has run is in the log.
@@ -2316,13 +2351,18 @@ function useTurnTimes(working: boolean): TurnTimes {
     const id = loadedSessionId ?? (sessionId !== "current" ? sessionId : null);
     if (!id) return;
     hostJson<{ turns?: TurnTimes }>(`/api/turn-times?session=${encodeURIComponent(id)}`)
-      .then((value) => { if (current && Array.isArray(value.turns) && value.turns.length > 0) setTimes(value.turns); }, () => undefined);
+      .then((value) => {
+        if (!current || !Array.isArray(value.turns) || value.turns.length === 0) return;
+        // The turn under way is in the log, also when the page has not seen anything of it yet.
+        const underWay = value.turns.at(-1)?.endedAt === undefined;
+        setRead({ times: value.turns, live: Math.max(liveNow.current, underWay ? 1 : 0) });
+      }, () => undefined);
     return () => { current = false; };
   }, [working]);
-  return times;
+  return read;
 }
 
-const NO_TURN_TIMES: TurnTimes = [];
+const NO_TURN_TIMES: { times: TurnTimes; live: number } = { times: [], live: 0 };
 /** The session the page opened, once it has. */
 let loadedSessionId: string | null = null;
 
@@ -3105,7 +3145,8 @@ function ThreadAgent({ thread }: { thread: ThreadRow }) {
     event.stopPropagation();
     recordAct({ action: "open-agent", task: thread.task, run, gesture: event.button === 1 ? "tab" : agentGesture(event) });
   };
-  if (!run) return <span className="thread-agent" title={`${name} ran its latest turn`}><AgentMark agent={agent} size={13} /></span>;
+  // A mark this small is no target for a finger, so on a phone it is only a picture, also to VoiceOver.
+  if (!run || FINGER) return <span className="thread-agent" role="img" aria-label={name} title={`${name} ran its latest turn`}><AgentMark agent={agent} size={13} /></span>;
   return (
     <span className="thread-agent opens" role="button" aria-label={`Show ${name}`}
       title={`${name} ran its latest turn · Click: show the agent · ⌥-click: as a tab`}
