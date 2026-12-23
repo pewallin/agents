@@ -12,7 +12,7 @@ import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
 import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
-import { drawnAway, glide, placesLost, placesMoved } from "./glide";
+import { glide, placeTop, placesLost, placesMoved } from "./glide";
 import { isPastEnd, toPageEnd } from "./page-follow";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
@@ -1035,7 +1035,7 @@ function Asks({ requests, agentName, session, cwd, working, scroller, holding }:
     // place in the conversation is what is compared, so the user's own scrolling stays theirs.
     const box = scroller.current;
     if (!box) return;
-    const place = element.getBoundingClientRect().top - drawnAway(element) + box.scrollTop;
+    const place = placeTop(element) + box.scrollTop;
     if (holds && heldTop.current !== null && place !== heldTop.current) box.scrollTop += place - heldTop.current;
     heldTop.current = place;
   });
