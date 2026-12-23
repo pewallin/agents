@@ -17,7 +17,10 @@ export const PHONE = typeof window !== "undefined" && hostedApp() !== undefined;
 export const PHONE_BROWSER = !PHONE && typeof window !== "undefined" && isHub && window.matchMedia("(pointer: coarse), (max-width: 600px)").matches;
 /** Whether the page is laid out for a finger. */
 export const FINGER = PHONE || PHONE_BROWSER;
-if (FINGER) document.documentElement.dataset.phone = PHONE ? "app" : "browser";
+if (FINGER) {
+  document.documentElement.dataset.phone = PHONE ? "app" : "browser";
+  for (const sheet of document.styleSheets) pressForHover(sheet.cssRules);
+}
 if (PHONE) {
   (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
 }
@@ -26,6 +29,18 @@ if (PHONE && isHosted()) {
   (window as unknown as Record<string, unknown>)[HOSTED_APP.act] = (action: unknown, task: unknown) => {
     if (typeof action === "string" && typeof task === "string") hostedAct({ action, task });
   };
+}
+
+/** What lights up under the pointer does so under a press instead: a finger leaves its hover on what
+ *  it tapped last, which then looks pressed. What only shows on hover (a post's time) still does. */
+export function pressForHover(rules: CSSRuleList | CSSRule[]): void {
+  for (const rule of rules) {
+    if ("cssRules" in rule) pressForHover(rule.cssRules as CSSRuleList);
+    const { selectorText, style } = rule as CSSStyleRule;
+    if (!selectorText?.includes(":hover")) continue;
+    if ([...style].every((property) => property === "opacity" || property === "visibility")) continue;
+    (rule as CSSStyleRule).selectorText = selectorText.replaceAll(":hover", ":active");
+  }
 }
 
 /** What a chip names, as far as the app opens it: a file, a picture or a web page, not a folder. */
