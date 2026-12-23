@@ -245,7 +245,7 @@ export async function runAgentReopen(command: CommandOf<"agent-reopen">, current
     const why = oneLine(command.why || "", 300);
     recordReopen(program, command.task, who, why ? `Reopened by ${who}: ${why}` : `Reopened by ${who}.`);
   }
-  if (!params["dry-run"]) markUnresolved(program, command.task);
+  if (!params["dry-run"]) markUnresolved(program, command.task, closerOf(own));
   // A thread's subagent starts in the project's agents' home when someone writes to it next
   // (threads rework): reopening starts nothing by itself.
   return { id: requestID("cli"), ok: true, result: { program, task: command.task, step: "reopened", dryRun: params["dry-run"] || undefined, next: `It starts when you send it the work: agent send --to ${command.task} "<what to do>".` } };

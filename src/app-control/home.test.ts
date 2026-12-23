@@ -7,6 +7,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, recordAddress, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, REST_COMPACT_WARM_MS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
+import { coordinationPaneRecords } from "./program.js";
+import { statusRows } from "./report.js";
+import { writeOwnReport } from "./supervisor-control.js";
+import { markUnresolved } from "./threads.js";
 import { appendEntry, appendRun, updateRun } from "./record.js";
 import { startMessageText } from "./start-message.js";
 import { writeQuestion } from "./questions.js";
@@ -937,6 +941,59 @@ exec '${real}' "$@"
     end("failed");
     appendEntry(dir, { kind: "resolved", who: "coordinator" });
     expect(workCutOff(program, "h")).toBe(false);
+  });
+
+  /** A thread at work in its turn that reported done, which its coordinator then resolves. */
+  const resolvedInItsTurn = async (task: string) => {
+    const dir = recordDir(program, task);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ task, createdAt: new Date().toISOString(), title: "Export" }));
+    const { run } = startSubagent(program, task, { command: "cat", agent: STAND_IN });
+    appendEntry(dir, { kind: "turn", run, phase: "start" });
+    const record = coordinationPaneRecords().find((candidate) => candidate.task === task)!;
+    writeOwnReport(record, "done", "Exported.");
+    await runAgentResolve({ kind: "agent-resolve", tasks: [task], params: { program } });
+    const meta = () => JSON.parse(fs.readFileSync(path.join(dir, "task.json"), "utf8"));
+    const last = () => readRecord(dir).filter((entry) => entry.kind === "resolved" || entry.kind === "reopened").at(-1);
+    return { dir, run, record, meta, last };
+  };
+
+  it("keeps a thread resolved when its worker adds to its done in the turn it was resolved in, and its last post reaches the page", async () => {
+    const { dir, run, record, meta, last } = await resolvedInItsTurn("late");
+    writeOwnReport(record, "done", "Exported; CI green.");
+    appendEntry(dir, { kind: "post", run, text: "Klart." });
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok" });
+    homeTick(program, () => undefined);
+    expect(meta()).toMatchObject({ resolved: expect.any(String), outcome: { kind: "done" }, title: "Export" });
+    expect(last()).toMatchObject({ kind: "resolved" });
+    expect(readRecord(dir).some((entry) => entry.kind === "post" && entry.text === "Klart.")).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")).line).toBe("Exported; CI green.");
+    expect(runningSubagent(program, "late")).toBeUndefined();
+  });
+
+  it("opens a resolved thread again, by its worker, when the worker needs someone or reports from a later turn", async () => {
+    const asks = await resolvedInItsTurn("asks");
+    writeOwnReport(asks.record, "ask-user", "Which format?");
+    expect(asks.meta().resolved).toBeUndefined();
+    expect(asks.last()).toMatchObject({ kind: "reopened", who: "worker" });
+    const later = await resolvedInItsTurn("later");
+    appendEntry(later.dir, { kind: "turn", run: later.run, phase: "end", outcome: "ok" });
+    appendEntry(later.dir, { kind: "turn", run: later.run, phase: "start", at: new Date(Date.now() + 1000).toISOString() });
+    writeOwnReport(later.record, "progress", "Exporting the rest.");
+    expect(later.meta().resolved).toBeUndefined();
+    expect(later.last()).toMatchObject({ kind: "reopened", who: "worker" });
+  });
+
+  it("says in agents status who opened a resolved thread again, until its worker reports", async () => {
+    const { run, dir, record } = await resolvedInItsTurn("again");
+    appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "ok" });
+    const row = () => statusRows(coordinationPaneRecords(), program, { live: () => true, closed: () => true }).find((candidate) => candidate.task === "again");
+    expect(row()?.reopened).toBeUndefined();
+    markUnresolved(program, "again");
+    expect(row()?.reopened).toMatchObject({ who: "user", at: expect.any(String) });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    writeOwnReport(record, "progress", "Exporting more.");
+    expect(row()?.reopened).toBeUndefined();
   });
 
   it("opens a resolved thread again by itself when it is written to", async () => {

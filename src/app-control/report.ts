@@ -20,7 +20,7 @@ import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
 import { doneAt as lastDoneAt, lastWorkerReport, reopenedAfterDone, reportStateOf } from "./thread-state.js";
-import { markResolved, resolvesOnClose, restingThreadsLine, settledThreadsLine } from "./threads.js";
+import { markResolved, reopenedThread, resolvesOnClose, restingThreadsLine, settledThreadsLine } from "./threads.js";
 import type { CommandOf, PaneRecord, TaskMeta, TaskReport, TaskRow } from "./types.js";
 
 export async function runAgentReport(command: CommandOf<"agent-report">) {
@@ -199,6 +199,13 @@ interface LiveRow {
   question?: ReturnType<typeof questionView>;
   openQuestions?: number;
   resolved?: string;
+  reopened?: { at: string; who: string };
+}
+
+/** Its reopen, while nothing its worker reported came after it. */
+function openedAgain(program: string, task: string, meta: TaskMeta, report: TaskReport | undefined) {
+  const reopened = meta.resolved ? undefined : reopenedThread(program, task);
+  return reopened && reopened.at >= (lastWorkerReport(report)?.at ?? "") ? reopened : undefined;
 }
 
 export function statusRows(records: PaneRecord[], program: string, filter: RowFilter) {
@@ -215,6 +222,7 @@ export function statusRows(records: PaneRecord[], program: string, filter: RowFi
     const subs = live.filter(candidate => record.uuid && candidate.parent === record.uuid);
     rows.push(statusRow(record.task, program, report, {
       title: meta.title,
+      reopened: openedAgain(program, record.task, meta, report),
       under,
       subWorkers: subs.length
         ? { total: subs.length, working: subs.filter(candidate => (statuses.get(candidate.paneID)?.status || "unknown") === "working").length }
@@ -239,7 +247,7 @@ export function statusRows(records: PaneRecord[], program: string, filter: RowFi
     if (seen.has(row.task) || !filter.closed(row)) continue;
     // Without a running agent a thread is closed only when it is resolved: one whose subagent
     // rests (or a thread from before the threads rework, whose pane is gone) is still open.
-    rows.push(statusRow(row.task, program, row.report, { agent: row.meta.resolved ? "closed" : "resting", subagent: row.meta.resolved ? undefined : "resting", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved }));
+    rows.push(statusRow(row.task, program, row.report, { agent: row.meta.resolved ? "closed" : "resting", subagent: row.meta.resolved ? undefined : "resting", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved, reopened: openedAgain(program, row.task, row.meta, row.report) }));
   }
   return rows;
 }
@@ -260,6 +268,8 @@ export function statusRow(task: string, program: string, report: TaskReport | un
     about: briefSummary(program, task),
     // When a closed task was resolved: nothing is left for anyone.
     resolved: live.resolved,
+    // Opened again after it was resolved, by whom (the user in the app, a message), and not reported on since.
+    reopened: live.reopened,
     // The worker that started this sub-worker, and a worker's own sub-workers.
     under: live.under,
     subWorkers: live.subWorkers,

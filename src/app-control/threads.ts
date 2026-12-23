@@ -152,6 +152,27 @@ export function markUnresolved(program: string, task: string, who = "user") {
   });
 }
 
+/** A worker reports on its thread. It works on it again, so a resolved one opens; but one resolved
+ *  while its agent was in a turn lets it finish that turn (home.ts homeTick), and what it adds to
+ *  its report there leaves the resolve standing. Only a report that needs someone (a question, a
+ *  blocker) opens it then. */
+export function reopenByReport(program: string, task: string, state: string) {
+  const resolved = readJSON<TaskMeta>(taskPaths(program, task).meta, {}).resolved;
+  if (!resolved) return;
+  if (state === "done" || state === "progress") {
+    const turn = readRecord(recordDir(program, task)).filter((entry) => entry.kind === "turn").at(-1);
+    if (turn?.phase === "start" && turn.at <= resolved) return;
+  }
+  markUnresolved(program, task, "worker");
+}
+
+/** Who opened a thread again after it was resolved, and when: its coordinator, which resolved it,
+ *  is not told otherwise, and took a thread the user had reopened for a resolve that was lost. */
+export function reopenedThread(program: string, task: string): { at: string; who: string } | undefined {
+  const last = readRecord(recordDir(program, task)).filter((entry) => entry.kind === "resolved" || entry.kind === "reopened").at(-1);
+  return last?.kind === "reopened" ? { at: last.at, who: last.who } : undefined;
+}
+
 // Removed: a program with its coordinator's notes and every thread, or one thread (its brief,
 // report and sessions list), deleted for good; the caller checks nothing of it is live. The agents'
 // own sessions are not touched: they stay in each agent's history.

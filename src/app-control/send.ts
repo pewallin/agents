@@ -101,7 +101,7 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     const live = records.some((record) => record.task === params.to && !record.dead && record.program === program);
     if (program && !live && !params["dry-run"] && fs.existsSync(path.join(program, "tasks", String(params.to), "task.json"))) {
       const { deliverToRecord } = await import("./record-send.js");
-      markUnresolved(program, String(params.to));
+      markUnresolved(program, String(params.to), closerOf(own));
       const delivered = await deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own), ...(forwarded.length ? { forwarded } : {}) });
       return { id: requestID("cli"), ok: true, result: { to: params.to, ...delivered, next: delivered.started ? `${params.to} starts on your message; it answers when its turn ends.` : undefined } };
     }
@@ -117,7 +117,7 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     if (wake && text && isFinished(readJSON(taskPaths(target.program, target.task).reportJSON, undefined))) {
       recordReopen(target.program, target.task, closerOf(own), `Reopened by ${senderName(own)}: ${text}`);
     }
-    markUnresolved(target.program, target.task);
+    markUnresolved(target.program, target.task, closerOf(own));
   }
   const targetUUID = ensurePaneUUID(target);
   // A message its agent was started for and has not had yet goes before this one: none is steered past it.

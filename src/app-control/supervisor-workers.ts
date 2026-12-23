@@ -150,7 +150,7 @@ async function beginWork({ program, now }: SupervisorTick, { record, tracked, re
     } else {
       setWorkerReportState(program, record, "progress", "Reopened: a message came after its done.", "supervisor", { entryState: "reopened" });
     }
-    markUnresolved(program, record.task);
+    markUnresolved(program, record.task, userAt > reportedAt && userAt >= lineAt ? "user" : "supervisor");
     record.reportState = "progress";
     supervisorLog(`${record.task} works again`);
   }

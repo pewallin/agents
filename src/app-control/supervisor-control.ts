@@ -10,7 +10,7 @@ import { fail } from "./output.js";
 import { TMUX_TIMEOUT_MS, localPaneRef, setPaneOption } from "./panes.js";
 
 import { notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";
-import { markUnresolved, recordTaskSession } from "./threads.js";
+import { recordTaskSession, reopenByReport } from "./threads.js";
 import { processIdentity } from "./watch.js";
 import type { CodedError, CommandParams, PaneRecord, TaskReport } from "./types.js";
 
@@ -222,8 +222,8 @@ export function writeOwnReport(record: PaneRecord, state: string, line: string, 
   // A report never closes the user's question: workers report right after asking ("waiting for
   // your choice"), and that closed the question within seconds, so Needs you never listed it
   // (Peter's real use, 2026-12-05). It closes when the user answers or the thread is resolved.
-  // A worker that reports is at work on its thread again.
-  markUnresolved(record.program, record.task);
+  // A worker that reports is at work on its thread again, unless it only ends the turn it was resolved in.
+  reopenByReport(record.program, record.task, state);
   const pane = localPaneRef(record.paneID);
   setPaneOption(pane, "@agents_report", line);
   setPaneOption(pane, "@agents_report_state", state);
