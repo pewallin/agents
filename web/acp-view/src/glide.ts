@@ -6,7 +6,9 @@
 // keeps its speed when more comes meanwhile.
 //
 // What stands still stays still: new text comes up from behind a line below it (a Working line).
-// The page has no colour of its own in the app, so the line cannot cover it: the text is cut there. Nothing glides as the page opens, as its size changes (the
+// The page has no colour of its own in the app, so the line cannot cover it: the text is cut there.
+// What the user sends is at its place at once, and what stands above it moves up from behind it.
+// Nothing glides as the page opens, as its size changes (the
 // keyboard, the field, a window), with a finger on it, over more than a page, or with Reduce Motion.
 
 /** A critically damped spring's stiffness, per millisecond: about 0.3 s to its place, no overshoot. */
@@ -43,17 +45,17 @@ export function slide(x: number, v: number): number[] {
 export interface Away { x: number; v: number }
 
 /** How far each row is drawn from its new place: a row that was here from where it showed, a new
- *  one along with the row above it (the row below, when it is the first). Null when no row that
- *  showed is left: another page, nothing to slide from. */
-export function awayFromPlace<Row>(rows: readonly { row: Row; top: number }[], before: ReadonlyMap<Row, number>, inFlight: (row: Row) => Away | undefined): Away[] | null {
-  const known = rows.map(({ row, top }) => {
+ *  one along with the row above it (the row below, when it is the first), and one the user `sent`
+ *  not at all. Null when no row that showed is left: another page, nothing to slide from. */
+export function awayFromPlace<Row>(rows: readonly { row: Row; top: number; sent?: boolean }[], before: ReadonlyMap<Row, number>, inFlight: (row: Row) => Away | undefined): Away[] | null {
+  const known = rows.map(({ row, top, sent }) => {
     const was = before.get(row);
-    if (was === undefined) return undefined;
+    if (was === undefined) return sent ? { x: 0, v: 0 } : undefined;
     const flight = inFlight(row);
     return { x: was + (flight?.x ?? 0) - top, v: flight?.v ?? 0 };
   });
   const first = known.find((away) => away !== undefined);
-  if (!first) return null;
+  if (!first || !rows.some(({ row }) => before.has(row))) return null;
   let above = first;
   return known.map((away) => (above = away ?? above));
 }
@@ -67,7 +69,7 @@ export function firstStill(away: readonly Away[]): number {
 
 /** `holds`: how long it stands still before it moves. */
 interface Flight { animations: Animation[]; column: HTMLElement; holds: number; x: number; v: number }
-interface Placed { row: HTMLElement; top: number; bottom: number }
+interface Placed { row: HTMLElement; top: number; bottom: number; sent: boolean }
 interface Places { tops: Map<HTMLElement, number>; width: number; height: number; since: number }
 
 const flights = new Map<HTMLElement, Flight>();
@@ -106,7 +108,7 @@ function rowsNear(scroll: HTMLElement): Placed[] {
     const box = row.getBoundingClientRect();
     const away = drawnAway(row) + rising(row);
     const bottom = box.bottom - away - top;
-    rows.push({ row, top: box.top - away - top, bottom });
+    rows.push({ row, top: box.top - away - top, bottom, sent: row.querySelector(".you") !== null });
     if (bottom < -scroll.clientHeight) break;
   }
   return rows.reverse();
