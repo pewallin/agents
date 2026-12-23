@@ -9,9 +9,10 @@ import { localPaneRef, runTMux, setPaneOptionIfThere } from "./panes.js";
 import { AT_PROMPT_STATES } from "./processes.js";
 import { notifyApp, writeFileAtomic } from "./program.js";
 import { hostsSession } from "./spawn-support.js";
+import { processAlive } from "./supervisor-control.js";
 import { appInputState, userIsWriting } from "./user-input.js";
 import { supervisorLog, type SupervisorTick } from "./supervisor-tick.js";
-import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState, type SentLine } from "./taken.js";
+import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState, TYPING_MS, type SentLine } from "./taken.js";
 import type { PaneRecord } from "./types.js";
 
 // When a line still in a prompt gets its Enter once more.
@@ -33,6 +34,8 @@ function mark(program: string, sent: SentLine, state: string, detail: string) {
 
 async function followSentLine(tick: SupervisorTick, uuid: string, file: string, sent: SentLine) {
   const { program, now, records, statuses, statusOf, panes } = tick;
+  // Another process types it now (a message given at once, `agents delivery --deliver-now`).
+  if (sent.typist && sent.typist !== process.pid && now - sent.at < TYPING_MS && processAlive(sent.typist)) return;
   const record = records.find(candidate => candidate.uuid === uuid);
   if (!record || record.dead) {
     // A record's line goes back to its queue, and from there to the subagent that runs it next.
@@ -44,7 +47,7 @@ async function followSentLine(tick: SupervisorTick, uuid: string, file: string, 
   const status = statusOf(record.paneID);
   const screen = panes.get(record.paneID)?.text;
   // Seen once is seen: a long answer soon takes it off the screen.
-  if (sent.fresh && !sent.seen && showsMark(screen, sent.mark)) {
+  if ((sent.fresh || sent.typist) && !sent.seen && showsMark(screen, sent.mark)) {
     sent.seen = true;
     writeFileAtomic(file, `${JSON.stringify(sent)}\n`);
   }
@@ -59,8 +62,8 @@ async function followSentLine(tick: SupervisorTick, uuid: string, file: string, 
   }
   if (taken === "waiting" && await pressEnterAgain(tick, record, file, sent)) return;
   if (taken === "refused" && requeue(program, uuid, sent)) {
-    mark(program, sent, "queued", "its agent refused it; it is sent again");
-    supervisorLog(`${record.paneID} refused a line; it is sent again`);
+    mark(program, sent, "queued", sent.typist ? "the CLI typing it stopped before it was in; it is sent again" : "its agent refused it; it is sent again");
+    supervisorLog(sent.typist ? `a line for ${record.paneID} is sent again: whoever typed it stopped midway` : `${record.paneID} refused a line; it is sent again`);
     dropSent(file);
     return;
   }

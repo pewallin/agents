@@ -21,6 +21,9 @@ export function takenMs() {
   return Number.isFinite(ms) && ms > 0 ? ms : 2 * 60 * 1000;
 }
 
+// The longest a CLI types one line, or waits for a host to take it (promptHosted).
+export const TYPING_MS = 60 * 1000;
+
 // How long a host that does not answer may be on its way back (a newer one takes over its pane).
 const HOST_GONE_MS = 15 * 1000;
 
@@ -43,6 +46,8 @@ export interface SentLine {
   /** Its mark was seen on the pane's screen. */
   seen?: boolean;
   queued: Array<{ name: string; entry: QueuedMessage; tries?: number }>;
+  /** The process that types it, until it has: one that died there left it unknown whether it came in. */
+  typist?: number;
 }
 
 /** What is known of an agent when a line's fate is asked. */
@@ -71,9 +76,10 @@ function sentDirectory(program: string, uuid: string) {
 }
 
 // Keeps what was just given to an agent. `queued` are the queue files' names and contents.
-export function keepSent(program: string, uuid: string, { paneID, promptId, queued, mark, fresh }: Omit<SentLine, "at">, now = Date.now()) {
-  const id = `${now}-${process.pid}`;
-  writeFileAtomic(path.join(sentDirectory(program, uuid), `${id}.json`), `${JSON.stringify({ at: now, paneID, promptId, queued, mark, fresh })}\n`);
+// `file`: written over, once it was typed.
+export function keepSent(program: string, uuid: string, { paneID, promptId, queued, mark, fresh, typist }: Omit<SentLine, "at">, now = Date.now(), file = path.join(sentDirectory(program, uuid), `${now}-${process.pid}.json`)) {
+  writeFileAtomic(file, `${JSON.stringify({ at: now, paneID, promptId, queued, mark, fresh, typist })}\n`);
+  return { file, at: now };
 }
 
 // What waits to be taken, by agent: [{ uuid, file, sent }].
@@ -110,7 +116,10 @@ export function dropSent(file: string) {
 export function requeue(program: string, uuid: string, sent: SentLine) {
   const tries = Math.max(0, ...sent.queued.map(item => Number(item.tries) || 0)) + 1;
   if (tries >= MAX_TRIES) return false;
-  for (const item of sent.queued) writeFileAtomic(path.join(program, ".queue", uuid, item.name), `${JSON.stringify({ ...item.entry, tries })}\n`);
+  for (const item of sent.queued) {
+    writeFileAtomic(path.join(program, ".queue", uuid, item.name), `${JSON.stringify({ ...item.entry, tries })}\n`);
+    fs.rmSync(path.join(program, ".queue", uuid, `${item.name}.sending`), { force: true });
+  }
   return true;
 }
 
@@ -159,6 +168,8 @@ export function takenState(sent: SentLine, { status, hook, screen, sessionFile =
   }
   // Its session has it.
   if (holdsMark(file, sent.mark)) return "taken";
+  // Whoever typed it died there, and it shows nowhere: what the agent does is not of it.
+  if (sent.typist && !shown) return screen !== undefined && now - sent.at >= VANISHED_MS ? "refused" : "waiting";
   // At work: it began.
   const asks = status === "attention" || status === "question";
   const works = (state: string | undefined) => Boolean(state) && state !== "attention" && state !== "question" && !AT_PROMPT_STATES.has(state as string);

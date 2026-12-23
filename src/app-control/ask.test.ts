@@ -30,18 +30,37 @@ describe("queued lines typed into an agent's prompt", () => {
     fs.rmSync(program, { recursive: true, force: true });
   });
 
-  it("are claimed as of now, however long they waited", () => {
+  it("are a sent line that names who types them before a key is sent", () => {
+    enqueueMessage(program, "u-1", "Go on", "Go on");
+    tmux(`cp -r '${program}/.run/sent' '${program}/while-typed' 2>/dev/null; ls '${dir()}' > '${program}/queue-while-typed'`);
+    expect(typeQueuedLines(program, "u-1", pane, queueNames(program, "u-1", ".txt"), undefined)).toBe(true);
+    const [file] = fs.readdirSync(path.join(program, "while-typed", "u-1"));
+    expect(JSON.parse(fs.readFileSync(path.join(program, "while-typed", "u-1", file), "utf8"))).toMatchObject({ typist: process.pid, queued: [{ entry: { text: "Go on" } }] });
+    expect(fs.readFileSync(path.join(program, "queue-while-typed"), "utf8")).toBe("");
+    expect(sentLines(program)).toHaveLength(1);
+    expect(sentLines(program)[0].sent?.typist).toBeUndefined();
+  });
+
+  it("wait again when no key could be sent", () => {
+    enqueueMessage(program, "u-1", "Go on", "Go on");
+    tmux("exit 1");
+    const names = queueNames(program, "u-1", ".txt");
+    expect(typeQueuedLines(program, "u-1", pane, names, undefined)).toBe(false);
+    expect(queueNames(program, "u-1", ".txt")).toEqual(names);
+    expect(sentLines(program)).toEqual([]);
+  });
+
+  it("claimed by a CLI that died before it typed wait again, and one just claimed is left, however long it waited", () => {
     enqueueMessage(program, "u-1", "Go on", "Go on");
     const [name] = queueNames(program, "u-1", ".txt");
-    const old = new Date(Date.now() - 10 * STALE_CLAIM_MS);
-    fs.utimesSync(path.join(dir(), name), old, old);
-    // While it is typed, its claim is kept as it is for another process to find.
-    tmux(`cp -p '${dir()}'/*.sending '${program}/'`);
-    expect(typeQueuedLines(program, "u-1", pane, [name], undefined)).toBe(true);
-    fs.mkdirSync(dir(), { recursive: true });
-    fs.renameSync(path.join(program, `${name}.sending`), path.join(dir(), `${name}.sending`));
+    const claimed = path.join(dir(), `${name}.sending`);
+    fs.renameSync(path.join(dir(), name), claimed);
     settleStaleClaims(program, "u-1");
-    expect(queueNames(program, "u-1", ".sending")).toHaveLength(1);
+    expect(fs.existsSync(claimed)).toBe(true);
+    const old = new Date(Date.now() - STALE_CLAIM_MS - 1000);
+    fs.utimesSync(claimed, old, old);
+    settleStaleClaims(program, "u-1");
+    expect(queueNames(program, "u-1", ".txt")).toEqual([name]);
   });
 
   it("wait again with the notes that rode with them when the agent refused them", () => {

@@ -38,11 +38,11 @@ describe("what becomes of a line given to an agent", () => {
     fs.rmSync(program, { recursive: true, force: true });
   });
 
-  function give({ age = 1000, tries = 0, uuid = "w-uuid", fresh, mark }: { age?: number; tries?: number; uuid?: string; fresh?: boolean; mark?: string } = {}) {
+  function give({ age = 1000, tries = 0, uuid = "w-uuid", fresh, mark, typist }: { age?: number; tries?: number; uuid?: string; fresh?: boolean; mark?: string; typist?: number } = {}) {
     const entry = { id: "m-1", text: "Go on" } as QueuedMessage;
     fs.mkdirSync(path.join(program, ".run", "messages"), { recursive: true });
     fs.writeFileSync(path.join(program, ".run", "messages", "m-1.json"), JSON.stringify({ id: "m-1", state: "delivered" }));
-    keepSent(program, uuid, { paneID: PANE, fresh, mark, queued: [{ name: "1-m-1.txt", entry, tries }] }, Date.now() - age);
+    keepSent(program, uuid, { paneID: PANE, fresh, mark, typist, queued: [{ name: "1-m-1.txt", entry, tries }] }, Date.now() - age);
   }
   const tick = (status: string | undefined, { text = "", records = [record] }: { text?: string; records?: PaneRecord[] } = {}) => followSentLines({
     program, now: Date.now(), records, programWorkers: [record], statuses: new Map(), statusOf: () => status, panes: new Map([[PANE, { text }]]), workers, notified: {}, notifiedChanged: false,
@@ -89,6 +89,34 @@ describe("what becomes of a line given to an agent", () => {
     await tick("idle", { text: "Welcome" });
     expect(state()).toBe("notTaken");
     expect(queued(LEAD)).toHaveLength(1);
+  });
+
+  it("is given again when whoever typed it died before it was in, whatever its agent does", async () => {
+    const mark = "20261201T080434-ab12.md";
+    // The one that types it lives: it is left to it.
+    give({ age: 20_000, mark, typist: process.ppid });
+    await tick("idle");
+    expect(sentLines(program)).toHaveLength(1);
+    fs.rmSync(path.join(program, ".run", "sent"), { recursive: true });
+    // Gone (no process has this pid), and the agent works on something else.
+    give({ age: 1000, mark, typist: 2 ** 30 });
+    await tick("working");
+    expect(queued("w-uuid")).toEqual([]);
+    fs.rmSync(path.join(program, ".run", "sent"), { recursive: true });
+    give({ age: 7000, mark, typist: 2 ** 30 });
+    await tick("working");
+    expect(queued("w-uuid")).toEqual(["Go on"]);
+    expect(sentLines(program)).toEqual([]);
+  });
+
+  it("is not given twice when whoever typed it died after it was in", async () => {
+    const mark = "20261201T080434-ab12.md";
+    give({ age: 7000, mark, typist: 2 ** 30 });
+    await tick("idle", { text: `> <agents-event kind="message">Go on · read /p/messages/${mark}</agents-event>` });
+    expect(queued("w-uuid")).toEqual([]);
+    await tick("working", { text: "a long answer" });
+    expect(state()).toBe("begun");
+    expect(queued("w-uuid")).toEqual([]);
   });
 
   it("nobody began on is told of: a thread's to its coordinator, a coordinator's to the user", async () => {

@@ -65,7 +65,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function eventually(check, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const value = check();
+    const value = await check();
     if (value) return value;
     if (Date.now() > deadline) assert.fail("timed out");
     await sleep(250);
@@ -354,7 +354,7 @@ test("steer is refused for an agent without a steering API, an app-server of ano
   assert.deepEqual(queuedFiles(workerUUID), []);
 });
 
-test("a line whose typing never finished is set aside as uncertain, never typed twice", async () => {
+test("a line whose CLI stopped before it typed it waits again, and is typed once", async () => {
   setRuntime([{ session: coordinator, status: "idle" }, { session: worker, status: "idle" }]);
   const dir = path.join(program, ".queue", workerUUID);
   fs.mkdirSync(dir, { recursive: true });
@@ -367,9 +367,10 @@ test("a line whose typing never finished is set aside as uncertain, never typed 
   const next = await run(coordinator, "send", "After the half line", "--to", "fix-login");
   assert.equal(next.ok, true);
   await eventually(() => received(worker).includes("From coordinator: After the half line"));
-  const half = await run(coordinator, "delivery", "half-1");
-  assert.equal(half.result.state, "uncertain");
-  assert.ok(!received(worker).includes("Half typed"));
+  let half;
+  await eventually(async () => ["delivered", "begun"].includes((half = await run(coordinator, "delivery", "half-1")).result.state));
+  assert.equal(queuedFiles(workerUUID).length, 0);
+  assert.ok(received(worker).includes("From coordinator: Half typed"));
 });
 
 // Claude Code and Pi: the pane's steer inbox, which the agent's own hook or extension takes from.

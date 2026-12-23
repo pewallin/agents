@@ -12,7 +12,7 @@ import { sleep } from "./placement.js";
 import { oneLine } from "./processes.js";
 import { coordinationPaneRecords, ownCoordinationRecord, writeFileAtomic } from "./program.js";
 import { readAgentStateForPane } from "./agent-state.js";
-import { keepSent, lineMark } from "./taken.js";
+import { dropSent, keepSent, lineMark, sentLines } from "./taken.js";
 import { readQuestion, recordQuestion, recordUserQuestion, waitFile, writeQuestion } from "./questions.js";
 import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
 import { supervisorLog } from "./supervisor-tick.js";
@@ -141,7 +141,7 @@ export function askUser(params: CommandParams, line: string, text = line) {
 // Cancels a message that has not reached its agent: a queued line or rider, an offer not taken
 // yet, a steer that was not possible. One that reached the agent (typed, steered, answered) cannot
 // be taken back: its record notes that cancellation was asked for, and nothing is removed.
-export const REACHED_STATES = new Set(["typing", "delivered", "uncertain", "steering", "steered", "acknowledged", "answered", "begun", "notTaken"]);
+export const REACHED_STATES = new Set(["typing", "delivered", "steering", "steered", "acknowledged", "answered", "begun", "notTaken"]);
 
 export function cancelMessage(program: string, record: MessageRecord, why: string) {
   const view = (state: string | undefined) => ({ messageId: record.id, cancelled: state === "cancelled", state });
@@ -257,9 +257,10 @@ function claim(dir: string, name: string) {
 
 // Types queued lines (file names in the pane's queue directory) into the agent's prompt as one
 // line. Each is claimed first by renaming it to .sending, so a supervisor and a promote that run
-// at once never type the same line, and its record says `typing` before a key is sent: a CLI that
-// dies while typing leaves `typing` behind, which the next supervisor marks uncertain instead of
-// typing it again. True when the line was typed.
+// at once never type the same line. Before a key is sent the claims become a sent line (taken.ts)
+// that names who types it: where that CLI dies midway, the next supervisor sees by the agent's
+// screen and session whether it came in, and gives it again where it did not. True when the line
+// was typed.
 export function typeQueuedLines(program: string, uuid: string, record: PaneRecord, names: string[], reminder: string | undefined) {
   const dir = path.join(program, ".queue", uuid);
   // Looked at again as it is now, whatever its state was said to be: what is typed into a question,
@@ -296,6 +297,12 @@ export function typeQueuedLines(program: string, uuid: string, record: PaneRecor
   const fresh = !hosted && !readAgentStateForPane(record.paneID)?.ts;
   // A host takes a prompt of many lines: the messages go with their line, so the agent need not
   // read a file outside its folder (Kiro asks leave for each new file it reads there).
+  const mark = lineMark(line);
+  // Kept until the agent works on them (taken.ts). The notes that rode with them too: refused, they
+  // wait again with their line.
+  const given = { paneID: record.paneID, mark, ...(fresh ? { fresh } : {}), queued: claimed.map(({ name, entry }) => ({ name, entry, tries: entry.tries })) };
+  const sent = keepSent(program, uuid, { ...given, typist: process.pid });
+  for (const { name } of claimed) fs.rmSync(path.join(dir, `${name}.sending`), { force: true });
   const prompted: ReturnType<typeof promptHosted> | undefined = hosted ? promptHosted(record.paneID, withMessageText(line)) : undefined;
   const typed = hosted ? Boolean(prompted) : runTMux(["send-keys", "-t", record.paneID, "-l", line]) !== undefined;
   if (typed && !hosted) {
@@ -306,40 +313,25 @@ export function typeQueuedLines(program: string, uuid: string, record: PaneRecor
     spawnSync("sleep", ["0.6"]);
     runTMux(["send-keys", "-t", record.paneID, "Enter"]);
   }
-  // Kept until the agent works on them (taken.ts).
-  if (typed) {
-    keepSent(program, uuid, {
-      paneID: record.paneID,
-      promptId: prompted ? prompted.promptId : undefined,
-      mark: lineMark(line),
-      ...(fresh ? { fresh } : {}),
-      // The notes that rode with them too: refused, they wait again with their line.
-      queued: claimed.map(({ name, entry }) => ({ name, entry, tries: entry.tries })),
-    });
-  }
+  if (typed) keepSent(program, uuid, { ...given, promptId: prompted ? prompted.promptId : undefined }, Date.now(), sent.file);
   for (const { name, entry } of claimed) {
-    const sending = path.join(dir, `${name}.sending`);
     if (typed) {
       updateMessageRecord(program, entry.id, "delivered", hosted
         ? `prompted through the ACP host of pane ${record.paneID}`
         : `typed into pane ${record.paneID} and submitted`);
-      fs.rmSync(sending, { force: true });
     } else {
       // Nothing reached the pane: the line waits again.
       updateMessageRecord(program, entry.id, "queued", `tmux could not type into pane ${record.paneID}`);
-      try {
-        fs.renameSync(sending, path.join(dir, name));
-      } catch {
-        // Gone with its directory.
-      }
+      writeFileAtomic(path.join(dir, name), `${JSON.stringify(entry)}\n`);
     }
   }
+  if (!typed) dropSent(sent.file);
   return typed;
 }
 
-// Claims left by a CLI that died while typing (older than a typing can take). The line may have
-// reached the prompt, so it is set aside as uncertain, never typed a second time.
-export const STALE_CLAIM_MS = 60000;
+// Claims left by a CLI that died before it typed a key (what it typed is a sent line, taken.ts):
+// they wait again. Once they were set aside for good, and the user's message with them.
+export const STALE_CLAIM_MS = 10000;
 
 export function settleStaleClaims(program: string, uuid: string) {
   const dir = path.join(program, ".queue", uuid);
@@ -358,11 +350,14 @@ export function settleStaleClaims(program: string, uuid: string) {
       continue;
     }
     if (age < STALE_CLAIM_MS) continue;
-    const entry = readQueued(file);
-    const undelivered = path.join(program, ".queue", ".undelivered");
-    fs.mkdirSync(undelivered, { recursive: true });
-    fs.renameSync(file, path.join(undelivered, `${uuid}-${name}`));
-    updateMessageRecord(program, entry?.id, "uncertain", "the CLI typing it stopped midway; it may have reached the prompt, so it is not typed again");
-    supervisorLog(`set aside a line whose typing into ${uuid} did not finish`);
+    const queued = name.slice(0, -".sending".length);
+    // It died between the two: the sent line has it.
+    if (sentLines(program).some(line => line.uuid === uuid && line.sent?.queued?.some(item => item.name === queued))) {
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    fs.renameSync(file, path.join(dir, queued));
+    updateMessageRecord(program, readQueued(path.join(dir, queued))?.id, "queued", "the CLI that was to type it stopped before it did");
+    supervisorLog(`a line for ${uuid} waits again: the CLI that was to type it stopped`);
   }
 }
