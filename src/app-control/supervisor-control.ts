@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { agentSessionFile, agentsCLI, readAgentStateForPane } from "./agent-state.js";
-import { writeStatusFile, writeTaskReport } from "./briefs.js";
+import { changeTaskReport, writeStatusFile } from "./briefs.js";
 import { fail } from "./output.js";
 import { TMUX_TIMEOUT_MS, localPaneRef, setPaneOption } from "./panes.js";
 
@@ -198,24 +198,26 @@ export function reportStateFromParams(params: CommandParams) {
 // the app shows. `outputs` adds to the earlier ones; `details` replaces them when given.
 export function writeOwnReport(record: PaneRecord, state: string, line: string, { outputs = [], details }: { outputs?: string[]; details?: string } = {}) {
   const files = taskPaths(record.program, record.task);
-  const previous = readJSON<TaskReport>(files.reportJSON, {});
-  const updatedAt = new Date().toISOString();
   // Where the worker's own transcript is, for a worker that takes the task over from it.
   const session = agentSessionFile(record.paneID, Date.now() - 6 * 60 * 60 * 1000);
   // A worker that lives shorter than a supervisor tick is still in its thread's session list.
   if (session) recordTaskSession(record.program, record.task, { agent: session.agent, session: session.sessionId, uuid: record.uuid });
-  const report = {
-    task: record.task,
-    state,
-    line,
-    updatedAt,
-    outputs: [...new Set([...(previous.outputs || []), ...outputs])],
-    details: details === undefined ? previous.details : details,
-    pane: record.paneID,
-    session: session || previous.session,
-    history: [...(previous.history || []), { at: updatedAt, state, line }].slice(-50),
-  };
-  const rendered = writeTaskReport(files, report);
+  let previous: TaskReport = {};
+  const rendered = changeTaskReport(files, (now = {}) => {
+    previous = now;
+    const updatedAt = new Date().toISOString();
+    return {
+      task: record.task,
+      state,
+      line,
+      updatedAt,
+      outputs: [...new Set([...(now.outputs || []), ...outputs])],
+      details: details === undefined ? now.details : details,
+      pane: record.paneID,
+      session: session || now.session,
+      history: [...(now.history || []), { at: updatedAt, state, line }].slice(-50),
+    };
+  });
   writeStatusFile(record.program);
   // A report never closes the user's question: workers report right after asking ("waiting for
   // your choice"), and that closed the question within seconds, so Needs you never listed it

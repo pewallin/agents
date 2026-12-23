@@ -4,13 +4,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { threadTitle, writeStatusFile, writeTaskReport } from "./briefs.js";
+import { threadTitle, writeStatusFile } from "./briefs.js";
 import { fail } from "./output.js";
 import { localPaneRef, runTMuxRequired, setPaneOption } from "./panes.js";
-import { coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths, writeFileAtomic } from "./program.js";
+import { changeProgramMeta, coordinationPaneRecords, coordinatorLeads, notifyApp, ownCoordinationRecord, programMeta, programName, readJSON, setProgramName, taskPaths } from "./program.js";
 import { requireUserAct } from "./user-act.js";
 import { closeOpenQuestions, closeUserQuestions } from "./questions.js";
-import { closedReportState, closerOf, recordReopen } from "./report.js";
+import { closeReport, closerOf, recordReopen } from "./report.js";
 import { hiddenServers, releaseThreadServers } from "./serve.js";
 import { isWorkerRecord } from "./spawn-support.js";
 import { liveEntries, readRecord, recordDir } from "./record.js";
@@ -18,7 +18,7 @@ import { isFinished, notDoneReason, threadStateOf } from "./thread-state.js";
 import { markResolved, markUnresolved, programDeleteRefusal, removeProgram, removeThread, threadRows, titleWarning, updateTaskMeta, type NewOutcome } from "./threads.js";
 import { oneLine } from "./processes.js";
 import { lookUpPane } from "./pane-lookup.js";
-import type { CommandOf, CommandParams, TaskMeta, TaskReport } from "./types.js";
+import type { CommandOf, CommandParams, TaskMeta } from "./types.js";
 
 // The program a thread command acts on: --program (the app names it), else the program of the
 // agent that runs the command.
@@ -82,14 +82,7 @@ export async function runAgentResolve(command: CommandOf<"agent-resolve">) {
       ? [record, ...records.filter(candidate => record.uuid && candidate.parent === record.uuid)]
       : [];
     for (const pane of panes) {
-      const files = taskPaths(program, pane.task);
-      const report = readJSON<TaskReport>(files.reportJSON, { task: pane.task, line: "Closed without a report.", outputs: [], history: [] });
-      if (report.state !== "done") {
-        report.state = closedReportState(report);
-        report.updatedAt = new Date().toISOString();
-        report.history = [...(report.history || []), { at: report.updatedAt, state: report.state, line: "Resolved; its pane was closed.", by: "coordinator" }].slice(-50);
-        writeTaskReport(files, report);
-      }
+      closeReport(program, pane.task, "Resolved; its pane was closed.");
       closeOpenQuestions(program, pane.uuid, "its thread was resolved");
       closeUserQuestions(program, pane.task, "its thread was resolved");
       // Its subagent finishes the turn it is in (its last post, the end of its
@@ -140,10 +133,9 @@ export async function runAgentArchive(command: CommandOf<"agent-archive">) {
   const program = path.resolve(String(params.program));
   const meta = programMeta(program);
   if (!meta) fail(2, "programUnavailable", `No program ${program}.`);
-  const { archived: was, ...rest } = meta;
   const archived = !params.undo;
   // Marked first: what watches the project is told of one that is put away, not of one that lost its agents.
-  if (Boolean(was) !== archived) writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify(archived ? { ...rest, archived: true } : rest, null, 2)}\n`);
+  changeProgramMeta(program, ({ archived: _was, ...rest }) => (archived ? { ...rest, archived: true } : rest));
   const stopped = archived ? stopAgents(program) : [];
   if (archived) writeStatusFile(program);
   return { id: requestID("cli"), ok: true, result: { program, name: programName(program), archived, stopped: stopped.length || undefined } };

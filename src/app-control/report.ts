@@ -4,7 +4,7 @@ import { appendEntry, recordDir } from "./record.js";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
 import { postText } from "./post.js";
-import { sharedCLIPath, taskRows, writeStatusFile, writeTaskReport } from "./briefs.js";
+import { sharedCLIPath, changeTaskReport, taskRows, writeStatusFile } from "./briefs.js";
 import { deliveryState } from "./delivery.js";
 import { shellQuote } from "./launch.js";
 import { coordinatorReminder, enqueueMessage, memoryBytes, wakeLine, wakeSummary, whenText } from "./messages.js";
@@ -137,20 +137,26 @@ export function closedReportState(report: TaskReport | undefined) {
   return lastWorkerReport(report)?.state === "done" ? "done" : "closed";
 }
 
+/** Marks the report of a thread whose pane closes, unless it was done: `line` says why. */
+export function closeReport(program: string, task: string, line: string) {
+  changeTaskReport(taskPaths(program, task), (report = { task, line: "Closed without a report.", outputs: [], history: [] }) => {
+    if (report.state === "done") return undefined;
+    const at = new Date().toISOString();
+    const state = closedReportState(report);
+    return { ...report, state, updatedAt: at, history: [...(report.history || []), { at, state, line, by: "coordinator" }].slice(-50) };
+  });
+}
+
 // Changes what a live worker's report says it is (report.json, report.md, STATUS.md and the pane
 // option the app shows) without waking anyone.
 // `entryState`: the history entry's own state where it says more than the report's ("reopened");
 // `history: false` adds none (a reopen already says why).
 export function setWorkerReportState(program: string, record: PaneRecord, state: string, note: string | undefined, by = "supervisor", { entryState = state, history = true } = {}) {
-  const files = taskPaths(program, record.task);
-  const report = readJSON<TaskReport | undefined>(files.reportJSON, undefined);
-  if (report) {
-    report.state = state;
-    report.updatedAt = new Date().toISOString();
-    if (history) report.history = [...(report.history || []), { at: report.updatedAt, state: entryState, line: note, by }].slice(-50);
-    writeTaskReport(files, report);
-    writeStatusFile(program);
-  }
+  const written = changeTaskReport(taskPaths(program, record.task), (report) => {
+    const at = new Date().toISOString();
+    return report && { ...report, state, updatedAt: at, ...(history ? { history: [...(report.history || []), { at, state: entryState, line: note, by }].slice(-50) } : {}) };
+  });
+  if (written) writeStatusFile(program);
   // The report has it either way: its pane may have closed a moment ago.
   if (setPaneOptionIfThere(localPaneRef(record.paneID), "@agents_report_state", state)) notifyApp(record.sessionName);
 }
@@ -159,17 +165,16 @@ export function setWorkerReportState(program: string, record: PaneRecord, state:
 // by, line }) that keeps the done before it as an earlier round. `by` is who reopened it (user,
 // coordinator, worker); `line` why. Nothing else changes: the worker's next turn or report does.
 export function recordReopen(program: string, task: string, by: string, line: string) {
-  const files = taskPaths(program, task);
-  const report = readJSON<TaskReport | undefined>(files.reportJSON, undefined);
-  if (!report) return undefined;
-  const at = new Date().toISOString();
-  // Reopened is work under way again: the report says so, as the supervisor's reopen does.
-  if (report.state === "done") report.state = "progress";
-  report.updatedAt = at;
-  report.history = [...(report.history || []), { at, state: "reopened", line: oneLine(line, 300), by }].slice(-50);
-  writeTaskReport(files, report);
-  writeStatusFile(program);
-  return report;
+  let reopened: TaskReport | undefined;
+  changeTaskReport(taskPaths(program, task), (report) => {
+    const at = new Date().toISOString();
+    // Reopened is work under way again: the report says so, as the supervisor's reopen does.
+    reopened = report && { ...report, state: report.state === "done" ? "progress" : report.state, updatedAt: at,
+      history: [...(report.history || []), { at, state: "reopened", line: oneLine(line, 300), by }].slice(-50) };
+    return reopened;
+  });
+  if (reopened) writeStatusFile(program);
+  return reopened;
 }
 
 /** Which of a program's threads a listing has: by their pane while they run, else by their folder. */
@@ -408,20 +413,14 @@ export async function runAgentClose(command: CommandOf<"agent-close">) {
   const resting: string[] = [];
   const closer = closerOf(own);
   for (const record of targets) {
-    const files = taskPaths(program, record.task);
-    const report = readJSON<TaskReport>(files.reportJSON, { task: record.task, line: "Closed without a report.", outputs: [], history: [] });
+    const report = readJSON<TaskReport>(taskPaths(program, record.task).reportJSON, {});
     // A done thread its coordinator closes rests: it stays ready for review in Threads, and a
     // message wakes it; only the user resolves it (closing its tab, or agents resolve). One closed
     // by anyone else is resolved; an unfinished one stays open, stopped, to reopen later.
     if (resolvesOnClose(report) && closer === "coordinator") {
       resting.push(record.task);
     } else if (resolvesOnClose(report)) resolved.push(record.task);
-    if (report.state !== "done") {
-      report.state = closedReportState(report);
-      report.updatedAt = new Date().toISOString();
-      report.history = [...(report.history || []), { at: report.updatedAt, state: report.state, line: "Closed by the coordinator.", by: "coordinator" }];
-      writeTaskReport(files, report);
-    }
+    closeReport(program, record.task, "Closed by the coordinator.");
     // A question for the user stays: the thread still waits on it.
     closeOpenQuestions(program, record.uuid, "its pane was closed", { keepUser: true });
     // Its subagent rests once the turn it is in ends, so its last words reach

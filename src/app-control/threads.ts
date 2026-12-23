@@ -20,7 +20,7 @@ import { programDirectories } from "./coordinator.js";
 import { agentNameFromLaunchCommand, shellQuote } from "./launch.js";
 import { getSharedCLIPath as sharedCLIPath } from "../paths.js";
 import { fail } from "./output.js";
-import { coordinationPaneRecords, coordinatorLeads, programMeta, programName, programsRoot, readJSON, recordCoordinatorFolders, runGit, taskPaths, writeFileAtomic } from "./program.js";
+import { changeJSON, coordinationPaneRecords, coordinatorLeads, programMeta, programName, programsRoot, readJSON, recordCoordinatorFolders, runGit, taskPaths } from "./program.js";
 import { briefSummary, isRoleLine } from "./report.js";
 import { agentStatuses, type AgentStatus } from "./supervisor-control.js";
 import { questionsByTask } from "./questions.js";
@@ -108,11 +108,8 @@ export function recordCoordinatorSession(program: string, { agent, session, uuid
 // task.json, changed in place: every field another writer added stays.
 export function updateTaskMeta(program: string, task: string, change: (meta: TaskMeta) => TaskMeta) {
   const files = taskPaths(program, task);
-  const meta = readJSON<TaskMeta | undefined>(files.meta, undefined);
-  if (!meta) return undefined;
-  const next = change({ ...meta });
-  if (JSON.stringify(next) !== JSON.stringify(meta)) writeFileAtomic(files.meta, `${JSON.stringify(next, null, 2)}\n`);
-  return next;
+  if (!fs.existsSync(files.meta)) return undefined;
+  return changeJSON<TaskMeta>(files.meta, (meta) => meta && change({ ...meta }));
 }
 
 // Resolved: nothing is left for anyone. Kept with when it happened; marking it again keeps that.

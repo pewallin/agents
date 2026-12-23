@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { runtimeDirectory } from "./app-socket.js";
 import { sharedCLIPath } from "./briefs.js";
+import { withLock } from "./file-lock.js";
 import { fail } from "./output.js";
 import { failIfTMuxUnreachable, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, runTMuxRequired, setPaneOption, tmuxPaneOption } from "./panes.js";
 import { paneRunsAgent } from "./processes.js";
@@ -143,6 +144,11 @@ export function programMeta(program: string): ProgramMeta | undefined {
   return readJSON<ProgramMeta | undefined>(path.join(program, "program.json"), undefined);
 }
 
+/** Changes program.json in place: every field another writer added stays. */
+export function changeProgramMeta(program: string, change: (meta: ProgramMeta) => ProgramMeta) {
+  return changeJSON<ProgramMeta>(path.join(program, "program.json"), (meta) => change(meta ?? {}));
+}
+
 // What users call a program: the name its coordinator gave it (program.json `name`), else its
 // directory's ("code", "code-2" until named). The directory stays its identity in code.
 export function programName(program: string) {
@@ -152,8 +158,7 @@ export function programName(program: string) {
 
 // Names a program, keeping what else program.json says.
 export function setProgramName(program: string, name: string) {
-  const meta = programMeta(program) || {};
-  writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify({ ...meta, name }, null, 2)}\n`);
+  changeProgramMeta(program, (meta) => ({ ...meta, name }));
 }
 
 // The language the user writes in (program.json `language`): the coordinator sets it the first time
@@ -165,9 +170,8 @@ export function programLanguage(program: string | undefined) {
 }
 
 export function setProgramLanguage(program: string, language: string) {
-  const meta = programMeta(program) || {};
-  if (meta.language === language) return;
-  writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify({ ...meta, language }, null, 2)}\n`);
+  if (programMeta(program)?.language === language) return;
+  changeProgramMeta(program, (meta) => ({ ...meta, language }));
 }
 
 export function runGit(cwd: string, args: string[]) {
@@ -222,7 +226,7 @@ export function recordCoordinatorFolders(records: PaneRecord[], folderOf = paneF
     if (meta?.folder) continue;
     const where = folderOf(record);
     if (!where) continue;
-    writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify({ ...meta, ...where }, null, 2)}\n`);
+    changeProgramMeta(program, (now) => (now.folder ? now : { ...now, ...where }));
   }
 }
 
@@ -307,9 +311,9 @@ export function completeProgramMeta(program: string, record: PaneRecord, folderO
   const movedHere = gone && Boolean(meta.repo) && where.repo === meta.repo;
   // Another folder's repository is not this one's: a folder it has says where it works.
   const place = !meta.folder || movedHere ? where : where.folder === meta.folder && where.repo ? { repo: where.repo } : {};
-  const complete = { ...meta, ...place, created: meta.created || new Date().toISOString() };
-  if (!complete.folder || JSON.stringify(complete) === JSON.stringify(meta)) return;
-  writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify(complete, null, 2)}\n`);
+  if (!(place.folder || meta.folder) || (meta.created && Object.keys(place).length === 0)) return;
+  // git has been asked meanwhile: only what this found is added to what the file says now.
+  changeProgramMeta(program, (now) => ({ ...now, ...place, created: now.created || new Date().toISOString() }));
 }
 
 // The program a coordinator's workers get, kept on its pane and, for a new one, on its window.
@@ -319,7 +323,7 @@ export function coordinatorProgram(record: PaneRecord, explicit?: string, record
   if (resolved.meta) {
     const current = programMeta(program);
     if (!current || current.folder !== resolved.meta.folder || current.repo !== resolved.meta.repo) {
-      writeFileAtomic(path.join(program, "program.json"), `${JSON.stringify({ ...current, ...resolved.meta }, null, 2)}\n`);
+      changeProgramMeta(program, (now) => ({ ...now, ...resolved.meta }));
     }
   }
   if (!explicit && !record.program && resolved.workspace) {
@@ -377,6 +381,19 @@ export function readJSON<T>(file: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+/** Changes a JSON file that several commands and the supervisor write, one at a time: two that read it
+ *  at once lost what the first of them wrote. `change` gets what the file says now (undefined: there
+ *  is none), and answers what it is to say, or undefined to leave it. */
+export function changeJSON<T extends object>(file: string, change: (now: T | undefined) => T | undefined): T | undefined {
+  return withLock(`${file}.lock`, () => {
+    const now = readJSON<T | undefined>(file, undefined);
+    const was = JSON.stringify(now);
+    const next = change(now);
+    if (next && JSON.stringify(next) !== was) writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`);
+    return next;
+  });
 }
 
 export function writeFileAtomic(file: string, contents: string) {

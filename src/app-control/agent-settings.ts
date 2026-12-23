@@ -19,7 +19,8 @@ import path from "node:path";
 import { normalizeAgentName } from "../agent-registry.js";
 import { commandWords } from "../command-words.js";
 import { sessionLogsRoot } from "../session-log.js";
-import { readJSON, writeFileAtomic } from "./program.js";
+import { withLock } from "./file-lock.js";
+import { changeJSON, readJSON, writeFileAtomic } from "./program.js";
 import { readRuns, recordDir } from "./record.js";
 import { kiroSetting } from "../kiro-sessions.js";
 import { approvalsConfigOption } from "../acp-launch-settings.js";
@@ -390,8 +391,15 @@ export interface SettingsChange {
 }
 
 /** Writes a change to the coordinator's, the workers' or a thread's choice. Answers the choice it
- *  leaves (undefined: it follows). */
+ *  leaves (undefined: it follows). One at a time: a model and an effort chosen right after each
+ *  other are each worked out from what the other left. */
 export function writeSettings(program: string, target: SettingsTarget, change: SettingsChange): AgentChoice | undefined {
+  const file = target.kind === "thread" ? taskFile(program, target.task) : programFile(program);
+  if (!fs.existsSync(path.dirname(file))) throw new Error(target.kind === "thread" ? `No thread '${target.task}'` : `No project ${program}`);
+  return withLock(`${file}.lock`, () => writeChoice(program, target, change));
+}
+
+function writeChoice(program: string, target: SettingsTarget, change: SettingsChange): AgentChoice | undefined {
   for (const value of [change.model, change.effort]) {
     if (value !== undefined && value !== "" && value !== "default" && !validValue(value)) throw new Error(`'${value}' is not a model or effort name`);
   }
@@ -449,7 +457,6 @@ export function writeSettings(program: string, target: SettingsTarget, change: S
     return choice;
   }
   const file = taskFile(program, target.task);
-  if (!fs.existsSync(path.dirname(file))) throw new Error(`No thread '${target.task}'`);
   if (change.follow) {
     write(file, (object) => { delete object.agent; delete object.model; delete object.effort; delete object.approvals; });
     return undefined;
@@ -552,9 +559,7 @@ export function restCompaction(program: string, task?: string): RestCompaction {
  *  thread follows the workers again. */
 export function writeRestCompaction(program: string, target: SettingsTarget, on: boolean | undefined): RestCompaction {
   const write = (file: string, update: (object: Record<string, unknown>) => void) => {
-    const object = readJSON<Record<string, unknown>>(file, {}) ?? {};
-    update(object);
-    writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
+    changeJSON<Record<string, unknown>>(file, (object = {}) => { update(object); return object; });
   };
   if (target.kind === "thread") {
     const file = taskFile(program, target.task);
@@ -620,17 +625,18 @@ export function writeNoteSettings(program: string, change: { mode?: string; agen
   if (change.mode !== undefined && !(NOTE_WAKES as readonly string[]).includes(change.mode)) throw new Error(`Notes are screen, hold or always, not '${change.mode}'`);
   if (change.agent !== undefined && change.agent !== "default" && !SCREENERS.includes(change.agent)) throw new Error(`Only ${SCREENERS.join(" or ")} can screen notes`);
   const file = programFile(program);
-  const object = readJSON<Record<string, unknown>>(file, {}) ?? {};
-  if (change.mode !== undefined) { if (change.mode === "screen") delete object.noteWakes; else object.noteWakes = change.mode; }
-  const own = object.noteScreener && typeof object.noteScreener === "object" ? { ...object.noteScreener as Record<string, unknown> } : {};
-  if (change.agent !== undefined) {
-    if (change.agent === "default") delete own.agent; else own.agent = change.agent;
-    // A model is its agent's: a choice of agent starts again from its cheapest.
-    delete own.model;
-  }
-  if (change.model !== undefined) { if (change.model === "default") delete own.model; else own.model = change.model; }
-  if (Object.keys(own).length > 0) object.noteScreener = own; else delete object.noteScreener;
-  writeFileAtomic(file, `${JSON.stringify(object, null, 2)}\n`);
+  changeJSON<Record<string, unknown>>(file, (object = {}) => {
+    if (change.mode !== undefined) { if (change.mode === "screen") delete object.noteWakes; else object.noteWakes = change.mode; }
+    const own = object.noteScreener && typeof object.noteScreener === "object" ? { ...object.noteScreener as Record<string, unknown> } : {};
+    if (change.agent !== undefined) {
+      if (change.agent === "default") delete own.agent; else own.agent = change.agent;
+      // A model is its agent's: a choice of agent starts again from its cheapest.
+      delete own.model;
+    }
+    if (change.model !== undefined) { if (change.model === "default") delete own.model; else own.model = change.model; }
+    if (Object.keys(own).length > 0) object.noteScreener = own; else delete object.noteScreener;
+    return object;
+  });
   return noteSettings(program);
 }
 

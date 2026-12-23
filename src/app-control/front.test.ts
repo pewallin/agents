@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
-import { writeTaskReport } from "./briefs.js";
+import { changeTaskReport } from "./briefs.js";
 import { identifyMCPCaller } from "./mcp.js";
 import { agentInFrontOfShell, parseProcessTable } from "./processes.js";
 
@@ -160,21 +160,21 @@ test("a report.md the worker wrote is kept, and the report goes to summary.md be
     const report = state => ({ task: "audit", state, line: `Audit ${state}`, updatedAt: "2026-10-23T12:00:00Z", outputs: [], history: [] });
 
     // Nothing of the worker's yet: the report is report.md, and stays so on every report.
-    assert.equal(writeTaskReport(files, report("progress")), files.report);
-    assert.equal(writeTaskReport(files, report("progress")), files.report);
+    assert.equal(changeTaskReport(files, () => report("progress")), files.report);
+    assert.equal(changeTaskReport(files, () => report("progress")), files.report);
     assert.match(fs.readFileSync(files.report, "utf8"), /^# audit: progress/);
 
     // The worker writes its deliverable there.
     fs.writeFileSync(files.report, "# Audit findings\n\nThree issues.\n");
-    assert.equal(writeTaskReport(files, report("done")), files.summary);
+    assert.equal(changeTaskReport(files, () => report("done")), files.summary);
     assert.equal(fs.readFileSync(files.report, "utf8"), "# Audit findings\n\nThree issues.\n");
     assert.match(fs.readFileSync(files.summary, "utf8"), /^# audit: done/);
-    assert.equal(writeTaskReport(files, report("closed")), files.summary);
+    assert.equal(changeTaskReport(files, () => report("closed")), files.summary);
     assert.equal(fs.readFileSync(files.report, "utf8"), "# Audit findings\n\nThree issues.\n");
 
     // A worker that writes report.md before its first report keeps it too.
     fs.rmSync(files.reportJSON);
-    assert.equal(writeTaskReport(files, report("done")), files.summary);
+    assert.equal(changeTaskReport(files, () => report("done")), files.summary);
     assert.equal(fs.readFileSync(files.report, "utf8"), "# Audit findings\n\nThree issues.\n");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

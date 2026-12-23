@@ -30,7 +30,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { takeLock } from "./file-lock.js";
+import { withLock } from "./file-lock.js";
 import { openCard, openNotice, type RecordEntry, type RecordEntryInput, type RecordState, type RunLine, type StepList, type TurnOutcome } from "../record-entries.js";
 import { workUnderWay, type WorkRun } from "../record-work.js";
 
@@ -67,20 +67,8 @@ const PREFIX: Record<RecordEntry["kind"], string> = {
 };
 
 /** Runs `work` holding <dir>/record.lock (or `name`), waiting for whoever holds it (file-lock.ts). */
-export function withRecordLock<T>(dir: string, work: () => T, { name = "record.lock", waitMs = 5_000, staleMs = 10_000 } = {}): T {
-  const lock = path.join(dir, name);
-  const deadline = Date.now() + waitMs;
-  let release = takeLock(lock, staleMs);
-  while (!release) {
-    if (Date.now() > deadline) throw new Error(`${lock} is held`);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    release = takeLock(lock, staleMs);
-  }
-  try {
-    return work();
-  } finally {
-    release();
-  }
+export function withRecordLock<T>(dir: string, work: () => T, { name = "record.lock", ...times }: { name?: string; waitMs?: number; staleMs?: number } = {}): T {
+  return withLock(path.join(dir, name), work, times);
 }
 
 function readLines<T>(file: string): T[] {

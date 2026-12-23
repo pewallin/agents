@@ -60,6 +60,22 @@ export function takeLock(file: string, staleMs: number): (() => void) | undefine
   return take();
 }
 
+/** Runs `work` holding the lock `file`, waiting for whoever holds it. */
+export function withLock<T>(file: string, work: () => T, { waitMs = 5_000, staleMs = 10_000 } = {}): T {
+  const deadline = Date.now() + waitMs;
+  let release = takeLock(file, staleMs);
+  while (!release) {
+    if (Date.now() > deadline) throw new Error(`${file} is held`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    release = takeLock(file, staleMs);
+  }
+  try {
+    return work();
+  } finally {
+    release();
+  }
+}
+
 /** Runs `work` after what came before it to the same `folder`, in the order they came, each a
  *  process of its own. One that is gone holds nobody up, and none waits longer than `waitMs`. */
 export async function inOrder<T>(folder: string, work: () => Promise<T>, waitMs = 30_000): Promise<T> {

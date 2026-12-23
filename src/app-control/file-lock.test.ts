@@ -3,8 +3,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeSettings } from "./agent-settings.js";
 import { inOrder, takeLock } from "./file-lock.js";
+import { completeProgramMeta, programMeta, readJSON, setProgramName } from "./program.js";
 import { appendEntry, readRecord } from "./record.js";
+import type { PaneRecord } from "./types.js";
 
 let dir: string;
 let lock: string;
@@ -34,6 +37,26 @@ describe("sends to one thread", () => {
     const before = Date.now();
     expect(await inOrder(dir, async () => "in", 200)).toBe("in");
     expect(Date.now() - before).toBeLessThan(2_000);
+  });
+});
+
+describe("a project's own files, changed by two at once", () => {
+  it("keep the model another command chooses while this one chooses the effort", async () => {
+    const file = path.join(dir, "program.json");
+    fs.writeFileSync(file, JSON.stringify({ name: "Shop", agent: "claude" }));
+    const other = spawn(process.execPath, ["-e", `const fs = require("fs"); const [file] = process.argv.slice(1);
+      fs.writeFileSync(file + ".lock", process.pid + " x"); console.log("holds");
+      setTimeout(() => { fs.writeFileSync(file, JSON.stringify({ name: "Shop", agent: "claude", model: "opus" })); fs.rmSync(file + ".lock"); }, 300);`, file]);
+    await new Promise((resolve) => other.stdout.once("data", resolve));
+    expect(writeSettings(dir, { kind: "coordinator" }, { effort: "high" })).toEqual({ agent: "claude", model: "opus", effort: "high" });
+    expect(readJSON(file, {})).toEqual({ name: "Shop", agent: "claude", model: "opus", effort: "high" });
+    expect(fs.readdirSync(dir)).toEqual(["program.json"]);
+  });
+
+  it("keep the name a project gets while git says where it works", () => {
+    fs.writeFileSync(path.join(dir, "program.json"), "{}");
+    completeProgramMeta(dir, {} as PaneRecord, () => { setProgramName(dir, "Shop"); return { folder: "/work/shop" }; });
+    expect(programMeta(dir)).toMatchObject({ name: "Shop", folder: "/work/shop", created: expect.any(String) });
   });
 });
 

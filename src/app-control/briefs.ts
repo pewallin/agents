@@ -9,7 +9,7 @@ import { shellQuote } from "./launch.js";
 import { isThreadDir } from "./record.js";
 import { fail } from "./output.js";
 import { oneLine } from "./processes.js";
-import { programLanguage, readJSON, recordedCoordinatorProgram, setProgramLanguage, taskPaths, writeFileAtomic } from "./program.js";
+import { changeJSON, programLanguage, readJSON, recordedCoordinatorProgram, setProgramLanguage, taskPaths, writeFileAtomic } from "./program.js";
 import { readFileOr } from "./supervisor-control.js";
 import { getSharedCLIPath } from "../paths.js";
 
@@ -394,16 +394,17 @@ export function writeBrief(program: string, task: string, text: string, parentRe
 // among them); a thread that starts again is no longer resolved.
 export function writeTaskMeta(program: string, task: string, meta: TaskMeta) {
   const files = taskPaths(program, task);
-  const existing = readJSON<TaskMeta>(files.meta, {});
-  const next: TaskMeta = {
-    ...existing,
-    task,
-    createdAt: existing.createdAt || new Date().toISOString(),
-    ...meta,
-    spawns: (existing.spawns || 0) + 1,
-  };
-  delete next.resolved;
-  writeFileAtomic(files.meta, `${JSON.stringify(next, null, 2)}\n`);
+  changeJSON<TaskMeta>(files.meta, (existing = {}) => {
+    const next: TaskMeta = {
+      ...existing,
+      task,
+      createdAt: existing.createdAt || new Date().toISOString(),
+      ...meta,
+      spawns: (existing.spawns || 0) + 1,
+    };
+    delete next.resolved;
+    return next;
+  });
 }
 
 // A thread's title, in the user's words: one line, short.
@@ -436,17 +437,21 @@ export function renderReport(report: TaskReport) {
 
 // report.md is the rendering of report.json until the worker writes a report.md of its own, as a
 // brief may ask: that one is kept, and the rendering goes to summary.md instead. Returns the file
-// the rendering went to.
-export function writeTaskReport(files: TaskPaths, report: TaskReport) {
+// the rendering went to, or undefined when `change` left the report as it was.
+export function changeTaskReport(files: TaskPaths, change: (now: TaskReport | undefined) => TaskReport | undefined): string | undefined {
   const hash = (text: string) => crypto.createHash("sha1").update(text).digest("hex");
-  const previous = readJSON<TaskReport>(files.reportJSON, {});
-  const current = readFileOr(files.report, undefined);
-  const rendered = renderReport(report);
-  const workersOwn = current !== undefined && hash(current) !== previous.renderedHash;
-  const target = workersOwn ? files.summary : files.report;
-  report.renderedHash = workersOwn ? previous.renderedHash : hash(rendered);
-  writeFileAtomic(files.reportJSON, `${JSON.stringify(report, null, 2)}\n`);
-  writeFileAtomic(target, rendered);
+  let target: string | undefined;
+  changeJSON<TaskReport>(files.reportJSON, (now) => {
+    const renderedHash = now?.renderedHash;
+    const report = change(now);
+    if (!report) return undefined;
+    const current = readFileOr(files.report, undefined);
+    const rendered = renderReport(report);
+    const workersOwn = current !== undefined && hash(current) !== renderedHash;
+    target = workersOwn ? files.summary : files.report;
+    writeFileAtomic(target, rendered);
+    return { ...report, renderedHash: workersOwn ? renderedHash : hash(rendered) };
+  });
   return target;
 }
 
