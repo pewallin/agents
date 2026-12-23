@@ -1685,7 +1685,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
           </div>
         )}
         <ComposerBox composer={composer} busy={busy} canStop={!asking}
-          sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"}
+          sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"} altLabel={busy && steerWay !== "none" ? "Queue" : undefined}
           placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}`}
           leading={compact && <CompactPageLink />}
           onSubmit={(alt) => submit(alt ? "queue" : "send")}
@@ -3694,7 +3694,7 @@ function LiveSaid({ since, from }: { since?: string; from?: string }) {
   const said = useMemo(() => (live ? latestSaid(live, from) : undefined), [live, from]);
   // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
   // they scroll away from it).
-  useLayoutEffect(followEnd);
+  useLayoutEffect(() => followEnd());
   // One box per Working block: it goes, fading (said-leaving.ts), when its post comes or the turn ends.
   return said ? <LatestSaid key={`${since ?? ""}|${from ?? ""}`} said={said} box={`${since ?? ""}|${from ?? ""}`} render={saidMarkdown} /> : null;
 }

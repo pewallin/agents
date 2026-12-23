@@ -14,6 +14,7 @@ import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, Shi
 import type { Attachment } from "./attachments";
 import { PostFiles } from "./post-files-view";
 import { ComposerBox, useComposer } from "./composer";
+import { drawnAway, glide, placesLost, placesMoved } from "./glide";
 import { followSent, followsAfterScroll, isPastEnd, keepAtEnd, pageFollow } from "./page-follow";
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
@@ -458,10 +459,12 @@ const pageScroll = () => document.querySelector<HTMLElement>(".record-page .scro
 const youFolded = (atEnd: boolean) => { pageFollow.atEnd = atEnd; };
 
 /** Keeps the page at its end after this render when it follows it, holding a long post that
- *  arrives at its first line (keepAtEnd). */
-export function followEnd(): void {
+ *  arrives at its first line (keepAtEnd). What is in sight glides there (glide.ts); `still`, at
+ *  once: the field grew, and the page keeps clear of it. */
+export function followEnd({ still = false }: { still?: boolean } = {}): void {
   const scroll = pageScroll();
-  keepAtEnd(pageFollow, scroll, scroll ? arrivingPostTop(scroll) : null);
+  if (!scroll || !pageFollow.atEnd) return;
+  glide(scroll, () => keepAtEnd(pageFollow, scroll, arrivingPostTop(scroll)), { still: still || pageFollow.touched });
 }
 
 /** Where the last post that arrived while the page was open begins in the scroll, while nothing
@@ -473,26 +476,28 @@ function arrivingPostTop(scroll: HTMLElement): number | null {
   for (let row = post.closest(".record-item")?.nextElementSibling; row; row = row.nextElementSibling) {
     if (row.querySelector(".you")) return null;
   }
-  return post.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop - coveredTop();
+  const row = post.closest(".record-item");
+  return post.getBoundingClientRect().top - (row ? drawnAway(row) : 0) - scroll.getBoundingClientRect().top + scroll.scrollTop - coveredTop();
 }
+
+/** How long a post that arrives takes to come in, and one word's fade (markdown.tsx). */
+const REVEAL_MS = 600;
+const REVEAL_DONE_MS = 1000;
 
 /** A post that arrives while the page is open comes in word by word with the ACP view's fade, in
  *  under a second, as if written then (Peter, 2026-12-04: posts are authored, and arrive whole; a
- *  block flying in felt jumpy). A page the user reads at its end stays there as it grows. */
+ *  block flying in felt jumpy). It is laid out whole at once, and only its words' fades follow
+ *  each other: drawn piece by piece, the page moved a line at a time (Peter, 2026-12-23). */
 function RevealedPost({ text }: { text: string }) {
-  const words = useMemo(() => text.split(/(?<=\s)/), [text]);
-  const [shown, setShown] = useState(0);
+  const [writing, setWriting] = useState(true);
   useEffect(() => {
-    if (shown >= words.length) return;
-    // At most about 0.8 s whatever its length, and never slower than 25 ms a word.
-    const step = Math.max(1, Math.ceil(words.length / 32));
-    const timer = setTimeout(() => setShown((count) => Math.min(words.length, count + step)), 25);
+    const timer = setTimeout(() => setWriting(false), REVEAL_DONE_MS);
     return () => clearTimeout(timer);
-  }, [shown, words.length]);
-  useLayoutEffect(followEnd);
-  const writing = shown < words.length;
+  }, []);
+  useLayoutEffect(() => followEnd());
+  const over = useMemo(() => REVEAL_MS / Math.max(1, text.split(/\s+/).length), [text]);
   // Straight in the post, as a whole post's text is (its paragraphs are spaced by `.say > div`).
-  return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={writing ? words.slice(0, shown).join("") : text} streaming={writing} fade={writing} /></Suspense>;
+  return <Suspense fallback={<p className="plain">{text}</p>}><Markdown text={text} streaming={writing} fade={writing} wordEvery={over} /></Suspense>;
 }
 
 /** A record's permission card as the chat view's card asks it: its tool call, and its options by
@@ -1283,7 +1288,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
   const touched = useRef(false);
-  const onTouch = (event: React.TouchEvent) => { touched.current = event.touches.length > 0; };
+  const onTouch = (event: React.TouchEvent) => { touched.current = atEnd.touched = event.touches.length > 0; };
   const onScroll = () => {
     const scroll = scrollRef.current;
     if (!scroll) return;
@@ -1299,6 +1304,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     atEnd.atEnd = followsAfterScroll(atEnd.atEnd, scroll, lastTop.current, resized, touched.current);
     // Back from past the end: what came meanwhile is followed now.
     if (cameBack && !touched.current) followEnd();
+    if (atEnd.atEnd) placesMoved(scroll); else placesLost(scroll);
     lastTop.current = scroll.scrollTop;
   };
   const onUserScroll = (event: React.WheelEvent | React.KeyboardEvent) => {
@@ -1320,7 +1326,7 @@ export function RecordApp({ threads }: { threads?: number }) {
       if (rows[middle].getBoundingClientRect().bottom > top) high = middle; else low = middle + 1;
     }
     const row = rows[low];
-    anchor.current = row ? { id: row.dataset.id ?? "", top: row.getBoundingClientRect().top - top, scrollTop: scroll.scrollTop } : null;
+    anchor.current = row ? { id: row.dataset.id ?? "", top: row.getBoundingClientRect().top - drawnAway(row) - top, scrollTop: scroll.scrollTop } : null;
   };
   const keepAnchor = () => {
     const scroll = scrollRef.current;
@@ -1334,7 +1340,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     const end = scroll.scrollHeight - scroll.clientHeight;
     const scrolled = held.scrollTop > end && scroll.scrollTop >= end - 1 ? 0 : scroll.scrollTop - held.scrollTop;
     const expected = held.top - scrolled;
-    const moved = row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - expected;
+    const moved = row.getBoundingClientRect().top - drawnAway(row) - scroll.getBoundingClientRect().top - expected;
     if (Math.abs(moved) >= 0.5) {
       scroll.scrollTop += moved;
       lastTop.current = scroll.scrollTop;
@@ -1359,7 +1365,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   keepRoomRef.current = keepRoom;
   useLayoutEffect(keepRoom, [drawn]);
   useLayoutEffect(keepAnchor, [drawn]);
-  useLayoutEffect(followEnd, [items, data?.steps]);
+  useLayoutEffect(() => followEnd(), [items, data?.steps]);
   const prepared = usePagePrepared(data);
   const hasData = Boolean(data) && prepared;
   // It also follows its end when it settles without a new render: right after it opens its rows
@@ -1395,7 +1401,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!main || !dock) return;
     const apply = () => {
       main.style.setProperty("--dock-space", `${Math.round(dock.getBoundingClientRect().height + 18)}px`);
-      followEnd();
+      followEnd({ still: true });
     };
     apply();
     const observer = new ResizeObserver(apply);

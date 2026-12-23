@@ -205,6 +205,8 @@ button, summary, .status, .row, .edits, .when, .chev { -webkit-user-select: none
    agent's text does). */
 .col { max-width: calc(var(--measure-px) + 26px * 2); margin: 0 auto; padding: calc(22px + var(--covered-top, 0px)) 26px var(--dock-space, 150px); display: flex; flex-direction: column; gap: 14px; }
 .col > * { flex-shrink: 0; }
+/* While rows glide to their place (glide.ts) they never make the page longer. */
+.col[data-gliding] { overflow: visible clip; }
 .empty, .notice { color: var(--dim); }
 .coordinator-intro { display: flex; flex-direction: column; gap: 8px; max-width: 62ch; }
 .coordinator-intro h1 { margin: 0; font-size: calc(var(--fs) + 5px); font-weight: 600; color: var(--fg); }
@@ -1429,6 +1431,9 @@ samp,
 :root[data-phone] .choices { gap: 8px; margin: 2px 0 0; }
 :root[data-phone] .choice { min-height: 44px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--tint2); color: var(--fg); }
 :root[data-phone] .choice.sel { background: var(--tint2); }
+/* The small cross that takes back a queued message or an attached file is met by a finger's width around it. */
+:root[data-phone] .qd .qx { position: relative; }
+:root[data-phone] .qx::after { content: ""; position: absolute; inset: -14px; }
 :root[data-phone] .choice:active { background: color-mix(in srgb, var(--hue) 22%, var(--tint2)); }
 :root[data-phone] .link-button { border-bottom: 0; }
 :root[data-phone] .record-page .scroll .crumb-link { white-space: nowrap; flex: none; }

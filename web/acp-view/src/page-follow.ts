@@ -4,7 +4,8 @@
 // Working), so nothing pulls the page back down while the user scrolls away from the bottom
 // (Peter, 2026-12-04: it stuttered when he scrolled up from the end while an agent wrote).
 
-export interface PageFollow { atEnd: boolean }
+/** `touched`: a finger is on the page. */
+export interface PageFollow { atEnd: boolean; touched?: boolean }
 
 /** Whether the record page follows its end now. */
 export const pageFollow: PageFollow = { atEnd: true };

@@ -177,8 +177,8 @@ const rehypePlugins = (tickets: readonly TicketRule[]) => [
 ] as Parameters<typeof Streamdown>[0]["rehypePlugins"];
 
 /** `streaming`: the text is still coming (Streamdown's streaming mode); `fade`: its new words
- *  fade in (by default while it streams). */
-export default function Markdown({ text, streaming, fade = streaming }: { text: string; streaming: boolean; fade?: boolean }) {
+ *  fade in (by default while it streams), one every `wordEvery` ms, never slower than as it streams. */
+export default function Markdown({ text, streaming, fade = streaming, wordEvery }: { text: string; streaming: boolean; fade?: boolean; wordEvery?: number }) {
   const [plugins, setPlugins] = useState<Plugins | undefined>(() => loadedPlugins);
   const tickets = useTicketRules();
   // The program's task names, in the coordinator's view and its workers' (one string, so the
@@ -186,6 +186,7 @@ export default function Markdown({ text, streaming, fade = streaming }: { text: 
   const taskKey = useCoordination(taskKeyOf);
   taskRefsFor(taskKey);
   const rehype = useMemo(() => rehypePlugins(tickets), [tickets]);
+  const animated = useMemo(() => (wordEvery !== undefined && wordEvery < STREAMING_FADE.stagger ? { ...STREAMING_FADE, stagger: wordEvery } : STREAMING_FADE), [wordEvery]);
   useEffect(() => {
     if (plugins) return;
     let cancelled = false;
@@ -195,7 +196,7 @@ export default function Markdown({ text, streaming, fade = streaming }: { text: 
   return (
     // Drawn again when the program's tasks change: Streamdown keeps a block it has drawn.
     <Streamdown key={taskKey} mode={streaming ? "streaming" : "static"} isAnimating={streaming} plugins={plugins}
-      animated={fade ? STREAMING_FADE : false}
+      animated={fade ? animated : false}
       components={components} controls={controls} rehypePlugins={rehype} linkSafety={{ enabled: false }}>
       {text}
     </Streamdown>
