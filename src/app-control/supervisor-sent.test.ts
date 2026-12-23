@@ -6,6 +6,7 @@ import { queueNames, readQueued } from "./messages.js";
 import { readJSON } from "./program.js";
 import { ENTER_AGAIN_MS, followSentLines } from "./supervisor-sent.js";
 import type { SupervisorTick } from "./supervisor-tick.js";
+import { recordDir } from "./record.js";
 import { keepSent, MAX_TRIES, sentLines, takenMs } from "./taken.js";
 import type { PaneRecord, QueuedMessage, TrackedWorker } from "./types.js";
 
@@ -57,6 +58,29 @@ describe("what becomes of a line given to an agent", () => {
     expect(state()).toBe("begun");
     expect(sentLines(program)).toEqual([]);
     expect(await tick("working")).toBe(0);
+  });
+
+  it("is not given again when its agent went with it in its session, which the next one goes on in", async () => {
+    const mark = "20261201T080434-ab12.md";
+    fs.mkdirSync(recordDir(program, "till"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "till"), "runs.jsonl"), `${JSON.stringify({ id: "r1", uuid: "w-uuid", startedAt: "2026-12-01T12:00:00Z" })}\n`);
+    const states = path.join(program, "states");
+    fs.mkdirSync(states);
+    vi.stubEnv("AGENTS_STATE_DIR", states);
+    fs.writeFileSync(path.join(states, `claude-${PANE}.json`), JSON.stringify({ state: "working", agent: "claude", externalSessionId: "s-1234" }));
+    const session = path.join(program, "session.jsonl");
+    fs.writeFileSync(path.join(program, "bin", "agents"), `#!/bin/sh\necho '{"file":"${session}"}'\n`, { mode: 0o755 });
+    vi.stubEnv("AGENTS_APP_AGENTS_BIN", path.join(program, "bin", "agents"));
+    fs.writeFileSync(session, "an earlier turn\n");
+    give({ mark });
+    await tick(undefined, { records: [] });
+    expect(queued("w-uuid")).toEqual(["Go on"]);
+    fs.rmSync(path.join(program, ".queue"), { recursive: true });
+    fs.appendFileSync(session, `read messages/${mark}\n`);
+    give({ mark });
+    await tick(undefined, { records: [] });
+    expect(queued("w-uuid")).toEqual([]);
+    expect(state()).toBe("begun");
   });
 
   it("is undelivered when its pane went and no record has it", async () => {

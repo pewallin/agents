@@ -12,7 +12,7 @@ import { hostsSession } from "./spawn-support.js";
 import { processAlive } from "./supervisor-control.js";
 import { appInputState, userIsWriting } from "./user-input.js";
 import { supervisorLog, type SupervisorTick } from "./supervisor-tick.js";
-import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, noteGoalRefused, notTakenLine, requeue, sentLines, showsMark, takenMs, takenState, TYPING_MS, type SentLine } from "./taken.js";
+import { COORDINATOR_NOT_TAKEN, dropGoal, dropSent, noteGoalRefused, notTakenLine, requeue, sentLines, sessionHas, showsMark, takenMs, takenState, TYPING_MS, type SentLine } from "./taken.js";
 import type { PaneRecord } from "./types.js";
 
 // When a line still in a prompt gets its Enter once more.
@@ -39,7 +39,8 @@ async function followSentLine(tick: SupervisorTick, uuid: string, file: string, 
   const record = records.find(candidate => candidate.uuid === uuid);
   if (!record || record.dead) {
     // A record's line goes back to its queue, and from there to the subagent that runs it next.
-    if (recordOfAddress(program, uuid)) {
+    if (sessionHas(sent)) mark(program, sent, "begun", "its agent had it before it went");
+    else if (recordOfAddress(program, uuid)) {
       requeue(program, uuid, sent, { always: true });
       mark(program, sent, "queued", "its agent went before it took it; the next one gets it");
     } else mark(program, sent, "undelivered", "its agent's pane went away before it was taken");

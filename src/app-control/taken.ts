@@ -141,6 +141,12 @@ function holdsMark(file: string | undefined, mark: string | undefined) {
   }
 }
 
+/** Whether the session of an agent that is gone has the line: it got it, whatever became of it. The
+ *  next agent goes on in that session, and would get the message twice. */
+export function sessionHas(sent: SentLine, sessionFile = agentSessionFile) {
+  return holdsMark(sessionFile(sent.paneID, sent.at)?.file, sent.mark);
+}
+
 // How long after a line was typed it must show somewhere, if it came in at all.
 export const VANISHED_MS = 6 * 1000;
 
