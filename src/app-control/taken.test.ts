@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { reviveSupervisor } from "./supervisor-control.js";
-import { GOAL_AGAIN_MS, dropGoal, dropSent, giveGoal, giveGoalAgain, keepGoal, keepSent, linesAreIn, keptGoal, lineMark, noteGoalRefused, requeue, sentLines, showsMark, takenState } from "./taken.js";
+import { GOAL_AGAIN_MS, dropGoal, dropSent, giveGoal, giveGoalAgain, keepGoal, keepSent, linesAreIn, keptGoal, lineMark, noteGoalRefused, requeue, sentLines, sessionHas, showsMark, takenState } from "./taken.js";
 
 const none = () => undefined;
 
@@ -99,6 +99,19 @@ describe("a line that was given to an agent", () => {
     take();
     dropGoal(program, [keptGoal(program)!.messageId]);
     expect(giveGoalAgain(program, { ...record, panePid: 12 }, now)).toBe(false);
+  });
+
+  it("was had by an agent that went when its session has it, which its run names where no hook did", () => {
+    const mark = "20261201T080434-ab12.md";
+    const file = path.join(program, "session.jsonl");
+    fs.writeFileSync(file, JSON.stringify({ text: `read /p/messages/${mark}` }));
+    const sent = { at: 1000, paneID: "%999999", queued: [], mark };
+    const run = { agent: "kiro-cli", session: "s-1" };
+    const find = (agent: string, id: string) => agent === "kiro-cli" && id === "s-1" ? file : undefined;
+    expect(sessionHas(sent, undefined, () => ({ agent: "kiro-cli", sessionId: "s-1", file }), find)).toBe(true);
+    expect(sessionHas(sent, run, none, find)).toBe(true);
+    expect(sessionHas({ ...sent, mark: "20261201T080434-ffff.md" }, run, none, find)).toBe(false);
+    expect(sessionHas(sent, { agent: "kiro-cli" }, none, find)).toBe(false);
   });
 
   it("is waited for by what is steered after it, while a process that lives still gives it", async () => {

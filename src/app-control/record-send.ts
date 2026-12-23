@@ -354,8 +354,14 @@ export async function deliverToRecord(program: string, task: string | undefined,
   }
   const uuid = addressOf(running.pane);
   if (!uuid) {
-    notStarted(running.run, "its window has no agent to deliver to");
-    return { message: message.id, delivered: false, failed: true };
+    if (started) {
+      notStarted(running.run, "its window has no agent to deliver to");
+      return { message: message.id, delivered: false, failed: true };
+    }
+    // The one that ran went this very moment (another took over, it was closed): what waits is
+    // for the next, which the supervisor starts where nobody else does.
+    supervise(program);
+    return { message: message.id, delivered: true, started: false };
   }
   // Another command may have started it before this one's line was there to go with it.
   moveQueued(program, recordAddress(task), uuid);

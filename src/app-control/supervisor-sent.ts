@@ -5,6 +5,7 @@ import { NOTIFY_OPTION, notifyOptionValue } from "./conversation.js";
 import { HOOK_STATES, screenState, updateMessageRecord } from "./delivery.js";
 import { recordOfAddress } from "./home.js";
 import { enqueueMessage, wakeSummary } from "./messages.js";
+import { readRuns, recordDir } from "./record.js";
 import { localPaneRef, runTMux, setPaneOptionIfThere } from "./panes.js";
 import { AT_PROMPT_STATES } from "./processes.js";
 import { notifyApp, writeFileAtomic } from "./program.js";
@@ -39,8 +40,10 @@ async function followSentLine(tick: SupervisorTick, uuid: string, file: string, 
   const record = records.find(candidate => candidate.uuid === uuid);
   if (!record || record.dead) {
     // A record's line goes back to its queue, and from there to the subagent that runs it next.
-    if (sessionHas(sent)) mark(program, sent, "begun", "its agent had it before it went");
-    else if (recordOfAddress(program, uuid)) {
+    const home = recordOfAddress(program, uuid);
+    const run = home && readRuns(recordDir(program, home.task)).find(candidate => candidate.uuid === uuid);
+    if (sessionHas(sent, run)) mark(program, sent, "begun", "its agent had it before it went");
+    else if (home) {
       requeue(program, uuid, sent, { always: true });
       mark(program, sent, "queued", "its agent went before it took it; the next one gets it");
     } else mark(program, sent, "undelivered", "its agent's pane went away before it was taken");

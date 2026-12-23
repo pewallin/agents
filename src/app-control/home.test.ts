@@ -248,6 +248,21 @@ exec '${real}' "$@"
     expect(queueNames(program, runUUID(runningSubagent(program, "ph-03")!.pane), ".txt").filter((name) => name.includes(sent.message))).toHaveLength(1);
   });
 
+  it("keeps a message whose agent went while it was sent for the next one, and never says it failed", async () => {
+    fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
+    fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));
+    await deliverToRecord(program, "ph-03", "Build it", { supervise: () => {} });
+    const pane = runningSubagent(program, "ph-03")!.pane;
+    for (const name of queueNames(program, runUUID(pane), ".txt")) fs.rmSync(path.join(program, ".queue", runUUID(pane), name));
+    let supervised = 0;
+    const steerTurn = async () => { tmux("kill-pane", "-t", pane); return undefined; };
+    const sent = await deliverToRecord(program, "ph-03", "And the tests", { supervise: () => { supervised += 1; }, steer: true, steerTurn });
+    expect(sent).toMatchObject({ delivered: true, started: false });
+    expect(sent).not.toHaveProperty("failed");
+    expect(queueNames(program, recordAddress("ph-03"), ".txt")).toEqual([expect.stringContaining(sent.message)]);
+    expect(supervised).toBe(1);
+  });
+
   it("keeps nothing in the queue of a message whose agent could not start: its page says so", async () => {
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));

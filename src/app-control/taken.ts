@@ -7,13 +7,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AT_PROMPT_STATES } from "./processes.js";
-import { agentSessionFile, readAgentStateForPane } from "./agent-state.js";
+import { agentSessionFile, findSessionFile, readAgentStateForPane } from "./agent-state.js";
 import { hostGet } from "./approvals.js";
 import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { shellQuote } from "./launch.js";
 import { sharedCLIPath } from "./briefs.js";
 import { processAlive } from "./supervisor-control.js";
 import { readJSON, writeFileAtomic } from "./program.js";
+import type { RunLine } from "./record.js";
 import type { PaneRecord, QueuedMessage } from "./types.js";
 
 // How long an agent has to begin on a line (AGENTS_APP_TAKEN_MS in tests).
@@ -156,9 +157,11 @@ function holdsMark(file: string | undefined, mark: string | undefined) {
 }
 
 /** Whether the session of an agent that is gone has the line: it got it, whatever became of it. The
- *  next agent goes on in that session, and would get the message twice. */
-export function sessionHas(sent: SentLine, sessionFile = agentSessionFile) {
-  return holdsMark(sessionFile(sent.paneID, sent.at)?.file, sent.mark);
+ *  next agent goes on in that session, and would get the message twice. `run`: its run in the record,
+ *  which names the session of one in Chat, whose hooks may never have said it. */
+export function sessionHas(sent: SentLine, run?: Pick<RunLine, "agent" | "session">, sessionFile = agentSessionFile, findFile = findSessionFile) {
+  return holdsMark(sessionFile(sent.paneID, sent.at)?.file, sent.mark)
+    || holdsMark(run?.agent && run.session ? findFile(run.agent, run.session) : undefined, sent.mark);
 }
 
 // How long after a line was typed it must show somewhere, if it came in at all.
