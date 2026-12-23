@@ -286,7 +286,7 @@ export async function runPeerAsk(params: CommandParams, text: string) {
   const passes = forwarded.length ? `, with the user's words above, said in ${across(from, to) ? "that project" : from.task ? "that thread" : "the project chat"}` : "";
   const theirs = across(from, to)
     ? ` Answer from what you know, or ask the thread that knows. ${forwarded.length ? settlesNothing : "It is an agent's question, not the user's: start no work for it without asking them first."}`
-    : ` ${forwarded.length ? settlesNothing : "Answer it and go on with your own work: it changes nothing in your task."}`;
+    : ` ${forwarded.length ? settlesNothing : "Answer it and go on with your own work: it changes nothing in your task, and an answer needs no new report."}`;
   const failed = await give(from, to, own.uuid, {
     id, as: "question", exchange: id, text, forwarded, wakes: true,
     line: `${calledFor(from, to)} asks you${passes}: ${text}\n\nAnswer once, in a message that stands on its own: ${cli()} send "<answer>" --reply-to ${id} (the MCP tool send with reply_to).${theirs}`,
