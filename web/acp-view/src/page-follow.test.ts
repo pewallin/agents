@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followSent, followsAfterScroll, isPastEnd, keepAtEnd, type PageFollow, type ScrollBox } from "./page-follow";
+import { followSent, followsAfterScroll, glidesToEnd, isPastEnd, keepAtEnd, type PageFollow, type ScrollBox } from "./page-follow";
 
 /** A page 3000 high in a box 500 high, scrolled to `top`. */
 const page = (top: number, height = 3000): ScrollBox => ({ scrollTop: top, scrollHeight: height, clientHeight: 500 });
@@ -29,6 +29,22 @@ describe("page follow", () => {
     expect(box.scrollTop).toBe(3024);
     // With the finger still on it, the way up is the user's.
     expect(followsAfterScroll(true, page(2400), 2560, false, true)).toBe(false);
+  });
+
+  it("lets the system alone spring it back: no slide and no scroll of its own on the way", () => {
+    const follow: PageFollow = { atEnd: true };
+    let writes = 0;
+    let top = 2560;
+    const box: ScrollBox = { get scrollTop() { return top; }, set scrollTop(to) { writes += 1; top = to; }, scrollHeight: 3000, clientHeight: 500 };
+    for (top of [2633, 2566, 2537, 2510, 2502]) {
+      expect(glidesToEnd(follow, box)).toBe(false);
+      keepAtEnd(follow, box);
+    }
+    for (top of [2501, 2500]) keepAtEnd(follow, box);
+    expect(writes).toBe(0);
+    // Back at its end, what comes glides in as before; not with a finger on the page.
+    expect(glidesToEnd(follow, box)).toBe(true);
+    expect(glidesToEnd({ atEnd: true, touched: true }, box)).toBe(false);
   });
 
   it("brings a page read higher up to its end when the user sends, and keeps following it", () => {

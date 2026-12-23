@@ -19,10 +19,17 @@ export function isPastEnd(scroll: ScrollBox, top = scroll.scrollTop): boolean {
   return top > scroll.scrollHeight - scroll.clientHeight + 1;
 }
 
-/** Scrolls to the end, unless the page is pulled past it: set then, it would jump under the
- *  finger. It is at its end anyway as it springs back. */
+/** Scrolls to the end, unless the page is there or pulled past it: set then, it would jump under
+ *  the finger, or cut its spring back short. It is at its end anyway as it springs back. */
 export function toPageEnd(scroll: ScrollBox): void {
-  if (!isPastEnd(scroll)) scroll.scrollTop = scroll.scrollHeight;
+  if (scroll.scrollTop < scroll.scrollHeight - scroll.clientHeight) scroll.scrollTop = scroll.scrollHeight;
+}
+
+/** Whether what is in sight glides as the page goes to its end. Not while the reader moves it, and
+ *  not as it springs back from past its end: the system moves it then, and a slide begun at each
+ *  step of that pulled the rows the other way (Peter, 2026-12-23: choppy as he let go). */
+export function glidesToEnd(follow: PageFollow, scroll: ScrollBox, still = false): boolean {
+  return !still && !follow.touched && !isPastEnd(scroll);
 }
 
 /** Whether the page follows its end after a scroll. Following stops the moment the user moves up

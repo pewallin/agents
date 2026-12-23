@@ -16,7 +16,7 @@ import type { Attachment } from "./attachments";
 import { PostFiles } from "./post-files-view";
 import { ComposerBox, useComposer } from "./composer";
 import { glide, placesLost, placesMoved, placeTop } from "./glide";
-import { followSent, followsAfterScroll, isPastEnd, keepAtEnd, pageFollow } from "./page-follow";
+import { followSent, followsAfterScroll, glidesToEnd, isPastEnd, keepAtEnd, pageFollow } from "./page-follow";
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
@@ -465,7 +465,7 @@ const youFolded = (atEnd: boolean) => { pageFollow.atEnd = atEnd; };
 export function followEnd({ still = false }: { still?: boolean } = {}): void {
   const scroll = pageScroll();
   if (!scroll || !pageFollow.atEnd) return;
-  glide(scroll, () => keepAtEnd(pageFollow, scroll, arrivingPostTop(scroll)), { still: still || pageFollow.touched });
+  glide(scroll, () => keepAtEnd(pageFollow, scroll, arrivingPostTop(scroll)), { still: !glidesToEnd(pageFollow, scroll, still) });
 }
 
 /** Where the last post that arrived while the page was open begins in the scroll, while nothing
@@ -1309,8 +1309,8 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (resized && atEnd.atEnd) followEnd();
     const cameBack = isPastEnd(scroll, lastTop.current);
     atEnd.atEnd = followsAfterScroll(atEnd.atEnd, scroll, lastTop.current, resized, touched.current);
-    // Back from past the end: what came meanwhile is followed now.
-    if (cameBack && !touched.current) followEnd();
+    // Back from past the end: what came meanwhile is followed now, at once (glidesToEnd).
+    if (cameBack && !touched.current) followEnd({ still: true });
     if (atEnd.atEnd) placesMoved(scroll); else placesLost(scroll);
     lastTop.current = scroll.scrollTop;
   };
