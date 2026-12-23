@@ -556,13 +556,16 @@ export interface Worked { text: string; turnAt: string; endedAt: string; last: b
  *  whether it is the turn's last post, under which its steps fold out. */
 export function workedForPosts(items: PageItem[]): Map<string, Worked> {
   const worked = new Map<string, Worked>();
-  let posts: string[] = [];
+  let posts: Array<{ id: string; at: string }> = [];
   for (const item of items) {
-    if (item.kind === "post") posts.push(item.id);
+    if (item.kind === "post") posts.push(item);
     else if (item.kind === "work") {
       if (!item.working && item.endedAt) {
         const text = `Worked ${minutes(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`;
-        posts.forEach((id, index) => worked.set(id, { text, turnAt: item.turnAt ?? item.startedAt, endedAt: item.endedAt!, last: index === posts.length - 1 }));
+        const turnAt = item.turnAt ?? item.startedAt;
+        // A post from before the turn (a new project's start message) is none of its work.
+        const own = posts.filter((post) => Date.parse(post.at) >= Date.parse(turnAt));
+        own.forEach(({ id }, index) => worked.set(id, { text, turnAt, endedAt: item.endedAt!, last: index === own.length - 1 }));
       }
       posts = [];
     }

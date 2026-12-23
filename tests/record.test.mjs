@@ -125,7 +125,10 @@ test("an agent makes a project: its coordinator starts in the agents' home on th
   program = made.result.program;
   assert.equal(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8")).agent, fakeKiro);
   const conversation = readLines(path.join(program, "conversation.jsonl"));
-  assert.deepEqual(conversation.map(entry => [entry.kind, entry.from, entry.who, entry.text]), [["message", "agent", fakeKiro, "Bygg en kassa"]]);
+  // The project's start message, then the goal under it.
+  assert.equal(conversation[0].kind, "post");
+  assert.match(conversation[0].text, /^Tell me what you want done/);
+  assert.deepEqual(conversation.slice(1).map(entry => [entry.kind, entry.from, entry.who, entry.text]), [["message", "agent", fakeKiro, "Bygg en kassa"]]);
   const coordinator = await eventually(() => homeWindows("Shop").find(window => window.task === "coordinator"));
   // Nothing of it is in the user's session; the home is hidden.
   assert.equal(tmux("list-windows", "-t", "=work", "-F", "#{window_name}"), "main");
