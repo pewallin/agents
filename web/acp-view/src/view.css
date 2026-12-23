@@ -1413,14 +1413,15 @@ samp,
 .pop.hold-pop .it { all: unset; display: flex; align-items: center; cursor: pointer; }
 :root[data-phone] .threads-page .col { padding: 4px 6px 24px; gap: 12px; }
 :root[data-phone="app"] .threads-page .scroll > .col { padding-top: calc(4px + var(--covered-top, 0px)); }
-:root[data-phone] .threads-page .thread-section { padding-left: 10px; }
+:root[data-phone] .threads-page .thread-section { padding-left: 10px; -webkit-user-select: none; user-select: none; }
 :root[data-phone] .thread-row { min-height: 44px; padding: 9px 10px; border-radius: var(--radius-lg); line-height: 21px; }
 /* No pointer to show Copy on a block of code: it is always there, beside the language. */
 :root[data-phone] [data-streamdown="code-block"] [data-streamdown="code-block-actions"] { opacity: 1; }
 :root[data-phone] [data-streamdown="code-block"] [data-streamdown="code-block-header"] { opacity: 1; right: 34px; }
-/* Opaque: held, the system lifts a picture of the row over the row itself. */
+/* Opaque, pressed or not: held, the system lifts a picture of the row over the row itself. */
+:root[data-phone] .thread-row { background: var(--bg); }
 :root[data-phone] .thread-row:active { background: color-mix(in srgb, var(--fg) 12%, var(--bg)); }
-:root[data-phone] .thread-row.selected:not(:active) { background: transparent; }
+:root[data-phone] .thread-row.selected:not(:active) { background: var(--bg); }
 :root[data-phone] .thread-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 :root[data-phone] .thread-fold, :root[data-phone] .thread-fold.in-section { min-height: 44px; }
 /* Only who ran it: a mark this small is no target for a finger. The agent opens from its thread. */
@@ -1428,6 +1429,10 @@ samp,
 :root[data-phone] :is(.pbtn, .record-card-options button, .post-foot button) { min-height: 36px; }
 :root[data-phone] .subagent-row { min-height: 44px; box-sizing: border-box; align-items: center; flex-wrap: wrap; gap: 1px 8px; padding: 9px 6px; }
 :root[data-phone] .subagent-row:active { background: var(--tint2); }
+/* A link in a text too: held, its picture lay see-through over its own words. Its picture is
+   taken pressed or not, so a chip in the page's own text is always opaque. */
+:root[data-phone] .say .chip { background: linear-gradient(var(--tint), var(--tint)), var(--bg); }
+:root[data-phone] a[href]:not(.thread-row):active { background: color-mix(in srgb, var(--fg) 12%, var(--bg)); transition: none; }
 :root[data-phone] .subagent-when { margin-left: auto; }
 :root[data-phone] .subagent-why { order: 1; flex: 1 0 100%; font-size: var(--prose-small); }
 :root[data-phone] .subagents-page :is(.threads-empty, .subagents-earlier) { margin-left: 0; margin-right: 0; }

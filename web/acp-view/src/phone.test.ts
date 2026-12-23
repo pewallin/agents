@@ -45,11 +45,13 @@ describe("a press in place of hover", () => {
 
   it("lights what is pressed, and leaves what only shows on hover", () => {
     const summary = rule(".quiet > summary:hover", "color", "background"), time = rule(".record-item:hover .post-time", "opacity"), plain = rule(".box", "color");
+    const press = rule(".row:active", "background"), pressed = ":active:where(:root:not([data-let-go]) *)";
     const inMedia = rule(".chip:hover, .chip.on:hover", "background");
-    pressForHover([summary, time, plain, { cssRules: [inMedia] } as unknown as CSSRule]);
-    expect(summary.selectorText).toBe(".quiet > summary:active");
+    pressForHover([summary, time, plain, press, { cssRules: [inMedia] } as unknown as CSSRule]);
+    expect(summary.selectorText).toBe(`.quiet > summary${pressed}`);
     expect(time.selectorText).toBe(".record-item:hover .post-time");
     expect(plain.selectorText).toBe(".box");
-    expect(inMedia.selectorText).toBe(".chip:active, .chip.on:active");
+    expect(inMedia.selectorText).toBe(`.chip${pressed}, .chip.on${pressed}`);
+    expect(press.selectorText).toBe(`.row${pressed}`);
   });
 });

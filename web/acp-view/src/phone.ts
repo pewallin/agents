@@ -17,9 +17,16 @@ export const PHONE = typeof window !== "undefined" && hostedApp() !== undefined;
 export const PHONE_BROWSER = !PHONE && typeof window !== "undefined" && isHub && window.matchMedia("(pointer: coarse), (max-width: 600px)").matches;
 /** Whether the page is laid out for a finger. */
 export const FINGER = PHONE || PHONE_BROWSER;
+/** What is pressed, by a finger still on it: what was held for its menu counts as pressed until the
+ *  next touch, and stayed lit after the menu closed. */
+const PRESSED = ":active:where(:root:not([data-let-go]) *)";
 if (FINGER) {
   document.documentElement.dataset.phone = PHONE ? "app" : "browser";
   for (const sheet of document.styleSheets) pressForHover(sheet.cssRules);
+  // Whatever the system takes a touch for (a held link's menu), the page is told only that it ended.
+  const root = document.documentElement;
+  window.addEventListener("touchcancel", () => { root.dataset.letGo = ""; }, { capture: true, passive: true });
+  window.addEventListener("touchstart", () => { delete root.dataset.letGo; }, { capture: true, passive: true });
 }
 if (PHONE) {
   (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
@@ -37,9 +44,10 @@ export function pressForHover(rules: CSSRuleList | CSSRule[]): void {
   for (const rule of rules) {
     if ("cssRules" in rule) pressForHover(rule.cssRules as CSSRuleList);
     const { selectorText, style } = rule as CSSStyleRule;
-    if (!selectorText?.includes(":hover")) continue;
-    if ([...style].every((property) => property === "opacity" || property === "visibility")) continue;
-    (rule as CSSStyleRule).selectorText = selectorText.replaceAll(":hover", ":active");
+    if (!selectorText) continue;
+    const showsOnly = [...style].every((property) => property === "opacity" || property === "visibility");
+    const pressed = selectorText.replaceAll(showsOnly ? ":active" : /:hover|:active/g, PRESSED);
+    if (pressed !== selectorText) (rule as CSSStyleRule).selectorText = pressed;
   }
 }
 
