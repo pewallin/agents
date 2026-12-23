@@ -86,6 +86,16 @@ describe("the queues the supervisor empties", () => {
     expect(waiting("w-uuid")).toEqual([]);
   });
 
+  it("type the user's next words once the agent began on the last line, and let what agents send gather", async () => {
+    const begun = { text: "> ", hash: "h", stableTicks: 3, deliveredAt: Date.now() - 4_000, begunAt: Date.now() - 2_000 };
+    panes.set(PANE, { ...begun });
+    queue("w-uuid", "m-1", { text: "From the coordinator" });
+    expect(await tick([record], "idle")).toBe(1);
+    queue("w-uuid", "m-2", { text: "From the user", event: { kind: "message", from: "user" } });
+    expect(await tick([record], "idle")).toBe(1);
+    expect(waiting("w-uuid").map(name => readQueued(path.join(program, ".queue", "w-uuid", name))?.text)).toEqual(["From the coordinator"]);
+  });
+
   it("set lines aside whose pane went and that no record has", async () => {
     queue("w-uuid", "m-1");
     expect(await tick([])).toBe(0);

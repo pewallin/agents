@@ -153,11 +153,12 @@ async function typeIntoPrompt({ program, now, panes, statusOf }: SupervisorTick,
   const note = (waiting: string) => noteDelivery(program, uuid, record.paneID, { queued: messages.length, waiting }, now);
   const pane = panes.get(record.paneID) || {};
   const home = recordOfAddress(program, uuid);
-  if (home && !messages.some(name => entryOf(name)?.event?.from === "user") && holdsForLimit(program, home.task, agentOf(home.task), now)) {
+  const users = messages.some(name => entryOf(name)?.event?.from === "user");
+  if (home && !users && holdsForLimit(program, home.task, agentOf(home.task), now)) {
     note("its agent is out of usage: it waits until the limit opens again");
     return 0;
   }
-  let waiting = deliveryHold(record, statusOf(record.paneID), pane, now, { hosted: hostsSession(record.paneID) });
+  let waiting = deliveryHold(record, statusOf(record.paneID), pane, now, { hosted: hostsSession(record.paneID), users });
   if (!waiting) {
     const input = await appInputState(record.paneID);
     if (userIsWriting(input)) waiting = `the user ${input.mayHaveDraft ? "has an unsent draft" : "is typing"} in pane ${record.paneID}`;

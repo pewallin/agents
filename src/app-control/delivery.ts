@@ -114,11 +114,12 @@ export function effectiveStatus(hookStatus: string | undefined, pane: WatchedScr
 //
 // An agent just given a line still says it is idle until it begins. So the next line waits until the
 // supervisor has seen it begin, and then for a state read after that; 10 s at most, for an agent
-// that shows nothing. It waited the 10 s always, so what was queued stood still that long after a
-// short turn or a Stop (Peter, 2026-12-23).
+// that shows nothing. So it is for the user's own words (`users`), which stood still for the whole
+// 10 s after a short turn or a Stop (Peter, 2026-12-23). What agents send waits the 10 s always:
+// notes that come close together then share a turn, and each turn costs tokens.
 export const BEGIN_PATIENCE_MS = 10000;
 
-export function deliveryHold(record: PaneRecord, status: string | undefined, pane: WatchedScreen, now: number, { hosted = false } = {}) {
+export function deliveryHold(record: PaneRecord, status: string | undefined, pane: WatchedScreen, now: number, { hosted = false, users = false } = {}) {
   if (!AT_PROMPT_STATES.has(status as string)) return `the agent in pane ${record.paneID} is ${status || "in an unknown state"}, not waiting at its prompt`;
   if (record.inMode) return `pane ${record.paneID} is in copy mode`;
   const front = paneRunsAgent(record);
@@ -126,7 +127,7 @@ export function deliveryHold(record: PaneRecord, status: string | undefined, pan
   if (!hosted && !((pane.stableTicks as number) >= 2)) return `the screen of pane ${record.paneID} is still changing`;
   const given = pane.deliveredAt || 0;
   const begun = pane.begunAt || 0;
-  if (now - given <= BEGIN_PATIENCE_MS && !(begun > given && begun < now)) return `the agent in pane ${record.paneID} was given a line moments ago, and has not been seen to begin on it`;
+  if (now - given <= BEGIN_PATIENCE_MS && !(users && begun > given && begun < now)) return `the agent in pane ${record.paneID} was given a line moments ago`;
   return undefined;
 }
 
