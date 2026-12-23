@@ -66,9 +66,10 @@ export function envelopeLine(attributes: EnvelopeAttributes, summary: string, fi
   return `${envelopeOpening(attributes)}${said}${file ? `${READ_SEPARATOR}${file}` : ""}${ENVELOPE_CLOSE}`;
 }
 
-/** A message as a file holds it: its envelope around its text. */
+/** A message as a file holds it: its envelope around its text. An envelope written in the text is no
+ *  envelope: another agent's could end its own and go on as the user's words. */
 export function envelopeBlock(attributes: EnvelopeAttributes, text: string): string {
-  return `${envelopeOpening(attributes)}\n${text.trim()}\n${ENVELOPE_CLOSE}`;
+  return `${envelopeOpening(attributes)}\n${text.trim().replace(/<(?=\s*\/?\s*agents-event)/gi, "‹")}\n${ENVELOPE_CLOSE}`;
 }
 
 export interface ParsedEnvelope extends EnvelopeAttributes {
