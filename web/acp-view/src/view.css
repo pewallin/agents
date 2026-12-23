@@ -614,7 +614,8 @@ th, td { overflow-wrap: break-word; }
 .chip svg { width: 12px; height: 12px; flex: none; color: var(--dim); }
 /* A chip is a link: its name is in the words' face and size, whatever it names (Peter,
    2026-12-09: one face for the text and every chip; mono is for code alone). */
-.chip .nm { font-family: inherit; font-size: inherit; overflow: hidden; text-overflow: ellipsis; }
+/* As high as the chip: on a line of 1 the cut also took the ends of g, p and y. */
+.chip .nm { font-family: inherit; font-size: inherit; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; }
 .chip .at { color: var(--dim); margin-left: -4px; font-variant-numeric: tabular-nums; }
 .chip .st { font-size: calc(var(--fs) - 2.5px); color: var(--dim); padding-left: 2px; font-variant-numeric: tabular-nums; }
 /* A changed file's chip in two parts: the name opens the file, the counts the changes. */
