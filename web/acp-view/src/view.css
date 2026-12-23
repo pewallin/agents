@@ -1153,6 +1153,16 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .relay-mark { width: 12px; height: 12px; flex: none; }
 .relay-note { max-width: 84%; box-sizing: border-box; border-radius: var(--radius-lg); padding: 8px 13px; background: color-mix(in srgb, var(--you) 45%, transparent); color: var(--fg2); }
 .relay-note p { margin: 0 0 6px; } .relay-note p:last-child { margin-bottom: 0; }
+/* What this page's agent sent another thread or project: the same line on the agent's side. Its time
+   keeps its room and shows on hover, as a post's. */
+.record-relay.sent { align-items: flex-start; margin-left: -6px; }
+.relay-row { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.record-relay.sent .relay-line { text-align: left; }
+.record-relay.sent.failed .relay-line { color: var(--red); }
+.relay-time { flex: none; font-size: calc(var(--fs) - 2.5px); color: var(--faint); opacity: 0; transition: opacity var(--duration-fast) ease-out; }
+.record-item:hover .relay-time, .relay-row:focus-within .relay-time { opacity: 1; }
+.relay-whole { margin-left: 6px; border-left: 2px solid var(--hair); padding-left: 12px; color: var(--fg2); animation: fade-in var(--duration-fast) ease-out both; }
+.relay-whole .relay-label { font-size: calc(var(--fs) - 2.5px); color: var(--dim); margin: 6px 0 4px; }
 /* The user's words the coordinator forwarded: their bubble, marked, opening to what the agent got. */
 .record-forwarded { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .you.forwarded { cursor: pointer; }

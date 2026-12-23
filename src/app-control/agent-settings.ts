@@ -640,6 +640,20 @@ export function writeNoteSettings(program: string, change: { mode?: string; agen
   return noteSettings(program);
 }
 
+/** Whether other projects' agents reach this one and its agents them (peers.ts): yes, unless off. */
+export function otherProjects(program: string): "allowed" | "off" {
+  return (readJSON<Record<string, unknown>>(programFile(program), {}) ?? {}).otherProjects === "off" ? "off" : "allowed";
+}
+
+export function writeOtherProjects(program: string, value: string) {
+  if (value !== "allowed" && value !== "off") throw new Error(`Messages with other projects are allowed or off, not '${value}'`);
+  changeJSON<Record<string, unknown>>(programFile(program), (object = {}) => {
+    if (value === "off") object.otherProjects = "off"; else delete object.otherProjects;
+    return object;
+  });
+  return otherProjects(program);
+}
+
 /** The agents that can compact a session from its view: by their own command (Claude, Codex,
  *  Copilot from 1.0.39, Pi), or through the host (Kiro, OpenCode; acp-compaction.ts). */
 const COMPACTS = new Set(["claude", "codex", "copilot", "pi", "kiro", "opencode"]);

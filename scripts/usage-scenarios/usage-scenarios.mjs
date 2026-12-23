@@ -3,7 +3,7 @@
 // change does to token spend (Peter, 2026-12-21: "a local test of typical use cases", run "when
 // development touched something that can affect token spend").
 //
-//   usage-scenarios run [--cases 1,2,3,4,5] [--agent claude] [--model sonnet]
+//   usage-scenarios run [--cases 1,2,3,4,5,6] [--agent claude] [--model sonnet]
 //                       [--compare key=a,b | --cli <dirA>,<dirB>] [--app <dir>] [--out <dir>]
 //   usage-scenarios quick [--app <dir>] [--out <dir>] [--cli <dir>] [--runs <n>] [--release <tag>] [--fresh]
 //       use cases 2 and 4 with Claude Sonnet, against the newest published Mac release (its CLI and
@@ -58,6 +58,12 @@ export const CASES = {
     // threads and took the app's reminder for an injection (3 of 3, 2026-12-21).
     name: "three threads, two rounds each", threads: 3,
     goal: `Please run three threads in parallel on this repo. ${TASKS} ${SLOW} Once the suite passes, each thread also adds a JSDoc comment to its function and runs the whole suite again before it reports done. ${STEPS}`,
+  },
+  6: {
+    // Not in quick: what two threads that settle something between themselves cost, and whether
+    // their agents do it without the coordinator (src/app-control/peers.ts).
+    name: "one thread asks another", threads: 2,
+    goal: "Please run two threads in parallel on this repo. 1) price: add formatPrice(amount, currency) in src/price.js (SEK as \"1 234,50 kr\", EUR as \"€1,234.50\") with tests in test/price.test.js. 2) receipt: add receipt(items) in src/receipt.js that returns the lines and the total as text, with prices from formatPrice, and tests. The receipt thread asks the price thread itself how formatPrice takes its currency and what it does with one it does not know, before it writes any code. Each thread runs only its own test file. Tell me when both are done.",
   },
   4: {
     name: "coordinator rests, then a question", threads: 1, restMs: 60_000,

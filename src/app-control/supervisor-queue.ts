@@ -122,7 +122,7 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
   // and was told nothing once it had rested (2026-12-23).
   // One whose agent went each time it was given it starts no more: it waits for the next that does.
   const triedEnough = ({ entry }: WaitingLine) => (entry!.tries ?? 0) >= MAX_TRIES;
-  const starts = task ? ({ entry }: WaitingLine) => entry!.event?.kind === "message" || entry!.event?.kind === "answer" || (Boolean(entry!.starts) && !isOver(program, task)) : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
+  const starts = task ? ({ entry }: WaitingLine) => ["message", "answer", "question"].includes(entry!.event?.kind as string) || (Boolean(entry!.starts) && !isOver(program, task)) : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
   const target = subagentFor(program, task, { start: moving.some(item => starts(item) && !triedEnough(item)) });
   if (target && target !== uuid) {
     fs.mkdirSync(queueOf(program, target), { recursive: true });
@@ -140,7 +140,8 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
   // What a command that was killed left for the thread's next agent, or was tried enough, stays
   // for it. The rest is over with the agent it was for.
   if (uuid === recordAddress(task)) return 0;
-  const kept = moving.filter(item => starts(item) && triedEnough(item));
+  // What another agent told it (a rider) waits for its next turn, whichever agent has it.
+  const kept = moving.filter(item => item.name.endsWith(RIDER_SUFFIX) || (starts(item) && triedEnough(item)));
   if (kept.length > 0) fs.mkdirSync(queueOf(program, recordAddress(task)), { recursive: true });
   for (const { name } of kept) moveLine(path.join(dir, name), path.join(queueOf(program, recordAddress(task)), name));
   setAside(program, uuid, moving.filter(item => !kept.includes(item)).map(({ name }) => name), "nothing runs its thread to take it");

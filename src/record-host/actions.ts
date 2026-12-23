@@ -63,6 +63,10 @@ export function actionArguments(program: string, request: ActionRequest, savedIn
         if (screenerModel !== undefined) args.push("--screener-model", screenerModel);
         return [...args, "--json"];
       }
+      if (text("otherProjects") !== undefined) {
+        if (target !== "coordinator") throw new ActionError("usage", "Messages with other projects are the project's own setting.");
+        return [...args, "--other-projects", text("otherProjects")!, "--json"];
+      }
       if (target === "workers") args.push("--workers");
       if (target === "thread" && task) args.push("--thread", task);
       if (request.follow === true) args.push("--follow");

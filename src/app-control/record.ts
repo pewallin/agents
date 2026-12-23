@@ -62,7 +62,7 @@ function newID(prefix: string, at: Date): string {
 }
 
 const PREFIX: Record<RecordEntry["kind"], string> = {
-  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", notice: "n",
+  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", notice: "n", sent: "x",
   deleted: "d", restored: "d", purged: "d",
 };
 

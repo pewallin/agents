@@ -8,6 +8,7 @@
 {"op": "action", "action": "settings", "record": "fix-export", "target": "thread", "agent": "codex", "model": "gpt-5", "effort": "high", "approvals": "auto", "follow": false}
 {"op": "action", "action": "settings", "record": "coordinator", "target": "workers", "restCompact": "on"}
 {"op": "action", "action": "settings", "record": "coordinator", "target": "coordinator", "noteWakes": "screen", "screenerAgent": "claude", "screenerModel": "haiku"}
+{"op": "action", "action": "settings", "record": "coordinator", "target": "coordinator", "otherProjects": "off"}
 {"op": "action", "action": "delete", "record": "fix-export", "entry": "m1"}
 {"op": "action", "action": "undelete", "record": "fix-export", "deleted": "d1"}
 {"id": "6", "op": "action", "action": "open-agent", "record": "fix-export", "act": "6b1f…", "run": "r2"}

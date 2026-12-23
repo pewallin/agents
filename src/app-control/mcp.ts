@@ -154,11 +154,14 @@ export const MCP_TOOLS = [
   },
   {
     name: "ask",
-    description: "Ask your coordinator a question and wait for its answer, so you go on in the same turn. It gets the question whole, line breaks and all, however long. When no answer comes in time (answered: false), the question stays open and the answer arrives in your prompt later as an <agents-event> line. With to_user, the question is for the person you work for: it does not wait; end your turn, they answer in your pane.",
+    description: "Ask your coordinator a question (or, with to or project, another thread or another project) and wait for its answer, so you go on in the same turn. It gets the question whole, line breaks and all, however long. When no answer comes in time (answered: false), the question stays open and the answer arrives in your prompt later as an <agents-event> line. With to_user, the question is for the person you work for: it does not wait; end your turn, they answer in your pane.",
     inputSchema: {
       type: "object",
       properties: {
         question: { type: "string" },
+        to: { type: "string", description: "Another thread of this project, by its task name or title." },
+        project: { type: "string", description: "Another project, by its name: its coordinator answers. Read `agents project look <project>` first." },
+        forward: { type: "array", items: { type: "string" }, description: "With to or project: messages of the user's to pass on word for word, as send's." },
         to_user: { type: "boolean", description: "A question for the person you work for instead of your coordinator." },
         attach: { type: "array", items: { type: "string" }, description: "With to_user only: files to attach (the plan or proposal they decide on), shown under the question on their page. A file you say is attached goes here, or it does not reach them. Paths to files you wrote, Markdown best." },
         timeout_seconds: { type: "number", description: "How long to wait, 1-600 seconds; 50 by default." },
@@ -169,20 +172,21 @@ export const MCP_TOOLS = [
   },
   {
     name: "send",
-    description: "Send a message to another agent: to your coordinator (to: \"parent\") or, as a coordinator, to a worker by its task name. It always wakes the agent, at its prompt unless mode is steer. reply_to answers a worker's question (a worker with one open question for you is answered by itself); supersedes replaces your earlier message. Information that need not wake anyone is a progress report.",
+    description: "Send a message to another agent: to your coordinator (to: \"parent\"), as a coordinator to a worker by its task name, or to another thread (to) or project (project), whose agent gets it with its next turn unless it forwards the user's words. To your coordinator or your worker it always wakes the agent, at its prompt unless mode is steer. reply_to alone answers a question from anywhere (a worker with one open question for you is answered by itself); supersedes replaces your earlier message. Information that need not wake anyone is a progress report.",
     inputSchema: {
       type: "object",
       properties: {
         text: { type: "string" },
         to: { type: "string", description: "parent, a task name, a pane (%12) or an agent uuid." },
+        project: { type: "string", description: "Instead of to: another project, by its name." },
         mode: { type: "string", enum: ["queue", "steer"], description: "queue (the default) or steer, into the agent's current turn." },
         reply_to: { type: "string", description: "The id of the question this answers." },
         supersedes: { type: "string", description: "The id of your earlier message this replaces." },
         id: { type: "string", description: "A message id of your own, which makes the send safe to repeat." },
-        forward: { type: "array", items: { type: "string" }, description: "As a coordinator: the user's own messages from the project chat to pass on word for word, by the id=\"m-…\" of the line that brought each (or \"last\"); the thread shows them as theirs, and text is what you add." },
+        forward: { type: "array", items: { type: "string" }, description: "The user's own messages from the project chat, or your page, to pass on word for word, by the id=\"m-…\" of the line that brought each (or \"last\"); the thread shows them as theirs, and text is what you add." },
         as: MCP_AS,
       },
-      required: ["text", "to"],
+      required: ["text"],
     },
   },
   {
@@ -309,8 +313,9 @@ export function mcpArguments(name: string | undefined, input: Record<string, any
   case "ask": {
     const attach = [].concat(args.attach || []).flatMap((file) => ["--attach", String(file)]);
     if (args.to_user) return { argv: ["ask", "--user", text(args.question) || "", ...attach] };
+    const others = [...(args.to !== undefined ? ["--to", String(args.to)] : []), ...(args.project !== undefined ? ["--project", String(args.project)] : []), ...[].concat(args.forward || []).flatMap((id) => ["--forward", String(id)])];
     if (attach.length) return { error: "attach goes with a question for the user (to_user): your coordinator reads files by their paths, so name them in the question." };
-    const argv = ["ask", text(args.question) || "", "--to", "parent"];
+    const argv = ["ask", text(args.question) || "", ...(others.length ? others : ["--to", "parent"])];
     if (args.timeout_seconds !== undefined) {
       const seconds = Math.round(Number(args.timeout_seconds));
       if (!(seconds >= 1 && seconds <= 600)) return { error: "timeout_seconds is 1-600." };
@@ -319,8 +324,8 @@ export function mcpArguments(name: string | undefined, input: Record<string, any
     return { argv };
   }
   case "send": {
-    const argv = ["send", text(args.text) || "", "--to", text(args.to) || "parent"];
-    for (const [key, flag] of [["mode", "--mode"], ["reply_to", "--reply-to"], ["supersedes", "--supersedes"], ["id", "--id"]]) {
+    const argv = ["send", text(args.text) || "", ...(args.to !== undefined || (args.project === undefined && args.reply_to === undefined) ? ["--to", text(args.to) || "parent"] : [])];
+    for (const [key, flag] of [["project", "--project"], ["mode", "--mode"], ["reply_to", "--reply-to"], ["supersedes", "--supersedes"], ["id", "--id"]]) {
       if (args[key] !== undefined) argv.push(flag, String(args[key]));
     }
     if (args.no_wake) argv.push("--no-wake");

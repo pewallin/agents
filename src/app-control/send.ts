@@ -15,7 +15,7 @@ import { appInputState, userIsWriting } from "./user-input.js";
 import { fail } from "./output.js";
 import { localPaneRef, paneIDFromRef } from "./panes.js";
 import { oneLine, paneRunsAgent } from "./processes.js";
-import { coordinationPaneRecords, ensurePaneUUID, ownCoordinationRecord, readJSON, slug, taskPaths, writeFileAtomic } from "./program.js";
+import { coordinationPaneRecords, ensurePaneUUID, ownCoordinationRecord, programName, readJSON, slug, taskPaths, writeFileAtomic } from "./program.js";
 
 import { answerQuestion, claimWaitingAsk, openQuestionsFor, questionView, readQuestion, writeQuestion } from "./questions.js";
 import { hostsSession, isWorkerRecord, promptHosted } from "./spawn-support.js";
@@ -28,7 +28,7 @@ import { appendEntry, recordDir } from "./record.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 
 import { closerOf, recordReopen } from "./report.js";
-import type { CommandOf, MessageRecord, PaneRecord, Question } from "./types.js";
+import type { CommandOf, MessageRecord, PaneRecord, Question, TaskMeta } from "./types.js";
 
 // Longer than this, a message waits in a file and the line typed into the prompt points at it.
 export const INLINE_MESSAGE_LIMIT = 600;
@@ -50,9 +50,23 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     raw = readFileOr(path.resolve(params.file), undefined);
     if (raw === undefined) fail(2, "fileUnavailable", `Could not read ${params.file}.`);
   }
-  if (!params.to) fail(64, "usage", "agents send requires --to parent, --to <task> or --to <pane>.");
+  if (!params.to && params.project === undefined && params["reply-to"] === undefined) fail(64, "usage", "agents send requires --to parent, --to <task> or --project <project>, or --reply-to <question id>.");
   if (params.from !== undefined) fail(64, "usage", "agents send takes no --from: it sends as the agent whose pane it runs in.");
   const own = ownCoordinationRecord(params, "agents send");
+  // Between threads, and between projects (peers.ts): their questions' answers, by the question's id
+  // alone, and what a thread tells another. A coordinator's to its own threads is work, and stays here.
+  const peers = await import("./peers.js");
+  const asked = peers.exchangeAsked(own, params["reply-to"]);
+  if (asked) return peers.runPeerAnswer(own, asked, params, String(raw || "").trim());
+  if (params.project !== undefined) return peers.runPeerSend(own, params, String(raw || "").trim());
+  // An answer finds its asker by the question's id alone; a worker's reply goes to its coordinator.
+  if (!params.to) params.to = (own.program && readQuestion(own.program, String(params["reply-to"]))?.task) || (own.role !== "coordinator" && own.parent ? "parent" : undefined);
+  if (!params.to) fail(2, "messageUnavailable", `No question has id ${params["reply-to"]}; nothing was sent.`);
+  if (params["reply-to"] === undefined && params.to !== "parent" && !isPaneRefText(params.to) && !isAgentUUIDText(params.to)) {
+    const task = own.program ? peers.findThread(own.program, String(params.to)) : undefined;
+    const live = task ? coordinationPaneRecords().find((record) => record.program === own.program && record.task === task && !record.dead) : undefined;
+    if (task && peers.isPeerSend(own, { program: own.program, task, uuid: live?.uuid, parent: live?.parent })) return peers.runPeerSend(own, { ...params, to: task }, String(raw || "").trim());
+  }
   // --forward: the user's own messages from the project chat, word for word from the coordinator's
   // record by id (forward.ts): the thread's page shows them as theirs, the agent reads them as
   // theirs with what the coordinator adds, and the page keeps the whole of what it got (Peter,
@@ -102,11 +116,23 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
     if (program && !live && !params["dry-run"] && fs.existsSync(path.join(program, "tasks", String(params.to), "task.json"))) {
       const { deliverToRecord } = await import("./record-send.js");
       markUnresolved(program, String(params.to), closerOf(own));
-      const delivered = await deliverToRecord(program, String(params.to), raw || "", { via: "coordinator", from: "coordinator", who: senderName(own), ...(forwarded.length ? { forwarded } : {}) });
+      // Only whoever leads it is its coordinator: the project's, or the thread that started it. Said
+      // of every sender, a thread's words read as the coordinator's (2026-12-23).
+      const leads = own.role === "coordinator" || readJSON<TaskMeta>(taskPaths(program, String(params.to)).meta, {})?.parentTask === own.task;
+      const id = params.id || newMessageID();
+      const delivered = await deliverToRecord(program, String(params.to), raw || "", leads
+        ? { via: "coordinator", from: "coordinator", who: senderName(own), ...(forwarded.length ? { forwarded } : {}) }
+        : { via: "agents send", from: "agent", who: senderName(own), peer: { id, line: `From ${senderName(own)}:\n${raw}`, summary: `Message from ${senderName(own)}`, event: { kind: "message", from: senderFrom(own), thread: own.task || undefined }, entry: {}, why: `${senderName(own)} wrote` } });
       return { id: requestID("cli"), ok: true, result: { to: params.to, ...delivered, next: delivered.started ? `${params.to} starts on your message; it answers when its turn ends.` : undefined } };
     }
     ({ target, resolvedTo } = taskTarget(records, own.program, params.to));
   }
+  // Another project's agents are reached by the project's name: a pane or uuid of one was signed as
+  // the receiver's own coordinator (2026-12-23).
+  if (own.program && target.program && own.program !== target.program) {
+    fail(2, "otherProject", `${params.to} belongs to another project; nothing was sent. Reach its coordinator with --project ${shellQuote(programName(target.program))}.`);
+  }
+  if (params["reply-to"] === undefined && peers.isPeerSend(own, target)) return peers.runPeerSend(own, { ...params, to: target.task }, String(raw || "").trim());
   const program = own.program || target.program;
   if (!program) fail(2, "noProgram", "Neither this pane nor the target belongs to a program.");
   const wake = !params["no-wake"];

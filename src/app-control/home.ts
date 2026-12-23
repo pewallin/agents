@@ -181,7 +181,7 @@ export function unansweredMessage(entries: RecordEntry[], last: { at?: string } 
   const startAt = last?.at ?? "";
   const before = entries.filter((entry) => !entry.at || entry.at <= startAt);
   const endAt = before.filter((entry) => entry.kind === "turn" && entry.phase === "end").at(-1)?.at ?? "";
-  return before.filter((entry): entry is Extract<RecordEntry, { kind: "message" }> => entry.kind === "message" && typeof entry.text === "string" && (entry.at ?? "") > endAt).at(-1);
+  return before.filter((entry): entry is Extract<RecordEntry, { kind: "message" }> => entry.kind === "message" && !entry.rides && typeof entry.text === "string" && (entry.at ?? "") > endAt).at(-1);
 }
 
 /** Closes a turn that shows no life, saying so on its page. */
@@ -699,7 +699,7 @@ export const BEGIN_MS = 20 * 1000;
 export function unbegunMessage(entries: RecordEntry[]) {
   const lastStart = entries.findLastIndex((entry) => entry.kind === "turn" && entry.phase === "start");
   const after = entries.slice(lastStart + 1);
-  const at = after.findIndex((entry) => (entry.kind === "message" || (entry.kind === "answer" && (entry.text || entry.files?.length))) && !entry.steer);
+  const at = after.findIndex((entry) => ((entry.kind === "message" && !entry.rides) || (entry.kind === "answer" && (entry.text || entry.files?.length))) && !entry.steer);
   if (at < 0) return undefined;
   const ends = after.filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.phase === "end");
   if (after.slice(at + 1).some((entry) => entry.kind === "turn" && entry.phase === "end" && ["failed", "interrupted"].includes(entry.outcome as string))) return undefined;

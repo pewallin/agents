@@ -44,6 +44,8 @@ export interface ProgramMeta extends ProjectFolder {
   language?: string;
   created?: string;
   archived?: string | boolean;
+  /** "off": no other project's agents reach this one, nor its agents them (peers.ts). */
+  otherProjects?: "off";
   /** Made with a start message, and whether it asks for a goal (start-message.ts). */
   startMessage?: "ask" | "goal";
 }
@@ -198,7 +200,13 @@ export interface QueuedMessage {
   atOnce?: boolean;
   /** Goes in after the user's own words, for knowing only. */
   riding?: boolean;
+  /** The user's own words it passes on from another project or thread (peers.ts): each goes in an
+   *  envelope of its own, verbatim, before the agent's text. */
+  said?: PassedOn[];
 }
+
+/** Words of the user's a message passes on, with where they said them. */
+export interface PassedOn { id: string; at: string; in: string; text: string }
 
 /** One of the app's commands, as `control.list` answers it. */
 export interface ControlDescriptor {

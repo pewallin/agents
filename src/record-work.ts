@@ -12,6 +12,7 @@
 //     or NO_AGENT_MS after it was written while no subagent runs for it (the page says so instead).
 //     One from an agent waits with a record that goes on by itself later (a "resume" notice: its
 //     agent is out of usage): that is a wait the page tells, not work.
+// A message another agent sent only for knowing (`rides`) waits for none.
 // A message written while a turn ran, and no turn started on it after that turn ended, was taken
 // into that turn (an agent reads what is typed while it works): it waits only NO_AGENT_MS more.
 
@@ -28,6 +29,7 @@ export interface WorkEntry {
   run?: string;
   woke?: boolean;
   steer?: boolean;
+  rides?: boolean;
   text?: string;
   files?: string[];
   only?: string[];
@@ -57,7 +59,7 @@ export interface Work {
 }
 
 function said(entry: WorkEntry): boolean {
-  return entry.kind === "message" || (entry.kind === "answer" && Boolean(entry.text || entry.files?.length));
+  return (entry.kind === "message" && !entry.rides) || (entry.kind === "answer" && Boolean(entry.text || entry.files?.length));
 }
 
 /** `runs` undefined: its subagents are not known, so none counts as ended and none as missing. */

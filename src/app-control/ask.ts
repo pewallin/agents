@@ -17,16 +17,13 @@ import { readQuestion, recordQuestion, recordUserQuestion, waitFile, writeQuesti
 import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
 import { supervisorLog } from "./supervisor-tick.js";
 import { ensureSupervisor, writeOwnReport } from "./supervisor-control.js";
+import { ASK_DEFAULT_TIMEOUT_MS, ASK_MAX_TIMEOUT_MS, ASK_TIMEOUT_STATUS } from "./ask-limits.js";
 import { parseDuration } from "./watch.js";
 import { postText } from "./post.js";
 import { isCoordinatorAddress } from "./home.js";
 import type { CommandOf, CommandParams, MessageRecord, PaneRecord } from "./types.js";
 
-// Exit status of an `agents ask` whose answer did not come in time: not a failure, the answer comes
-// in the prompt.
-export const ASK_TIMEOUT_STATUS = 4;
-export const ASK_DEFAULT_TIMEOUT_MS = 50000;
-export const ASK_MAX_TIMEOUT_MS = 10 * 60 * 1000;
+export { ASK_DEFAULT_TIMEOUT_MS, ASK_MAX_TIMEOUT_MS, ASK_TIMEOUT_STATUS };
 
 export async function runAgentAsk(command: CommandOf<"agent-ask">) {
   const params = command.params;
@@ -35,6 +32,8 @@ export async function runAgentAsk(command: CommandOf<"agent-ask">) {
   if (!line) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\", or --file <file>.");
   // The user, and the coordinator, read the whole question; the report keeps its one line.
   if (params.user) return askUser(params, line, text);
+  // Another thread, or another project (peers.ts). A thread's coordinator is its parent, by any name.
+  if (params.project !== undefined || (params.to !== undefined && !["parent", "coordinator"].includes(params.to))) return (await import("./peers.js")).runPeerAsk(params, text);
   const timeoutMs = params.timeout === undefined ? ASK_DEFAULT_TIMEOUT_MS : parseDuration(params.timeout, "agents ask --timeout");
   if (timeoutMs > ASK_MAX_TIMEOUT_MS) fail(64, "usage", "agents ask --timeout is at most 10m: wait longer by ending your turn; the answer comes in your prompt.");
   const record = ownCoordinationRecord(params, "agents ask");

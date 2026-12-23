@@ -14,7 +14,7 @@ import { appInputState, deliveredAt, userDeliveredAt } from "./user-input.js";
 import { readFileOr } from "./supervisor-control.js";
 import { clockText } from "./watch.js";
 import { envelopeBlock, envelopeLine, USER_WROTE, type EnvelopeAttributes } from "../agent-envelope.js";
-import type { CodedError, MessageEvent, PaneRecord, QueuedMessage, TaskMeta, ThreadReport } from "./types.js";
+import type { CodedError, MessageEvent, PaneRecord, PassedOn, QueuedMessage, TaskMeta, ThreadReport } from "./types.js";
 
 // A queued line carries its message and a few words on what it is about: the agent's prompt gets
 // only those words and the file the message waits in (deliveryLine).
@@ -24,11 +24,11 @@ import type { CodedError, MessageEvent, PaneRecord, QueuedMessage, TaskMeta, Thr
 // paragraphs and lists stay: the prompt only names the file that holds it.
 // `event` is what its envelope says of it (agent-envelope.ts): kind, from, words, thread and
 // replyTo; a wake from the CLI by default.
-export function enqueueMessage(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), { lines = false, event = {}, at = undefined, starts = false, atOnce = false }: { lines?: boolean; event?: MessageEvent; at?: number; starts?: boolean; atOnce?: boolean } = {}) {
+export function enqueueMessage(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), { lines = false, event = {}, at = undefined, starts = false, atOnce = false, said = [] }: { lines?: boolean; event?: MessageEvent; at?: number; starts?: boolean; atOnce?: boolean; said?: PassedOn[] } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
   const body = lines ? String(text || "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim() : oneLine(text, 2000);
-  const entry = { id, summary: oneLine(summary, summaryLimit(event)), text: body, event: messageEvent(event), ...(starts ? { starts: true } : {}), ...(atOnce ? { atOnce: true } : {}) };
+  const entry = { id, summary: oneLine(summary, summaryLimit(event)), text: body, event: messageEvent(event), ...(starts ? { starts: true } : {}), ...(atOnce ? { atOnce: true } : {}), ...(said.length ? { said } : {}) };
   // `at` orders it among the queued lines (a fresh run's start goes before the wake that came).
   writeFileAtomic(path.join(dir, `${at ?? Date.now()}-${id}.txt`), `${JSON.stringify(entry)}\n`);
   return id;
@@ -179,7 +179,7 @@ export function readQueued(file: string): QueuedMessage | undefined {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(entry.starts === true ? { starts: true } : {}), ...(entry.atOnce === true ? { atOnce: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(entry.starts === true ? { starts: true } : {}), ...(entry.atOnce === true ? { atOnce: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}), ...(Array.isArray(entry.said) && entry.said.length ? { said: entry.said } : {}) };
     }
   } catch {
     // The bare line.
@@ -281,6 +281,15 @@ export function threadNote(program: string, task: string, kind: string, text: st
   };
 }
 
+/** What a thread and another agent (a thread, another project) said to each other, for its
+ *  coordinator to know (Peter, 2026-12-23): as a post's note, it starts no turn. `said` leads it:
+ *  "asked thread b", "answered Shop". */
+export function enqueuePeerNote(program: string, coordinatorUUID: string, task: string, said: string, text: string | undefined, now = Date.now()) {
+  const summary = `Thread ${task} ${said}: "${oneLine(text || "", THREAD_PREVIEW_LIMIT)}"`;
+  const body = `${summary}. For you to know: they settle it between them. Step in only when it changes the plan or you know better; otherwise post nothing, and end a turn this note began with only "·".`;
+  return enqueueRider(program, coordinatorUUID, body, summary, undefined, { kind: "thread", thread: task, from: `worker:${task}` }, { due: now + THREAD_NOTE_DUE_MS, held: true });
+}
+
 export function enqueueThreadNote(program: string, coordinatorUUID: string, task: string, kind: string, text: string | undefined, now = Date.now()) {
   const note = threadNote(program, task, kind, text);
   return enqueueRider(program, coordinatorUUID, note.text, note.summary, undefined, note.event, kind === "question" ? { due: now + QUESTION_NOTE_DUE_MS } : { due: now + THREAD_NOTE_DUE_MS, held: true });
@@ -339,7 +348,11 @@ export function deliveryLine(program: string, entries: QueuedMessage[], reminder
   const file = path.join(dir, `${stamp}-${crypto.randomBytes(2).toString("hex")}.md`);
   const events = entries.map(entry => ({ ...messageEvent(entry.event), ...(entry.id ? { id: entry.id } : {}) }));
   const body = [
-    ...entries.map((entry, index) => envelopeBlock(events[index], entry.text)),
+    ...entries.flatMap((entry, index) => [
+      // The user's words it passes on, apart from the agent's and named by where they said them.
+      ...(entry.said ?? []).map(({ text, ...where }) => envelopeBlock({ kind: "message", from: "user", words: "verbatim", ...where }, text)),
+      envelopeBlock(events[index], entry.text),
+    ]),
     ...(reminder ? [envelopeBlock({ kind: "note", from: "agents" }, reminder)] : []),
   ].join("\n\n");
   writeFileAtomic(file, `${body}\n`);

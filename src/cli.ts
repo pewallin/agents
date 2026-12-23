@@ -167,6 +167,11 @@ if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watc
 }
 // The projects of this computer for an app on another (remote projects, src/app-control/project-list.ts):
 // `agents project list [--watch]`, and `agents project icon` for the symbol chosen there.
+// What another project is about, for an agent that may ask it something (src/app-control/peers.ts).
+if (firstArg === "project" && args[1] === "look") {
+  const { outputResponse } = await import("./app-control/output.js");
+  outputResponse((await import("./app-control/peers.js")).runProjectLook(args.slice(2)));
+}
 if (firstArg === "project" && (args[1] === "list" || args[1] === "icon")) {
   const words = args.slice(2);
   const value = (name: string) => { const at = words.indexOf(name); return at >= 0 ? words[at + 1] : undefined; };

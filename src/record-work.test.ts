@@ -28,6 +28,10 @@ describe("work under way on a record", () => {
     expect(workUnderWay([...stopped, message(40, { from: "coordinator" }), { ...waits, ended: true, at: at(50) }], live, ms(51))).toMatchObject({ working: true });
   });
 
+  it("waits for nothing on a message sent only for knowing", () => {
+    expect(workUnderWay([message(0), start(1), end(30), message(40, { from: "agent", rides: true })], live, ms(41))).toEqual({ working: false });
+  });
+
   it("takes no message steered into the turn as one waiting after it", () => {
     // Peter, 2026-12-17: ⌥⏎ into a turn, the turn ended, and the row said Working until the next turn.
     const entries = [message(0), start(1), message(10, { steer: true }), end(30)];

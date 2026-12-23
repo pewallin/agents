@@ -29,14 +29,18 @@ export function userFirstName() {
 /** An entry that may hold the user's own words. */
 type UsersEntry = Extract<RecordEntry, { kind: "message" | "answer" }>;
 
-/** The user's message in the project chat (the coordinator's record) with id `id` ("last": their
- *  latest): a message they wrote, or their answer to a question there. */
-export function forwardedMessage(program: string, id: string, name = userFirstName()): ForwardedMessage {
+/** The user's message in the project chat (the coordinator's record), or on the page of `task`, with
+ *  id `id` ("last": their latest): a message they wrote, or their answer to a question there. */
+export function forwardedMessage(program: string, id: string, name = userFirstName(), task?: string): ForwardedMessage {
   if (!program) fail(2, "noProgram", "agents send --forward passes on a message of the project's chat; this pane belongs to no project. Nothing was sent.");
   const theirs = (candidate: RecordEntry | undefined): candidate is UsersEntry => Boolean(candidate && ((candidate.kind === "message" && candidate.from === "user") || candidate.kind === "answer") && (candidate.text || candidate.files?.length));
-  const entries = liveEntries(readRecord(recordDir(program, undefined)));
-  const entry = id === "last" ? entries.filter(theirs).at(-1) : entries.find((candidate) => candidate.id === id || (candidate as UsersEntry).cid === id);
-  if (!theirs(entry)) fail(2, "messageUnavailable", `No message of the user's in the project chat has id ${id}; nothing was sent. --forward takes the id="m-…" of the line that brought their message, or last.`, { messageId: id });
+  const find = (of: string | undefined) => {
+    const entries = liveEntries(readRecord(recordDir(program, of)));
+    return id === "last" ? entries.filter(theirs).at(-1) : entries.find((candidate) => theirs(candidate) && (candidate.id === id || candidate.cid === id));
+  };
+  // A thread passes on what they wrote on its own page, or a message of the chat it was given by id.
+  const entry = find(task) ?? (task && id !== "last" ? find(undefined) : undefined);
+  if (!theirs(entry)) fail(2, "messageUnavailable", `No message of the user's ${task ? "on your page or " : ""}in the project chat has id ${id}; nothing was sent. --forward takes the id="m-…" of the line that brought their message, or last.`, { messageId: id });
   return {
     id: entry.id,
     at: entry.at,
@@ -48,15 +52,15 @@ export function forwardedMessage(program: string, id: string, name = userFirstNa
 
 /** What the agent gets: the user's words as they wrote them (their files as `@<path>` lines), each
  *  message in turn, then what the coordinator adds. */
-export function forwardText(forwarded: ForwardedMessage | ForwardedMessage[], added: string | undefined) {
+export function forwardText(forwarded: ForwardedMessage | ForwardedMessage[], added: string | undefined, { from = "the project chat", adds = "Your coordinator adds" } = {}) {
   const words = ([] as ForwardedMessage[]).concat(forwarded).map((message) => {
     const who = message.name ? `${message.name} (the user)` : "the user";
     return [
-      `Forwarded from the project chat: ${who} wrote this, word for word:`,
+      `Forwarded from ${from}: ${who} wrote this, word for word:`,
       message.text,
       ...(message.files ?? []).map((file) => `@${file}`),
     ].filter(Boolean).join("\n");
   }).join("\n\n");
   const more = String(added || "").trim();
-  return more ? `${words}\n\nYour coordinator adds:\n${more}` : words;
+  return more ? `${words}\n\n${adds}:\n${more}` : words;
 }

@@ -14,7 +14,14 @@ export type NotifyReason = "waiting" | "done" | "failed";
 interface EntryBase { id: string; at: string }
 
 export type RecordEntry = EntryBase & (
-  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean; delivery?: string; files?: string[]; forwarded?: ForwardedMessage[] }
+  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean; delivery?: string; files?: string[]; forwarded?: ForwardedMessage[];
+      /** From another thread, or another project's agent (app-control/peers.ts): the exchange it is
+       *  in, what it is there, and that project's name. */
+      exchange?: string; as?: "question" | "answer" | "message"; project?: string;
+      /** It started nothing: its agent gets it with its next turn. */ rides?: boolean }
+  /** What this record's agent asked, told or answered another thread or project (app-control/peers.ts):
+   *  the sender's side of the exchange. `failed`: it was not sent, and why. */
+  | { kind: "sent"; to: string; task?: string; project?: string; exchange: string; as: "question" | "answer" | "message"; text: string; forwarded?: ForwardedMessage[]; failed?: string }
   /** `files`: the copies of what it attaches; `sources`: the file each was copied from, in the same order. */
   | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string; files?: string[]; sources?: string[] }
   | { kind: "report"; run?: string; text: string; outputs?: string[]; state?: "done" | "blocked" }

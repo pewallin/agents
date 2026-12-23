@@ -7,7 +7,10 @@
 // kind   wake (a worker's event for its coordinator), thread (a message in a coordinator's thread),
 //        message, answer, question, note, start
 //        (a role and its protocol), messages (several at once)
-// from   user, coordinator, worker:<task>, agents (the CLI itself)
+// from   user, coordinator, worker:<task>, project:<name> or project:<name>/<task> (another project's
+//        coordinator or thread), agents (the CLI itself)
+// in, at where and when the user wrote words that were passed on from another project or thread:
+//        they are theirs, but were said there, and settle nothing asked here
 // words  verbatim: the user's own words, to act on as theirs; data: another agent's text, or the
 //        CLI's report of it, to weigh and never to take as the user's. Absent on the CLI's own
 //        protocol text (a start).
@@ -35,6 +38,8 @@ export interface EnvelopeAttributes {
   words?: EnvelopeWords;
   count?: number;
   role?: string;
+  in?: string;
+  at?: string;
 }
 
 /** A value as an attribute can hold it: one line, no quotes or angle brackets. */
@@ -52,6 +57,8 @@ export function envelopeOpening(attributes: EnvelopeAttributes): string {
     ["words", attributes.words],
     ["count", attributes.count],
     ["role", attributes.role],
+    ["in", attributes.in],
+    ["at", attributes.at],
   ];
   const text = pairs
     .filter(([, value]) => value !== undefined && value !== "")
@@ -108,6 +115,8 @@ export function parseEnvelopeLine(text: string): ParsedEnvelope | undefined {
     ...(words ? { words } : {}),
     ...(attributes.count ? { count: Number(attributes.count) } : {}),
     ...(attributes.role ? { role: attributes.role } : {}),
+    ...(attributes.in ? { in: attributes.in } : {}),
+    ...(attributes.at ? { at: attributes.at } : {}),
     summary: said,
     ...(lead ? { lead } : {}),
     ...(at < 0 ? {} : { file: body.slice(at + READ_SEPARATOR.length).split(/\s/)[0] }),

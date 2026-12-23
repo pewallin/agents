@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
+import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, sentLine, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
 
 type Kind = RecordEntry["kind"];
 type Entry<K extends Kind> = Extract<RecordEntry, { kind: K }>;
@@ -316,6 +316,54 @@ describe("an agent's words", () => {
       .toEqual(expect.objectContaining({ kind: "forwarded", whole: "Forwarded… Stoppknappen är för liten", messages: [expect.objectContaining({ id: "m-1", text: "Stoppknappen är för liten" })] }));
     // And the work it starts shows at once.
     expect(items[1]).toMatchObject({ kind: "work", working: true });
+  });
+});
+
+describe("what goes between threads and projects", () => {
+  const at = (minute: number) => `2026-12-23T10:${String(minute).padStart(2, "0")}:00.000Z`;
+  const asked = e("sent", { to: "Design system", project: "Design system", exchange: "m-1", as: "question", text: "Which red?" }, at(1));
+  const answer = (fields: Partial<Entry<"message">> = {}) => e("message", { from: "agent", who: "Design system", project: "Design system", exchange: "m-1", as: "answer", text: "The token red.", ...fields }, at(3));
+  const begun = [e("message", { text: "Bygg det" }, at(0)), e("turn", { run: "r1", phase: "start" }, at(0))];
+  const sent = (items: PageItem[]) => items.filter((item): item is Extract<PageItem, { kind: "sent" }> => item.kind === "sent");
+
+  it("is one line per question, which says in place that its answer came", () => {
+    const waiting = pageItems([...begun, asked]);
+    expect(sent(waiting).map(sentLine)).toEqual(["Asked Design system, waiting"]);
+    const answered = pageItems([...begun, asked, answer({ steer: true })]);
+    expect(sent(answered).map(sentLine)).toEqual(["Asked Design system, answered"]);
+    expect(sent(answered)[0].answers).toEqual([{ at: at(3), text: "The token red." }]);
+    // The same row in the same place, and none for the answer.
+    expect(answered.map((item) => item.kind)).toEqual(waiting.map((item) => item.kind));
+    expect(sent(answered)[0].id).toBe(sent(waiting)[0].id);
+  });
+
+  it("shows the turn a later answer begins as work", () => {
+    const over = [...begun, asked, e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(2)), answer(), e("turn", { run: "r1", phase: "start" }, at(3))];
+    expect(pageItems(over, [], Date.parse(at(4))).at(-1)).toMatchObject({ kind: "work", working: true });
+    expect(sent(pageItems(over))).toHaveLength(1);
+  });
+
+  it("says what was told, what was answered, and why nothing went", () => {
+    const items = sent(pageItems([...begun,
+      e("sent", { to: "Fix the cart", task: "fix-the-cart", exchange: "m-2", as: "message", text: "It is shipped_at.", forwarded: [{ id: "m-9", at: at(0), text: "Bygg det" }] }),
+      e("sent", { to: "Shop", project: "Shop", exchange: "m-3", as: "answer", text: "As a package." }),
+      e("sent", { to: "Shop", project: "Shop", exchange: "m-4", as: "question", text: "And?", failed: "its messages with other projects are off" }),
+    ]));
+    expect(items.map(sentLine)).toEqual(["Told Fix the cart", "Answered Shop", "Not sent to Shop: its messages with other projects are off"]);
+    expect(items[0]).toMatchObject({ task: "fix-the-cart", withWords: true });
+  });
+
+  it("names a question that came, and work for it, but none for what is only for knowing", () => {
+    const question = pageItems([e("message", { from: "agent", who: "Shop", project: "Shop", exchange: "m-5", as: "question", text: "How?" }, at(0))], [], Date.parse(at(0)));
+    expect(question[0]).toMatchObject({ kind: "relay", who: "Shop", as: "question" });
+    expect(question[1]).toMatchObject({ kind: "work", working: true });
+    const told = pageItems([e("message", { from: "agent", who: "Shop", project: "Shop", exchange: "m-6", as: "message", rides: true, text: "FYI" }, at(0))], [], Date.parse(at(0)));
+    expect(told.map((item) => item.kind)).toEqual(["relay"]);
+  });
+
+  it("draws the user's words from elsewhere as theirs, with where they wrote them", () => {
+    const [item] = pageItems([e("message", { from: "agent", who: "Fix the cart in Shop", project: "Shop", exchange: "m-7", as: "message", text: "It is for the export.", forwarded: [{ id: "m-9", at: at(0), text: "Lägg till kolumnen" }] })]);
+    expect(item).toMatchObject({ kind: "forwarded", place: "Shop", whole: "It is for the export.", messages: [{ id: "m-9", text: "Lägg till kolumnen" }] });
   });
 });
 

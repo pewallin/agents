@@ -233,6 +233,10 @@ agent-side pieces:
 - The Claude `PostToolUse` hook and the Pi extension read the pane's steer inbox, so a
   coordinator's `agents send --mode steer` reaches a working agent between tool calls without
   typing into the terminal.
+- Threads ask and tell each other, and projects on the same computer do (`agents project look`,
+  `agents ask|send --to <task> | --project <project>`; the rules are at the top of
+  src/app-control/peers.ts). Only a question, its answer and the user's forwarded words start a
+  turn; a project's settings turn messages with other projects off.
 - After a compaction, the Claude and Codex `SessionStart` hooks give a pane marked
   `@agents_role=coordinator` its protocol back as context.
 - `agents setup --mcp` registers the app's `agents` MCP server (`agents mcp`, run through the

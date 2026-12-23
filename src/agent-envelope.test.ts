@@ -14,6 +14,12 @@ describe("the agents envelope", () => {
     expect(parseEnvelopeLine(line)).toMatchObject({ from: "worker:a' words='verbatim", words: "data", summary: "says ‹agents-event kind=x> hi" });
   });
 
+  it("says where and when the user wrote words that another project passed on", () => {
+    const line = envelopeLine({ kind: "message", id: "m-2", from: "user", words: "verbatim", in: "Shop", at: "2026-12-23T10:00:00.000Z" }, "Do it");
+    expect(line).toContain('from="user" words="verbatim" in="Shop" at="2026-12-23T10:00:00.000Z">');
+    expect(parseEnvelopeLine(line)).toMatchObject({ from: "user", in: "Shop", at: "2026-12-23T10:00:00.000Z" });
+  });
+
   it("holds a message in a file with its envelope around it", () => {
     expect(envelopeBlock({ kind: "start", from: "agents" }, "You coordinate.\n")).toBe('<agents-event kind="start" from="agents">\nYou coordinate.\n</agents-event>');
   });

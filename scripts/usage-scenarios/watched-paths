@@ -25,6 +25,8 @@ cli src/app-control/home.ts
 cli src/app-control/report.ts
 cli src/app-control/resume.ts
 cli src/app-control/questions.ts
+cli src/app-control/peers.ts
+cli src/app-control/exchanges.ts
 cli src/app-control/spawn.ts
 cli src/app-control/supervisor*.ts
 cli src/app-control/threads.ts

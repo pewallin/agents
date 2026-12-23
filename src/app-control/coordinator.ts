@@ -41,6 +41,14 @@ export function designFile() {
   return fs.existsSync(file) ? file : undefined;
 }
 
+// How threads and projects ask each other: the agents-coordinator skill's projects.md.
+export function projectsFile() {
+  const directory = appControlSkillDirectory();
+  if (!directory) return undefined;
+  const file = path.resolve(directory, "..", "agents-coordinator", "projects.md");
+  return fs.existsSync(file) ? file : undefined;
+}
+
 export function protocolText(file: string, program: string, cli: string) {
   const text = readFileOr(file, "")
     .replace(/`agents /g, `\`${shellQuote(cli)} `)

@@ -150,6 +150,8 @@ describe("what the user does on a page, as the app's commands", () => {
       .toEqual(["project", "set", "--program", program, "--workers", "--rest-compact", "on", "--json"]);
     expect(actionArguments(program, { action: "settings", record: "coordinator", target: "coordinator", noteWakes: "hold", screenerModel: "haiku" }))
       .toEqual(["project", "set", "--program", program, "--notes", "hold", "--screener-model", "haiku", "--json"]);
+    expect(actionArguments(program, { action: "settings", record: "coordinator", target: "coordinator", otherProjects: "off" }))
+      .toEqual(["project", "set", "--program", program, "--other-projects", "off", "--json"]);
     expect(actionArguments(program, request("stop"))).toEqual(["project", "stop", "--program", program, "--thread", "a", "--json"]);
     // A new agent takes over when it is chosen: no Switch Now to send.
     expect(() => actionArguments(program, { action: "switch" as never, record: "coordinator" })).toThrow(/No action 'switch'/);
@@ -167,6 +169,7 @@ describe("what the user does on a page, as the app's commands", () => {
     expect(() => actionArguments(program, { action: "resolve", record: "coordinator" })).toThrow("Only a thread");
     expect(() => actionArguments(program, request("settings", { target: "everyone" }))).toThrow("target");
     expect(() => actionArguments(program, request("settings", { target: "thread", noteWakes: "hold" }))).toThrow("coordinator's");
+    expect(() => actionArguments(program, request("settings", { target: "thread", otherProjects: "off" }))).toThrow("project's own");
     expect(() => actionArguments(program, request("open-agent"))).toThrow("needs the run");
     expect(() => actionArguments(program, request("transcript" as never))).toThrow("No action");
   });

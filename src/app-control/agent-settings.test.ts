@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, namedAgentNote, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, restCompaction, workersSettings, writeNoteSettings, writeRestCompaction, writeSettings } from "./agent-settings.js";
+import { agentChoices, approvalLevels, approvalsOf, sessionApprovals, commandWith, commandWithApprovals, effectiveSettings, namedAgentNote, noApprovalsReason, noCompactionReason, noEffortReason, noteSettings, otherProjects, restCompaction, workersSettings, writeNoteSettings, writeOtherProjects, writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { appendRun, recordDir } from "./record.js";
 
 let program: string;
@@ -16,6 +16,18 @@ beforeEach(() => {
   fs.writeFileSync(path.join(recordDir(program, "fix"), "task.json"), JSON.stringify({ title: "Fix", launchCommand: "kiro-cli chat" }));
 });
 afterEach(() => { process.env.HOME = realHome; fs.rmSync(program, { recursive: true, force: true }); });
+
+describe("messages with other projects", () => {
+  it("are allowed unless turned off, and nothing else changes", () => {
+    const before = fs.readFileSync(path.join(program, "program.json"), "utf8");
+    expect(otherProjects(program)).toBe("allowed");
+    expect(writeOtherProjects(program, "off")).toBe("off");
+    expect(() => writeOtherProjects(program, "some")).toThrow("allowed or off");
+    expect(otherProjects(program)).toBe("off");
+    expect(writeOtherProjects(program, "allowed")).toBe("allowed");
+    expect(JSON.parse(fs.readFileSync(path.join(program, "program.json"), "utf8"))).toEqual(JSON.parse(before));
+  });
+});
 
 describe("an agent's command with a model and an effort", () => {
   it("uses each agent's own options, in place of those its command names", () => {

@@ -24,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath, sessionLogPath, sessionLogsRoot, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
-import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
+import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, otherProjects, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 import { ensureStartMessage } from "./start-message.js";
 import { threadStateOf } from "./thread-state.js";
@@ -118,7 +118,7 @@ export function recordSettings(program: string, record: string, dir: string): Re
     ...described(effective, level, chosenAt),
     from: effective.from,
     restCompact: { ...rest, ...(cannot ? { why: cannot } : {}) },
-    ...(task ? { follows: !threadOwnChoice(program, task) } : { notes: noteSettings(program) }),
+    ...(task ? { follows: !threadOwnChoice(program, task) } : { notes: noteSettings(program), otherProjects: otherProjects(program) }),
     workers: { ...described(workers), follows: !workersOwnChoice(program) },
     ...(running ? { running } : {}),
     choices,

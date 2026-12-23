@@ -32,8 +32,10 @@
 
 /** The contract's version: 1 was the first; 2 has the open-agent action; 3 tells a
  *  resolved thread in short until its page is asked for, with when it was resolved; 4 lets a client
- *  follow one record from the last entry it has (streams.ts), and a hub list its projects. */
-export const RECORD_CONTRACT = 4;
+ *  follow one record from the last entry it has (streams.ts), and a hub list its projects; 6 tells what a
+ *  record's agent asked, told and answered another thread or project (`sent`), and its setting
+ *  (otherProjects). 5 is the runners' (src/runner, not here yet). */
+export const RECORD_CONTRACT = 6;
 
 /** What a client may ask. */
 export const RECORD_OPS = ["page", "threads", "read", "earlier", "action"] as const;

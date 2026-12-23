@@ -38,6 +38,8 @@ export interface RecordSettings extends AgentSetting {
   restCompact?: RestCompact;
   /** The coordinator's page: how it takes its threads' notes, and who screens them. */
   notes?: NoteSettings;
+  /** The coordinator's page: whether other projects' agents reach this one, and its agents them. */
+  otherProjects?: "allowed" | "off";
 }
 
 /** How the coordinator takes its threads' notes (note-screening.ts, Peter 2026-12-20): screened by

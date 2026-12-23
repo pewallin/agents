@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a client asks a record host (record contract 4)",
+  "title": "What a client asks a record host (record contract 6)",
   "description": "One JSON object per line on `agents project watch`'s stdin, or the body of POST /api/record. A request with an id gets a reply with the same id (record-host.schema.json). Ops, actions and fields are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["op"],
@@ -31,6 +31,7 @@
     "noteWakes": { "description": "settings: how the coordinator takes its threads' notes.", "type": "string" },
     "screenerAgent": { "type": "string" },
     "screenerModel": { "type": "string" },
+    "otherProjects": { "description": "settings: whether other projects' agents reach this one, and its agents them (target coordinator).", "enum": ["allowed", "off"] },
     "entry": { "description": "delete: the user's message the cut starts at.", "type": "string" },
     "run": { "description": "open-agent: the subagent's run; it goes on in its session when it had ended, and the reply's result says where it runs (window, pane).", "type": "string" },
     "deleted": { "description": "undelete, purge: the cut's line.", "type": "string" }

@@ -22,7 +22,7 @@ import { requireUserAct } from "./user-act.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { NO_AGENT, approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
+import { NO_AGENT, approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeOtherProjects, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted, type ViewHost } from "./spawn-support.js";
 import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { linesAreIn } from "./taken.js";
@@ -32,7 +32,7 @@ import { ensureStartMessage } from "./start-message.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
 import { spawnSync } from "node:child_process";
 import { sameAgent } from "../agent-registry.js";
-import type { MessageRequeue, TaskMeta } from "./types.js";
+import type { MessageEvent, MessageRequeue, PassedOn, TaskMeta } from "./types.js";
 
 /** How many of the record's latest entries a fresh subagent is given. */
 export const FRESH_ENTRIES = 20;
@@ -240,11 +240,14 @@ interface RecordDelivery {
   supervise?: (program: string) => unknown;
   steerTurn?: typeof steerIntoTurn;
   resume?: typeof resumeLaunch;
+  /** From another thread or project (peers.ts): its line as it says it, under the message's own
+   *  id, what its entry says of the exchange, and why it starts an agent. */
+  peer?: { id: string; line: string; summary: string; event: MessageEvent; said?: PassedOn[]; entry: Pick<Extract<RecordEntry, { kind: "message" }>, "exchange" | "as" | "project">; why: string };
 }
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch }: RecordDelivery = {}) {
+export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   // The page asks again with the same id when it never heard how the first time went (the
@@ -302,7 +305,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept });
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
   // its text is the whole of what the agent got.
-  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}) });
+  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}), ...(peer ? { ...peer.entry, delivery: peer.id } : {}) });
   // The coordinator hears of what the user tells a thread (it may change what another thread
   // builds on); it is told so that it knows, and starts for it only with its next real wake.
   const tellCoordinator = (pane: string) => {
@@ -319,7 +322,8 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // meanwhile: the supervisor then starts one. Under its record entry's id: its envelope names it
   // (id="m-…"), which is what a coordinator passes on with agents send --forward, and Delete From
   // Here finds it.
-  const line = from === "user" ? { text: said, summary: userSummary(text), id: question ? undefined : message.id, from: "user" }
+  const line = peer ? { text: peer.line, summary: peer.summary, id: peer.id, from: peer.event.from }
+    : from === "user" ? { text: said, summary: userSummary(text), id: question ? undefined : message.id, from: "user" }
     // The coordinator's message to a thread that has no subagent running (it rested, it was
     // resolved): the thread starts on it, as on the user's (Peter, 2026-12-04: a reopened thread
     // never started, and the coordinator's message to it was refused).
@@ -330,7 +334,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const inTurn = running && readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running?.run).at(-1);
   const atOnce = behind || !(inTurn && "phase" in inTurn && inTurn.phase === "start");
   const waitsAt = (running && addressOf(running.pane)) || recordAddress(task);
-  const queued = enqueueMessage(program, waitsAt, line.text, line.summary, line.id, { lines: true, event: { kind: "message", from: line.from, thread: task || undefined }, atOnce });
+  const queued = enqueueMessage(program, waitsAt, line.text, line.summary, line.id, { lines: true, event: peer?.event ?? { kind: "message", from: line.from, thread: task || undefined }, atOnce, ...(peer?.said ? { said: peer.said } : {}) });
   let started: ReturnType<typeof startSubagent> | undefined;
   let resumed: ReturnType<typeof resumeLaunch>;
   const notStarted = (run: string | undefined, why: string) => {
@@ -347,7 +351,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
         const command = recordAgent(program, task);
         // It goes on in its last session when it can (record-resume.ts); else a fresh one, seeded.
         resumed = resume(program, task, command);
-        started = start(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
+        started = start(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: peer ? peer.why : from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
         return { window: started.window, pane: started.pane, run: started.run };
       });
     } catch (error) {
@@ -667,9 +671,10 @@ export async function runProjectSet(args: string[]) {
   const notes = flag("notes");
   const screenerAgent = flag("screener-agent");
   const screenerModel = flag("screener-model");
+  const others = flag("other-projects");
   const workers = words.includes("--workers");
   const follow = words.includes("--follow");
-  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow] | [--notes screen|hold|always] [--screener-agent claude|kiro|default] [--screener-model <id>|default]";
+  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow] | [--notes screen|hold|always] [--screener-agent claude|kiro|default] [--screener-model <id>|default] | [--other-projects allowed|off]";
   if (notes !== undefined || screenerAgent !== undefined || screenerModel !== undefined) {
     // How the coordinator takes its threads' notes (note-screening.ts): the project's own, given alone.
     if (!program || thread || workers || restCompact !== undefined || agent || model !== undefined || effort !== undefined || approvals !== undefined || follow) fail(64, "usage", usage);
@@ -683,6 +688,14 @@ export async function runProjectSet(args: string[]) {
       fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
     }
     return { id: requestID("cli"), ok: true, result: { program: dir, target: "coordinator", notes: settled } };
+  }
+  if (others !== undefined) {
+    // Whether other projects' agents reach this one, and its agents them (peers.ts): given alone.
+    if (!program || !["allowed", "off"].includes(others) || thread || workers || restCompact !== undefined || agent || model !== undefined || effort !== undefined || approvals !== undefined || follow) fail(64, "usage", usage);
+    await requireUserAct();
+    const dir = path.resolve(program);
+    if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
+    return { id: requestID("cli"), ok: true, result: { program: dir, target: "coordinator", otherProjects: writeOtherProjects(dir, others) } };
   }
   if (restCompact !== undefined) {
     // Compact when resting: a setting of its own, given alone.

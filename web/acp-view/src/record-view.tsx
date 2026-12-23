@@ -20,6 +20,7 @@ import { followSent, followsAfterScroll, glidesToEnd, isPastEnd, keepAtEnd, page
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
+import { threadHref } from "./coordination-view";
 import { Usage } from "./usage-ring";
 import { AskCard } from "./ask-card";
 import { answerAppAsk, useAppAsks } from "./app-asks";
@@ -30,7 +31,7 @@ import { KeysHint, MarkIcon } from "./you-mark";
 import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight } from "./end-room";
-import { entryText, minutes, seenItems, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { entryText, minutes, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -241,11 +242,42 @@ function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
     <div className={`record-relay${open ? " open" : ""}`}>
       <button type="button" className="relay-line" aria-expanded={open} title={clock(item.at)} onClick={() => setOpen(!open)}>
         <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
-        Message from {from} {open ? "‹" : "›"}
+        {item.as === "question" ? "Question" : item.as === "answer" ? "Answer" : "Message"} from {from} {open ? "‹" : "›"}
       </button>
       {open && (
         <div className="relay-note">
           <Suspense fallback={<p className="plain">{note}</p>}><Markdown text={note} streaming={false} /></Suspense>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What this page's agent asked, told or answered another thread or project (Peter, 2026-12-23: he
+ *  sees what was sent): one quiet line on the agent's side, folded, that opens to the whole of it.
+ *  A question's line says in place that its answer came, and holds it. */
+function Sent({ item }: { item: Extract<PageItem, { kind: "sent" }> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`record-relay sent${open ? " open" : ""}${item.failed ? " failed" : ""}`}>
+      <div className="relay-row">
+        <button type="button" className="relay-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
+          {sentLine(item)} {open ? "‹" : "›"}
+        </button>
+        <span className="relay-time">{clock(item.at)}</span>
+      </div>
+      {open && (
+        <div className="relay-whole say">
+          {item.withWords && <p className="relay-label">Your own message went with it, word for word</p>}
+          {item.text && <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
+          {item.answers?.map((answer) => (
+            <Fragment key={answer.at}>
+              <p className="relay-label">{item.to} answered at {clock(answer.at)}</p>
+              <Suspense fallback={<p className="plain">{answer.text}</p>}><Markdown text={answer.text} streaming={false} /></Suspense>
+            </Fragment>
+          ))}
+          {item.task && <p><a className="crumb-link" href={threadHref(item.task)}>Open the thread</a></p>}
         </div>
       )}
     </div>
@@ -270,7 +302,7 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
           head={(
             <span className="from">
               <svg className="fwd" viewBox="0 0 12 12" aria-hidden="true"><path d="M7 2.5l3 3-3 3M10 5.5H5.5A3.5 3.5 0 0 0 2 9v.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              Forwarded from the project chat
+              Forwarded from {item.place ?? "the project chat"}
             </span>
           )}>
           <YouText text={message.text} />
@@ -593,6 +625,8 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       return <div className="event system-line"><span className="what">{item.text}</span></div>;
     case "relay":
       return <Relay item={item} />;
+    case "sent":
+      return <Sent item={item} />;
     case "deleted":
       // Delete From Here: what went, as one quiet line in its place, with Undo while nothing has
       // happened since (Peter, 2026-12-11: no dialog; the line says what went). Purge takes it out
@@ -982,6 +1016,17 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
           {modelAndEffort(data, settings, workers, "workers", CardRow, workers.follows)}
           <div className="settings-note">A thread can differ on its own page.</div>
           {settings.notes && <NotesRows data={data} settings={settings} notes={settings.notes} />}
+          {settings.otherProjects && (
+            <>
+              <div className="gh">Other projects</div>
+              <CardRow label="Messages" value={settings.otherProjects === "off" ? "Off" : "Allowed"} current={settings.otherProjects}
+                title="Whether agents of your other projects can ask and tell this one, and its agents them. They never approve anything for you."
+                onChange={(value) => act({ action: "settings", target: "coordinator", otherProjects: value })}>
+                <option value="allowed">Allowed</option>
+                <option value="off">Off</option>
+              </CardRow>
+            </>
+          )}
         </div>
       ))}
     </div>

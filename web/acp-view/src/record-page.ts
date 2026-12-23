@@ -395,6 +395,8 @@ function chosenSettings(settings: RecordSettings, body: Record<string, unknown>,
     if (screenerModel) notes = { ...notes, model: screenerModel === "default" ? undefined : screenerModel };
     next = { ...next, notes };
   }
+  const others = text("otherProjects");
+  if (!thread && next.otherProjects && (others === "allowed" || others === "off")) next = { ...next, otherProjects: others };
   return next;
 }
 
@@ -517,8 +519,13 @@ export type PageItem =
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string; /** Its question to the user stands in its place (seenItems). */ asks?: true }
   /** `ahead`: a new session's line over a message no turn has taken up yet (sessionAhead). */
   | { kind: "event"; id: string; at: string; text: string; ahead?: boolean }
-  | { kind: "relay"; id: string; at: string; who: string; text: string }
-  | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string }
+  /** `as`: what it is of an exchange with another thread or project (peers.ts); a message else. */
+  | { kind: "relay"; id: string; at: string; who: string; text: string; as?: "question" | "answer" }
+  /** `place`: where the user wrote them, when that is not the project chat. */
+  | { kind: "forwarded"; id: string; at: string; messages: Array<{ id: string; at: string; text: string; attachments?: SentAttachment[] }>; whole: string; place?: string }
+  /** What this record's agent asked, told or answered another thread or project. A question's answers
+   *  come in its own row, which says so in place: no row of theirs. */
+  | { kind: "sent"; id: string; at: string; to: string; as: "question" | "answer" | "message"; text: string; task?: string; withWords?: true; answers?: Array<{ at: string; text: string }>; failed?: string }
   | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[]; sources?: string[];
       /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
       tool?: AskedToolCall; kinds?: string[]; agent?: string }
@@ -528,6 +535,13 @@ export type PageItem =
   | { kind: "notice"; id: string; at: string; reason: NoticeReason; text: string; since?: string; agent?: string; run?: string }
   /** What Delete From Here cut, as one quiet line in its place; Undo while nothing happened since. */
   | { kind: "deleted"; id: string; at: string; text: string; why?: string; undo: boolean };
+
+/** What a `sent` row says: who, and how it stands. */
+export function sentLine(item: Extract<PageItem, { kind: "sent" }>): string {
+  if (item.failed) return `Not sent to ${item.to}: ${item.failed}`;
+  if (item.as === "question") return `Asked ${item.to}, ${item.answers?.length ? "answered" : "waiting"}`;
+  return `${item.as === "answer" ? "Answered" : "Told"} ${item.to}`;
+}
 
 /** The quiet line a cut leaves: what went, in a few words. */
 export function deletedLine({ messages, relayed, posts }: CutCount): string {
@@ -601,13 +615,15 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const agentOf = (run?: string) => runs.find((entry) => entry.id === run)?.agent;
 
   type Work = Extract<PageItem, { kind: "work" }>;
-  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; /** The run its message was first given to, when another took it up after a failure. */ firstRun?: string; failed?: boolean; during?: Group; taken?: string }
+  interface Group { id: string; openers: PageItem[]; content: PageItem[]; cards: PageItem[]; work?: Work; run?: string; /** The run its message was first given to, when another took it up after a failure. */ firstRun?: string; failed?: boolean; during?: Group; taken?: string; /** An answer to what its agent asked another opened it: it draws nothing itself, its turn does. */ heard?: boolean }
   const groups: Group[] = [];
   let running: Group | undefined;
   let pending: Group | undefined;
   const open = (id: string): Group => { const group: Group = { id: `g-${id}`, openers: [], content: [], cards: [] }; groups.push(group); return group; };
   const current = () => running ?? pending ?? groups.at(-1) ?? open("start");
   let lastResolve: PageItem | undefined;
+  /** The questions its agent asked other threads and projects, by their exchange. */
+  const asks = new Map<string, Extract<PageItem, { kind: "sent" }>>();
   /** A message's group whose turn failed, with nothing said since: a turn that starts on a line
    *  (no wake) is that message sent again (the supervisor sends a line the agent refused again),
    *  and goes on in its group, with a Working row. It ran as an unseen wake's turn, with the
@@ -645,6 +661,23 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         // fold to one quiet row the user opens to debug; never the user's bubble.
         // The user's own words the coordinator passed on from the project chat: theirs, marked as
         // forwarded, with the whole of what the agent got one click away (Peter, 2026-12-06).
+        if (entry.exchange && entry.from === "agent") {
+          const asked = entry.as === "answer" ? asks.get(entry.exchange) : undefined;
+          const row: PageItem | undefined = asked ? undefined
+            : entry.forwarded?.length ? { kind: "forwarded", id: entry.id, at: entry.at, whole: entry.text, place: entry.project ?? entry.who ?? "another thread", messages: entry.forwarded.map((message) => ({ id: message.id, at: message.at, text: message.text, ...(message.files?.length ? { attachments: sentFiles(message.files) } : {}) })) }
+            : { kind: "relay", id: entry.id, at: entry.at, who: entry.who ?? "an agent", text: entry.text, ...(entry.as && entry.as !== "message" ? { as: entry.as } : {}) };
+          if (asked) asked.answers = [...(asked.answers ?? []), { at: entry.at, text: entry.text }];
+          // Only for knowing: it begins nothing.
+          if (entry.rides) { if (row) current().content.push(row); }
+          else if (row) said(row);
+          else if (!entry.steer) {
+            if (pending?.taken) pending = undefined;
+            pending ??= open(entry.id);
+            pending.heard = true;
+            if (running && !running.work?.woken) pending.during ??= running;
+          }
+          break;
+        }
         if (entry.from === "coordinator" && entry.forwarded?.length) said({ kind: "forwarded", id: entry.id, at: entry.at, whole: entry.text ?? "", messages: entry.forwarded.map((message) => ({ id: message.id, at: message.at, text: message.text, ...(message.files?.length ? { attachments: sentFiles(message.files) } : {}) })) });
         else if (entry.from && entry.from !== "user") said({ kind: "relay", id: entry.id, at: entry.at, who: entry.from === "coordinator" ? "Coordinator" : entry.who ?? "an agent", text: entry.text ?? "" });
         else said({ kind: "you", id: entry.cid ?? entry.id, entry: entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) });
@@ -683,6 +716,12 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           current().content.push({ kind: "event", id: entry.id, at: entry.at, text: permissionLine(entry.choice, permissionOf.get(entry.card ?? "") ?? "") });
         }
         break;
+      case "sent": {
+        const row: Extract<PageItem, { kind: "sent" }> = { kind: "sent", id: entry.id, at: entry.at, to: entry.to, as: entry.as, text: entry.text, ...(entry.task ? { task: entry.task } : {}), ...(entry.forwarded?.length ? { withWords: true } : {}), ...(entry.failed ? { failed: entry.failed } : {}) };
+        if (entry.as === "question" && !entry.failed) asks.set(entry.exchange, row);
+        current().content.push(row);
+        break;
+      }
       case "post": {
         const edit = edits.get(entry.id);
         const group = current();
@@ -716,7 +755,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           // It counts from when its message was taken up, as its row did before the turn started;
           // after a failure, which says how long that took, from its own start: the hours it waited
           // for its limit are no work.
-          group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: (again ? undefined : waitedFrom(group)) ?? entry.at, turnAt: entry.at, working: true, ...(group.openers.length ? {} : { woken: true }) };
+          group.work = { kind: "work", id: `${group.id}-work`, run: entry.run, startedAt: (again ? undefined : waitedFrom(group)) ?? entry.at, turnAt: entry.at, working: true, ...(group.openers.length || group.heard ? {} : { woken: true }) };
           // The session that failed is not the one that goes on: the quiet line comes under the
           // failure, where the new one took the message up, not over the message the old one had.
           const line = again && again.run !== entry.run ? sessionLine(runs, again.run, entry.run, entry.at) : undefined;

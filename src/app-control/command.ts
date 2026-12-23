@@ -403,7 +403,7 @@ export function parseCommand(argv: string[]): AgentCommand {
   }
 
   if (command === "agent" && subcommand === "ask") {
-    const { positional, params } = parseOptions(rest, new Set(["user"]), new Set(["attach"]));
+    const { positional, params } = parseOptions(rest, new Set(["user"]), new Set(["attach", "forward"]));
     const text = verbText("ask", positional, params);
     // A file goes with a question for the user, shown under it on the page; never dropped unsaid
     // (Peter, 2026-12-19: "the document is attached" in a question that carried none).
@@ -411,11 +411,11 @@ export function parseCommand(argv: string[]): AgentCommand {
       fail(64, "usage", "agents ask --attach goes with a question for the user (--user): your coordinator reads files by their paths, so name them in the question.");
     }
     if (!text?.trim()) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\" [--attach <file>]..., or --file <file>.");
-    if (params.to !== undefined && params.to !== "parent") {
-      fail(64, "usage", "agents ask --to takes parent: a worker asks its coordinator, or the user with --user.");
+    if (params.user && ["to", "project", "timeout", "forward"].some((flag) => params[flag] !== undefined)) {
+      fail(64, "usage", "agents ask --user asks the user and does not wait: it takes no --to, --project, --forward or --timeout.");
     }
-    if (params.user && (params.to !== undefined || params.timeout !== undefined)) {
-      fail(64, "usage", "agents ask --user asks the user and does not wait: it takes no --to or --timeout.");
+    if (params.forward !== undefined && params.project === undefined && [undefined, "parent"].includes(params.to)) {
+      fail(64, "usage", "agents ask --forward passes the user's words to another thread (--to <task>) or project (--project <project>); your coordinator has them.");
     }
     return { kind: "agent-ask", text, params };
   }
