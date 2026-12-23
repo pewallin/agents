@@ -112,6 +112,8 @@ export interface RunLine {
   /** Delete From Here could not cut its session: its next start is a fresh session, told the
    *  record without what was deleted (an agent that cannot fork, such as Copilot). */
   freshNext?: boolean;
+  /** The user's other computer it runs on, by its name (runner-threads.ts); none for this one. */
+  on?: string;
   /** Whether its session offered `compact` among its commands, once it said which it has: an
    *  agent that offers none (Copilot before 1.0.39) is never asked to compact (Compact when
    *  resting), since it takes "/compact" as a message for its model. */

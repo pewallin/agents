@@ -14,6 +14,8 @@ import { agentLaunch, agentNameFromLaunchCommand, agentProfile, assertOK, buildN
 import { fail, setFailureContext } from "./output.js";
 import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, setPaneOption, startOrFail, tmuxPaneOption } from "./panes.js";
 import { createPaneThroughApp, waitForExecutableShell, waitForPaneAddressable } from "./placement.js";
+import { chosenRunner, pinToRunner, type RunnerState } from "./runner-threads.js";
+import { programMeta } from "./program.js";
 import { coordinationPaneRecords, coordinatorProgram, ensurePaneUUID, resolveCoordinatorProgram, taskPaths, uniqueTaskName } from "./program.js";
 import { acpPromptSupported, acquireSpawnLock, briefInViewLaunch, failStartup, paneProcesses, spawnRecovery, startupWaitMs, subWorkerLead, watchAgentStartup, type StartupResult } from "./spawn-support.js";
 import { ensureSupervisor } from "./supervisor-control.js";
@@ -52,6 +54,13 @@ export async function runAgentSpawn(command: CommandOf<"agent-spawn">, currentSo
 
   let task;
   let program;
+  // On another computer of the user's (docs/runner.md): only a project's coordinator hands out work so.
+  const on = typeof params.on === "string" && params.on.trim() ? params.on.trim() : undefined;
+  if (params.on !== undefined && (!on || parentRecord?.role !== "coordinator" || params.into)) {
+    releaseSpawnLock();
+    fail(64, "usage", "agents spawn --on <runner> starts a thread on another computer: only a project's coordinator does, for a new thread.");
+  }
+  let runner: RunnerState | undefined;
   const sub = subWorkerLead(parentRecord, params, records, "start");
   // Threads start from a project's coordinator, or from one of its threads (Projects and Threads,
   // Project lifecycle): an ordinary pane no longer becomes a coordinator by starting a worker.
@@ -62,6 +71,12 @@ export async function runAgentSpawn(command: CommandOf<"agent-spawn">, currentSo
   if (parentRecord) {
     program = (params.program && path.resolve(params.program))
       || resolveCoordinatorProgram(parentRecord, undefined, records).program;
+    // A project's copy on a runner's computer: its threads are started where the project is kept.
+    if (programMeta(program)?.runsFor) {
+      releaseSpawnLock();
+      fail(2, "runsElsewhere", "This computer runs threads for a project kept on another one: only its coordinator there starts threads. Do the work in this thread, or ask your coordinator for one.");
+    }
+    if (on) runner = chosenRunner(program, on);
     // The hidden task name is a slug of the thread's title (C7), else of its brief.
     task = uniqueTaskName(titleSeed(params, command.prompt), records, program, params.task);
   }
@@ -172,7 +187,14 @@ export async function runAgentSpawn(command: CommandOf<"agent-spawn">, currentSo
       releaseSpawnLock();
       fail(2, "notInHome", "Threads start only from a project's coordinator, which runs in the project's agents' home. To make a project, run `agents project new --name <name> --goal \"<goal>\"`; to start an agent that is no thread, add --no-parent.");
     }
+    if (runner) pinToRunner(program, task, { runner: runner.id, name: runner.name, prompt: command.prompt ?? "", ...(language ? { language } : {}) });
     releaseSpawnLock();
+    if (runner) {
+      // The hub gives it to that computer, now or when it is back; nothing starts here.
+      const note = namedAgentNote(program, task, { agent: params.profile || params["launch-command"], model: params.model });
+      appendEntry(recordDir(program), { kind: "started", task, ...(title ? { title } : {}) });
+      return { id: requestID("cli"), ok: true, result: { task, program, title, on: runner.name, placement: "runner", agent: effectiveSettings(program, task).command.split(/\s+/)[0], ...(runner.connected ? {} : { waits: `${runner.name} is not connected now; it starts this thread when it is.` }), ...(note ? { note } : {}) } };
+    }
     // A thread runs as the user chose (Project Agent Settings): the workers', or its own.
     const note = namedAgentNote(program, task, { agent: params.profile || params["launch-command"], model: params.model });
     // A level the user chose in the project's settings stands; else the coordinator's as it is now.

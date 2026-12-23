@@ -9,26 +9,33 @@
 // A key is the user's own: what its client does on a page counts as the user's act (project.ts), as
 // the app's does. So a client can do to these projects what the user can, their agents' work
 // included.
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+//
+// A runner's key (docs/runner.md) is another kind: it takes work for one project and brings back what
+// came of it, and opens nothing else here. It is never sent: each request is signed with it, and each
+// answer proves that it comes from here (src/runner/proof.ts).
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { withRecordLock } from "../app-control/record.js";
 import { getAgentsHome } from "../paths.js";
+import { askedBy, hashOf, proofOf, sameProof } from "../runner/proof.js";
 
-export interface Client { id: string; name: string; hash: string; createdAt: string }
+/** What a key is for: a client's pages, or (`runner`) one project's work on another computer. */
+interface Kind { runner?: string }
+export interface Client extends Kind { id: string; name: string; hash: string; createdAt: string }
 /** A link not opened yet. */
-export interface Invitation { id: string; name: string; hash: string; until: string }
+export interface Invitation extends Kind { id: string; name: string; hash: string; until: string }
 
 /** How long a link can be opened. */
 export const INVITED_MS = 10 * 60_000;
 /** How often a client that is here is written down as seen. */
 const SEEN_MS = 60_000;
+/** How many runners' keys that were taken back are remembered, to tell those runners so. */
+const GONE_KEPT = 50;
 
 export function hubFolder(): string {
   return path.join(getAgentsHome(), "hub");
 }
-
-const hashOf = (secret: string) => createHash("sha256").update(secret).digest("hex");
 
 /** The one of `kept` a key or an invitation (`id.secret`) is of. */
 function named<T extends { id: string; hash: string }>(kept: T[], key: string | null | undefined): T | undefined {
@@ -85,9 +92,9 @@ export class Clients {
   }
 
   /** Invites a client: what its link carries, said here and nowhere else. A name has one link at a time. */
-  invite(name: string, now = Date.now()): string {
+  invite(name: string, now = Date.now(), kind: Kind = {}): string {
     const { id, secret } = fresh();
-    this.change(() => this.write("invited.json", [...this.invited(now).filter((other) => other.name !== name), { id, name, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]));
+    this.change(() => this.write("invited.json", [...this.invited(now).filter((other) => other.name !== name), { id, name, ...kind, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]));
     return `${id}.${secret}`;
   }
 
@@ -97,15 +104,31 @@ export class Clients {
     return this.change(() => {
       const open = this.invited(now);
       const taken = named(open, invitation);
-      if (!taken) return undefined;
-      this.write("invited.json", open.filter((other) => other !== taken));
-      return this.make(taken.name, now);
+      return taken && taken.runner === undefined ? this.take(taken, open, now) : undefined;
     });
   }
 
+  /** The same for a computer that runs agents: it shows that it has the link without sending it, and
+   *  `proof` shows it that the key comes from the hub that made the link. */
+  acceptRunner({ invited, word, proof }: { invited?: unknown; word?: unknown; proof?: unknown }, now = Date.now()): { client: Client; key: string; proof: string } | undefined {
+    if (typeof word !== "string" || word.length > 200) return undefined;
+    return this.change(() => {
+      const open = this.invited(now);
+      const taken = open.find((each) => each.id === invited && each.runner !== undefined && sameProof(proof, proofOf(each.hash, "join", word)));
+      if (!taken) return undefined;
+      const made = this.take(taken, open, now);
+      return { ...made, proof: proofOf(taken.hash, "joined", word, made.key) };
+    });
+  }
+
+  private take(taken: Invitation, open: Invitation[], now: number): { client: Client; key: string } {
+    this.write("invited.json", open.filter((other) => other !== taken));
+    return this.make(taken.name, now, taken.runner !== undefined ? { runner: taken.runner } : {});
+  }
+
   /** Makes a client; its key is answered here and nowhere else. */
-  add(name: string): { client: Client; key: string } {
-    return this.change(() => this.make(name));
+  add(name: string, kind: Kind = {}): { client: Client; key: string } {
+    return this.change(() => this.make(name, Date.now(), kind));
   }
 
   /** Takes back the keys (and the unopened links) a name or an id names; answers whose. */
@@ -115,6 +138,8 @@ export class Clients {
       const clients = this.read<Client>("clients.json");
       const links = this.invited();
       const gone = [...clients.filter(is), ...links.filter(is)];
+      const runners = clients.filter((client) => is(client) && client.runner !== undefined);
+      if (runners.length) this.write("gone.json", [...this.read<Client>("gone.json"), ...runners].slice(-GONE_KEPT));
       if (clients.some(is)) { this.write("clients.json", clients.filter((client) => !is(client))); this.readAt = ""; }
       if (links.some(is)) this.write("invited.json", links.filter((link) => !is(link)));
       return gone;
@@ -126,9 +151,20 @@ export class Clients {
     return named(this.list(), key);
   }
 
-  private make(name: string, now = Date.now()): { client: Client; key: string } {
+  /** The runner a signed request is of, and the proof its answer carries. */
+  signed(authorization: string | undefined, method: string, target: string): { client: Client; proof: string } | undefined {
+    return askedBy(this.list().filter((client) => client.runner !== undefined), authorization, method, target);
+  }
+
+  /** The proof for a runner whose key was taken back: that it is this hub that says so, not whatever
+   *  else answers at its address. It opens nothing. */
+  refusal(authorization: string | undefined, method: string, target: string): string | undefined {
+    return authorization?.startsWith("Agents ") ? askedBy(this.read<Client>("gone.json"), authorization, method, target)?.proof : undefined;
+  }
+
+  private make(name: string, now = Date.now(), kind: Kind = {}): { client: Client; key: string } {
     const { id, secret } = fresh();
-    const client = { id, name, hash: hashOf(secret), createdAt: new Date(now).toISOString() };
+    const client = { id, name, ...kind, hash: hashOf(secret), createdAt: new Date(now).toISOString() };
     this.write("clients.json", [...this.read<Client>("clients.json"), client]);
     this.readAt = "";
     return { client, key: `${id}.${secret}` };

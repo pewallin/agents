@@ -231,3 +231,9 @@ export function writeOwnReport(record: PaneRecord, state: string, line: string, 
   notifyApp(record.sessionName);
   return { files, previous, rendered };
 }
+
+/** Its supervisor started unless one runs, be it of another version (keepAgentsBesideApp). */
+export function superviseBesideApp(program: string): void {
+  const running = runningSupervisor(program);
+  if (!running || (running.beatAt && Date.now() - running.beatAt > SUPERVISOR_STUCK_MS)) ensureSupervisor(program);
+}

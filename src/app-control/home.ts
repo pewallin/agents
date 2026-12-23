@@ -27,6 +27,7 @@ import { AT_PROMPT_STATES } from "./processes.js";
 import { screenErrorLine, screenState, type DeliveryNote } from "./delivery.js";
 import { effectiveSettings, restCompaction } from "./agent-settings.js";
 import { sameAgent } from "../agent-registry.js";
+import { runnerOf } from "./runner-threads.js";
 import { resumesAt, resumeWhen, RESUME_TRIES, standingFailure } from "./resume.js";
 import type { AgentStatus } from "./supervisor-control.js";
 import type { MessageRecord, SubagentStart } from "./types.js";
@@ -287,6 +288,9 @@ const START_SECONDS = 30;
  */
 export function startSubagent(program: string, task: string | undefined, { command, agent, start = "fresh", why }: SubagentStart = {}) {
   const dir = recordDir(program, task || undefined);
+  // One computer runs a thread: this one never starts an agent for a thread another one has.
+  const elsewhere = runnerOf(program, task);
+  if (elsewhere) throw new Error(`this thread runs on ${elsewhere.name}`);
   const run = newRunID();
   const argv = String(command).trim().split(/\s+/);
   const launch = agentLaunch(argv);
@@ -426,7 +430,8 @@ export function endGoneRuns(program: string, live = liveRuns(), now = new Date()
   const ended: string[] = [];
   const dirs = [recordDir(program)];
   try {
-    for (const task of fs.readdirSync(path.join(program, "tasks"))) dirs.push(recordDir(program, task));
+    // What runs on another computer is not in this one's tmux, and has not gone for that.
+    for (const task of fs.readdirSync(path.join(program, "tasks"))) if (!runnerOf(program, task)) dirs.push(recordDir(program, task));
   } catch { /* no threads */ }
   for (const dir of dirs) {
     for (const run of readRuns(dir)) {

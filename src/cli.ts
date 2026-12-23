@@ -114,6 +114,11 @@ if (firstArg === "hub") {
   await (await import("./hub/cli.js")).runHub(args.slice(1));
   process.exit(0);
 }
+// This computer runs agents for a project kept on another, started by hand (experimental, src/runner).
+if (firstArg === "runner") {
+  await (await import("./runner/cli.js")).runRunner(args.slice(1));
+  process.exit();
+}
 // What the app runs for the user on a project's records (threads rework): the user's message to a
 // thread or the coordinator, resolving a thread, its settings (its agent among them), stopping it,
 // deleting from a message (record-delete.ts), and the stream of its records the app follows, locally or over SSH (src/app-control/record-send.ts,

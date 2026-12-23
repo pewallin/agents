@@ -27,6 +27,9 @@ agents hub serve --project Shop --address https://<computer>.<tailnet>.ts.net
 agents hub serve --project Shop --listen tailnet
 ```
 
+Prefer the first. With plain HTTP a browser cannot tell who answers: with Tailscale off on the phone, and on
+a network where someone answers at the hub's address, a page of theirs could read the key it keeps for it.
+
 `agents hub clients` lists who has a key and when each was last here, `agents hub unlink Phone` takes one back at once, Ctrl-C
 stops the hub (`tailscale serve --https=443 off` takes down the first form's address). Never put a hub
 behind `tailscale funnel` or a public proxy.
@@ -99,7 +102,7 @@ could not be sent stays with Retry.
 The design is "Shared project server"; this is the first part of its step E1. Three seams keep the rest open:
 
 - `HubProject` (src/hub/project.ts): what a project is to the hub. `FolderProject` is a folder on
-  this computer whose agents run here. Work handed to runners on other computers is another one.
+  this computer; the threads another computer runs are that computer's to work on (src/hub/runners.ts).
 - `entriesSince` (src/record-host/store.ts): how a record is read from a place. Nothing in it
   is a file to a client, so records may live in other storage.
 - `RecordStreams` (src/record-host/streams.ts): lines to clients, over server-sent events here. Nothing of a
@@ -107,7 +110,7 @@ The design is "Shared project server"; this is the first part of its step E1. Th
 
 ## Not there yet
 
-- One computer runs all the agents: no runners on other computers, no sandboxes.
+- No sandboxes. That another computer of yours runs some of a project's threads is [runner.md](runner.md).
 - One person: every key is the user's own.
 - The Mac, Windows and iPhone apps do not connect to a hub; a browser does.
 - An agent's own chat or terminal is not shown, and a link to a server an agent runs on

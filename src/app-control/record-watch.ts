@@ -28,16 +28,17 @@ import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprov
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 import { ensureStartMessage } from "./start-message.js";
 import { threadStateOf } from "./thread-state.js";
+import { hasRunners, runnerState } from "./runner-threads.js";
 import { workUnderWay } from "../record-work.js";
 import type { AgentSetting, RecordSettings } from "../record-settings.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "removed" | "window" | "earlier";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "runner" | "removed" | "window" | "earlier";
   record: string;
   [key: string]: unknown;
 }
 
-export interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number; short?: string }
+export interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; runner?: string; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number; short?: string }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -229,6 +230,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
   // A new project's page opens on its coordinator's start message.
   if (!seen.has("coordinator")) ensureStartMessage(program);
   const all = records(program);
+  const elsewhere = hasRunners(program);
   for (const { name, dir } of all) {
     if (options.asked && name !== "coordinator") {
       const known = seen.get(name);
@@ -288,8 +290,10 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
     }
     // Its state, read again when its record or its runs changed (a subagent that ended ends its
     // turn), its report or task did (a done that stands again), or when time alone changes it (a
-    // message nothing began on stops counting as work).
-    const stateFiles = [size(path.join(dir, RUNS_FILE)), mtime(path.join(dir, "report.json")), mtime(path.join(dir, "task.json"))].join(" ");
+    // message nothing began on stops counting as work), or when the other computer it runs on
+    // comes or goes.
+    const on = elsewhere && name !== "coordinator" ? runnerState(program, name) : undefined;
+    const stateFiles = [size(path.join(dir, RUNS_FILE)), mtime(path.join(dir, "report.json")), mtime(path.join(dir, "task.json")), ...(on && !on.connected ? ["away"] : [])].join(" ");
     const clock = Date.now();
     if (first || watched.state === undefined || now !== watched.stateSize || stateFiles !== watched.stateFiles || (watched.stateUntil !== undefined && clock >= watched.stateUntil)) {
       watched.stateSize = now;
@@ -298,7 +302,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       // entry and leaves the cut out itself, so an Undo brings it back in place).
       const live = liveEntries(read ?? readRecord(dir));
       const runs = readRuns(dir);
-      watched.stateUntil = workUnderWay(live, runs, clock).until;
+      watched.stateUntil = workUnderWay(live, runs, clock, on?.connected === false).until;
       const state = name === "coordinator" ? recordState(live, runs, clock) : threadStateOf(dir, live, runs, clock);
       const line = name === "coordinator" ? undefined : lineOf(dir, live);
       if (first || state !== watched.state || line !== watched.line) {
@@ -327,6 +331,14 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       } catch {
         // Gone (a compaction took it away): the page shows no size until the agent gives one.
         if (usageAt === 0 && !first) out.push({ type: "usage", record: name, usage: null });
+      }
+    }
+    // The other computer it runs on, and whether that is connected (runner-threads.ts).
+    if (on) {
+      const runner = JSON.stringify({ name: on.name, connected: on.connected, ...(on.since ? { since: on.since } : {}) });
+      if (runner !== watched.runner) {
+        out.push({ type: "runner", record: name, runner: JSON.parse(runner) });
+        watched.runner = runner;
       }
     }
     // What its worker last reported (report.json), for the top of its page: also a thread from
@@ -494,11 +506,7 @@ export async function keepAgents(program: string, supervise?: (program: string) 
 /** keepAgents for a host that may run beside an app of another version (the phone's, a hub): a
  *  supervisor that runs is left alone, or the two would take turns replacing it. */
 export async function keepAgentsBesideApp(program: string): Promise<void> {
-  const { ensureSupervisor, runningSupervisor, SUPERVISOR_STUCK_MS } = await import("./supervisor-control.js");
-  await keepAgents(program, (each) => {
-    const running = runningSupervisor(each);
-    if (!running || (running.beatAt && Date.now() - running.beatAt > SUPERVISOR_STUCK_MS)) ensureSupervisor(each);
-  });
+  await keepAgents(program, (await import("./supervisor-control.js")).superviseBesideApp);
 }
 
 /** A project's threads from their records alone (`agents threads --program`): state, row line,

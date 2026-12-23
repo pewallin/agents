@@ -1,4 +1,6 @@
-import { appendEntry, recordDir } from "./record.js";
+import { appendEntry, readRecord, readRuns, recordDir } from "./record.js";
+import { runnerState } from "./runner-threads.js";
+import { workUnderWay } from "../record-work.js";
 // agents report, status, wait and close.
 
 import path from "node:path";
@@ -247,7 +249,10 @@ export function statusRows(records: PaneRecord[], program: string, filter: RowFi
     if (seen.has(row.task) || !filter.closed(row)) continue;
     // Without a running agent a thread is closed only when it is resolved: one whose subagent
     // rests (or a thread from before the threads rework, whose pane is gone) is still open.
-    rows.push(statusRow(row.task, program, row.report, { agent: row.meta.resolved ? "closed" : "resting", subagent: row.meta.resolved ? undefined : "resting", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved, reopened: openedAgain(program, row.task, row.meta, row.report) }));
+    // One that runs on another computer of the user's: as its record says, and where that stands.
+    const on = row.meta.resolved ? undefined : runnerState(program, row.task);
+    const works = on && workUnderWay(readRecord(recordDir(program, row.task)), readRuns(recordDir(program, row.task)), Date.now(), !on.connected).working;
+    rows.push(statusRow(row.task, program, row.report, { agent: row.meta.resolved ? "closed" : on ? (works ? "working" : "idle") : "resting", subagent: row.meta.resolved ? undefined : on ? `on ${on.name}${on.connected ? "" : ", not connected"}` : "resting", under: row.meta.parentTask, title: row.meta.title, resolved: row.meta.resolved, reopened: openedAgain(program, row.task, row.meta, row.report) }));
   }
   return rows;
 }

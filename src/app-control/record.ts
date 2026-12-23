@@ -32,7 +32,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { withLock } from "./file-lock.js";
 import { openCard, openNotice, type RecordEntry, type RecordEntryInput, type RecordState, type RunLine, type StepList, type TurnOutcome } from "../record-entries.js";
-import { workUnderWay, type WorkRun } from "../record-work.js";
+import { inTime, workUnderWay, type WorkRun } from "../record-work.js";
 
 /** What it holds, and the rules its page goes by too. */
 export * from "../record-entries.js";
@@ -89,6 +89,17 @@ export function appendEntry(dir: string, input: RecordEntryInput, now = new Date
   if ("text" in entry && typeof entry.text === "string") (entry as { text: string }).text = entry.text.replace(/\r\n?/g, "\n").trim();
   withRecordLock(dir, () => fs.appendFileSync(path.join(dir, CONVERSATION_FILE), `${wellFormedJSON(entry)}\n`, { mode: 0o600 }));
   return entry;
+}
+
+/** Appends entries as another computer wrote them, by their ids (runner-threads.ts): those the record
+ *  has already are left out, so what comes twice is there once. Answers the ones it did not have. */
+export function addEntries(dir: string, entries: RecordEntry[]): RecordEntry[] {
+  return withRecordLock(dir, () => {
+    const known = new Set(readRecord(dir).map((entry) => entry.id));
+    const added = entries.filter((entry) => !known.has(entry.id) && known.add(entry.id));
+    if (added.length) fs.appendFileSync(path.join(dir, CONVERSATION_FILE), added.map((entry) => `${wellFormedJSON(entry)}\n`).join(""), { mode: 0o600 });
+    return added;
+  });
 }
 
 /** The record, entries after `after` (an id) only. */
@@ -240,13 +251,15 @@ export function asksInWords(entries: RecordEntry[]): string | undefined {
  * subagent ended is over; a message steered into a turn, or taken into the one it was written in,
  * waits for none). Failed: the last turn ended failed or interrupted and nothing came after; an
  * agent's message that waits with it for its limit to open again (resume.ts) changes nothing.
- * Idle: anything else. `runs` undefined: not known, so no turn is over for want of its subagent.
+ * Idle: anything else, also a message that waits for the other computer the thread runs on (`away`).
+ * `runs` undefined: not known, so no turn is over for want of its subagent.
  */
-export function recordState(entries: RecordEntry[], runs: readonly WorkRun[] | undefined, now = Date.now()): RecordState {
+export function recordState(entries: RecordEntry[], runs: readonly WorkRun[] | undefined, now = Date.now(), away = false): RecordState {
+  entries = [...inTime(entries, runs)];
   const lastResolve = [...entries].reverse().find((entry) => entry.kind === "resolved" || entry.kind === "reopened");
   if (lastResolve?.kind === "resolved") return "resolved";
   if (openCard(entries)) return "needs-you";
-  if (workUnderWay(entries, runs, now).working) return "working";
+  if (workUnderWay(entries, runs, now, away).working) return "working";
   let lastTurnIndex = -1;
   entries.forEach((entry, index) => { if (entry.kind === "turn") lastTurnIndex = index; });
   const lastTurn = entries[lastTurnIndex];

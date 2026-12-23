@@ -11,7 +11,7 @@ import type { SentAttachment } from "./session-state";
 import { askWords, type AskedToolCall } from "../../../src/permission-ask";
 import { liveEntries, openNotice, undoableCut, type CutCount, type NoticeReason, type RecordEntry, type RunLine } from "../../../src/record-entries";
 import type { AgentSetting, Choice, NoteSettings, RecordSettings, RestCompact } from "../../../src/record-settings";
-import { NO_AGENT_MS, workUnderWay } from "../../../src/record-work";
+import { inTime, NO_AGENT_MS, workUnderWay } from "../../../src/record-work";
 
 export { liveEntries };
 export type { AgentSetting, Choice, NoteSettings, NoticeReason, RecordEntry, RecordSettings, RestCompact };
@@ -44,6 +44,8 @@ export interface RecordPageData {
   threads?: Array<{ task: string; title: string; state?: string; pane?: string }>;
   /** The host does not answer (a remote project): what was last read, and since when. */
   stale?: { host: string; since: string };
+  /** The user's other computer this thread runs on (docs/runner.md), and whether it is connected. */
+  runner?: { name: string; connected: boolean; since?: string };
   /** The agent, model and effort this record runs (Project Agent Settings), from `agents watch`. */
   settings?: RecordSettings;
   /** The agents the user can choose, as their profiles in the app name them. */
@@ -135,6 +137,13 @@ export const CHOOSE_AGENT = "Choose agent";
 export function agentTitle(agents: Array<{ title: string; command: string }> | undefined, setting: AgentSetting): string {
   if (!setting.agent) return CHOOSE_AGENT;
   return agentProfile(agents, setting)?.title ?? setting.name;
+}
+
+/** What a thread's page says while the computer it runs on is out of reach: what the user writes is
+ *  kept, and read when it is back. */
+export function awayLine(runner: RecordPageData["runner"], now = Date.now()): string | undefined {
+  if (!runner || runner.connected) return undefined;
+  return `${runner.name} is not connected${runner.since ? ` since ${whenOf(runner.since, now)}` : " yet"}. What you write waits for it.`;
 }
 
 /** The line above the field while another agent than the chosen one ends the turn it is in. */
@@ -235,7 +244,7 @@ export function settledSends(sends: PendingSend[], entries: RecordEntry[]): Pend
  *  sent: the app said it could not, or, with `now`, the record has not had it for UNRECORDED_MS
  *  (STEER_UNRECORDED_MS for a steer, which waits on the agent), said instead of a Working row
  *  that only hoped. */
-export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: number, runs: RecordRun[] = [], settings?: Pick<RecordSettings, "agent">): PageItem[] {
+export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: number, runs: RecordRun[] = [], settings?: Pick<RecordSettings, "agent">, away = false): PageItem[] {
   if (!sends.length) return items;
   const shown = [...items];
   const runningWork = () => shown.findLastIndex((item) => item.kind === "work" && item.working);
@@ -264,7 +273,7 @@ export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: 
     const line = shown.some((item) => item.kind === "event" && item.ahead) ? undefined : sessionAhead(runs, settings, before, send.at);
     if (line) shown.push({ kind: "event", id: `g-${send.id}-session`, at: send.at, text: line, ahead: true });
     shown.push(bubble);
-    if (at < 0 && mark?.kind !== "unsent") shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
+    if (at < 0 && !away && mark?.kind !== "unsent") shown.push({ kind: "work", id: `g-${send.id}-work`, startedAt: send.at, working: true });
   }
   return shown;
 }
@@ -603,12 +612,14 @@ const atOf = (item: PageItem): string => (item.kind === "work" ? item.startedAt 
  * for its life: a group's work row is `<group>-work`, a bubble the page sent keeps its `cid`.
  * A quiet turn leaves nothing; a turn nothing began (a wake) shows its row only once it posted, or
  * the user steered a message into it.
+ * `away`: the other computer the thread runs on is not connected. A message waits for that, which
+ * the line above the field says (awayLine), and shows no work.
  */
-export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number, settings?: Pick<RecordSettings, "agent">): PageItem[] {
+export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number, settings?: Pick<RecordSettings, "agent">, away = false): PageItem[] {
   // What Delete From Here cut is not drawn; its line is. Undo stays while nothing came after it.
   // A long record comes in pages: a cut may have begun before the entries this one has.
   const undoable = undoableCut(entries, true)?.id;
-  entries = liveEntries(entries, true);
+  entries = [...inTime(liveEntries(entries, true), runs)];
   const edits = new Map(entries.flatMap((entry) => (entry.kind === "edit" ? [[entry.post, entry] as const] : [])));
   const answered = new Set(entries.flatMap((entry) => (entry.kind === "answer" ? [entry.card] : [])));
   // What each permission card asked, as a trace says it ("post", "git add …"); a card from before
@@ -851,7 +862,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // when it was sent (or the turn before ended), unless another turn runs (it waits its turn), its
   // start failed, or the turn it was written in took it a while ago. Without `now` nothing goes
   // stale for time alone.
-  const work = workUnderWay(entries, runs, now ?? Number.NEGATIVE_INFINITY);
+  const work = workUnderWay(entries, runs, now ?? Number.NEGATIVE_INFINITY, away);
   for (const group of groups) {
     if (group.work?.working && (group !== running || work.turn !== (group.run ?? ""))) group.work.working = false;
   }
@@ -1125,12 +1136,13 @@ function pastFailureText(item: Extract<PageItem, { kind: "failure" }>, who: stri
   return other ? `${limit}, and ${other} ${did}` : `${limit} and ${did}`;
 }
 
-/** What the failure box says: "Claude failed after 4m: <why>. Write to go on." A turn the user
+/** What the failure box says: "Claude failed after 4m: <why>. Write to go on." (`on`: the other
+ *  computer its thread runs on, where a login is made.) A turn the user
  *  stopped is no failure: it is the quiet "Stopped" line. */
-export function failureText(item: Extract<PageItem, { kind: "failure" }>, now = Date.now()): string {
+export function failureText(item: Extract<PageItem, { kind: "failure" }>, now = Date.now(), on?: string): string {
   const who = item.agent ? agentLabel(item.agent) : "The agent";
   // Not the work failing: the agent wants its login made again, and nothing goes on until then.
-  if (item.login) return item.past ? `${who} was not logged in` : `${who} is not logged in, so it cannot go on. Log in, and its turn goes on by itself.`;
+  if (item.login) return item.past ? `${who} was not logged in` : `${who} is not logged in, so it cannot go on. Log in${on ? ` on ${on}` : ""}, and its turn goes on by itself.`;
   const minutes = item.ms !== undefined ? Math.round(item.ms / 60_000) : 0;
   const took = minutes >= 1 ? ` after ${minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`}` : "";
   // Its own words, without its name again before them and with one full stop.

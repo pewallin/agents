@@ -1,5 +1,6 @@
 // agent promote, protocol, adopt and respawn.
 
+import { refuseElsewhere } from "./runner-threads.js";
 import { appControlSkillDirectory } from "./self.js";
 import fs from "node:fs";
 import { requestID } from "./app-socket.js";
@@ -40,6 +41,7 @@ export async function runAgentRespawn(command: CommandOf<"agent-respawn">) {
   const meta = readJSON<TaskMeta | undefined>(files.meta, undefined);
   if (!meta || !fs.existsSync(files.brief)) fail(2, "taskUnavailable", `No brief for task '${command.task}' in ${program}.`);
   if (params["dry-run"]) return { id: requestID("cli"), ok: true, result: { program, task: command.task, dryRun: true } };
+  refuseElsewhere(program, command.task, "a message to it starts its agent there.");
   // A thread's subagent runs in the project's agents' home (threads rework): the one that runs
   // rests, and a new one starts there from the record.
   const { restSubagent, runningSubagent, startSubagent, whileStarting } = await import("./home.js");

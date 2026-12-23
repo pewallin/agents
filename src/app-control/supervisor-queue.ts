@@ -5,9 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { deliveryHold, noteDelivery, updateMessageRecord } from "./delivery.js";
-import { handsOver, recordAddress, recordOfAddress } from "./home.js";
+import { COORDINATOR_ADDRESS, handsOver, recordAddress, recordOfAddress } from "./home.js";
 import { deliveryReminder, isOfOneRun, promoteDueRiders, queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator, usersTurn, type WaitingLine } from "./messages.js";
 import { screenNotes } from "./note-screening.js";
+import { programMeta } from "./program.js";
 import { readRecord, readRuns, recordDir, recordState } from "./record.js";
 import { subagentFor } from "./record-send.js";
 import { holdsForLimit } from "./resume.js";
@@ -46,6 +47,9 @@ function queueOf(program: string, uuid = "") {
 async function emptyQueue(tick: SupervisorTick, target: QueueTarget, agentOf: AgentOf) {
   const { program, now } = tick;
   const { uuid, record } = target;
+  // This computer runs threads for a project kept on another (docs/runner.md): its coordinator is
+  // there, and what waits for it here is the runner's to send, also when that is not running now.
+  if (uuid === COORDINATOR_ADDRESS && programMeta(program)?.runsFor) return 0;
   settleStaleClaims(program, uuid);
   // Notes whose time came go in by themselves; one waiting for its time keeps this supervisor.
   const riders = promoteDueRiders(program, uuid, now);

@@ -21,6 +21,7 @@ import path from "node:path";
 import { normalizeAgentName } from "../agent-registry.js";
 import type { TroubleKind } from "../agent-trouble.js";
 import { getProductHome } from "../paths.js";
+import { runnerOf } from "./runner-threads.js";
 import { appendEntry, isThreadDir, openCard, readRecord, readRuns, recordDir, withRecordLock, type RecordEntry, type RunLine } from "./record.js";
 
 /** One name per agent: what its account's limit and its place in the row go by. */
@@ -203,7 +204,7 @@ export function resumeLine(kind: TroubleKind): string {
  * Every tick of a project's supervisor: says on each page that waits when it goes on, takes that
  * back when it no longer stands, and lets the next one go on when its time has come and no other of
  * its agent just did. `resume(task, line)` starts it (or prompts the subagent that still runs) and
- * answers whether it could. Answers whether a wait is near enough for the supervisor to stay.
+ * answers whether it could. A thread on another computer is that computer's to resume. Answers whether a wait is near enough for the supervisor to stay.
  */
 export function resumeTick(program: string, { agentOf, resume, now = Date.now(), log = () => undefined }: {
   agentOf: (task?: string) => string | undefined;
@@ -212,7 +213,7 @@ export function resumeTick(program: string, { agentOf, resume, now = Date.now(),
   log?: (text: string) => void;
 }): { waits: number; stay: boolean } {
   let tasks: string[] = [];
-  try { tasks = fs.readdirSync(path.join(program, "tasks")).filter((task) => isThreadDir(recordDir(program, task))); } catch { /* no threads */ }
+  try { tasks = fs.readdirSync(path.join(program, "tasks")).filter((task) => isThreadDir(recordDir(program, task)) && !runnerOf(program, task)); } catch { /* no threads */ }
   const found = [undefined, ...tasks].map((task) => ({ task, dir: recordDir(program, task), ...look(recordDir(program, task)) }));
   const waits = found.flatMap((record) => {
     if (!record.failed) return [];
