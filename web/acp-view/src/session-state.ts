@@ -46,6 +46,9 @@ export type Item =
       external?: boolean;
       /** Sent into the turn under way (steered), not as a prompt of its own: its bubble says so. */
       steered?: boolean;
+      /** A steer of ours the agent has not taken yet (its host holds it until the agent has begun on
+       *  the message before it): the key of its `steering`. */
+      steering?: string;
       /** A prompt of ours the agent never began on: the connection broke first (`closed`), or the
        *  agent refused it (its words). Its bubble says so, with Send Again (Peter, 2026-12-18). */
       unsent?: { why: string; closed?: boolean } }
@@ -146,8 +149,12 @@ export type SessionAction =
   | { type: "promptEnded" }
   /** Our prompt failed before the agent began on it: the connection broke, or the agent refused it. */
   | { type: "promptFailed"; why: string; closed?: boolean }
+  /** What we steer into the turn under way, shown from the moment it is sent; `key` tells it apart
+   *  until the agent took it (`steered`) or did not (`steerDropped`: it goes another way). */
+  | { type: "steering"; key: string; blocks: ContentBlock[]; at?: number }
   /** What we steered into the turn under way: the agent does not show it as a message of its own. */
-  | { type: "steered"; blocks: ContentBlock[]; at?: number }
+  | { type: "steered"; key?: string; blocks: ContentBlock[]; at?: number }
+  | { type: "steerDropped"; key: string }
   /** A message not sent leaves (Remove, or Send Again, which sends it anew). */
   | { type: "dropUnsent"; id: string }
   | { type: "permissionRequested"; request: PermissionRequest }
@@ -492,11 +499,19 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
       if (!failed || state.stoppedTurns?.includes(failed.id)) return state;
       return { ...state, items: state.items.map((item) => (item === failed ? { ...failed, unsent: { why: action.why, ...(action.closed ? { closed: true } : {}) } } : item)) };
     }
+    case "steering":
     case "steered": {
+      // Taken: it stays where it was shown as it was sent.
+      if (action.type === "steered" && action.key !== undefined && state.items.some((item) => item.type === "user" && item.steering === action.key)) {
+        return { ...state, items: state.items.map((item) => (item.type === "user" && item.steering === action.key ? { ...item, steering: undefined } : item)) };
+      }
       const { text, attachments } = sentMessage(action.blocks);
       const id = `local-${state.nextLocalId}`;
-      return { ...state, items: [...state.items, { type: "user", id, text, attachments, at: action.at, steered: true }], nextLocalId: state.nextLocalId + 1 };
+      const steering = action.type === "steering" ? { steering: action.key } : {};
+      return { ...state, items: [...state.items, { type: "user", id, text, attachments, at: action.at, steered: true, ...steering }], nextLocalId: state.nextLocalId + 1 };
     }
+    case "steerDropped":
+      return { ...state, items: state.items.filter((item) => !(item.type === "user" && item.steering === action.key)) };
     case "dropUnsent":
       return { ...state, items: state.items.filter((item) => !(item.type === "user" && item.id === action.id && item.unsent)) };
     case "permissionRequested":
@@ -504,7 +519,8 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
     case "permissionAnswered":
       return { ...state, permissions: state.permissions.filter((request) => request.id !== action.id) };
     case "stopped": {
-      const last = [...state.items].reverse().find((item) => item.type === "user");
+      // One that still waits to go in is no part of the turn that stops.
+      const last = [...state.items].reverse().find((item) => item.type === "user" && item.steering === undefined);
       if (!last || state.stoppedTurns?.includes(last.id)) return state;
       return { ...state, stoppedTurns: [...(state.stoppedTurns ?? []), last.id] };
     }

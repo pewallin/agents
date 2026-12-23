@@ -816,10 +816,10 @@ function TicketText({ text }: { text: string }) {
 /** How a message of ours went, under its bubble (Peter, 2026-12-18): a sign for one steered into
  *  the turn under way, its word on hover; "Not sent" in words, with the agent's why when it gave
  *  one, Retry and Remove. Queued ones wait above the field (the dock), with the queue's sign. */
-type YouMarkOf = { kind: "steered" } | { kind: "unsent"; why?: string; detail?: string; onResend: () => void; onRemove: () => void };
+type YouMarkOf = { kind: "steered" | "steering" } | { kind: "unsent"; why?: string; detail?: string; onResend: () => void; onRemove: () => void };
 
 function YouMark({ mark }: { mark: YouMarkOf }) {
-  if (mark.kind === "steered") return <div className="you-mark"><MarkIcon sign="steered" /></div>;
+  if (mark.kind !== "unsent") return <div className="you-mark"><MarkIcon sign={mark.kind} /></div>;
   return (
     <div className="you-mark unsent" role="alert">
       <span className="you-mark-text" title={mark.detail}>{mark.why ? `Not sent: ${mark.why}` : "Not sent"}</span>
@@ -899,8 +899,8 @@ function SentMessage({ user }: { user: NonNullable<Turn["user"]> }) {
         window.dispatchEvent(new CustomEvent(PAGE_EVENTS.resend, { detail: { text: withoutContext(user.text), attachments: user.attachments } }));
       },
     }
-    : user.steered ? { kind: "steered" } : undefined;
-  return <YouMessage text={shown.text} pending={user.local && !user.answered && !unsent} at={user.at} attachments={shown.attachments} mark={mark} />;
+    : user.steered ? { kind: user.steering === undefined ? "steered" : "steering" } : undefined;
+  return <YouMessage text={shown.text} pending={(user.local && !user.answered && !unsent) || user.steering !== undefined} at={user.at} attachments={shown.attachments} mark={mark} />;
 }
 
 /** One turn; drawn again only when its props change (a streamed chunk changes the last turn). */

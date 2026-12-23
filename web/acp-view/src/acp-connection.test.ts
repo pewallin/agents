@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { CannotLoadSession, OpenElsewhere, connectSession, type FirstTurnChoices } from "./acp-connection";
+import { emptySession, reduce } from "./session-state";
 
 describe("connectSession", () => {
   let server: WebSocketServer | undefined;
@@ -87,14 +88,19 @@ describe("connectSession", () => {
     }));
     await new Promise((resolve) => server!.once("listening", resolve));
     const url = `ws://127.0.0.1:${(server.address() as { port: number }).port}/acp?token=t`;
-    const updates: unknown[] = [];
-    const session = connectSession({ url, sessionId: "s", cwd: "/", agentId: "kiro", dispatch: (action) => { if (action.type === "update" || action.type === "steered") updates.push(action); } });
+    let state = emptySession();
+    const shown: string[][] = [];
+    const session = connectSession({ url, sessionId: "s", cwd: "/", agentId: "kiro", dispatch: (action) => {
+      state = reduce(state, action);
+      if (action.type.startsWith("steer")) shown.push(state.items.map((item) => (item.type === "user" ? `${item.text}${item.steering ? " (on its way)" : ""}` : item.type)));
+    } });
     await session.load();
     expect(await session.steer([{ type: "text", text: "and this" }, { type: "image", mimeType: "image/png", data: "AQID" }])).toBe("refused");
-    expect(updates).toEqual([]);
+    expect(state.items).toEqual([]);
     expect(await session.steer([{ type: "text", text: "and this" }])).toBe("steered");
-    // Shown as what it was steered with, marked so (Peter, 2026-12-18).
-    expect(updates).toEqual([expect.objectContaining({ type: "steered", blocks: [{ type: "text", text: "and this" }] })]);
+    // Shown from the moment it is sent, once, as what it was steered with (Peter, 2026-12-18).
+    expect(shown.slice(2)).toEqual([["and this (on its way)"], ["and this"]]);
+    expect(state.items).toEqual([expect.objectContaining({ text: "and this", steered: true })]);
   });
 
   it("says a prompt the agent refused, or one the connection lost, was not sent", async () => {
