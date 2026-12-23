@@ -541,10 +541,11 @@ export type TurnTimes = Array<{ startedAt: number; endedAt?: number; diffs?: Arr
  *  again shows each turn's work line and time as it did live. The log and the replay are lined
  *  up from their ends (the log can begin later than the session), and only a turn the log saw
  *  end gets its times; a turn that has its own keeps them. The turn under way when the page opened
- *  began when the log says, not with the first thing the page saw of it. */
-export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "changes" | "user">>(turns: T[], times: TurnTimes): T[] {
+ *  began when the log says, not with the first thing the page saw of it. `since`: how many of the
+ *  turns began after the log was read, which it does not have. */
+export function withTurnTimes<T extends Pick<Turn, "startedAt" | "endedAt" | "changes" | "user">>(turns: T[], times: TurnTimes, since = 0): T[] {
   if (times.length === 0) return turns;
-  const offset = turns.length - times.length;
+  const offset = turns.length - since - times.length;
   return turns.map((turn, index) => {
     const time = times[index - offset];
     if (time && time.endedAt === undefined && index === turns.length - 1 && turn.user && turn.user.at === undefined

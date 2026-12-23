@@ -2018,10 +2018,12 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     lastBuilt.current = built;
     return built;
   }, [items, toolCalls]);
-  const turnTimes = useTurnTimes(working);
+  // A turn the page saw begin has a time of its own; one replayed from history has none.
+  const liveTurns = builtTurns.filter((turn) => turn.startedAt !== undefined).length;
+  const { times: turnTimes, live: liveThen } = useTurnTimes(working, liveTurns);
   const gitTurns = useGitTurns(working, builtTurns.length);
   const merged = useRef(new WeakMap<Turn, { git: unknown; turn: Turn }>());
-  const timedTurns = useMemo(() => withTurnTimes(builtTurns, turnTimes), [builtTurns, turnTimes]);
+  const timedTurns = useMemo(() => withTurnTimes(builtTurns, turnTimes, Math.max(0, liveTurns - liveThen)), [builtTurns, turnTimes, liveTurns, liveThen]);
   const gitMerged = useMemo(() => timedTurns.map((turn, index) => {
     const git = gitTurns[index];
     if (!git) return turn;
@@ -2333,9 +2335,12 @@ function nearFolders(): string[] {
  *  working, compared with the tree when it stops (the host writes both with a temporary index).
  *  Keyed by the turn's place in the conversation. Outside a git repository there are none. */
 /** When the session's turns began and ended, from its log (C5): asked when the page opens and
- *  each time a turn ends, so turns replayed from its history keep their work line and time. */
-function useTurnTimes(working: boolean): TurnTimes {
-  const [times, setTimes] = useState<TurnTimes>(NO_TURN_TIMES);
+ *  each time a turn ends, so turns replayed from its history keep their work line and time.
+ *  `live`: how many turns the page had seen begin when the log was read; later ones are not in it. */
+function useTurnTimes(working: boolean, live: number): { times: TurnTimes; live: number } {
+  const [read, setRead] = useState<{ times: TurnTimes; live: number }>(NO_TURN_TIMES);
+  const liveNow = useRef(live);
+  liveNow.current = live;
   const asked = useRef(false);
   useEffect(() => {
     // A page opened while its agent works asks too: how long the turn has run is in the log.
@@ -2346,13 +2351,18 @@ function useTurnTimes(working: boolean): TurnTimes {
     const id = loadedSessionId ?? (sessionId !== "current" ? sessionId : null);
     if (!id) return;
     hostJson<{ turns?: TurnTimes }>(`/api/turn-times?session=${encodeURIComponent(id)}`)
-      .then((value) => { if (current && Array.isArray(value.turns) && value.turns.length > 0) setTimes(value.turns); }, () => undefined);
+      .then((value) => {
+        if (!current || !Array.isArray(value.turns) || value.turns.length === 0) return;
+        // The turn under way is in the log, also when the page has not seen anything of it yet.
+        const underWay = value.turns.at(-1)?.endedAt === undefined;
+        setRead({ times: value.turns, live: Math.max(liveNow.current, underWay ? 1 : 0) });
+      }, () => undefined);
     return () => { current = false; };
   }, [working]);
-  return times;
+  return read;
 }
 
-const NO_TURN_TIMES: TurnTimes = [];
+const NO_TURN_TIMES: { times: TurnTimes; live: number } = { times: [], live: 0 };
 /** The session the page opened, once it has. */
 let loadedSessionId: string | null = null;
 
