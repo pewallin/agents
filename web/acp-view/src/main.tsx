@@ -1685,7 +1685,7 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
           </div>
         )}
         <ComposerBox composer={composer} busy={busy} canStop={!asking}
-          sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"}
+          sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"} altLabel={busy && steerWay !== "none" ? "Queue" : undefined}
           placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}`}
           leading={compact && <CompactPageLink />}
           onSubmit={(alt) => submit(alt ? "queue" : "send")}

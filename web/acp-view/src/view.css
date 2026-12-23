@@ -1429,6 +1429,9 @@ samp,
 :root[data-phone] .choices { gap: 8px; margin: 2px 0 0; }
 :root[data-phone] .choice { min-height: 44px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--tint2); color: var(--fg); }
 :root[data-phone] .choice.sel { background: var(--tint2); }
+/* The small cross that takes back a queued message or an attached file is met by a finger's width around it. */
+:root[data-phone] .qd .qx { position: relative; }
+:root[data-phone] .qx::after { content: ""; position: absolute; inset: -14px; }
 :root[data-phone] .choice:active { background: color-mix(in srgb, var(--hue) 22%, var(--tint2)); }
 :root[data-phone] .link-button { border-bottom: 0; }
 :root[data-phone] .record-page .scroll .crumb-link { white-space: nowrap; flex: none; }
