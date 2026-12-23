@@ -392,6 +392,20 @@ function isAcpSessionProcess(pid: number): boolean {
   }
 }
 
+/** Whether a view that asks for session `id` gets the one the pane's host holds (`current`): it
+ *  asks for the pane's own, that one, one that went on as it, or one nothing was ever written in.
+ *  An agent started without a word names a session it never writes; its view got a new one, and the
+ *  app may ask for the first by its page's old address after a restart ("The view has another
+ *  Claude session", 2026-12-22, bd-4kzt). */
+export function asksForHeldSession(
+  id: string,
+  current: string | null,
+  of: { continued(id: string): string | undefined; written?(id: string): boolean },
+): boolean {
+  if (id === "current" || id === current) return true;
+  return current !== null && (of.continued(id) === current || of.written?.(id) === false);
+}
+
 /** Leaves the terminal as a shell has it after a full-screen program that was stopped. */
 function resetTerminal(transcript: TranscriptPrinter): void {
   transcript.say("\x1b[0m\x1b[?25h\x1b[?1049l\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b>\x1b[2J\x1b[H");
@@ -594,7 +608,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
     }
     if (mode === "view") {
       const current = sessionId ?? startedSession ?? null;
-      return id === "current" || id === current || (current !== null && continued(id) === current)
+      return asksForHeldSession(id, current, { continued, written: agent.sessionWritten })
         ? { status: 200, session: current }
         : { status: 409, message: `The view has another ${agent.name} session.` };
     }
