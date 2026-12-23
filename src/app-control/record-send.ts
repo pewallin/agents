@@ -12,7 +12,7 @@ import { fail } from "./output.js";
 import { agentExecutable, processTable } from "./processes.js";
 import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
-import { takeLock } from "./file-lock.js";
+import { inOrder, takeLock } from "./file-lock.js";
 import { COORDINATOR_ADDRESS, followSettings, recordAddress, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
 import * as threadsModule from "./threads.js";
 import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
@@ -25,6 +25,7 @@ import { protocolFile } from "./coordinator.js";
 import { NO_AGENT, approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted, type ViewHost } from "./spawn-support.js";
 import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
+import { linesAreIn } from "./taken.js";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
 import { resumeLaunch } from "./record-resume.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
@@ -288,7 +289,9 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined } };
   // One that was to go in at once and still waits for its agent to stand there goes before it: a
   // steer went past the message the agent was started for, and was answered first (2026-12-23).
-  const behind = from === "user" && steer && waitsToBegin(program, running && addressOf(running.pane), { byUser: true });
+  const steersInto = from === "user" && steer && running ? addressOf(running.pane) : undefined;
+  const behind = steersInto !== undefined && (waitsToBegin(program, steersInto, { byUser: true })
+    || !await linesAreIn(program, steersInto) || waitsToBegin(program, steersInto, { byUser: true }));
   const steered = from === "user" && steer && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
   const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
@@ -460,7 +463,9 @@ export async function runRecordSend(args: string[]) {
   if (!text && !files.length) fail(64, "usage", "agents project send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
   const send = () => card
     ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
-    : deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) });
+    // One after the other: each may wait for the agent to stand there before it is steered in.
+    : inOrder(path.join(path.resolve(program), ".run", "sends", task), () =>
+        deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) }));
   const result = cid ? await oneAtATime(path.resolve(program), cid, send) : await send();
   void json;
   return { id: requestID("cli"), ok: true, result };

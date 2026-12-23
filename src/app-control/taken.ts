@@ -12,6 +12,7 @@ import { hostGet } from "./approvals.js";
 import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { shellQuote } from "./launch.js";
 import { sharedCLIPath } from "./briefs.js";
+import { processAlive } from "./supervisor-control.js";
 import { readJSON, writeFileAtomic } from "./program.js";
 import type { PaneRecord, QueuedMessage } from "./types.js";
 
@@ -109,6 +110,19 @@ export function dropSent(file: string) {
   } catch {
     // More wait for that agent.
   }
+}
+
+/** Waits for the lines being given to an agent this moment to be in: the host of one that starts
+ *  takes them once its agent is awake, and what is steered meanwhile went past them. False when
+ *  they are not in by then. */
+export async function linesAreIn(program: string, uuid: string, waitMs = 20_000) {
+  const givenNow = () => queueNames(program, uuid, ".sending").length > 0
+    || sentLines(program).some(line => line.uuid === uuid && line.sent?.typist !== undefined && processAlive(line.sent.typist));
+  for (const deadline = Date.now() + waitMs; givenNow();) {
+    if (Date.now() >= deadline) return false;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return true;
 }
 
 // Puts lines back as they were queued, each with how often it was tried. Answers those that were

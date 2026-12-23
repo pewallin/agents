@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enqueueMessage, queueNames, readQueued } from "./messages.js";
 import { reviveSupervisor } from "./supervisor-control.js";
-import { GOAL_AGAIN_MS, dropGoal, dropSent, giveGoal, giveGoalAgain, keepGoal, keepSent, keptGoal, lineMark, noteGoalRefused, requeue, sentLines, showsMark, takenState } from "./taken.js";
+import { GOAL_AGAIN_MS, dropGoal, dropSent, giveGoal, giveGoalAgain, keepGoal, keepSent, linesAreIn, keptGoal, lineMark, noteGoalRefused, requeue, sentLines, showsMark, takenState } from "./taken.js";
 
 const none = () => undefined;
 
@@ -99,6 +99,19 @@ describe("a line that was given to an agent", () => {
     take();
     dropGoal(program, [keptGoal(program)!.messageId]);
     expect(giveGoalAgain(program, { ...record, panePid: 12 }, now)).toBe(false);
+  });
+
+  it("is waited for by what is steered after it, while a process that lives still gives it", async () => {
+    expect(await linesAreIn(program, "u1")).toBe(true);
+    const giving = { paneID: "%1", queued: [{ name: "1-m-1.txt", entry: { id: "m-1", summary: "One", text: "One" } }] };
+    const { file, at } = keepSent(program, "u1", { ...giving, typist: process.pid });
+    expect(await linesAreIn(program, "u1", 150)).toBe(false);
+    expect(await linesAreIn(program, "u2", 150)).toBe(true);
+    setTimeout(() => keepSent(program, "u1", giving, at, file), 150);
+    expect(await linesAreIn(program, "u1", 5_000)).toBe(true);
+    // Whoever gave it is gone: it is the supervisor's to settle, and holds nothing up.
+    keepSent(program, "u1", { ...giving, typist: 2 ** 30 }, at, file);
+    expect(await linesAreIn(program, "u1", 150)).toBe(true);
   });
 
   it("goes back as it was queued when refused, three times at most", () => {

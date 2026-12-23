@@ -59,3 +59,25 @@ export function takeLock(file: string, staleMs: number): (() => void) | undefine
   }
   return take();
 }
+
+/** Runs `work` after what came before it to the same `folder`, in the order they came, each a
+ *  process of its own. One that is gone holds nobody up, and none waits longer than `waitMs`. */
+export async function inOrder<T>(folder: string, work: () => Promise<T>, waitMs = 30_000): Promise<T> {
+  fs.mkdirSync(folder, { recursive: true });
+  const came = Date.now();
+  const mine = `${came}-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
+  fs.writeFileSync(path.join(folder, mine), "", { mode: 0o600 });
+  const isAhead = (name: string) => {
+    const [at, pid] = name.split("-");
+    if (name >= mine) return false;
+    if (!holderGone(pid) && came - Number(at) < 2 * waitMs) return true;
+    fs.rmSync(path.join(folder, name), { force: true });
+    return false;
+  };
+  try {
+    while (Date.now() - came < waitMs && fs.readdirSync(folder).some(isAhead)) await new Promise((resolve) => setTimeout(resolve, 50));
+    return await work();
+  } finally {
+    fs.rmSync(path.join(folder, mine), { force: true });
+  }
+}

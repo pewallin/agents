@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { takeLock } from "./file-lock.js";
+import { inOrder, takeLock } from "./file-lock.js";
 import { appendEntry, readRecord } from "./record.js";
 
 let dir: string;
@@ -12,6 +12,30 @@ beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "file-lock-")); l
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 const goneProcess = () => spawnSync("true").pid;
 const old = (ms: number) => { const at = new Date(Date.now() - ms); fs.utimesSync(lock, at, at); };
+
+describe("sends to one thread", () => {
+  it("go one after the other in the order they came, past one that is gone", async () => {
+    const folder = path.join(dir, "till");
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, `${Date.now() - 50}-${goneProcess()}-abc`), "");
+    const said: string[] = [];
+    const send = (text: string, takes: number) => inOrder(folder, async () => { said.push(`${text} begins`); await new Promise((resolve) => setTimeout(resolve, takes)); said.push(`${text} is in`); });
+    const first = send("one", 200);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const second = send("two", 0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.all([first, second, send("three", 0)]);
+    expect(said).toEqual(["one begins", "one is in", "two begins", "two is in", "three begins", "three is in"]);
+    expect(fs.readdirSync(folder)).toEqual([]);
+  });
+
+  it("wait for no one longer than they should", async () => {
+    fs.writeFileSync(path.join(dir, `${Date.now() - 50}-${process.ppid}-abc`), "");
+    const before = Date.now();
+    expect(await inOrder(dir, async () => "in", 200)).toBe("in");
+    expect(Date.now() - before).toBeLessThan(2_000);
+  });
+});
 
 describe("a lock on the CLI's files", () => {
   it("is one's at a time, and leaves nothing behind", () => {

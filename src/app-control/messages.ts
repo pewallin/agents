@@ -52,13 +52,13 @@ export function moveQueued(program: string, from: string, to: string) {
   }
 }
 
-/** Whether a message that was to go in at once still waits for the agent at `uuid` to stand there,
- *  or is on its way in: one steered now would reach the agent before it. `byUser`: only their own
- *  count, since what agents sent waits for the end of the user's turn. */
+/** Whether a message that was to go in at once still waits for the agent at `uuid` to stand there:
+ *  one steered now would reach the agent before it. `byUser`: only their own count, since what
+ *  agents sent waits for the end of the user's turn. What is on its way in: linesAreIn (taken.ts). */
 export function waitsToBegin(program: string, uuid: string | undefined, { byUser = false } = {}) {
   if (!uuid) return false;
   const dir = path.join(program, ".queue", uuid);
-  return [...queueNames(program, uuid, ".txt"), ...queueNames(program, uuid, ".txt.sending")].some((name) => {
+  return queueNames(program, uuid, ".txt").some((name) => {
     const entry = readQueued(path.join(dir, name));
     return entry?.atOnce && (!byUser || entry.event?.from === "user");
   });

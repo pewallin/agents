@@ -21,6 +21,7 @@ import { answerQuestion, claimWaitingAsk, openQuestionsFor, questionView, readQu
 import { hostsSession, isWorkerRecord, promptHosted } from "./spawn-support.js";
 import { confirmSteer, findSteered, followOffer, settleOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { agentStatuses, ensureSupervisor, readFileOr } from "./supervisor-control.js";
+import { linesAreIn } from "./taken.js";
 import { isFinished } from "./thread-state.js";
 import { markUnresolved } from "./threads.js";
 import { appendEntry, recordDir } from "./record.js";
@@ -120,7 +121,7 @@ export async function runAgentSend(command: CommandOf<"agent-send">) {
   }
   const targetUUID = ensurePaneUUID(target);
   // A message its agent was started for and has not had yet goes before this one: none is steered past it.
-  const behind = params.mode === "steer" && waitsToBegin(program, targetUUID);
+  const behind = params.mode === "steer" && (waitsToBegin(program, targetUUID) || !await linesAreIn(program, targetUUID));
   const mode = behind ? "queue" : params.mode || "queue";
   pruneMessageRecords(program);
 
