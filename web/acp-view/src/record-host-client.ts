@@ -301,6 +301,7 @@ export function fingerOnPage(down: boolean): void {
 export function coverTop(height: unknown, milliseconds: unknown = 0): void {
   if (typeof height !== "number" || !(height >= 0)) return;
   covering = undefined;
+  if (height === coveredTop()) return;
   if (fingerDown) { covering = height; return; }
   const scroll = document.querySelector<HTMLElement>(".scroll");
   const lines = scroll?.querySelector<HTMLElement>(":scope > .col");
@@ -312,6 +313,17 @@ export function coverTop(height: unknown, milliseconds: unknown = 0): void {
   const moved = place() - before;
   if (Math.abs(moved) < 1 || typeof milliseconds !== "number" || milliseconds <= 0) return;
   lines?.animate([{ transform: `translateY(${-moved}px)` }, { transform: "none" }], { duration: milliseconds, easing: "cubic-bezier(0.38, 0.7, 0.125, 1)" });
+}
+
+/** The keyboard's room, below the page's last line and what the page keeps there (view.css
+ *  `.scroll::after`), so nothing in the page is laid out again. The field goes to its place on the
+ *  keyboard, and a page read at its end stays there. */
+export function keyboardCovers(height: unknown): void {
+  if (typeof height !== "number" || !(height >= 0)) return;
+  const scroll = document.querySelector<HTMLElement>(".scroll");
+  const wasAtEnd = scroll !== null && scroll.scrollTop >= scroll.scrollHeight - scroll.clientHeight - 2;
+  document.documentElement.style.setProperty("--keyboard", `${height}px`);
+  if (scroll && wasAtEnd) scroll.scrollTop = scroll.scrollHeight;
 }
 
 if (isHosted()) follow();

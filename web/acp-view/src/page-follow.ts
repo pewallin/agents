@@ -4,7 +4,8 @@
 // Working), so nothing pulls the page back down while the user scrolls away from the bottom
 // (Peter, 2026-12-04: it stuttered when he scrolled up from the end while an agent wrote).
 
-/** `touched`: a finger is on the page. */
+/** `touched`: a finger is on the page. Nothing else moves it then: what comes is followed once the
+ *  finger is gone, if the page is still at its end. */
 export interface PageFollow { atEnd: boolean; touched?: boolean }
 
 /** Whether the record page follows its end now. */
@@ -40,7 +41,7 @@ export function glidesToEnd(follow: PageFollow, scroll: ScrollBox, still = false
 export function followsAfterScroll(atEnd: boolean, scroll: ScrollBox, lastTop: number, resized: boolean, touched = false): boolean {
   const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
   if (distance > 2 && !touched && isPastEnd(scroll, lastTop)) return atEnd;
-  if (scroll.scrollTop < lastTop - 1 && distance > 2 && !resized) return false;
+  if (scroll.scrollTop < lastTop - 1 && distance > 2 && (!resized || touched)) return false;
   if (distance <= 2) return true;
   return atEnd;
 }
@@ -55,7 +56,7 @@ export const POST_HOLD_MARGIN = 16;
  *  post begins in the scroll, only while it is still below where the page shows; following comes
  *  back once the user is at the very end again. */
 export function keepAtEnd(follow: PageFollow, scroll: ScrollBox | null, postTop: number | null = null): void {
-  if (!follow.atEnd || !scroll) return;
+  if (!follow.atEnd || follow.touched || !scroll) return;
   const hold = postTop === null ? null : Math.max(0, postTop - POST_HOLD_MARGIN);
   if (hold !== null && hold >= scroll.scrollTop && scroll.scrollHeight - scroll.clientHeight > hold) {
     scroll.scrollTop = hold;

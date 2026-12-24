@@ -28,6 +28,24 @@ export function useHandledAt(): RefObject<number> {
   return handledAt;
 }
 
+let fingersCome = 0;
+
+/** Called with each `touchstart`: tells that a finger is down, and when the last one has left. Asked
+ *  of what the finger came down on: a line drawn anew under it is gone from the page, which then
+ *  never hears of it. Told a frame later, once the page has heard how far it was scrolled. */
+export function fingerDown(event: { target: EventTarget }, changed: (down: boolean) => void): void {
+  const { target } = event;
+  fingersCome += 1;
+  const left = (up: Event) => {
+    if ((up as TouchEvent).touches.length > 0) return;
+    for (const way of ["touchend", "touchcancel"]) target.removeEventListener(way, left);
+    const come = fingersCome;
+    requestAnimationFrame(() => { if (come === fingersCome) changed(false); });
+  };
+  for (const way of ["touchend", "touchcancel"]) target.addEventListener(way, left, { passive: true });
+  changed(true);
+}
+
 export function byHand(handledAt: number, now = performance.now()): boolean {
   return now - handledAt <= HAND_MS;
 }

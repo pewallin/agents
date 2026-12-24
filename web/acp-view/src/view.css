@@ -1381,13 +1381,17 @@ samp,
 :root[data-phone] .col { padding-left: 16px; padding-right: 16px; }
 :root[data-phone] .dock { padding: 0 8px 8px; }
 /* In the app the page runs from edge to edge: under the bar, whose height is part of --covered-top
-   (coverTop), and under the field, which stands --page-bottom above the screen's edge. Its first and
-   last lines rest clear of both. */
-:root[data-phone="app"] .scroll { scroll-padding: var(--covered-top, 0px) 0 var(--dock-space, 0px); }
+   (coverTop), and under the field, which stands --page-bottom above the screen's edge, or on the
+   keyboard (--keyboard). Its first and last lines rest clear of both. */
+:root[data-phone="app"] .scroll { scroll-padding: var(--covered-top, 0px) 0 calc(var(--dock-space, 0px) + var(--keyboard, 0px)); }
 :root[data-phone="app"] .main:has(> .dock) > .scroll-wrap:has(> .scroll.under-dock) { margin-bottom: 0; }
 :root[data-phone="app"] .scroll.under-dock > .col { padding-bottom: calc(var(--dock-space, 150px) + 12px); }
+:root[data-phone="app"] .scroll::after { content: ""; display: block; height: var(--keyboard, 0px); }
 :root[data-phone="app"] .scroll:not(.under-dock) > .col { padding-top: calc(12px + var(--covered-top, 0px)); padding-bottom: calc(24px + var(--page-bottom, 0px)); }
 :root[data-phone="app"] .dock { padding-bottom: calc(8px + var(--page-bottom, 0px)); }
+/* The app moves the field's own view with the keyboard, frame by frame, to the place it has here.
+   It finds that view by this depth, which draws nothing (AgentsNextIOSPageWebView.fieldMark). */
+:root[data-phone="app"] .dock { transform: translate3d(0, calc(-1 * var(--keyboard, 0px)), 0.03125px); }
 /* What passes under the field dims towards the edge, so the field stays the thing to read. */
 :root[data-phone="app"] .dock::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 65%, transparent)); }
 :root[data-phone="app"] .dock .box { background: color-mix(in srgb, var(--field) 55%, transparent); }
@@ -1414,9 +1418,9 @@ samp,
 :root[data-phone] .go svg { width: 15px; height: 15px; }
 /* Inside the field's own glass nothing behind the card is blurred: it is solid instead. */
 :root[data-phone] .box .pop { background: linear-gradient(var(--pop), var(--pop)), var(--bg); }
-:root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: min(60vh, calc(100vh - var(--covered-top, 0px) - var(--dock-space, 150px))); overflow-y: auto; }
+:root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: min(60vh, calc(100vh - var(--covered-top, 0px) - var(--keyboard, 0px) - var(--dock-space, 150px))); overflow-y: auto; }
 /* The files, panes and commands to pick from end below the app's bar, also with the keyboard up. */
-:root[data-phone] .dock .inner > .pop { max-height: min(320px, 45vh, calc(100vh - var(--covered-top, 0px) - var(--dock-space, 150px))); overflow-y: auto; overscroll-behavior: contain; }
+:root[data-phone] .dock .inner > .pop { max-height: min(320px, 45vh, calc(100vh - var(--covered-top, 0px) - var(--keyboard, 0px) - var(--dock-space, 150px))); overflow-y: auto; overscroll-behavior: contain; }
 :root[data-phone] .record-page .box .row .settings-chips { position: static; }
 :root[data-phone] .record-page .box .row .settings-chips .more { position: static; }
 :root[data-phone] .pop .it, :root[data-phone] .pop.more-pop button.it { min-height: 44px; box-sizing: border-box; padding: 0 12px; font-size: var(--fs); }

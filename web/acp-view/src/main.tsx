@@ -12,10 +12,10 @@ import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
 import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
-import { byHand, useHandledAt } from "./scroll-hand";
+import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
 import { filledHeight, sentRoom } from "./end-room";
 import { glide, isSending, placeTop, placesLost, placesMoved, sendsFrom } from "./glide";
-import { isPastEnd, toPageEnd } from "./page-follow";
+import { followsAfterScroll, isPastEnd, toPageEnd } from "./page-follow";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { AgentMark, agentMarkName } from "./agent-marks";
@@ -208,7 +208,8 @@ function ScrollThumb({ target }: { target: React.RefObject<HTMLDivElement | null
       const past = Math.max(0, -scrollTop, scrollTop - (scrollHeight - clientHeight));
       // On a phone it runs between the app's bar and the field, which lie over the page.
       const above = PHONE ? coveredTop() : 0;
-      const below = PHONE ? parseFloat(getComputedStyle(element).getPropertyValue("--dock-space")) || 0 : 0;
+      const style = PHONE ? getComputedStyle(element) : undefined;
+      const below = style ? (parseFloat(style.getPropertyValue("--dock-space")) || 0) + (parseFloat(style.getPropertyValue("--keyboard")) || 0) : 0;
       const track = clientHeight - above - below;
       const height = Math.max(8, Math.max(28, (clientHeight / scrollHeight) * track) - past);
       const top = above + Math.min(1, Math.max(0, scrollTop / (scrollHeight - clientHeight))) * (track - height);
@@ -2159,7 +2160,10 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   const pinned = useRef(true);
   const lastTop = useRef(0);
   const touched = useRef(false);
-  const onTouch = (event: React.TouchEvent) => { touched.current = event.touches.length > 0; };
+  const onTouch = (event: React.TouchEvent) => fingerDown(event, (down) => {
+    touched.current = down;
+    if (!down) follow.current({});
+  });
   const handledAt = useHandledAt();
   const lastRoom = useRef(0);
   // A message of yours opened or folded: the end is followed only if it still shows.
@@ -2208,8 +2212,10 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     const now = { turn: working ? lastTurn?.id : undefined, height: element.scrollHeight };
     writes.current = now;
     keepSentRoom(element);
+    // Under a finger the page is the reader's; what came is followed once it is gone.
+    if (touched.current) return;
     const writesOn = now.turn !== undefined && now.turn === before.turn && now.height >= before.height;
-    glide(element, () => toPageEnd(element), { still: still || touched.current || !writesOn });
+    glide(element, () => toPageEnd(element), { still: still || !writesOn });
   };
   const main = useRef<HTMLDivElement>(null);
   const onDockHeight = useCallback((height: number) => {
@@ -2298,15 +2304,14 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           const room = element.scrollHeight - element.clientHeight;
           const byItself = room !== lastRoom.current && !byHand(handledAt.current);
           lastRoom.current = room;
-          const stays = cameBack || byItself || element.scrollTop >= lastTop.current - 1;
-          pinned.current = room - element.scrollTop < 40 || (wasPinned && stays);
+          pinned.current = followsAfterScroll(wasPinned, element, lastTop.current, byItself, touched.current);
           // Back from past the end: what came meanwhile is followed now.
           if (pinned.current && cameBack) follow.current({ still: true });
           else if (pinned.current && byItself && !asksHold.current) follow.current({});
           if (pinned.current) placesMoved(element); else placesLost(element);
           lastTop.current = element.scrollTop;
           if (pinned.current && !wasPinned) backAtEnd();
-        }} onTouchStart={onTouch} onTouchEnd={onTouch} onTouchCancel={onTouch}>
+        }} onTouchStart={onTouch}>
           <div className={arrives ? "col arrive" : "col"} ref={column}>
             <YouFoldContext.Provider value={youFolded}>
             <ThreadBrief />

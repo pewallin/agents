@@ -31,7 +31,7 @@ import { KeysHint, MarkIcon } from "./you-mark";
 import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight, sentRoom } from "./end-room";
-import { byHand, useHandledAt } from "./scroll-hand";
+import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
 import { entryText, minutes, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
@@ -1380,7 +1380,10 @@ export function RecordApp({ threads }: { threads?: number }) {
   const lastHeight = useRef(0);
   const touched = useRef(false);
   const handledAt = useHandledAt();
-  const onTouch = (event: React.TouchEvent) => { touched.current = atEnd.touched = event.touches.length > 0; };
+  const onTouch = (event: React.TouchEvent) => fingerDown(event, (down) => {
+    touched.current = atEnd.touched = down;
+    if (!down) followEnd();
+  });
   const onScroll = () => {
     const scroll = scrollRef.current;
     if (!scroll) return;
@@ -1532,7 +1535,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main" ref={mainRef}>
         {!PHONE && <TopLine data={data} threads={threads} />}
-        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchStart={onTouch} onTouchEnd={onTouch} onTouchCancel={onTouch}><div className="col" ref={colRef}>
+        <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchStart={onTouch}><div className="col" ref={colRef}>
           {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           <YouFoldContext.Provider value={youFolded}>{drawn.map((item) => (<Fragment key={item.id}>
             <div data-id={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>

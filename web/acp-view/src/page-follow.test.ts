@@ -31,6 +31,20 @@ describe("page follow", () => {
     expect(followsAfterScroll(true, page(2400), 2560, false, true)).toBe(false);
   });
 
+  it("moves nothing under a finger, and lets the way up go on while an agent writes", () => {
+    const follow: PageFollow = { atEnd: true, touched: true };
+    const box = page(2500, 3024);
+    keepAtEnd(follow, box);
+    expect(box.scrollTop).toBe(2500);
+    // The page grew in the same moment: a few points up are the reader's all the same.
+    follow.atEnd = followsAfterScroll(follow.atEnd, page(2495, 3024), 2500, true, true);
+    expect(follow.atEnd).toBe(false);
+    // Still at the end as the finger leaves: what came is followed.
+    const rests: PageFollow = { atEnd: true, touched: false };
+    keepAtEnd(rests, box);
+    expect(box.scrollTop).toBe(3024);
+  });
+
   it("lets the system alone spring it back: no slide and no scroll of its own on the way", () => {
     const follow: PageFollow = { atEnd: true };
     let writes = 0;

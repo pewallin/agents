@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOSTED_APP, PAGE_ENTRIES } from "./bridge";
-import { concernsPage, coveredTop, coverTop, fingerOnPage, hostedAct, isHosted, throughThisPage, type HostReply } from "./record-host-client";
+import { concernsPage, coveredTop, coverTop, fingerOnPage, hostedAct, isHosted, keyboardCovers, throughThisPage, type HostReply } from "./record-host-client";
 
 const settled = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -196,5 +196,53 @@ describe("what covers a page's top", () => {
     fingerOnPage(true);
     fingerOnPage(false);
     expect(coveredTop()).toBe(116);
+  });
+
+  it("moves no line when the app says what is so already", () => {
+    let scrolled = 0;
+    const scroll = { scrollHeight: 3000, get scrollTop() { return 2126; }, set scrollTop(_: number) { scrolled += 1; }, querySelector: () => null };
+    vi.stubGlobal("document", {
+      querySelector: () => scroll,
+      documentElement: { style: { setProperty: () => { scrolled += 1; }, getPropertyValue: () => "116px" } },
+    });
+    coverTop(116, 250);
+    expect(scrolled).toBe(0);
+  });
+});
+
+describe("the keyboard over a page's end", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A page 3000 high in a window 874 high, whose room for the keyboard is below its last line. */
+  function page(scrollTop: number) {
+    let keyboard = 0;
+    const scroll = { clientHeight: 874, get scrollHeight() { return 3000 + keyboard; }, scrollTop };
+    vi.stubGlobal("document", {
+      querySelector: () => scroll,
+      documentElement: { style: { setProperty: (name: string, value: string) => { if (name === "--keyboard") keyboard = parseFloat(value); } } },
+    });
+    return { scroll, keyboard: () => keyboard };
+  }
+
+  it("keeps a page read at its end there", () => {
+    const { scroll, keyboard } = page(2126);
+    keyboardCovers(308);
+    expect(keyboard()).toBe(308);
+    expect(scroll.scrollTop).toBe(scroll.scrollHeight);
+  });
+
+  it("leaves a page read further up where it is", () => {
+    const up = page(1000);
+    keyboardCovers(308);
+    expect(up.keyboard()).toBe(308);
+    expect(up.scroll.scrollTop).toBe(1000);
+    keyboardCovers(0);
+    expect(up.scroll.scrollTop).toBe(1000);
+  });
+
+  it("takes only a height", () => {
+    const { keyboard } = page(0);
+    for (const wrong of ["308", -1, null, Number.NaN]) keyboardCovers(wrong);
+    expect(keyboard()).toBe(0);
   });
 });
