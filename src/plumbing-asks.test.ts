@@ -47,6 +47,11 @@ describe("a project's own plumbing", () => {
     expect(isPlumbingAsk(shell(`P=${places.program}; cat > $P/MEMORY.md <<'EOF'`), places)).toBe(false);
     expect(isPlumbingAsk({ title: "Read File", kind: "read", locations: [{ path: "/home/p/code/shop/src/cart.py" }] }, places)).toBe(false);
     expect(isPlumbingAsk({ title: "Write File", kind: "edit", locations: [{ path: "/app/skills/agents-coordinator/coordinator.md" }] }, places)).toBe(false);
+    // The records are the CLI's to write: an answer of the user's stands in one.
+    for (const file of ["conversation.jsonl", "tasks/fix/conversation.jsonl", "tasks/fix/task.json", "program.json", ".run/m-1.md", "tasks/fix/../../../other/MEMORY.md"]) {
+      expect(isPlumbingAsk({ title: `Edit ${file}`, kind: "edit", rawInput: { file_path: `${places.program}/${file}` } }, places)).toBe(false);
+    }
+    expect(isPlumbingAsk({ title: "Edit", kind: "edit", rawInput: { file_path: `${places.program}/tasks/fix/report.md` } }, places)).toBe(true);
     expect(isPlumbingAsk(shell("cd /home/p/code/shop && cat calc.py"), places)).toBe(false);
     expect(isPlumbingAsk(shell("cat WORKER.md"), places)).toBe(false);
     expect(isPlumbingAsk({ title: "@agents/post; rm" }, places)).toBe(false);

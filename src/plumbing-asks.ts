@@ -97,6 +97,14 @@ function inside(path: string, folder: string): boolean {
   return file === root || file.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 }
 
+/** Whether a file of the project is one its agents write themselves: MEMORY.md, CONTEXT.md, a brief, a
+ *  report. The CLI alone writes the others: a line of an agent's own in a record (conversation.jsonl)
+ *  would stand as the user's answer to what that agent asked leave to do. */
+function agentsOwn(path: string, program: string): boolean {
+  const inProject = resolve(path).slice(resolve(program).length + 1);
+  return inside(path, program) && /\.md$/i.test(inProject) && !inProject.split(sep).some((part) => part.startsWith("."));
+}
+
 /** Whether one command of a line is plumbing: the agents CLI (by its path, or a variable set to
  *  it on the same line), `echo`, or reading a file of the project. */
 function plumbingCommand(command: string, places: PlumbingPlaces, names: Map<string, string>): boolean {
@@ -149,7 +157,7 @@ export function isPlumbingAsk(toolCall: AskedToolCall | undefined, places: Plumb
       input.path, input.file_path, ...(Array.isArray(input.paths) ? input.paths : []),
       ...(Array.isArray(input.ops) ? input.ops.map((op: { path?: unknown }) => op?.path) : []),
     ].filter((path): path is string => typeof path === "string" && path.length > 0);
-    return paths.length > 0 && paths.every((path) => inside(path, places.program) || readable.some((folder) => inside(path, folder)));
+    return paths.length > 0 && paths.every((path) => (toolCall.kind === "edit" ? agentsOwn(path, places.program) : inside(path, places.program)) || readable.some((folder) => inside(path, folder)));
   }
   // Kiro names a shell command only in its title.
   const line = typeof input.command === "string" ? input.command : toolCall.kind === "execute" || title.includes(places.cli) ? title : "";
