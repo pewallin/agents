@@ -26,6 +26,7 @@ import { paneSessionUsage, type StateUsage } from "./scanner-state-runtime.js";
 import { kiroContinuedSession, kiroSessionLock, kiroSessionLocks, kiroSessionWritten, kiroSetting } from "./kiro-sessions.js";
 import { claudeLaunchSettings, copilotLaunchSettings, claudeTuiMode, kiroLaunchSettings, opencodeLaunchSettings, type AcpLaunchSettings } from "./acp-launch-settings.js";
 import { commandWords, shellCommand } from "./command-words.js";
+import { endWithin } from "./pane-terminal.js";
 import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneSessionLog, paneThread } from "./session-log-pane.js";
 
 /** What the view's clients see, reported as the pane's agent state: the app's "needs you" dot
@@ -539,6 +540,7 @@ export async function runAcpSessionCommand(args: string[], runtimeTempDir: strin
   }
   console.error(`acp-session ${agent.id} for ${paneId}: ${host.url} (metadata ${acpHostMetadataPath(runtimeTempDir, paneId)})`);
   const stop = async () => {
+    endWithin(0);
     await host.close();
     process.exit(0);
   };

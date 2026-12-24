@@ -21,6 +21,7 @@ import { paneUsageReader, reportViewActivity, restIdleMs, type AcpAgentEntry } f
 import type { AcpLaunchSettings } from "./acp-launch-settings.js";
 import { getStateDir } from "./paths.js";
 import { shellCommand } from "./command-words.js";
+import { endWithin, watchTerminal } from "./pane-terminal.js";
 import { windowsProcesses } from "./windows-processes.js";
 import { windowsSpawnOf } from "./windows-spawn.js";
 import { paneCoordinatorProgram, paneCoordinatorReads, paneNotify, paneOption, paneProgram, paneSessionLog, paneThread } from "./session-log-pane.js";
@@ -523,6 +524,7 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
   };
 
   const finish = async (code: number) => {
+    endWithin(code);
     try { rmSync(statusPath, { force: true }); } catch {}
     await host?.close();
     process.exit(code);
@@ -814,14 +816,24 @@ export async function runHandoffSession(input: HandoffSessionInput): Promise<nev
 
   // Ctrl-C in the pane reaches this process too: it is the TUI's, or, in the view, a way back.
   process.on("SIGINT", () => { if (mode === "view" && login !== "running") void giveBack(); });
-  for (const signal of ["SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, async () => {
-      // A pane respawned (a resume) starts its next host at once: this one makes way first.
+  let ending = false;
+  const end = async (code: number) => {
+    if (ending) return;
+    ending = true;
+    endWithin(code, undefined, () => log("the clean-up did not end: the host ends without it"));
+    // A pane respawned (a resume) starts its next host at once: this one makes way first.
+    try {
       await host?.close();
       await stopTui();
-      await finish(128 + (signal === "SIGTERM" ? 15 : 1));
-    });
-  }
+    } finally {
+      await finish(code);
+    }
+  };
+  for (const signal of ["SIGTERM", "SIGHUP"] as const) process.on(signal, () => void end(128 + (signal === "SIGTERM" ? 15 : 1)));
+  watchTerminal(() => {
+    log("the pane's terminal is gone: the host ends");
+    void end(128 + 1);
+  });
 
   // A pane whose terminal went away (the pane closed) takes no more writes: that ends nothing.
   process.stdout.on("error", (error) => log(`the pane took no more output: ${error.message}`));

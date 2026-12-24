@@ -40,6 +40,9 @@ import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
 import { changesSince, commitChanges, commitInfo, gitCommandSummary, IMAGE_EXTENSIONS, pictureFile, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
 
+/** How long a closing host waits for its clients and requests to end before it drops them. */
+const CLOSE_WITHIN_MS = 2_000;
+
 export interface AcpHostMetadata {
   url: string;
   token: string;
@@ -2079,7 +2082,15 @@ ${ENVELOPE_CLOSE}`);
         child.stdin?.end();
         child.kill("SIGTERM");
       }
-      await new Promise<void>((done) => server.close(() => done()));
+      // A client that does not answer, or a request still open, holds the server no longer than this.
+      await new Promise<void>((done) => {
+        const late = setTimeout(() => {
+          for (const client of wss.clients) client.terminate();
+          server.closeAllConnections();
+          done();
+        }, CLOSE_WITHIN_MS);
+        server.close(() => { clearTimeout(late); done(); });
+      });
     },
   };
 }
