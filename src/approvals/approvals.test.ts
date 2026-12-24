@@ -10,8 +10,8 @@ import { appendEntry, readRecord, recordDir } from "../app-control/record.js";
 import { answerCard } from "../app-control/record-send.js";
 import { verifyOverSocket } from "../app-control/user-act.js";
 import { vouchSocket } from "../record-host/vouch.js";
-import { offered } from "./cli.js";
-import { cannotProve, proven, requestHash } from "./proof.js";
+import { listed, offered } from "./cli.js";
+import { cannotProve, forgetAsRoot, prove, proven, requestHash } from "./proof.js";
 import { keptElsewhere, mayAnswer, saysNo } from "./rule.js";
 import { answer, waitingApprovals } from "./waiting.js";
 
@@ -27,6 +27,45 @@ beforeEach(() => {
   fs.writeFileSync(path.join(program, "tasks", "cart", "task.json"), JSON.stringify({ title: "Cart" }));
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe("an app that answers for this computer", () => {
+  const rule = { kind: "command" as const, value: "npm publish" };
+  const waits = () => {
+    appendEntry(recordDir(program, "cart"), { kind: "card", card: "perm-1", ...asked, rule });
+    return waitingApprovals(program)[0];
+  };
+
+  it("is given each request whole, and what an always covers", () => {
+    const all = listed(program, "Shop", waits(), undefined);
+    expect(all).toMatchObject({ card: "perm-1", name: "Shop", task: "cart", title: "Cart", options: [{ name: "Yes" }, { name: "Yes, always", always: "Run npm publish" }, { name: "No", no: true }] });
+    expect(all.ask).toMatch(/^[0-9a-f]{64}$/);
+    expect(listed(program, "Shop", waits(), "sudo asks for none").options).toEqual([{ name: "No", no: true }]);
+  });
+
+  it("names exactly what was shown: another request by the same card is another", () => {
+    const waiting = waits();
+    const other = { ...waiting, card: { ...waiting.card, tool: { rawInput: { command: "npm publish --force" } } } };
+    expect(listed(program, "Shop", other, undefined).ask).not.toBe(listed(program, "Shop", waiting, undefined).ask);
+  });
+
+  it("gives the password on sudo's stdin, one try of it", () => {
+    const sudo = path.join(root, "sudo");
+    const said = path.join(root, "said");
+    fs.writeFileSync(sudo, `#!/bin/sh\nprintf '%s|' "$@" >> "${said}"\nread -r given\n[ "$given" = "open sesame" ] || exit 1\nshift 4\nexec "$@"\n`, { mode: 0o755 });
+    const hash = "a".repeat(64);
+    const file = path.join(root, hash);
+    fs.writeFileSync(file, "");
+    expect(forgetAsRoot(hash, root, { sudo, password: "wrong" })).toBe(false);
+    expect(forgetAsRoot(hash, root, { sudo, password: "wrong\nopen sesame" })).toBe(false);
+    expect(fs.existsSync(file)).toBe(true);
+    expect(forgetAsRoot(hash, root, { sudo, password: "open sesame" })).toBe(true);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(prove("not a hash", { sudo, password: "open sesame" })).toBe(false);
+    const words = fs.readFileSync(said, "utf8");
+    expect(words.startsWith("-k|-S|-p||/bin/rm|")).toBe(true);
+    expect(words).not.toContain("sesame");
+  });
+});
 
 describe("who may say yes", () => {
   it("is whoever has access to the computer; the project alone gives a no", async () => {
