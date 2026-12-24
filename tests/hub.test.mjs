@@ -130,7 +130,7 @@ after(() => {
   }
   if (process.env.KEEP) return;
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const request = (at, body, given = key) => fetch(`${wire.url}${at}`, { method: "POST", headers: { Authorization: `Bearer ${given}`, "Content-Type": "application/json", Connection: "close" }, body: JSON.stringify(body) });

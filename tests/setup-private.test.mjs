@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import { agentsCLIUnderTest } from "./cli-under-test.mjs";
 
 const root = fs.mkdtempSync(path.join("/tmp", "aacs-"));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 const home = path.join(root, "home");
 const calls = path.join(root, "claude-calls");
 const claude = path.join(root, "claude");

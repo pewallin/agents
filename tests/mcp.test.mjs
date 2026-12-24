@@ -123,7 +123,7 @@ after(() => {
   spawnSync("pkill", ["-f", `supervise --program ${program}`]);
   if (process.env.KEEP) return;
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("a worker's harness reports, asks and sends through the MCP tools, as the agent in its pane", async () => {

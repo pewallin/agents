@@ -116,7 +116,7 @@ after(() => {
   }
   if (process.env.KEEP) return;
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("an agent makes a project: its coordinator starts in the agents' home on the goal, marked as the agent's words", async () => {

@@ -151,7 +151,7 @@ after(() => {
   }
   if (process.env.KEEP) return;
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("a thread asks another that rests: signed as itself, one start, and the answer comes in the same turn", async () => {

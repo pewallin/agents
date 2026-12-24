@@ -129,7 +129,7 @@ after(() => {
   spawnSync("pkill", ["-f", `supervise --program ${home}/`]);
   if (process.env.KEEP) return;
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("the command a Codex spawn types runs through the real codex-session, and Codex takes it", { skip: !hasCodexSession && "no agents CLI with codex-session" }, () => {

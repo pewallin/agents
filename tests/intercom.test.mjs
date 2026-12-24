@@ -132,7 +132,7 @@ after(() => {
   spawnSync("pkill", ["-f", `supervise --program ${program}`]);
   if (process.env.KEEP) return;
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("a blocking ask returns the coordinator's answer in the same turn; nothing is typed into the worker's prompt", async () => {

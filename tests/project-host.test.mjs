@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import { agentsCLIUnderTest } from "./cli-under-test.mjs";
 
 const root = fs.mkdtempSync(path.join("/tmp", "aaph-"));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 test("an agent that went with its tmux server ends on its page, with only the phone's host following", async () => {
   const program = path.join(root, "home/.agents/projects/lamps");

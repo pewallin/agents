@@ -143,7 +143,7 @@ after(() => {
   spawnSync("pkill", ["-f", `supervise --program ${home}/`]);
   if (process.env.KEEP) return;
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("a command whose sandbox blocks tmux is told so, not that its pane or name does not exist", () => {

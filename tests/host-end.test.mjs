@@ -36,7 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   spawnSync("tmux", ["-S", socket, "kill-server"], { env });
   if (host && alive(host.processId)) process.kill(host.processId, "SIGKILL");
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function alive(pid) {
