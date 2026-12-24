@@ -141,6 +141,11 @@ function preferredAgentProcess(a: AgentProcessMatch | null, b: AgentProcessMatch
   return a;
 }
 
+/** Whether `child` is the same agent's next program: named as that agent, by another name than its parent. */
+function isNextProgramOf(parent: ProcEntry, agentName: string, child: ProcEntry | undefined): boolean {
+  return child !== undefined && child.comm !== parent.comm && detectAgentProcess(child.comm, "") === agentName;
+}
+
 function findBestAgentProcessInTree(
   pid: number,
   tree: ProcessTree,
@@ -152,8 +157,15 @@ function findBestAgentProcessInTree(
     ? detectAgentProcess(entry.comm, entry.args)
     : null;
   let best: AgentProcessMatch | null = agentName ? { agentName, process: entry ?? null, depth } : null;
+  // What an agent's own process starts is its tools, not the pane's agent: a `codex exec` or a
+  // `claude -p` it runs, or a copy of itself for the moment between fork and exec. Taken for the
+  // agent, such a process made the pane read as another agent, or as one that began just now and
+  // had reported nothing, while its agent worked (2026-12-24). Only an agent made of a chain of
+  // programs (`kiro-cli` starts `kiro-cli-chat`) is looked for further down.
+  const own = entry && agentName && detectAgentProcess(entry.comm, "") === agentName ? entry : undefined;
 
   for (const child of tree.children.get(pid) || []) {
+    if (own && !isNextProgramOf(own, agentName!, tree.byPid.get(child))) continue;
     best = preferredAgentProcess(
       best,
       findBestAgentProcessInTree(child, tree, depth + 1, excludedProcessIDs),

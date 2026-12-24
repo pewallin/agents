@@ -75,6 +75,43 @@ describe("findAgentLeafInTree", () => {
       process: processTree.byPid.get(10),
     });
   });
+
+  // A thread's Claude ran `codex exec` for four minutes and its pane read as a Codex that had
+  // reported nothing (2026-12-24).
+  it("keeps the pane's agent while it runs another agent as a tool", () => {
+    const processTree = tree([
+      proc(100, 1, "agents", "ttys001", 0, 60, "agents acp-session --agent claude-acp --tui claude"),
+      proc(101, 100, "agents", "??", 0, 40, "agents claude-acp"),
+      proc(102, 101, "claude", "??", 1, 160, "/Users/peter/.local/bin/claude --output-format stream-json"),
+      proc(103, 102, "zsh", "??", 0, 2, "/bin/zsh -c codex exec -"),
+      proc(104, 103, "node", "??", 0, 40, "node /usr/local/bin/codex exec -"),
+      proc(105, 104, "codex", "??", 9, 300, "/usr/local/lib/codex/codex exec -"),
+      proc(106, 103, "claude", "??", 9, 300, "claude -p --model haiku"),
+    ]);
+
+    expect(findAgentLeafInTree(100, processTree)).toEqual({ agentName: "claude", process: processTree.byPid.get(102) });
+  });
+
+  it("does not take an agent's fork, before it runs its command, for the agent", () => {
+    const processTree = tree([
+      proc(100, 1, "zsh", "ttys001", 0, 8, "-zsh"),
+      proc(102, 100, "claude", "ttys001", 1, 160, "claude"),
+      proc(103, 102, "claude", "ttys001", 0, 2, "claude"),
+    ]);
+
+    expect(findAgentLeafInTree(100, processTree)?.process?.pid).toBe(102);
+  });
+
+  it("follows Kiro's own chain of programs, and not a Kiro it runs as a tool", () => {
+    const processTree = tree([
+      proc(100, 1, "kiro-cli", "ttys001", 0, 10, "kiro-cli chat"),
+      proc(101, 100, "kiro-cli-chat", "ttys001", 1, 90, "kiro-cli-chat chat"),
+      proc(102, 101, "bash", "??", 0, 2, "bash -c kiro-cli chat --no-interactive"),
+      proc(103, 102, "kiro-cli-chat", "??", 5, 200, "kiro-cli-chat chat --no-interactive"),
+    ]);
+
+    expect(findAgentLeafInTree(100, processTree)?.process?.pid).toBe(101);
+  });
 });
 
 describe("findAgentOnTtyProcessInTree", () => {
