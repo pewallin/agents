@@ -47,6 +47,19 @@ For **a project kept on another computer** (one in `<agents home>/runner/project
 file, however the answer came into the record: it asks again. A view of such an agent offers its no alone, and
 cannot change its level.
 
+### In every project
+
+`agents approve --ask-always on` makes a yes take the password in the projects kept here too, wherever it is given:
+the thread's page, the app's lists, a notification. It turns on and off with the password, as a file only root writes
+(`ask-always` beside the proofs). Then:
+
+- The app sends the answer as always, and `agents project request` says `passwordNeeded` with what it is about (`error.asks`:
+  the request whole, and its `ask`). The app shows that beside its password field and sends the same request again with
+  `password` and `ask`. `passwordRefused`: nothing was allowed. A request that changed meanwhile is `gone`.
+- A looser approval level goes the same way. A stricter one takes no password.
+- Only the list that root writes counts. What was always allowed without the password is asked again until it is turned off.
+- The app's own commands (closing a pane, say) and an agent outside any project ask as before.
+
 ## Always allow
 
 There is one list per computer, for every agent, in place of the rules each agent keeps of its own

@@ -34,9 +34,10 @@
  *  resolved thread in short until its page is asked for, with when it was resolved; 4 lets a client
  *  follow one record from the last entry it has (streams.ts), and a hub list its projects; 6 tells what a
  *  record's agent asked, told and answered another thread or project (`sent`), and its setting
- *  (otherProjects); 7 takes where the user wrote a send (sentFrom); 8 says of a thread that runs on another
- *  of the user's computers which one, and whether it is connected (5 was that, on its branch alone). */
-export const RECORD_CONTRACT = 8;
+ *  (otherProjects); 7 takes where the user wrote a send (sentFrom); 8 a yes with the computer's password
+ *  (password, ask); 9 says of a thread that runs on another of the user's computers which one, and whether
+ *  it is connected (5 was that, on its branch alone). */
+export const RECORD_CONTRACT = 9;
 
 /** What a client may ask. */
 export const RECORD_OPS = ["page", "threads", "read", "earlier", "action"] as const;

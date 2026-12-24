@@ -8,7 +8,7 @@ import { vouchSocket } from "../record-host/vouch.js";
 import { AlwaysLine, ALWAYS_OPTION, ruleOfOption, type AlwaysPlace } from "./always-line.js";
 import { optionName, ruleOf, ruleWords } from "./always-rule.js";
 import { allAllowed, allowedText, alwaysAllow, forget, isAllowed, ruleHash } from "./always.js";
-import { offered } from "./cli.js";
+import { offered } from "./give.js";
 import type { Waiting } from "./waiting.js";
 
 let root: string;

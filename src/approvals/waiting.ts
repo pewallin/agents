@@ -46,8 +46,8 @@ export const stillWaits = (program: string, waiting: Waiting): boolean =>
   waitingApprovals(program).some((each) => each.task === waiting.task && each.card.id === waiting.card.id);
 
 /** Gives the answer, unless it was given or fell away meanwhile. */
-export function answer(program: string, waiting: Waiting, option: string): boolean {
+export function answer(program: string, waiting: Waiting, option: string, cid?: string): boolean {
   if (!stillWaits(program, waiting)) return false;
-  appendEntry(waiting.dir, { kind: "answer", card: waiting.card.card, choice: option });
+  appendEntry(waiting.dir, { kind: "answer", card: waiting.card.card, choice: option, ...(cid ? { cid } : {}) });
   return true;
 }

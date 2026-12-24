@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getAgentsHome } from "../paths.js";
+import { asksAlways } from "./proof.js";
 
 /** How someone who acts as the user showed who they are: with access to this computer (at it, in
  *  the app, or over SSH), or to the project alone. */
@@ -34,6 +35,10 @@ export function keptElsewhere(program: string, copies = copiesFolder()): boolean
   const inside = path.relative(real(copies), real(program));
   return Boolean(inside) && !inside.startsWith("..") && !path.isAbsolute(inside);
 }
+
+/** Whether a yes to an agent of this project takes the computer's password: in one kept on another computer, and
+ *  in all of them where the user chose that (`agents approve --ask-always on`). */
+export const takesPassword = (program: string): boolean => keptElsewhere(program) || asksAlways();
 
 /** This computer, as the user calls it. */
 export const thisComputer = (): string => os.hostname().split(".")[0];

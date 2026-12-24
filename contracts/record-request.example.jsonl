@@ -13,3 +13,4 @@
 {"op": "action", "action": "undelete", "record": "fix-export", "deleted": "d1"}
 {"id": "6", "op": "action", "action": "open-agent", "record": "fix-export", "act": "6b1f…", "run": "r2"}
 {"id": "7", "op": "projects"}
+{"op":"action","action":"send","record":"fix-export","act":"8d1f","text":"Yes","card":"perm-1","password":"open sesame","ask":"1b60f247b0dd314fc4a7db8386ee9bb730a77d59a0a2633d1ebdd14c9eb6d527"}

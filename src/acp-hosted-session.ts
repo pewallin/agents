@@ -652,7 +652,7 @@ export class HostedSession {
       return;
     }
     if ((message.method === "session/set_mode" || message.method === "session/set_config_option") && this.taps.onlyRefuses?.() && this.setsLevel(message)) {
-      view.send(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32600, message: "What this agent may do without asking was chosen when this computer joined the project." } }));
+      view.send(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32600, message: "What this agent may do without asking takes this computer's password: choose it on the page of its project, or where this computer joined it." } }));
       return;
     }
     const agentId = `view-${this.nextViewId++}`;

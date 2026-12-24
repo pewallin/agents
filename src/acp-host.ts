@@ -37,7 +37,7 @@ import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import type { Rule } from "./approvals/always-rule.js";
 import { AlwaysLine, ruleOfOption, type AlwaysPlace } from "./approvals/always-line.js";
 import { proven, requestHash } from "./approvals/proof.js";
-import { keptElsewhere, saysNo } from "./approvals/rule.js";
+import { keptElsewhere, saysNo, takesPassword } from "./approvals/rule.js";
 import { askWords } from "./permission-ask.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
@@ -1047,10 +1047,10 @@ ${ENVELOPE_CLOSE}`);
       const answer = readRecord(waiting.dir).find((entry) => entry.kind === "answer" && entry.card === card) as { choice?: string; text?: string } | undefined;
       if (!answer) continue;
       const picked = waiting.options.find((option) => option.name === (answer.choice ?? answer.text));
-      // For a project kept on another computer a yes in the record is not enough: whoever wrote it
-      // there showed no access to this one. It is asked again, as it stands still.
+      // Where a yes takes the computer's password (a project kept on another computer, or all of them)
+      // one in the record is not enough: whoever wrote it showed none. It is asked again, as it stands still.
       const program = programOf(waiting.dir);
-      if (picked && keptElsewhere(program) && !saysNo(waiting.asked, picked.name) && !proven(requestHash(program, { card, ...waiting.asked }, picked.name))) {
+      if (picked && takesPassword(program) && !saysNo(waiting.asked, picked.name) && !proven(requestHash(program, { card, ...waiting.asked }, picked.name))) {
         log(`"${picked.name}" on a permission card came without this computer's password: asked again`);
         permissionCards.delete(card);
         askOnCard(waiting);
@@ -1084,16 +1084,17 @@ ${ENVELOPE_CLOSE}`);
     const cli = getSharedCLIPath();
     return { cli, program, readable: skillFolders(cli, appControlSkillDirectory()) };
   };
-  /** Whether its project is kept on another computer: a view of it here gives no yes, which takes this
-   *  computer's password (`agents approve`), and no looser level. */
-  const elsewhere = (): boolean => {
-    const program = options.coordinatorProgram?.() ?? options.ownThread?.()?.program;
-    return program !== undefined && keptElsewhere(program);
+  /** The project it works in. */
+  const ownProgram = () => options.coordinatorProgram?.() ?? options.ownThread?.()?.program;
+  /** Whether a yes takes this computer's password there: then a view of it gives none, and no looser level. */
+  const wantsPassword = (): boolean => {
+    const program = ownProgram();
+    return program !== undefined && takesPassword(program);
   };
   /** Where what the user always allows this agent counts: in its project, or in its folder outside one. */
   const alwaysPlace = (): AlwaysPlace => {
-    const program = options.coordinatorProgram?.() ?? options.ownThread?.()?.program;
-    return { scope: program ?? options.cwd, project: program !== undefined, password: elsewhere() };
+    const program = ownProgram();
+    return { scope: program ?? options.cwd, project: program !== undefined, password: wantsPassword() };
   };
   const agentName = options.agent.name;
   const askOnCard = (waiting: { dir: string; askId: string; sessionId: string; options: Array<{ optionId: string; name: string }>; asked: PermissionAsked }) => {
@@ -1485,7 +1486,7 @@ ${ENVELOPE_CLOSE}`);
         // with modes (Claude, Codex) takes the mode.
         if (typeof wanted.approvals === "string" && wanted.approvals.trim()) {
           const level = wanted.approvals.trim();
-          if (elsewhere()) said.push("what its agents may do unasked is chosen where the computer joined the project");
+          if (keptElsewhere(ownProgram() ?? options.cwd)) said.push("what its agents may do unasked is chosen where the computer joined the project");
           else if (options.offersAllowAll && (level === "ask" || level === "all")) { setAllowAll(level === "all", "the project's settings"); applied = true; }
           else {
             // The agent's own permissions option (Copilot's), else its mode (Claude's, Codex's).
@@ -1646,7 +1647,7 @@ ${ENVELOPE_CLOSE}`);
     const message = parseJson(line);
     if (message?.method !== ALLOW_ALL_METHOD || (typeof message.id !== "string" && typeof message.id !== "number")) return undefined;
     const wanted = (message.params as { allowAll?: unknown } | undefined)?.allowAll;
-    if (options.offersAllowAll && typeof wanted === "boolean" && !(wanted && elsewhere())) setAllowAll(wanted, "a view");
+    if (options.offersAllowAll && typeof wanted === "boolean" && !(wanted && wantsPassword())) setAllowAll(wanted, "a view");
     return JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { offered: options.offersAllowAll === true, allowAll: options.offersAllowAll === true && allowAll } });
   };
   // One view per session: two adapters on one session answer each other's questions (codex-acp
@@ -2009,7 +2010,7 @@ ${ENVELOPE_CLOSE}`);
       launchSettings,
       onAsk: (askId, params) => { try { permissionCard(askId, params); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       onAskSettled: (askId) => { try { permissionSettled(askId); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
-      onlyRefuses: elsewhere,
+      onlyRefuses: wantsPassword,
       always: alwaysPlace,
       kiroSteering: options.agent.id === "kiro",
       compaction: compactionWay(options.agent.id),
