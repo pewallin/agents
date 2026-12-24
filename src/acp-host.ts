@@ -34,6 +34,8 @@ import { appendThreadMessage, appendThreadTurn, endsOnQuietMark, notifyOptionVal
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { PACKED_HEADERS, packedAsset } from "./packed-asset.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
+import type { Rule } from "./approvals/always-rule.js";
+import { AlwaysLine, ruleOfOption, type AlwaysPlace } from "./approvals/always-line.js";
 import { proven, requestHash } from "./approvals/proof.js";
 import { keptElsewhere, saysNo } from "./approvals/rule.js";
 import { askWords } from "./permission-ask.js";
@@ -444,7 +446,7 @@ export function recordedToolCall(value: unknown): { title?: string; kind?: strin
 }
 
 /** What a permission card asks, as the record has it: a yes that is proven is for exactly this. */
-type PermissionAsked = { text: string; options: string[]; kinds?: string[]; tool: ReturnType<typeof recordedToolCall> };
+type PermissionAsked = { text: string; options: string[]; kinds?: string[]; tool: ReturnType<typeof recordedToolCall>; rule?: Rule };
 
 export function tailOf(file: string, lines: number): string[] {
   try {
@@ -1088,6 +1090,11 @@ ${ENVELOPE_CLOSE}`);
     const program = options.coordinatorProgram?.() ?? options.ownThread?.()?.program;
     return program !== undefined && keptElsewhere(program);
   };
+  /** Where what the user always allows this agent counts: in its project, or in its folder outside one. */
+  const alwaysPlace = (): AlwaysPlace => {
+    const program = options.coordinatorProgram?.() ?? options.ownThread?.()?.program;
+    return { scope: program ?? options.cwd, project: program !== undefined, password: elsewhere() };
+  };
   const agentName = options.agent.name;
   const askOnCard = (waiting: { dir: string; askId: string; sessionId: string; options: Array<{ optionId: string; name: string }>; asked: PermissionAsked }) => {
     // Never the same twice: a yes that is proven is for this card alone.
@@ -1119,7 +1126,8 @@ ${ENVELOPE_CLOSE}`);
     const tool = recordedToolCall(params.toolCall);
     const kinds = (Array.isArray(params.options) ? params.options : []).flatMap((option: { optionId?: unknown; name?: unknown; kind?: unknown }) =>
       typeof option?.optionId === "string" && typeof option?.name === "string" ? [typeof option.kind === "string" ? option.kind : ""] : []);
-    askOnCard({ dir, askId, sessionId, options, asked: { text: askWords(tool, agentName).question, options: options.map((option) => option.name), tool, ...(kinds.some(Boolean) ? { kinds } : {}) } });
+    const rule = (Array.isArray(params.options) ? params.options : []).map(ruleOfOption).find(Boolean);
+    askOnCard({ dir, askId, sessionId, options, asked: { text: askWords(tool, agentName).question, options: options.map((option) => option.name), tool, ...(kinds.some(Boolean) ? { kinds } : {}), ...(rule ? { rule } : {}) } });
     // Its work line says it waits on the user, not the step it asks to take.
     writeNow(sessionId, workSteps.waiting());
     permissionTimer ??= setInterval(() => { try { settlePermissionCards(); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } }, 1000);
@@ -1868,6 +1876,10 @@ ${ENVELOPE_CLOSE}`);
         diagnostics.message(client, "host→view", line);
         if (ws.readyState === ws.OPEN) ws.send(line);
       });
+      const always = new AlwaysLine({ place: alwaysPlace, log, toAgent: (line) => {
+        diagnostics.message(client, "host→agent", line);
+        child.stdin?.write(`${line}\n`);
+      } });
       const usage = options.sessionUsage && new AcpUsageFill(options.sessionUsage, (line) => {
         diagnostics.message(client, "host→view", line);
         if (ws.readyState === ws.OPEN) ws.send(line);
@@ -1887,6 +1899,7 @@ ${ENVELOPE_CLOSE}`);
       }, (line) => link.agentLine(line), log);
       const link = bridge(ws, child, log, {
         launchSettings: applier,
+        always,
         steering,
         compaction,
         onAgentLine: (line) => {
@@ -1997,6 +2010,7 @@ ${ENVELOPE_CLOSE}`);
       onAsk: (askId, params) => { try { permissionCard(askId, params); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       onAskSettled: (askId) => { try { permissionSettled(askId); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       onlyRefuses: elsewhere,
+      always: alwaysPlace,
       kiroSteering: options.agent.id === "kiro",
       compaction: compactionWay(options.agent.id),
       sessionUsage: options.sessionUsage,
@@ -2231,6 +2245,8 @@ function bridge(
     /** Asks or answers the agent itself where the pane's command says so; what it handles goes
      *  no further. */
     launchSettings?: AcpLaunchSettingsApplier;
+    /** Answers what is always allowed, and keeps what is from now on. */
+    always?: AlwaysLine;
     /** Translates steering for an agent that has its own way to take it (Kiro). */
     steering?: KiroSteering;
     /** Provides /compact for an agent that does not offer it (acp-compaction.ts). */
@@ -2254,9 +2270,10 @@ function bridge(
   const agentLine = (raw: string) => {
     if (!raw.trim()) return;
     const steered = taps.steering ? taps.steering.agentLine(raw) : raw;
-    const line = steered !== undefined && taps.compaction ? taps.compaction.agentLine(steered) : steered;
+    const said = steered !== undefined && taps.compaction ? taps.compaction.agentLine(steered) : steered;
+    if (said === undefined || taps.launchSettings?.agentLine(said)) return;
+    const line = taps.always ? taps.always.agentLine(said) : said;
     if (line === undefined) return;
-    if (taps.launchSettings?.agentLine(line)) return;
     taps.onAgentLine?.(line);
     if (ws.readyState === ws.OPEN) ws.send(line);
   };
@@ -2274,7 +2291,8 @@ function bridge(
     if (taps.steering?.clientLine(text)) return;
     if (taps.compaction?.clientLine(text)) return;
     taps.launchSettings?.clientLine(text);
-    child.stdin?.write(text.endsWith("\n") ? text : `${text}\n`);
+    const line = taps.always ? taps.always.clientLine(text) : text;
+    child.stdin?.write(line.endsWith("\n") ? line : `${line}\n`);
   });
   ws.on("close", (code, reason) => { taps.onClose?.(code, reason.toString()); finish(); });
   ws.on("error", (error) => log(`client error: ${error.message}`));

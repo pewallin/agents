@@ -43,6 +43,27 @@ For **a project kept on another computer** (one in `<agents home>/runner/project
 file, however the answer came into the record: it asks again. A view of such an agent offers its no alone, and
 cannot change its level.
 
+## Always allow
+
+There is one list per computer, for every agent, in place of the rules each agent keeps of its own
+(`src/approvals/always.ts`). `src/approvals/always-line.ts` sits on the line between the agent and whoever answers it: it
+puts one option of ours where the agent offers its "don't ask again", answers what is on the list, and only
+ever tells the agent to allow once.
+
+- A rule covers one exact command, one tool, one website or one file to read (`ruleOf` in `always-rule.ts`), in one project, or in one
+  folder for an agent outside a project. What is asked beside the command (another folder, the network, no sandbox) is part of
+  it: `npm test` covers neither `npm test -- cart` nor `npm test` with network access.
+- It is offered, and counts, only where the agent itself offers an always. An edit gets none: editing files
+  unasked is a level. So are the ways out of a plan, which stay the agent's own.
+- It takes the same proof as allowing once. Where a yes takes the password, only root writes the list
+  (`always-allowed/` beside the proofs), and `agents approve` puts the rule there. Elsewhere it is the user's own folder,
+  `<agents home>/always-allowed/`.
+- `agents allowed` shows the list, `agents allowed forget <number>` takes one back.
+- Rules already in an agent's own settings go on working: they decide whether it asks at all. An agent run
+  in its own terminal screen does not know this list.
+
+An always allowed `npm test` runs whatever the script says, and an agent that edits files can change the script.
+
 ## What this does not stop
 
 An agent that may run any command as you can do the thing without asking, change this CLI, or show a false password

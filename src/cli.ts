@@ -119,6 +119,10 @@ if (firstArg === "approve") {
   await (await import("./approvals/cli.js")).runApprove(args.slice(1));
   process.exit(0);
 }
+if (firstArg === "allowed") {
+  (await import("./approvals/cli.js")).runAllowed(args.slice(1));
+  process.exit(process.exitCode ?? 0);
+}
 // This computer runs agents for a project kept on another, started by hand (experimental, src/runner).
 if (firstArg === "runner") {
   await (await import("./runner/cli.js")).runRunner(args.slice(1));

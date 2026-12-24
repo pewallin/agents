@@ -2,7 +2,7 @@
 // with its options. The chat view shows it under the conversation; a project's or thread's page
 // shows the same card in its flow, from the ask its record keeps (record-view.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { askWords, commandOf } from "../../../src/permission-ask";
+import { askWords } from "../../../src/permission-ask";
 import { PointerMoves } from "./ask-hold";
 import { commandKey, isMac, keyNames } from "./keys";
 import type { PermissionRequest } from "./session-state";
@@ -17,10 +17,12 @@ if (typeof window !== "undefined") {
 }
 
 function optionLabel(option: PermissionRequest["options"][number], agentName: string, call: PermissionRequest["toolCall"]): ReactNode {
-  const command = commandOf(call);
+  // The ways out of a plan are levels, each by its own name.
+  if (call.kind === "switch_mode") return option.name;
   switch (option.kind) {
     case "allow_once": return "Yes";
-    case "allow_always": return command ? <>Yes, and don't ask again for <code>{command.split(" ").slice(0, 2).join(" ")}</code></> : "Yes, and don't ask again";
+    // Its name says exactly what it covers (approvals/always-rule.ts).
+    case "allow_always": return option.name;
     case "reject_once": return `No, and tell ${agentName} what to do instead`;
     case "reject_always": return "No, never";
     default: return option.name;

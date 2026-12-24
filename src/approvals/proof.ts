@@ -16,20 +16,22 @@ const GOOD_MS = 5 * 60_000;
 const SUDO = ["/usr/bin/sudo", "/run/wrappers/bin/sudo"];
 
 /** What is asked, all of it as the user is shown it, and the answer. */
-export interface Asked { card: string; text: string; options?: string[]; kinds?: string[]; tool?: unknown }
+export interface Asked { card: string; text: string; options?: string[]; kinds?: string[]; tool?: unknown; rule?: unknown }
 
 export function requestHash(program: string, asked: Asked, option: string): string {
-  const { card, text, options, kinds, tool } = asked;
-  return crypto.createHash("sha256").update(JSON.stringify([1, fs.realpathSync(program), card, text, options ?? null, kinds ?? null, tool ?? null, option])).digest("hex");
+  const { card, text, options, kinds, tool, rule } = asked;
+  return crypto.createHash("sha256").update(JSON.stringify([2, fs.realpathSync(program), card, text, options ?? null, kinds ?? null, tool ?? null, rule ?? null, option])).digest("hex");
 }
 
-/** The folder of this user's proofs, which root alone writes. */
-export function proofFolder(uid = os.userInfo().uid, platform = process.platform): string {
-  return path.join(platform === "darwin" ? "/private/var/db/agents-next" : "/var/lib/agents-next", String(uid), "approvals");
+/** A folder of this user's that root alone writes. */
+export function rootFolder(name: "approvals" | "always-allowed", uid = os.userInfo().uid, platform = process.platform): string {
+  return path.join(platform === "darwin" ? "/private/var/db/agents-next" : "/var/lib/agents-next", String(uid), name);
 }
+/** The one of the proofs. */
+export const proofFolder = (): string => rootFolder("approvals");
 
 /** Whether root alone could have written it: the file, and every folder it lies in. */
-function rootsAlone(file: string, owner: number): boolean {
+export function rootsAlone(file: string, owner: number): boolean {
   for (let at = file; ; at = path.dirname(at)) {
     let stat: fs.Stats;
     try { stat = fs.lstatSync(at); } catch { return false; }
@@ -41,7 +43,7 @@ function rootsAlone(file: string, owner: number): boolean {
 /** Whether this answer to this request was given with the computer's password. */
 export function proven(hash: string, { folder = proofFolder(), now = Date.now(), alone = (file: string) => rootsAlone(file, 0) } = {}): boolean {
   const file = path.join(folder, hash);
-  if (!/^[0-9a-f]{64}$/.test(hash) || !alone(file)) return false;
+  if (!HASH.test(hash) || !alone(file)) return false;
   const age = now - fs.lstatSync(file).mtimeMs;
   return age < GOOD_MS && age > -GOOD_MS;
 }
@@ -55,13 +57,25 @@ export function cannotProve({ platform = process.platform, uid = process.getuid?
   return undefined;
 }
 
-/** What root runs: makes the folders, lets go of old proofs, and writes the new one. */
-const WRITE = 'umask 022 && mkdir -p "$1" && find "$1" -type f -mmin +60 -exec rm -f {} + && : > "$1/$2"';
+/** What root runs: makes the folders, lets go of old proofs, and writes the new one, with a rule for always when one is given. */
+const WRITE = 'umask 022 && mkdir -p "$1" && find "$1" -type f -mmin +60 -exec rm -f {} + && : > "$1/$2" && if [ -n "$3" ]; then mkdir -p "$3" && printf %s "$5" > "$3/$4"; fi';
+const PROMPT = "Password of %p on %h: ";
+const HASH = /^[0-9a-f]{64}$/;
+const ourSudo = () => SUDO.find((file) => fs.existsSync(file)) ?? SUDO[0];
+
+/** A rule of the list only root writes (always.ts): its folder, its name and its text. */
+export interface RootRule { folder: string; hash: string; text: string }
 
 /** Asks for the password (or a finger) at this terminal and writes the proof; false when it was not
  *  given. Asked every time: what sudo remembers from before does not count, and it remembers nothing of this. */
-export function prove(hash: string, { sudo = SUDO.find((file) => fs.existsSync(file)) ?? SUDO[0], folder = proofFolder() } = {}): boolean {
-  if (!/^[0-9a-f]{64}$/.test(hash)) return false;
-  const done = spawnSync(sudo, ["-k", "-p", "Password of %p on %h: ", "/bin/sh", "-c", WRITE, "sh", folder, hash], { stdio: "inherit" });
+export function prove(hash: string, { sudo = ourSudo(), folder = proofFolder(), always = undefined as RootRule | undefined } = {}): boolean {
+  if (!HASH.test(hash) || (always && !HASH.test(always.hash))) return false;
+  const rule = always ? [always.folder, always.hash, always.text] : [];
+  const done = spawnSync(sudo, ["-k", "-p", PROMPT, "/bin/sh", "-c", WRITE, "sh", folder, hash, ...rule], { stdio: "inherit" });
   return done.status === 0 && proven(hash, { folder });
+}
+
+/** Takes a rule off the list only root writes, with the password. */
+export function forgetAsRoot(hash: string, folder: string, { sudo = ourSudo() } = {}): boolean {
+  return HASH.test(hash) && spawnSync(sudo, ["-k", "-p", PROMPT, "/bin/rm", "-f", path.join(folder, hash)], { stdio: "inherit" }).status === 0;
 }
