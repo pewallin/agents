@@ -1,5 +1,9 @@
 # Agents — AI agent runtime for tmux
 
+How we work, for both repositories, is in the app's `docs/how-we-work.md` (pewallin/agents-next, usually
+checked out beside this one as `agents-app`): what you may do without asking, what never to do on
+the user's computer, what done means, and where new knowledge goes. Read it before you start.
+
 A CLI that finds AI agent panes in tmux, tracks their state through the agents' hooks, launches and restores agent workspaces, and serves each pane's ACP view. Agents Next is its UI; the CLI has no dashboard of its own.
 
 ## Quick start
@@ -129,11 +133,35 @@ agents of its own, so it never reaches the user's; `KEEP=1` leaves them for a lo
 `AGENTS_TEST_TMUX=<path>` on another tmux. One suite: `node --test tests/steer.test.mjs`.
 Use tmux 3.8 and a UTF-8 `LANG`. GitHub runs both commands on Linux and macOS on every push.
 
+- Run the unit tests with `npm test` or `npx vitest run`, never `bun test`: it skips `src/test-setup.ts`,
+  which keeps the tests away from the user's real `~/.agents`, `~/.claude` and `~/.codex`.
+- `npm run build:web` before anything that shows a page or starts real agents: with no `dist-web` they run in their terminals instead of Chat, which behaves and costs differently.
+- **Never run `agents setup` or `agents uninstall` to try something**, and set `AGENTS_NO_AUTO_SETUP=1` for every
+  CLI under test: they rewrite the settings of the user's own agents.
+- On the build Mac the user's agents and tmux server are live. Address a test server with `tmux -S <socket>`
+  or unset `TMUX` and `TMUX_PANE`; stop processes by the PID you started. Agents that a test starts need
+  `AGENTS_HOME`, `AGENTS_PROJECTS_DIR`, `AGENTS_APP_SOCKET_PATH` and `AGENTS_APP_TOKEN_PATH` of its own, or they
+  reach the user's projects and running app. The whole list: the app's `docs/development-launches.md`.
+- In a worktree, `ls -ld node_modules` before `npm ci` or `npm install`: when it is a symlink to another
+  checkout, npm empties that one. Remove the link first.
+- Several threads test at once on the build Mac: use a lane (`scripts/lane.py` in the app's repository).
+
 ## Git workflow
 
 Work directly on `main` by default and commit each completed, validated slice.
 Do not leave finished work uncommitted merely to avoid changing history;
 incorrect changes should normally be undone with a new `git revert` commit.
+
+- Push to `main` without asking once `npm test` and `npm run test:cli` pass; fetch and rebase first.
+- Commit as Peter Wallin with no `Co-Authored-By`, session or other agent trailers. Code, commits and docs
+  are in English.
+- The app ships a pinned commit of this repository. Users get a change when the app moves its pin
+  (`scripts/pin-agents-cli.py` there, after your push here) and a release goes out; the pages on an iPhone
+  come from the CLI on the computer it is connected to. The title of the app's commit that moves the pin is
+  the release note, so say there what the user notices.
+- A change to `contracts/` goes into both repositories: `contracts/README.md`.
+- No backward compatibility for our own state and messages: delete the old path in the same change.
+  `contracts/record-*` is the exception, where fields are only added.
 
 Use a branch or worktree only when parallel work, review isolation, or an
 explicit user request makes it materially useful. Merge validated work back to
@@ -157,8 +185,8 @@ unseen. Runs of clean commits are kept in `~/.cache/agents-usage-scenarios/measu
 release is measured once (about $1.50, side by side with yours) and yours are not run again for the
 same sources. `--runs 2` measures each twice; `--fresh` ignores what is kept. Exit 2 is a jump that
 stands with two runs of each: find the cause before pushing. Exit 3 is no verdict (a case did
-not finish): look at the run's `screens/` and records under the same folder. `run --cases 1,2,3,4` runs all
-four cases, `--compare key=a,b` or `--cli dirA,dirB` compares settings or builds, and
+not finish): look at the run's `screens/` and records under the same folder. `run` runs every
+case (`--cases 1,2` picks some), `--compare key=a,b` or `--cli dirA,dirB` compares settings or builds, and
 `changed <from> <to>` lists watched paths a range touched. The app's `package-macos.sh
 --release` runs `quick` itself when the range since the previous release touched one.
 Never pass `--agent copilot` unless Peter asks: Copilot bills his work account.

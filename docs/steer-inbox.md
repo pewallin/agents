@@ -20,7 +20,7 @@ One directory per tmux pane, on one tmux server:
 <AGENTS_TMP_DIR, else <agents home>/runtime/tmp>/steer/<tmux server pid>-pane-<n>/
 ```
 
-Here `<agents home>` is `AGENTS_HOME`, or else `${AGENTS_SHARED_HOME:-~/.agents}/${AGENTS_PRODUCT_DIRNAME:-agents-app}`.
+Here `<agents home>` is `AGENTS_HOME`, or else `${AGENTS_SHARED_HOME:-~/.agents}/${AGENTS_PRODUCT_DIRNAME:-agents-next}`.
 The hook takes the server pid from `$TMUX` (`socket,pid,session`) and the pane from `$TMUX_PANE`.
 
 ## Files
