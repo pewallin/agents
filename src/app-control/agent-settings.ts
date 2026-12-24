@@ -389,7 +389,17 @@ export function looser(was: AgentChoice, now: AgentChoice): boolean {
   return at < 0 || at > (levels?.indexOf(level(was) ?? "") ?? -1);
 }
 
-const NOT_FROM_THERE = "That would let the agent do more without asking. It is chosen on the computer it runs on.";
+/** A change that would let the agent do more without asking, from someone who may not say so as it came. */
+export class LooserLevel extends Error {
+  /** The level it would get, as its host is told it, and by name. */
+  readonly level: string;
+  readonly levelName: string;
+  constructor(to: AgentChoice) {
+    super("That would let the agent do more without asking. It is chosen on the computer it runs on.");
+    this.level = clean(to.approvals) ?? approvalsOf(to.agent) ?? "";
+    this.levelName = approvalLevels(to.agent, offeredApprovals(to.agent)).find(({ value }) => value === this.level)?.name ?? (this.level || "its own");
+  }
+}
 
 export type SettingsTarget = { kind: "coordinator" } | { kind: "workers" } | { kind: "thread"; task: string };
 
@@ -434,7 +444,7 @@ function writeChoice(program: string, target: SettingsTarget, change: SettingsCh
     let approvals = change.approvals !== undefined ? clean(change.approvals) : switched ? before?.approvals : base.approvals;
     // The one it had when it ran before was chosen here; else it starts as it asks most.
     if (change.noLooser && switched && !before?.approvals && change.approvals === undefined) approvals = agentOf(agent) === agentOf(base.agent) ? base.approvals ?? approvalsOf(base.agent) : APPROVALS[agentOf(agent)]?.levels[0].value;
-    if (change.noLooser && !(switched && before?.approvals && approvals === before.approvals) && looser(base, { agent, ...(approvals ? { approvals } : {}) })) throw new Error(NOT_FROM_THERE);
+    if (change.noLooser && !(switched && before?.approvals && approvals === before.approvals) && looser(base, { agent, ...(approvals ? { approvals } : {}) })) throw new LooserLevel({ agent, ...(approvals ? { approvals } : {}) });
     if (approvals && approvals !== base.approvals && !approvalLevels(agent, offeredApprovals(agent)).some((level) => level.value === approvals)) throw new Error(`'${approvals}' is not an approval level of ${agentOf(agent) || agent}`);
     return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
   };
@@ -465,7 +475,7 @@ function writeChoice(program: string, target: SettingsTarget, change: SettingsCh
   if (target.kind === "workers") {
     if (change.follow) {
       const own = workersOwnChoice(program);
-      if (change.noLooser && own && looser(own, coordinatorChoice(program))) throw new Error(NOT_FROM_THERE);
+      if (change.noLooser && own && looser(own, coordinatorChoice(program))) throw new LooserLevel(coordinatorChoice(program));
       write(programFile(program), (object) => { delete object.workers; });
       return undefined;
     }
@@ -482,7 +492,7 @@ function writeChoice(program: string, target: SettingsTarget, change: SettingsCh
   const file = taskFile(program, target.task);
   if (change.follow) {
     const own = threadOwnChoice(program, target.task);
-    if (change.noLooser && own && looser(own, workersSettings(program))) throw new Error(NOT_FROM_THERE);
+    if (change.noLooser && own && looser(own, workersSettings(program))) throw new LooserLevel(workersSettings(program));
     write(file, (object) => { delete object.agent; delete object.model; delete object.effort; delete object.approvals; });
     return undefined;
   }

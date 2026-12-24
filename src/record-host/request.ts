@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { outputResponse } from "../app-control/output.js";
-import { giveUserAct } from "../app-control/user-act.js";
+import { givePassword, giveUserAct } from "../app-control/user-act.js";
 import { ActionError, actionArguments, type ActionRequest } from "./actions.js";
 import { RECORD_ACTIONS, answered, failed, parseRequest, recordName } from "./contract.js";
 import { readFrom } from "./store.js";
@@ -79,6 +79,7 @@ export async function runProjectRequest(program: string, input: NodeJS.ReadableS
   const act = typeof request.act === "string" ? request.act : "";
   if (process.env.AGENTS_USER_ACT_SOCKET) giveUserAct(act);
   else if (act) process.env.AGENTS_USER_ACT = act;
+  if (typeof request.password === "string") givePassword(request.password, typeof request.ask === "string" ? request.ask : undefined);
   try {
     outputResponse(await runCommand(words));
   } catch (error) {

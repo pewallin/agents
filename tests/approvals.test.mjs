@@ -57,5 +57,9 @@ test("every command an app runs answers with ok, or says why not", () => {
   assert.equal(run(["allowed", "forget", id, "--json"]).said.error.code, "gone");
   assert.equal(run(["allowed", "add", "--app", "pane.focus", "--in", root]).said.error.code, "userActRefused");
   assert.deepEqual(run(["hub", "clients", "--json"]).said, { ok: true, result: { clients: [], invited: [] } });
+  const always = run(["approve", "--ask-always", "--json"]).said;
+  assert.equal(always.ok, true);
+  assert.equal(always.result.askAlways, false);
+  assert.ok(["passwordNeeded", "onlyNo"].includes(run(["approve", "--ask-always", "on", "--json"]).said.error.code));
   assert.equal(run(["hub", "unlink", "nobody", "--json"]).said.error.code, "gone");
 });

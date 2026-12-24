@@ -84,6 +84,21 @@ export function prove(hash: string, { sudo = ourSudo(), folder = proofFolder(), 
   return asRoot(sudo, ["/bin/sh", "-c", WRITE, "sh", folder, hash, ...rule], password) && proven(hash, { folder });
 }
 
+/** The user's choice that every yes takes the password: a file only root writes, so no agent turns it off. */
+const askAlwaysFile = (): string => path.join(path.dirname(proofFolder()), "ask-always");
+export const asksAlways = (file = askAlwaysFile(), alone = (each: string) => rootsAlone(each, 0)): boolean => alone(file);
+
+/** Turns it on or off, with the password; false when it was not given. */
+export function setAsksAlways(on: boolean, { sudo = ourSudo(), file = askAlwaysFile(), password = undefined as string | undefined } = {}): boolean {
+  const words = on ? ["/bin/sh", "-c", 'umask 022 && mkdir -p "$1" && : > "$2"', "sh", path.dirname(file), file] : ["/bin/rm", "-f", file];
+  return asRoot(sudo, words, password) && asksAlways(file) === on;
+}
+
+/** An approval level an agent of a project may be given, as a request that is proven. */
+export function levelHash(program: string, level: string): string {
+  return crypto.createHash("sha256").update(JSON.stringify(["level", 1, fs.realpathSync(program), level])).digest("hex");
+}
+
 /** Takes a rule off the list only root writes, with the password. */
 export function forgetAsRoot(hash: string, folder: string, { sudo = ourSudo(), password = undefined as string | undefined } = {}): boolean {
   return HASH.test(hash) && asRoot(sudo, ["/bin/rm", "-f", path.join(folder, hash)], password);

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a client asks a record host (record contract 7)",
+  "title": "What a client asks a record host (record contract 8)",
   "description": "One JSON object per line on `agents project watch`'s stdin, or the body of POST /api/record. A request with an id gets a reply with the same id (record-host.schema.json). Ops, actions and fields are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["op"],
@@ -15,6 +15,8 @@
     "limit": { "description": "read: at most this many (120 when left out, 1000 at most).", "type": "integer" },
     "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent"] },
     "act": { "description": "action: the app's act for the user's own action (AGENTS_USER_ACT); without one the command refuses what only the user may do.", "type": "string" },
+    "password": { "description": "action, from an app alone: the password of the computer the agent runs on, after a reply with error passwordNeeded or passwordRefused (docs/approvals.md). On stdin only; a hub takes none.", "type": "string" },
+    "ask": { "description": "with password: the `ask` of what the user was shown (the reply's error.asks), so the yes is for that and nothing else.", "type": "string" },
     "task": { "description": "action: the page's own name for the record, as the page sends it; record wins.", "type": "string" },
     "text": { "description": "send: the words.", "type": "string" },
     "files": { "description": "send: files sent with them, a path or a pasted file's bytes.", "type": "array", "items": { "type": "object", "required": ["name"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "path": { "type": "string" }, "data": { "description": "base64", "type": "string" }, "mimeType": { "type": "string" } } } },

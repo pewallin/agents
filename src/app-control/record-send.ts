@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "./app-socket.js";
-import { deliveryLine, languageReminder, dropQueued, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow, moveQueued, queueNames, waitsToBegin } from "./messages.js";
+import { deliveryLine, languageReminder, dropQueued, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow, moveQueued, queueNames, threadTitle, waitsToBegin } from "./messages.js";
 import { fail } from "./output.js";
 import { agentExecutable, processTable } from "./processes.js";
 import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
@@ -18,12 +18,15 @@ import * as threadsModule from "./threads.js";
 import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownCards, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
-import { requireUserAct } from "./user-act.js";
-import { mayAnswer, thisComputer, whereToAllow, type GivenBy } from "../approvals/rule.js";
+import { givenPassword, requireUserAct } from "./user-act.js";
+import { mayAnswer, saysNo, takesPassword, thisComputer, whereToAllow, type GivenBy } from "../approvals/rule.js";
+import { allow, askOf, gone, passwordMissing, passwordRefused, type Refusal } from "../approvals/give.js";
+import { levelHash, prove } from "../approvals/proof.js";
+import { waitingApprovals } from "../approvals/waiting.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
-import { NO_AGENT, approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeOtherProjects, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
+import { NO_AGENT, LooserLevel, approvalsOf, effectiveSettings, noEffortReason, threadOwnChoice, workersOwnChoice, writeNoteSettings, writeOtherProjects, writeRestCompaction, writeSettings, type EffectiveSettings, type SettingsTarget } from "./agent-settings.js";
 import { acpViewHost, hostsSession, promptHosted, type ViewHost } from "./spawn-support.js";
 import { followOffer, steerCodex, steerThroughInbox } from "./steer.js";
 import { linesAreIn } from "./taken.js";
@@ -251,6 +254,9 @@ interface RecordDelivery {
   peer?: { id: string; line: string; summary: string; event: MessageEvent; said?: PassedOn[]; entry: Pick<Extract<RecordEntry, { kind: "message" }>, "exchange" | "as" | "project">; why: string };
 }
 
+/** A yes that takes the computer's password and did not get it: an app asks for it and comes again with it. */
+const refused = ({ code, message, asks }: Refusal): never => fail(2, code, message, asks && { asks });
+
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
 export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, by = "computer", steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined }: RecordDelivery = {}) {
@@ -276,6 +282,13 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // card went from under him).
   const picked = card?.ask === "permission" && !files.length && (card.options ?? []).includes(text);
   if (card && picked && !mayAnswer(card, text, by)) fail(2, "approveThere", whereToAllow(thisComputer()));
+  if (card && picked && !saysNo(card, text) && takesPassword(program)) {
+    const waiting = waitingApprovals(program).find((each) => each.card.card === card.card);
+    const { password, ask } = givenPassword();
+    const refusal = !waiting || (password !== undefined && ask !== askOf(program, waiting)) ? gone() : allow(program, waiting, text, password, cid);
+    if (refusal) refused(refusal);
+    return { message: card.card, delivered: true, permission: true };
+  }
   if (card?.ask === "permission" && (picked || steer)) {
     appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text, ...(cid ? { cid } : {}) } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
@@ -746,8 +759,21 @@ export async function runProjectSet(args: string[]) {
     if (why) fail(2, "settingsRefused", why);
   }
   let choice;
+  const change = { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(approvals !== undefined ? { approvals } : {}), follow };
   try {
-    choice = writeSettings(dir, target, { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(approvals !== undefined ? { approvals } : {}), follow, noLooser: by === "project" });
+    try {
+      choice = writeSettings(dir, target, { ...change, noLooser: by === "project" || takesPassword(dir) });
+    } catch (error) {
+      if (!(error instanceof LooserLevel) || by === "project") throw error;
+      // A looser level is a yes to all that comes: where a yes takes the password, so does this.
+      const title = thread ? threadTitle(dir, thread) ?? thread : workers ? "Threads" : "Coordinator";
+      const ask = levelHash(dir, error.level);
+      const { password, ask: shownAsk } = givenPassword();
+      const refusal = password !== undefined && shownAsk !== ask ? gone()
+        : passwordMissing(password, { ask, title, question: "May it do more without asking?", detail: `Approvals: ${error.levelName}` }) ?? (prove(ask, { password }) ? undefined : passwordRefused());
+      if (refusal) refused(refusal);
+      choice = writeSettings(dir, target, change);
+    }
   } catch (error) {
     fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
   }

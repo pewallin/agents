@@ -32,6 +32,12 @@ let givenAct: string | undefined;
  *  read stdin already: requireUserAct checks it over the forwarded socket as it would one read there. */
 export function giveUserAct(act: string) { givenAct = act; }
 
+let given: { password?: string; ask?: string } = {};
+/** The computer's password an app asked the user for, and the name of what it showed them, from the request
+ *  (record-host/request.ts). Never from a command line, the environment or a hub's client. */
+export function givePassword(password: string, ask: string | undefined) { given = { password, ask }; }
+export const givenPassword = () => given;
+
 /** The first line the app wrote on stdin (the act), or "" when none comes within a few seconds. */
 export function firstLineOfStdin(timeoutMs = 5000, input = process.stdin) {
   return new Promise<string>((resolve) => {

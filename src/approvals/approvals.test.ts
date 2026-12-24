@@ -5,13 +5,14 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { recordedToolCall } from "../acp-host.js";
 import { HostedSession } from "../acp-hosted-session.js";
-import { effectiveSettings, looser, writeSettings } from "../app-control/agent-settings.js";
+import { LooserLevel, effectiveSettings, looser, writeSettings } from "../app-control/agent-settings.js";
 import { appendEntry, readRecord, recordDir } from "../app-control/record.js";
 import { answerCard } from "../app-control/record-send.js";
 import { verifyOverSocket } from "../app-control/user-act.js";
 import { vouchSocket } from "../record-host/vouch.js";
-import { listed, offered } from "./cli.js";
-import { cannotProve, forgetAsRoot, prove, proven, requestHash } from "./proof.js";
+import { listed } from "./cli.js";
+import { allow, offered } from "./give.js";
+import { asksAlways, cannotProve, forgetAsRoot, prove, proven, requestHash, rootsAlone, setAsksAlways } from "./proof.js";
 import { keptElsewhere, mayAnswer, saysNo } from "./rule.js";
 import { answer, waitingApprovals } from "./waiting.js";
 
@@ -64,6 +65,40 @@ describe("an app that answers for this computer", () => {
     const words = fs.readFileSync(said, "utf8");
     expect(words.startsWith("-k|-S|-p||/bin/rm|")).toBe(true);
     expect(words).not.toContain("sesame");
+  });
+});
+
+describe("the choice that every yes takes the password", () => {
+  it("is a file root alone could have written, put there and taken away with the password", () => {
+    const sudo = path.join(root, "sudo");
+    fs.writeFileSync(sudo, `#!/bin/sh\nread -r given\n[ "$given" = "open sesame" ] || exit 1\nshift 4\nexec "$@"\n`, { mode: 0o755 });
+    const file = path.join(root, "agents-next", "ask-always");
+    setAsksAlways(true, { sudo, file, password: "wrong" });
+    expect(fs.existsSync(file)).toBe(false);
+    setAsksAlways(true, { sudo, file, password: "open sesame" });
+    expect(fs.existsSync(file)).toBe(true);
+    expect(asksAlways(file, () => true)).toBe(true);
+    // One the user, and so an agent, could have written counts for nothing.
+    expect(asksAlways(file, (each) => rootsAlone(each, process.getuid!() + 1))).toBe(false);
+    setAsksAlways(false, { sudo, file, password: "open sesame" });
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("makes an app come back with the password, and what it is for", () => {
+    appendEntry(recordDir(program, "cart"), { kind: "card", card: "perm-1", ...asked });
+    const waiting = waitingApprovals(program)[0];
+    const refusal = allow(program, waiting, "Yes", undefined);
+    // A machine whose sudo asks for none says so instead.
+    expect(["passwordNeeded", "onlyNo"]).toContain(refusal?.code);
+    if (refusal?.asks) expect(refusal.asks).toMatchObject({ ask: listed(program, "Shop", waiting, undefined).ask, title: "Cart", detail: "npm publish" });
+    expect(readRecord(recordDir(program, "cart")).some((entry) => entry.kind === "answer")).toBe(false);
+  });
+
+  it("knows the level a change would give, by name", () => {
+    let refused: unknown;
+    try { writeSettings(program, { kind: "coordinator" }, { approvals: "bypassPermissions", noLooser: true }); } catch (error) { refused = error; }
+    expect(refused).toBeInstanceOf(LooserLevel);
+    expect(refused).toMatchObject({ level: "bypassPermissions", levelName: "Bypass permissions" });
   });
 });
 
