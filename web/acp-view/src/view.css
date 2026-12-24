@@ -1372,6 +1372,7 @@ samp,
 /* A link held is the app's menu. */
 :root[data-phone] a[href] { -webkit-touch-callout: default; }
 :root[data-phone] a.chip { text-decoration: none; color: var(--fg); }
+:root[data-phone] .strip > a { -webkit-user-select: none; user-select: none; text-decoration: none; color: inherit; border-radius: var(--radius-sm); background: var(--bg); }
 :root[data-phone="app"] .crumb-bar { display: none; }
 /* A short conversation stands on its field, as a long one's end does: the keyboard moves both. */
 :root[data-phone] :is(.record-page:not(.subagents-page) .scroll, .scroll.under-dock) > .col { box-sizing: border-box; justify-content: flex-end; }

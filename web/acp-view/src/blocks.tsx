@@ -5,6 +5,7 @@
 import { Children, cloneElement, isValidElement, useContext, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { ChipHostContext, clickHint, useResolved, useResolvedNames, type ChipHost, type ChipTarget } from "./chips";
 import { pathTokens } from "./paths";
+import { PHONE } from "./phone";
 import { highlightLines, languageNamed, type Lines } from "./highlight";
 
 /** The file a fenced block names in its info string: ```swift AgentsNext/UI/Foo.swift,
@@ -138,7 +139,7 @@ export function CodeBlock({ className, node, children }: { className?: string; n
         {named && language && <span className="cl">{language}</span>}
         <span className="sp" />
         <button type="button" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
-        {openable && <button type="button" onClick={(event) => host?.open(openable, { alternate: event.altKey, command: event.metaKey })}>Open Beside</button>}
+        {openable && <button type="button" onClick={(event) => host?.open(openable, { alternate: event.altKey, command: event.metaKey })}>{PHONE ? "Open" : "Open Beside"}</button>}
       </div>
       <pre><code>{(lines ?? code.split("\n").map((text) => [{ content: text }])).map((line, index) => (
         <span key={index} className="cline"><CodeLine tokens={line} found={paths} host={host} />{"\n"}</span>

@@ -41,6 +41,15 @@ export function insideAllowed(cwd: string, path: string): string | null {
   return inside(cwd, path) ?? (isAbsolute(path) && existsSync(programsRoot()) ? inside(programsRoot(), path) : null);
 }
 
+/** The real path of a file a page may show as a picture: one it names from the pane's directory, or
+ *  by its absolute path anywhere, since agents draw and photograph into folders of their own. The
+ *  app's thumbnails follow the same rule (core remote_host.file_script). Whoever serves it sends it
+ *  only when it is one; the hub, whose clients are let in to some projects only, has its own rule. */
+export function pictureFile(cwd: string, path: string): string | null {
+  if (!isAbsolute(path)) return inside(cwd, path);
+  try { return realpathSync(path); } catch { return null; }
+}
+
 /** The real path of an absolute path among the files pasted into views (saveAttachment), else null. */
 export function insideAttachments(path: string): string | null {
   return isAbsolute(path) ? inside(attachmentsRoot(), path) : null;

@@ -45,7 +45,7 @@ import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, opti
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
 import { coveredTop, openHostedLink } from "./record-host-client";
-import { FINGER, PHONE } from "./phone";
+import { FINGER, openOnPhone, PHONE } from "./phone";
 import { useDraft } from "./kept";
 import { HUB, isHub } from "./hub-client";
 import { HubAway, HubCrumb, HubProjectsPage, useHubRefusal } from "./hub-pages";
@@ -2431,8 +2431,10 @@ function linkGesture(options: { alternate: boolean; command?: boolean }): "open"
 
 /** What a click on a chip does. In Agents Next: a file opens beside the pane (⌥ in the editor),
  *  a changed file opens this turn's diff beside it, a pane shows, an image opens in Quick Look, a
- *  link, a bead or a commit opens in a pane beside (a link with ⌥ in the default browser). */
+ *  link, a bead or a commit opens in a pane beside (a link with ⌥ in the default browser). On the
+ *  iPhone the app opens a file, a picture or a link over the page, wherever on the page it was tapped. */
 function openChip(target: ChipTarget, options: { alternate: boolean; command?: boolean; change?: FileChange }, openReview: (changes: FileChange[]) => void) {
+  if (PHONE && !options.change && openOnPhone(target)) return;
   // The app's link rule (WorkspaceLinkOpening): a click beside, ⌥ as a tab, ⌘ in another app.
   const gesture = linkGesture(options);
   if (options.command) {
@@ -3786,7 +3788,7 @@ function RecordWithLive() {
       rawURL: (path) => `${host.url}${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(host.pictures ?? host.token)}`,
       open: (target, options) => {
         // A web page or ticket opens by the app's link rule, as a link in a terminal does.
-        if (target.kind === "url" || target.kind === "ticket") {
+        if (!PHONE && (target.kind === "url" || target.kind === "ticket")) {
           if (!postToApp(APP_HANDLERS.link, { href: target.url, gesture: linkGesture(options) })) openHostedLink(target.url);
           return;
         }

@@ -15,7 +15,7 @@ import { usePageVisible } from "./visibility";
 import { pathTokens } from "./paths";
 import { keyNames } from "./keys";
 import { isHub } from "./hub-client";
-import { openOnPhone, PHONE, phoneHref } from "./phone";
+import { PHONE, phoneHref } from "./phone";
 
 export type ChipTarget =
   | { kind: "file" | "image" | "dir"; path: string; rel: string; line?: number }
@@ -326,7 +326,6 @@ export function Chip({ target, label, counts = true }: { target: ChipTarget; lab
     event.stopPropagation();
     peek?.hide(true);
     if (peeksOnly(target)) { if (element.current) peek?.show(target, element.current, toChanges ? change : undefined, true); return; }
-    if (PHONE && !(toChanges && change) && openOnPhone(target)) return;
     host?.open(target, { alternate: event.altKey, command: event.metaKey, change: toChanges ? change : undefined });
   };
   const state = target.kind === "pane" ? target.state : undefined;
@@ -846,11 +845,13 @@ function ResolvedStrip({ names, made, host, version }: { names: string[]; made: 
     if (known) { setPaths(known); return; }
     let live = true;
     const ask = names.length > 0
-      ? host.hostJson<{ resolved: Record<string, ChipTarget | null> }>("/api/resolve", { names, near: host.near?.() ?? [] }).then((value) => value.resolved, () => ({}) as Record<string, ChipTarget | null>)
+      ? host.hostJson<{ resolved: Record<string, ChipTarget | null> }>("/api/resolve", { names, near: host.near?.() ?? [] }).then((value) => value.resolved, () => null)
       : Promise.resolve({} as Record<string, ChipTarget | null>);
-    void ask.then((found) => {
-      for (const name of names) resolvedResults.set(name, found[name] ?? null);
+    void ask.then((answer) => {
+      // A host that did not answer said nothing of the names: they are asked for again.
+      if (answer) for (const name of names) resolvedResults.set(name, answer[name] ?? null);
       if (!live) return;
+      const found = answer ?? {};
       const files = names.map((name) => found[name]).flatMap((target) => (target && (target.kind === "file" || target.kind === "image") && RESULT_EXTENSIONS.test(target.path) ? [target.path] : []));
       setPaths([...new Set([...files, ...made])]);
     });
@@ -895,12 +896,12 @@ export function FileStrip({ paths, version = "", ref }: { paths: string[]; versi
       {shown.map((path) => {
         const rel = path.startsWith(`${host.cwd}/`) ? path.slice(host.cwd.length + 1) : path.split("/").pop()!;
         const src = thumbnailURL(host, path, 256, version, theme);
-        return (
-          <figure key={path} className="snap result" data-path={path} onClick={(event) => open(path, rel, event)} title={rel}>
-            <div className="mini"><Thumbnail src={src} fallback={rawImageURL(host, path)} /></div>
-            <figcaption>{rel.split("/").pop()}</figcaption>
-          </figure>
-        );
+        const file = <figure key={path} className="snap result" data-path={path} onClick={(event) => open(path, rel, event)} title={rel}>
+          <div className="mini"><Thumbnail src={src} fallback={rawImageURL(host, path)} /></div>
+          <figcaption>{rel.split("/").pop()}</figcaption>
+        </figure>;
+        // On a phone it is a link, as a chip is, so holding it gives the link's menu.
+        return PHONE ? <a key={path} href={phoneHref({ kind: "file", path })} onClick={(event) => event.preventDefault()}>{file}</a> : file;
       })}
       {paths.length > 4 && <div className="snap more">+{paths.length - 4}</div>}
     </div>

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { changesSince, commitChanges, commitInfo, ignoredFiles, inside, looksLikePath, peekFile, readBeads, resolveNames, snapshotTree, splitLine, treeDiff, workRoots } from "./acp-peek.js";
 
@@ -273,6 +273,25 @@ describe("the coordination's files", () => {
       process.env.HOME = previous;
       process.env.AGENTS_SHARED_HOME = shared;
       rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a picture a page shows", () => {
+  it("is the file itself wherever its absolute path leads, and by a relative one only in the pane's directory", async () => {
+    const { pictureFile } = await import("./acp-peek.js");
+    const beside = mkdtempSync(join(tmpdir(), "shots-"));
+    try {
+      writeFileSync(join(beside, "shot.png"), "png");
+      expect(pictureFile(root, join(beside, "shot.png"))).toBe(realpathSync(join(beside, "shot.png")));
+      // A link is judged by what it leads to: whoever serves it looks at the real file's kind.
+      writeFileSync(join(beside, "key.txt"), "secret");
+      symlinkSync(join(beside, "key.txt"), join(beside, "linked.png"));
+      expect(pictureFile(root, join(beside, "linked.png"))).toBe(realpathSync(join(beside, "key.txt")));
+      expect(pictureFile(root, `../${basename(beside)}/shot.png`)).toBeNull();
+      expect(pictureFile(root, join(beside, "gone.png"))).toBeNull();
+    } finally {
+      rmSync(beside, { recursive: true, force: true });
     }
   });
 });
