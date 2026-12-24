@@ -216,6 +216,34 @@ exec '${real}' "$@"
     expect(requeue).toMatchObject({ text: expect.stringContaining("Kör linten också"), event: { kind: "message", from: "user", thread: "ph-03" } });
   });
 
+  it("gives an answer to a question into the turn its agent works on, but not past a permission it waits on, nor at rest", async () => {
+    const dir = recordDir(program, "ph-03");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
+    await deliverToRecord(program, "ph-03", "Build it", { supervise: () => {} });
+    const { pane, run } = runningSubagent(program, "ph-03")!;
+    const uuid = runUUID(pane);
+    for (const name of queueNames(program, uuid, ".txt")) fs.rmSync(path.join(program, ".queue", uuid, name));
+    const steered: string[] = [];
+    const steerTurn = (_program: string, _pane: string, said: string) => { steered.push(said); return "steered"; };
+    const ask = (card: string) => appendEntry(dir, { kind: "card", card, ask: "question", text: "Which font?" });
+    // At rest it is a prompt as before.
+    ask("q-1");
+    expect(await deliverToRecord(program, "ph-03", "Rest", { supervise: () => {}, steerTurn })).not.toHaveProperty("steered");
+    for (const name of queueNames(program, uuid, ".txt")) fs.rmSync(path.join(program, ".queue", uuid, name));
+    appendEntry(dir, { kind: "turn", run, phase: "start" });
+    ask("q-2");
+    expect(await deliverToRecord(program, "ph-03", "Mono", { supervise: () => {}, steerTurn })).toMatchObject({ message: "q-2", steered: "steered" });
+    expect(steered).toEqual([expect.stringMatching(/answering your question "Which font\?"[\s\S]*Mono/)]);
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "q-2", text: "Mono", steer: true });
+    // A message that answers nothing waits for the turn's end, as it did.
+    expect(await deliverToRecord(program, "ph-03", "Later", { supervise: () => {}, steerTurn })).not.toHaveProperty("steered");
+    appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", text: "Run it?", options: ["Yes", "No"] });
+    ask("q-3");
+    expect(await deliverToRecord(program, "ph-03", "Serif", { supervise: () => {}, steerTurn })).not.toHaveProperty("steered");
+    expect(steered).toHaveLength(1);
+  });
+
   it("gives what the user writes right after their first message after it, never steered past it", async () => {
     fs.mkdirSync(recordDir(program, "ph-03"), { recursive: true });
     fs.writeFileSync(path.join(recordDir(program, "ph-03"), "task.json"), JSON.stringify({ agent: "cat" }));

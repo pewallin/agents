@@ -19,9 +19,9 @@
 // every one it should; it still wakes now and then for a change the user asked for in a thread,
 // which it cannot see.
 //
-// On 2026-12-24 it woke a coordinator for threads that only began their task or asked the user
-// something, so the prompt names both as HOLD. Eight runs a note with real Haiku: three such real
-// notes woke in 16 of 24 before and none after, and five made-up ones that should wake did in all 40.
+// On 2026-12-24 it woke a coordinator for threads that only began their task, so the prompt names
+// that, and a thread asking the user something of its own, as HOLD. Eight runs a note with real
+// Haiku: such real notes then held every time, and five made-up ones that should wake did in all 40.
 //
 // How a project takes its notes is its own (program.json noteWakes, Peter 2026-12-20: "what you
 // already did could be the default and the old way an option"):
@@ -108,6 +108,8 @@ export function screenCommand(agent: string, prompt: string, model: string | und
   return undefined;
 }
 
+const STILL_ASKS = "The coordinator still asks the user in the project chat";
+
 export function screenPrompt(digest: string | undefined, notes: string[]) {
   return [
     "You screen notes for the coordinator of a project. The coordinator is a costly agent that leads several threads (worker agents), each with a task of its own, and talks with the user. Waking it costs a turn with its whole context, so wake it only when a note calls for it to act now:",
@@ -115,6 +117,8 @@ export function screenPrompt(digest: string | undefined, notes: string[]) {
     "- a thread repeats or works against another thread's work, or asks what another thread or the coordinator already has;",
     "- a thread finds a bug, gap or wrong assumption in another thread's work, works around it, copies or replaces it with its own, or changes something another thread's work uses;",
     "- the user, writing in a thread, asks for something only the coordinator can do (start, stop or join threads, decide between them);",
+    // Only beside a note that says so: standing there always, it woke for notes it is not about.
+    ...(notes.some((note) => note.includes(STILL_ASKS)) ? ["- the user's words in a thread answer what the coordinator still asks them in the project chat (the note says what it asks): it must take its question away;"] : []),
     "- something is stuck or failed and no one else will see it.",
     "Otherwise HOLD: the coordinator reads the notes the next time it runs. A thread reporting progress or its result to the user, or the user talking with a thread about that thread's own task, is HOLD.",
     "So is a thread that begins its own task or says what it will look into, and a thread that asks the user something about its own task: the user sees and answers it there. Threads of one project often work near each other: that a note's subject touches another thread's is no reason to WAKE. The note itself must show the same work done twice, or work that another thread's work is broken by.",
@@ -234,7 +238,8 @@ export function screenNotes(program: string, uuid: string, names: string[], { ru
   }
   for (const name of fresh) screening.add(`${uuid}/${name}`);
   const dir = path.join(program, ".queue", uuid);
-  const notes = fresh.map((name) => readQueued(path.join(dir, name))?.summary).filter((summary): summary is string => Boolean(summary));
+  const notes = fresh.map((name) => readQueued(path.join(dir, name)))
+    .flatMap((note) => note?.summary ? [`${note.summary}${note.stillAsks ? ` (${STILL_ASKS}: "${note.stillAsks}")` : ""}`] : []);
   let threads;
   try { threads = digest(program); } catch { threads = undefined; }
   const began = Date.now();

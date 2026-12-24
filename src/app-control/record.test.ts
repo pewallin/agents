@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { answeredInWords, appendEntry, appendRun, failure, newRunID, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, shownPosts, updateRun, writeSteps } from "./record.js";
+import { answeredInWords, appendEntry, asksInWords, appendRun, failure, newRunID, openCard, readRecord, readRuns, plainLine, readSteps, recordDir, recordState, rowLine, shownPosts, updateRun, writeSteps } from "./record.js";
 
 let program: string;
 beforeEach(() => { program = fs.mkdtempSync(path.join(os.tmpdir(), "record-")); });
@@ -19,6 +19,24 @@ describe("a thread's record", () => {
     expect(fs.existsSync(path.join(dir, "record.lock"))).toBe(false);
     expect(dir).toBe(path.join(program, "tasks", "ph-03"));
     expect(recordDir(program)).toBe(program);
+  });
+
+  it("says what its agent still asks in its own posts, until the user writes or the question is edited away", () => {
+    const dir = recordDir(program);
+    const asks = () => asksInWords(readRecord(dir));
+    appendEntry(dir, { kind: "message", from: "user", text: "Why is it slow?", via: "page" });
+    expect(asks()).toBeUndefined();
+    const post = appendEntry(dir, { kind: "post", text: "The shell loads **nvm** at start (see v1.2.3).\n\nShall I load `nvm` only when it is used? It is safe." });
+    appendEntry(dir, { kind: "post", text: "The thread has begun." });
+    expect(asks()).toBe("Shall I load nvm only when it is used?");
+    appendEntry(dir, { kind: "edit", post: post.id, text: "The shell loads nvm at start. You settled the rest in the thread." });
+    expect(asks()).toBeUndefined();
+    appendEntry(dir, { kind: "post", text: "One or two?" });
+    expect(asks()).toBe("One or two?");
+    appendEntry(dir, { kind: "message", from: "user", text: "Two", via: "page" });
+    expect(asks()).toBeUndefined();
+    appendEntry(dir, { kind: "post", text: "Done: https://example.com/?a=1 and\n```\nis it?\n```" });
+    expect(asks()).toBeUndefined();
   });
 
   it("shows an edited post with its new text", () => {

@@ -218,6 +218,22 @@ export function answeredInWords(entries: RecordEntry[]): Extract<RecordEntry, { 
 }
 
 /**
+ * What the record's agent still asks the user in its own posts: the last question in what it posted
+ * since they last wrote there, as it stands after its edits. A coordinator asks so, in words; no
+ * card closes when the user answers the same thing in a thread (Peter, 2026-12-24: his yes in a
+ * thread left the question standing in the project chat, and he asked hours later if he had answered).
+ */
+export function asksInWords(entries: RecordEntry[]): string | undefined {
+  const last = entries.findLastIndex((entry) => (entry.kind === "message" && entry.from === "user") || entry.kind === "answer");
+  for (const post of shownPosts(entries.slice(last + 1)).reverse()) {
+    const questions = post.text.replace(/```[\s\S]*?(?:```|$)/g, "").split(/\n+/).flatMap((line) => plainLine(line).match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*\?(?=\s|$)/g) ?? []);
+    const question = questions.at(-1)?.trim();
+    if (question) return question;
+  }
+  return undefined;
+}
+
+/**
  * Where a thread stands, from its record and its runs; whether a subagent's agent works is never
  * an input. Resolved: the last of resolved/reopened is resolved. Needs you: an open card. Working:
  * work is under way as record-work.ts says, which its page's Working row says too (a turn whose

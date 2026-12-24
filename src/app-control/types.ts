@@ -193,6 +193,8 @@ export interface QueuedMessage {
   due?: number;
   held?: boolean;
   screened?: string;
+  /** What the coordinator itself still asks the user in the project chat, for its screening. */
+  stillAsks?: string;
   /** What its agent asked to be told (a reminder, the end of a watch): it starts one that rested. */
   starts?: boolean;
   /** Was to go in at once, but no agent stood there to take it yet: what is steered after it goes

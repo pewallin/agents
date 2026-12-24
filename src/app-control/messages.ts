@@ -13,6 +13,7 @@ import { programLanguage, readJSON, taskPaths, writeFileAtomic } from "./program
 import { appInputState, deliveredAt, userDeliveredAt } from "./user-input.js";
 import { readFileOr } from "./supervisor-control.js";
 import { clockText } from "./watch.js";
+import { asksInWords, liveEntries, readRecord, recordDir } from "./record.js";
 import { envelopeBlock, envelopeLine, USER_WROTE, type EnvelopeAttributes } from "../agent-envelope.js";
 import type { CodedError, MessageEvent, PaneRecord, PassedOn, QueuedMessage, TaskMeta, ThreadReport } from "./types.js";
 
@@ -79,12 +80,12 @@ export const RIDER_SUFFIX = ".info";
 // `lines`: a rider written as Markdown (the threads' digest), kept as written.
 // `held`: a note only for knowing (THREAD_NOTE_DUE_MS): once due it is screened (note-screening.ts)
 // before it may go in by itself; `screened` then says how that went (settleScreened).
-export function enqueueRider(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), event: MessageEvent = {}, { due = undefined, lines = false, held = false }: { due?: number; lines?: boolean; held?: boolean } = {}) {
+export function enqueueRider(program: string, targetUUID: string, text: string | undefined, summary: string, id = newMessageID(), event: MessageEvent = {}, { due = undefined, lines = false, held = false, stillAsks = undefined }: { due?: number; lines?: boolean; held?: boolean; stillAsks?: string } = {}) {
   const dir = path.join(program, ".queue", targetUUID);
   fs.mkdirSync(dir, { recursive: true });
   const kept = messageEvent({ kind: "note", ...event });
   const body = lines ? String(text || "").replace(/[ \t]+$/gm, "").trim() : oneLine(text, 2000);
-  const entry = { id, summary: oneLine(summary, summaryLimit(kept)), text: body, event: kept, ...(Number(due) > 0 ? { due: Number(due) } : {}), ...(held ? { held: true } : {}) };
+  const entry = { id, summary: oneLine(summary, summaryLimit(kept)), text: body, event: kept, ...(Number(due) > 0 ? { due: Number(due) } : {}), ...(held ? { held: true } : {}), ...(stillAsks ? { stillAsks } : {}) };
   writeFileAtomic(path.join(dir, `${Date.now()}-${id}${RIDER_SUFFIX}`), `${JSON.stringify(entry)}\n`);
   return id;
 }
@@ -179,7 +180,7 @@ export function readQueued(file: string): QueuedMessage | undefined {
   try {
     const entry = JSON.parse(raw);
     if (entry && typeof entry.text === "string" && entry.text.trim()) {
-      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(entry.starts === true ? { starts: true } : {}), ...(entry.atOnce === true ? { atOnce: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}), ...(Array.isArray(entry.said) && entry.said.length ? { said: entry.said } : {}) };
+      return { id: entry.id, summary: oneLine(entry.summary || entry.text, summaryLimit(entry.event)), text: entry.text.trim(), event: messageEvent(entry.event), ...(Number(entry.tries) > 0 ? { tries: Number(entry.tries) } : {}), ...(Number(entry.due) > 0 ? { due: Number(entry.due) } : {}), ...(entry.held === true ? { held: true } : {}), ...(entry.starts === true ? { starts: true } : {}), ...(entry.atOnce === true ? { atOnce: true } : {}), ...(typeof entry.screened === "string" ? { screened: entry.screened } : {}), ...(typeof entry.stillAsks === "string" ? { stillAsks: entry.stillAsks } : {}), ...(Array.isArray(entry.said) && entry.said.length ? { said: entry.said } : {}) };
     }
   } catch {
     // The bare line.
@@ -261,7 +262,20 @@ export function enqueueWorkerWrote(program: string, coordinatorUUID: string, tas
 // coordinator's next line, or by itself once due, with whatever else came meanwhile.
 export function enqueueThreadEvent(program: string, coordinatorUUID: string, task: string, by: string, text: string | undefined, now = Date.now()) {
   const event = threadEvent(program, task, by, text);
-  return enqueueRider(program, coordinatorUUID, event.text, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS, held: true });
+  const stillAsks = by === "user" ? chatQuestion(program) : undefined;
+  return enqueueRider(program, coordinatorUUID, `${event.text}${stillAsks ? ` ${settleChatQuestion(stillAsks, "their words there answer it")}` : ""}`, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS, held: true, stillAsks });
+}
+
+/** What the coordinator still asks the user in the project chat, in its own words (asksInWords). */
+function chatQuestion(program: string) {
+  const question = asksInWords(liveEntries(readRecord(recordDir(program))));
+  return question ? oneLine(question, 160) : undefined;
+}
+
+/** One question stands in one place (Peter, 2026-12-24): what the coordinator does about its own
+ *  when a thread asks the same, or the user answered it in one. An edit notifies nobody. */
+function settleChatQuestion(question: string, when: string) {
+  return `You still ask the user in the project chat: "${question}". If ${when}, take your question away: agents edit "<that answer of yours without the question, saying where it is settled>" --match "<words from it>".`;
 }
 
 /**
@@ -292,7 +306,8 @@ export function enqueuePeerNote(program: string, coordinatorUUID: string, task: 
 
 export function enqueueThreadNote(program: string, coordinatorUUID: string, task: string, kind: string, text: string | undefined, now = Date.now()) {
   const note = threadNote(program, task, kind, text);
-  return enqueueRider(program, coordinatorUUID, note.text, note.summary, undefined, note.event, kind === "question" ? { due: now + QUESTION_NOTE_DUE_MS } : { due: now + THREAD_NOTE_DUE_MS, held: true });
+  const stillAsks = kind === "question" ? chatQuestion(program) : undefined;
+  return enqueueRider(program, coordinatorUUID, `${note.text}${stillAsks ? ` ${settleChatQuestion(stillAsks, "the thread asks the same")}` : ""}`, note.summary, undefined, note.event, kind === "question" ? { due: now + QUESTION_NOTE_DUE_MS } : { due: now + THREAD_NOTE_DUE_MS, held: true });
 }
 
 /** The summary the threads' digest goes by: one waiting is replaced by a newer one. */

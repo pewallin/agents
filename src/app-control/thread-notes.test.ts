@@ -53,6 +53,25 @@ describe("a thread's note for its coordinator", () => {
     expect(queued(program, RIDER_SUFFIX)).toHaveLength(2);
   });
 
+  it("says what the coordinator still asks in the project chat when the user writes in a thread, or a thread asks", () => {
+    const program = newProgram();
+    appendEntry(recordDir(program), { kind: "post", text: "It is nvm. Shall I load it only when it is used?" });
+    enqueueThreadEvent(program, COORDINATOR, "shell-start", "user", "Yes");
+    enqueueThreadNote(program, COORDINATOR, "shell-start", "question", "Load nvm on use?");
+    enqueueThreadNote(program, COORDINATOR, "shell-start", "post", "Done.");
+    const notes = queued(program, RIDER_SUFFIX).sort((a, b) => a.summary.localeCompare(b.summary));
+    // For the screening, which a thread's question does not go through.
+    expect(notes.map((note) => note.stillAsks)).toEqual([undefined, undefined, "Shall I load it only when it is used?"]);
+    expect(notes[0].text).toContain("If the thread asks the same, take your question away: agents edit");
+    expect(notes[2].text).toContain("If their words there answer it, take your question away: agents edit");
+    // What the line itself shows stays as it was.
+    expect(notes[2].summary).toBe('Worker shell-start got a message from the user: "Yes"');
+    // Answered in the chat too: nothing stands there.
+    appendEntry(recordDir(program), { kind: "message", from: "user", text: "Yes, do", via: "app" });
+    enqueueThreadEvent(program, COORDINATOR, "shell-start", "user", "And fish");
+    expect(queued(program, RIDER_SUFFIX).find((note) => note.summary.includes("And fish"))).not.toHaveProperty("stillAsks");
+  });
+
   it("is screened once due: wake goes in and starts a rested coordinator, hold waits for its next line, none goes in as before", () => {
     const program = newProgram();
     const now = 5_000_000;

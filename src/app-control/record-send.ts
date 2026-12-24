@@ -15,7 +15,7 @@ import { ensureSupervisor } from "./supervisor-control.js";
 import { inOrder, takeLock } from "./file-lock.js";
 import { COORDINATOR_ADDRESS, followSettings, recordAddress, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
 import * as threadsModule from "./threads.js";
-import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
+import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownCards, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./user-act.js";
@@ -234,7 +234,7 @@ interface RecordDelivery {
   cid?: string;
   files?: string[];
   forwarded?: ForwardedMessage[];
-  /** Into the turn under way, where its agent can take it. */
+  /** Into the turn under way, where its agent can take it. An answer to its question goes there anyway. */
   steer?: boolean;
   start?: typeof startSubagent;
   supervise?: (program: string) => unknown;
@@ -293,12 +293,19 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const kept = attached.length ? { files: attached } : {};
   const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
   const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined } };
+  const inTurn = running && readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running?.run).at(-1);
+  const atWork = Boolean(inTurn && "phase" in inTurn && inTurn.phase === "start");
+  // An answer to what its agent asked goes into the turn it works on, however it was sent (the
+  // field, an option, the phone's notice): it waits for nothing (Peter, 2026-12-24: one waited three
+  // minutes for the turn's end). Not past a permission the agent waits on.
+  const intoTurn = from === "user" && (steer || (question !== undefined && atWork
+    && !shownCards(liveEntries(readRecord(dir))).some((other) => other.open && other.ask === "permission")));
   // One that was to go in at once and still waits for its agent to stand there goes before it: a
   // steer went past the message the agent was started for, and was answered first (2026-12-23).
-  const steersInto = from === "user" && steer && running ? addressOf(running.pane) : undefined;
+  const steersInto = intoTurn && running ? addressOf(running.pane) : undefined;
   const behind = steersInto !== undefined && (waitsToBegin(program, steersInto, { byUser: true })
     || !await linesAreIn(program, steersInto) || waitsToBegin(program, steersInto, { byUser: true }));
-  const steered = from === "user" && steer && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
+  const steered = intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
   const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
   const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { ...mark, ...kept }) : [];
@@ -331,8 +338,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
     // Not the user's words: an agent made the project and gave it this goal (agents project new).
     : { text: `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, summary: "Goal from an agent", id: undefined, from: "agent" };
   // It goes in at once, but for one the user or the coordinator lets wait for the end of a turn.
-  const inTurn = running && readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running?.run).at(-1);
-  const atOnce = behind || !(inTurn && "phase" in inTurn && inTurn.phase === "start");
+  const atOnce = behind || !atWork;
   const waitsAt = (running && addressOf(running.pane)) || recordAddress(task);
   const queued = enqueueMessage(program, waitsAt, line.text, line.summary, line.id, { lines: true, event: peer?.event ?? { kind: "message", from: line.from, thread: task || undefined }, atOnce, ...(peer?.said ? { said: peer.said } : {}) });
   let started: ReturnType<typeof startSubagent> | undefined;

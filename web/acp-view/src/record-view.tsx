@@ -1153,10 +1153,12 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const permitting = data.entries.some((entry, index) => index > turnAt && entry.kind === "card" && entry.ask === "permission" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
   const asked = data.state === "needs-you" && data.entries.some((entry) => entry.kind === "card" && entry.ask === "question" && !entry.terminal && !data.entries.some((other) => other.kind === "answer" && other.card === entry.card));
   // Steering is ↵ and queueing ⌥↵, as in the agent view (Peter, 2026-12-18), except while a card
-  // waits on the user: then ↵ answers or queues as before.
+  // waits on the user: then ↵ answers its question, into the turn too (record-send.ts), or queues
+  // past its permission.
   // An app command its subagent waits on (app-asks.ts) holds ↵ as its own permission does.
   const appAsking = useAppAsks((state) => state.requests.length > 0);
-  const queueFirst = permitting || asked || appAsking;
+  const queueFirst = permitting || appAsking;
+  const answers = asked && !queueFirst;
   const keysShown = busy && !asked;
   const worksOn = busy && asked;
   const usage = pageUsage(data);
@@ -1214,9 +1216,9 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
           thread's steps are over: no list (its page says what it did). */}
       {data.steps && data.steps.steps.length > 0 && data.state !== "resolved" && <Steps steps={data.steps} working={busy} />}
       <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}
-        sendLabel={busy ? (queueFirst ? "Queue" : "Steer") : "Send"} altLabel={busy ? (queueFirst ? "Steer" : "Queue") : undefined}
+        sendLabel={busy && !answers ? (queueFirst ? "Queue" : "Steer") : "Send"} altLabel={busy && !answers ? (queueFirst ? "Steer" : "Queue") : undefined}
         placeholder={asked ? "Answer the question" : busy ? (queueFirst ? "Queue a message for when the turn ends" : `Steer the ${data.task ? "thread" : "coordinator"} while it works`) : data.task ? "Write to the thread" : "Write to the coordinator"}
-        onSubmit={(alt) => send(busy && (queueFirst ? alt : !alt))}
+        onSubmit={(alt) => send(busy && (answers || (queueFirst ? alt : !alt)))}
         onStop={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}
         chips={settings && <SettingsRow data={data} settings={settings} />}
         figures={
