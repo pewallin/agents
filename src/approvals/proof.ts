@@ -66,16 +66,25 @@ const ourSudo = () => SUDO.find((file) => fs.existsSync(file)) ?? SUDO[0];
 /** A rule of the list only root writes (always.ts): its folder, its name and its text. */
 export interface RootRule { folder: string; hash: string; text: string }
 
-/** Asks for the password (or a finger) at this terminal and writes the proof; false when it was not
- *  given. Asked every time: what sudo remembers from before does not count, and it remembers nothing of this. */
-export function prove(hash: string, { sudo = ourSudo(), folder = proofFolder(), always = undefined as RootRule | undefined } = {}): boolean {
+/** Runs a program as root, asking for the password every time: what sudo remembers from before does not
+ *  count, and it remembers nothing of this. At this terminal, or with the password an app asked for, which
+ *  goes on sudo's stdin, never in a command line or the environment, where others here can read it. */
+function asRoot(sudo: string, words: string[], password: string | undefined): boolean {
+  const asked = password === undefined
+    ? spawnSync(sudo, ["-k", "-p", PROMPT, ...words], { stdio: "inherit" })
+    // One line is one try: a password with more in it would be taken for a second.
+    : /[\r\n]/.test(password) ? undefined : spawnSync(sudo, ["-k", "-S", "-p", "", ...words], { input: `${password}\n`, stdio: ["pipe", "ignore", "ignore"] });
+  return asked?.status === 0;
+}
+
+/** Asks for the password (or a finger) and writes the proof; false when it was not given. */
+export function prove(hash: string, { sudo = ourSudo(), folder = proofFolder(), always = undefined as RootRule | undefined, password = undefined as string | undefined } = {}): boolean {
   if (!HASH.test(hash) || (always && !HASH.test(always.hash))) return false;
   const rule = always ? [always.folder, always.hash, always.text] : [];
-  const done = spawnSync(sudo, ["-k", "-p", PROMPT, "/bin/sh", "-c", WRITE, "sh", folder, hash, ...rule], { stdio: "inherit" });
-  return done.status === 0 && proven(hash, { folder });
+  return asRoot(sudo, ["/bin/sh", "-c", WRITE, "sh", folder, hash, ...rule], password) && proven(hash, { folder });
 }
 
 /** Takes a rule off the list only root writes, with the password. */
-export function forgetAsRoot(hash: string, folder: string, { sudo = ourSudo() } = {}): boolean {
-  return HASH.test(hash) && spawnSync(sudo, ["-k", "-p", PROMPT, "/bin/rm", "-f", path.join(folder, hash)], { stdio: "inherit" }).status === 0;
+export function forgetAsRoot(hash: string, folder: string, { sudo = ourSudo(), password = undefined as string | undefined } = {}): boolean {
+  return HASH.test(hash) && asRoot(sudo, ["/bin/rm", "-f", path.join(folder, hash)], password);
 }

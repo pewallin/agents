@@ -39,6 +39,10 @@ What proves it is an empty file that root alone can write, named by the hash of 
 five minutes, and old ones go with the next. Only `sh`, `mkdir`, `find` and `rm` run as root, never this CLI. Remove the
 folder to be rid of it.
 
+An app gives the same yes for a computer it is on or reaches over SSH: `agents approve --json` lists what waits, each with
+an `ask` that names exactly what was shown, and `agents approve --answer` takes `{ask, option, password}` on a line of
+stdin. The password goes on to `sudo` the same way, never in a command line or the environment, and is kept nowhere.
+
 For **a project kept on another computer** (one in `<agents home>/runner/projects/`) the host takes no yes without that
 file, however the answer came into the record: it asks again. A view of such an agent offers its no alone, and
 cannot change its level.
@@ -60,7 +64,7 @@ ever tells the agent to allow once.
   `<agents home>/always-allowed/`.
 - The app's own commands (closing a pane an agent did not open, say) are on the same list, as `app` rules: the app asks and puts
   one there with `agents allowed add`, which it vouches for.
-- `agents allowed` shows the list, `agents allowed forget <number>` takes one back.
+- `agents allowed` shows the list, `agents allowed forget <number>` takes one back (an app adds `--password` and gives it on stdin).
 - Rules already in an agent's own settings go on working: they decide whether it asks at all. An agent run
   in its own terminal screen does not know this list.
 

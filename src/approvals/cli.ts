@@ -7,7 +7,8 @@ import { createInterface } from "node:readline/promises";
 import { projectAgent } from "../app-control/project-agent.js";
 import { listProjects } from "../app-control/project-list.js";
 import { programName } from "../app-control/program.js";
-import { requireUserAct } from "../app-control/user-act.js";
+import { fail } from "../app-control/output.js";
+import { firstLineOfStdin, requireUserAct } from "../app-control/user-act.js";
 import { allAllowed, allowedText, alwaysAllow, forget, rootsList, ruleHash } from "./always.js";
 import { ruleWords } from "./always-rule.js";
 import { cannotProve, forgetAsRoot, prove, requestHash } from "./proof.js";
@@ -15,6 +16,8 @@ import { copiesFolder, keptElsewhere, saysNo, thisComputer, whereToAllow } from 
 import { answer, line, shown, stillWaits, waitingApprovals, type Waiting } from "./waiting.js";
 
 const USAGE = `Usage: agents approve [<project>]
+       agents approve --json      what waits, for an app
+       agents approve --answer    one answer from an app, on stdin
 
 Asks you about each thing this computer's agents wait to be allowed. A yes takes this
 computer's password, or a finger on a Mac that asks for one with sudo.`;
@@ -36,13 +39,21 @@ function projectsHere(): Array<{ name: string; program: string }> {
 }
 
 export async function runApprove(words: string[]): Promise<void> {
+  const app = words.length === 1 && ["--json", "--answer"].includes(words[0]) ? words[0] : undefined;
+  if (app) words = [];
   if (words.length > 1 || words[0]?.startsWith("-")) { if (["--help", "-h"].includes(words[0])) { console.log(USAGE); return; } stop(USAGE); }
   if (projectAgent()) stop("A project's agent approves nothing, its own requests or another's. Ask the user.");
-  if (!process.stdin.isTTY || !process.stdout.isTTY) stop("agents approve asks you at a terminal. Over SSH: ssh -t <computer> agents approve");
+  if (!app && (!process.stdin.isTTY || !process.stdout.isTTY)) stop("agents approve asks you at a terminal. Over SSH: ssh -t <computer> agents approve");
   const all = projectsHere();
   const projects = words[0] ? all.filter(({ name, program }) => name === words[0] || path.basename(program) === words[0]) : all;
   if (words[0] && !projects.length) stop(`No project here is called ${words[0]}.`);
   const waits = projects.flatMap(({ name, program }) => waitingApprovals(program).map((waiting) => ({ name, program, waiting })));
+  if (app === "--answer") return answerGiven(waits);
+  if (app) {
+    const reason = waits.length ? cannotProve() : undefined;
+    console.log(JSON.stringify(waits.map(({ name, program, waiting }) => listed(program, name, waiting, reason))));
+    return;
+  }
   if (!waits.length) { console.log("Nothing waits for your approval here."); return; }
   const onlyNo = cannotProve();
   if (onlyNo) console.log(`You can only say no here. ${onlyNo}`);
@@ -56,20 +67,68 @@ export async function runApprove(words: string[]): Promise<void> {
     terminal.close();
     const option = /^\d+$/.test(said) ? options[Number(said) - 1] : undefined;
     if (option === undefined) { console.log("Left waiting."); continue; }
-    if (!saysNo(waiting.card, option)) {
-      if (!stillWaits(program, waiting)) { console.log("It no longer waits."); continue; }
-      const rule = isAlways(waiting, option) ? waiting.card.rule : undefined;
-      if (rule) console.log(`From now on, in ${line(name)} on this computer: ${shown(ruleWords(rule))}`);
-      // For a project kept elsewhere only root's list counts; the user's own is its host's to write.
-      const always = rule && keptElsewhere(program) ? { folder: rootsList(), hash: ruleHash(program, rule), text: allowedText(program, rule) } : undefined;
-      if (!prove(requestHash(program, waiting.card, option), { always })) { console.log("Not allowed: the password was not given. Left waiting."); continue; }
-    }
-    console.log(answer(program, waiting, option) ? `${line(option)}: told its agent.` : "It no longer waits.");
+    const rule = ruleGiven(waiting, option);
+    if (rule) console.log(`From now on, in ${line(name)} on this computer: ${shown(ruleWords(rule))}`);
+    const came = give(program, waiting, option);
+    console.log(came === "gone" ? "It no longer waits." : came === "unproven" ? "Not allowed: the password was not given. Left waiting." : `${line(option)}: told its agent.`);
   }
 }
 
+/** What an option would always allow from then on. */
+const ruleGiven = (waiting: Waiting, option: string) => (isAlways(waiting, option) ? waiting.card.rule : undefined);
+
+/** Gives one answer. A yes is proven first, at this terminal or with the password an app asked for;
+ *  one that was not leaves the request waiting. */
+function give(program: string, waiting: Waiting, option: string, password?: string): "told" | "gone" | "unproven" {
+  if (!stillWaits(program, waiting)) return "gone";
+  if (!saysNo(waiting.card, option)) {
+    const rule = ruleGiven(waiting, option);
+    // For a project kept elsewhere only root's list counts; the user's own is its host's to write.
+    const always = rule && keptElsewhere(program) ? { folder: rootsList(), hash: ruleHash(program, rule), text: allowedText(program, rule) } : undefined;
+    if (!prove(requestHash(program, waiting.card, option), { always, password })) return "unproven";
+  }
+  return answer(program, waiting, option) ? "told" : "gone";
+}
+
+/** What an app shows and answers for this computer, one it is on or reaches over SSH (`agents approve --json`):
+ *  each request whole, as the terminal shows it. `ask` names exactly what was shown, for the answer. */
+export function listed(program: string, name: string, waiting: Waiting, onlyNo: string | undefined) {
+  const { card, task, title, question, detail } = waiting;
+  return {
+    ask: askOf(program, waiting), card: card.card, program, name, ...(task ? { task } : {}), title, question, detail, at: card.at,
+    ...((card.tool as { cut?: boolean } | undefined)?.cut ? { cut: true } : {}),
+    ...(keptElsewhere(program) ? { keptElsewhere: true } : {}),
+    options: offered(waiting).filter((option) => !onlyNo || saysNo(card, option)).map((option) => {
+      const rule = ruleGiven(waiting, option);
+      return { name: option, ...(saysNo(card, option) ? { no: true } : {}), ...(rule ? { always: shown(ruleWords(rule)) } : {}) };
+    }),
+    ...(onlyNo ? { onlyNo } : {}),
+  };
+}
+const askOf = (program: string, waiting: Waiting): string => requestHash(program, waiting.card, "");
+
+/** `agents approve --answer`: one answer an app gives, `{ask, option, password?}` on a line of stdin. A yes takes the
+ *  password here as at a terminal: whoever runs this may be an agent. */
+async function answerGiven(waits: Array<{ program: string; waiting: Waiting }>): Promise<void> {
+  let said: { ask?: unknown; option?: unknown; password?: unknown } = {};
+  try { said = JSON.parse(await firstLineOfStdin()) ?? {}; } catch { /* refused below */ }
+  const found = waits.find(({ program, waiting }) => askOf(program, waiting) === said.ask);
+  if (!found) fail(4, "gone", "It no longer waits, or it is not what you were shown.");
+  const option = offered(found.waiting).find((each) => each === said.option);
+  if (option === undefined) return fail(2, "invalidArguments", "It has no such answer.");
+  if (!saysNo(found.waiting.card, option)) {
+    const onlyNo = cannotProve();
+    if (onlyNo) fail(2, "onlyNo", onlyNo);
+    if (typeof said.password !== "string") fail(2, "passwordNeeded", `A yes takes the password of ${thisComputer()}.`);
+  }
+  const came = give(found.program, found.waiting, option, typeof said.password === "string" ? said.password : undefined);
+  if (came === "gone") fail(4, "gone", "It no longer waits.");
+  if (came === "unproven") fail(2, "passwordRefused", `${thisComputer()} did not take that password. Nothing was allowed.`);
+  console.log(JSON.stringify({ ok: true }));
+}
+
 const ALLOWED = `Usage: agents allowed [--json]
-       agents allowed forget <number or id>...
+       agents allowed forget <number or id>... [--password]   (an app's, the password on stdin)
        agents allowed add --app <command> --in <folder>   (the app, when you say so there)
 
 What you always allow agents to do on this computer, one list for all of them, and how to take it back.`;
@@ -87,11 +146,14 @@ export async function runAllowed(words: string[]): Promise<void> {
   }
   if (words[0] === "forget" && words.length > 1) {
     if (projectAgent()) stop("What is always allowed is the user's to change.");
+    // An app asked for the password, and gives it on stdin.
+    const password = words.at(-1) === "--password" ? await firstLineOfStdin() : undefined;
+    if (password !== undefined) words = words.slice(0, -1);
     // Found before any goes: the numbers are those of the list as it was shown.
     const chosen = words.slice(1).map((word) => list.find(({ id }, index) => String(index + 1) === word || (word.length >= 8 && id.startsWith(word))) ?? stop(`Nothing on the list is ${word}.`));
     for (const each of new Set(chosen)) {
       if (!each) continue;
-      if (each.roots && !forgetAsRoot(each.id, rootsList())) { console.error(`Still allowed: ${line(ruleWords(each.rule))}. It takes this computer's password.`); process.exitCode = 1; continue; }
+      if (each.roots && !forgetAsRoot(each.id, rootsList(), { password })) { console.error(`Still allowed: ${line(ruleWords(each.rule))}. It takes this computer's password.`); process.exitCode = 1; continue; }
       if (!each.roots) forget(each.id);
       console.log(`Asked about again: ${line(ruleWords(each.rule))}`);
     }
