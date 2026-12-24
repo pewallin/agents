@@ -21,7 +21,7 @@ const USAGE = `Usage: agents hub <command>   (experimental)
   agents hub link [--name <client>]   a link to open on another device, once, within ten minutes: it gets a key
       --runner --project <name>       a link that has another computer of yours run agents for that project
                                       (\`agents runner join\` there); named as its coordinator will call it
-  agents hub clients                  the clients that have a key, and when each was last here
+  agents hub clients [--json]         the clients that have a key, and when each was last here
   agents hub unlink <name|id>         takes a client's key back
 
 A client can do to these projects what you can, and have their agents do anything they can do on this
@@ -140,6 +140,14 @@ export async function runHub(words: string[]): Promise<void> {
   if (command === "clients") {
     const clients = new Clients();
     const seen = clients.seen();
+    // For an app's Settings: who is let in, never what a key is made of.
+    if (rest[0] === "--json") {
+      console.log(JSON.stringify({
+        clients: clients.list().map(({ id, name, createdAt, runner }) => ({ id, name, createdAt, ...(runner ? { runner } : {}), ...(seen[id] ? { seenAt: seen[id] } : {}) })),
+        invited: clients.invited().map(({ id, name, until }) => ({ id, name, until })),
+      }));
+      return;
+    }
     const lines = [
       ...clients.list().map((client) => `${client.id}  ${client.name}  ${client.runner ? `runs agents for ${client.runner}, ` : ""}since ${client.createdAt.slice(0, 10)}, ${seen[client.id] ? `last here ${localTime(seen[client.id])}` : "not here yet"}`),
       ...clients.invited().map((link) => `${link.id}  ${link.name}  has a link not opened yet, good until ${localTime(link.until)}`),
