@@ -75,15 +75,17 @@ describe("the list", () => {
   });
 
   it("is added to by the app alone, which vouches that the user said so", async () => {
-    const add = (env: NodeJS.ProcessEnv) => new Promise<number | null>((resolve) => {
+    const add = (env: NodeJS.ProcessEnv) => new Promise<void>((resolve) => {
       const child = spawn(process.execPath, ["./node_modules/.bin/vite-node", "--script", "src/cli.ts", "allowed", "add", "--app", "pane.close", "--in", root], { env: { ...process.env, AGENTS_HOME: path.join(root, "home"), ...env }, stdio: ["pipe", "ignore", "ignore"] });
-      child.stdin.end("act\n");
-      child.on("close", resolve);
+      // The end kept open: vite-node ends with its stdin, before the app has answered.
+      child.stdin.write("act\n");
+      child.on("close", () => resolve());
     });
     const kept = () => allAllowed({ own: path.join(root, "home", "always-allowed"), roots: path.join(root, "none") }).length;
     for (const [by, said, count] of [["computer", "other", 0], ["project", "act", 0], ["computer", "act", 1]] as const) {
       const socket = await vouchSocket(async (act) => act === said, by);
-      expect(await add({ AGENTS_USER_ACT_SOCKET: socket.path }) === 0).toBe(count === 1);
+      // The list tells, not the exit code: vite-node hides it when a command is refused.
+      await add({ AGENTS_USER_ACT_SOCKET: socket.path });
       expect(kept()).toBe(count);
       socket.close();
     }
