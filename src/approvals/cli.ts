@@ -7,10 +7,11 @@ import { createInterface } from "node:readline/promises";
 import { projectAgent } from "../app-control/project-agent.js";
 import { listProjects } from "../app-control/project-list.js";
 import { programName } from "../app-control/program.js";
-import { allAllowed, allowedText, forget, rootsList, ruleHash } from "./always.js";
+import { requireUserAct } from "../app-control/user-act.js";
+import { allAllowed, allowedText, alwaysAllow, forget, rootsList, ruleHash } from "./always.js";
 import { ruleWords } from "./always-rule.js";
 import { cannotProve, forgetAsRoot, prove, requestHash } from "./proof.js";
-import { copiesFolder, keptElsewhere, saysNo } from "./rule.js";
+import { copiesFolder, keptElsewhere, saysNo, thisComputer, whereToAllow } from "./rule.js";
 import { answer, line, shown, stillWaits, waitingApprovals, type Waiting } from "./waiting.js";
 
 const USAGE = `Usage: agents approve [<project>]
@@ -69,12 +70,21 @@ export async function runApprove(words: string[]): Promise<void> {
 
 const ALLOWED = `Usage: agents allowed [--json]
        agents allowed forget <number or id>...
+       agents allowed add --app <command> --in <folder>   (the app, when you say so there)
 
 What you always allow agents to do on this computer, one list for all of them, and how to take it back.`;
 
-export function runAllowed(words: string[]): void {
+export async function runAllowed(words: string[]): Promise<void> {
   // With the project's name as it is now.
-  const list = allAllowed().map((each) => ({ ...each, ...(fs.existsSync(path.join(each.scope, "program.json")) ? { name: programName(each.scope) } : {}) }));
+  const list = allAllowed().map((each) => ({ ...each, words: ruleWords(each.rule), ...(fs.existsSync(path.join(each.scope, "program.json")) ? { name: programName(each.scope) } : {}) }));
+  if (words[0] === "add") {
+    const [, app, command, within, scope] = words;
+    if (words.length !== 5 || app !== "--app" || !/^[\w.-]+$/.test(command) || within !== "--in" || !scope) stop(ALLOWED);
+    // The app vouches that the user pressed it (user-act.ts); whoever has a project alone gives no yes.
+    if (await requireUserAct() !== "computer") stop(whereToAllow(thisComputer()));
+    alwaysAllow(scope, { kind: "app", value: command });
+    return;
+  }
   if (words[0] === "forget" && words.length > 1) {
     if (projectAgent()) stop("What is always allowed is the user's to change.");
     // Found before any goes: the numbers are those of the list as it was shown.

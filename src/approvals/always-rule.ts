@@ -1,10 +1,10 @@
 // What "always allow" would cover for one call of an agent's (docs/approvals.md): one exact command, one
-// tool, one website or one file to read, whichever agent asks. Pure: no file is read here.
+// tool, one website, one file to read or one command of the app's, whichever agent asks. Pure: no file is read here.
 import { commandOf, mcpTool } from "../permission-ask.js";
 
 export interface Rule {
-  kind: "command" | "tool" | "site" | "file";
-  /** The command, `server/tool`, the website's name or the file's path. */
+  kind: "command" | "tool" | "site" | "file" | "app";
+  /** The command, `server/tool`, the website's name, the file's path, or one of Agents Next's own commands, which the app asks about. */
   value: string;
   /** What else was asked with it, which the same ask must say again (the folder of a command, that it goes outside the sandbox). */
   with?: Record<string, unknown>;
@@ -55,5 +55,6 @@ export function optionName(rule: Rule, inProject: boolean): string {
 /** The rule whole, for the list. */
 export function ruleWords({ kind, value, with: others }: Rule): string {
   const more = others ? ` with ${JSON.stringify(others)}` : "";
-  return `${kind === "command" ? "Run" : kind === "tool" ? "Use" : kind === "site" ? "Open" : "Read"} ${value}${more}`;
+  const does = { command: "Run", tool: "Use", site: "Open", file: "Read", app: "In Agents Next:" }[kind];
+  return `${does} ${value}${more}`;
 }

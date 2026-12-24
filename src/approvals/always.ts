@@ -15,7 +15,8 @@ import { rootFolder, rootsAlone } from "./proof.js";
 /** A rule as the list has it. */
 export interface Allowed { rule: Rule; /** The project's folder, or the folder an agent outside a project works in. */ scope: string; at: string }
 
-const real = (folder: string) => { try { return fs.realpathSync(folder); } catch { return path.resolve(folder); } };
+/** A folder of another computer's ("mini:/Users/…", an agent the app reaches there) is taken as it is. */
+const real = (folder: string) => { if (!path.isAbsolute(folder)) return folder; try { return fs.realpathSync(folder); } catch { return path.resolve(folder); } };
 
 export function ruleHash(scope: string, rule: Rule): string {
   return crypto.createHash("sha256").update(JSON.stringify(["always", 1, real(scope), rule.kind, rule.value, rule.with ?? null])).digest("hex");

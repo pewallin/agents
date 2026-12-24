@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HostedSession } from "../acp-hosted-session.js";
+import { vouchSocket } from "../record-host/vouch.js";
 import { AlwaysLine, ALWAYS_OPTION, ruleOfOption, type AlwaysPlace } from "./always-line.js";
 import { optionName, ruleOf, ruleWords } from "./always-rule.js";
 import { allAllowed, allowedText, alwaysAllow, forget, isAllowed, ruleHash } from "./always.js";
@@ -63,6 +64,30 @@ describe("the list", () => {
     forget(allAllowed(lists)[0].id, lists);
     expect(isAllowed(shop, rule, false, lists)).toBe(false);
   });
+
+  it("holds the app's own commands too, also for an agent on a computer it reaches", () => {
+    const lists = { own: path.join(root, "own"), roots: path.join(root, "roots") };
+    const close = { kind: "app", value: "pane.close" } as const;
+    alwaysAllow("mini:/Users/dev/shop", close, lists);
+    expect([isAllowed("mini:/Users/dev/shop", close, false, lists), isAllowed("/Users/dev/shop", close, false, lists)]).toEqual([true, false]);
+    expect(allAllowed(lists)).toMatchObject([{ scope: "mini:/Users/dev/shop", rule: close }]);
+    expect(ruleWords(close)).toBe("In Agents Next: pane.close");
+  });
+
+  it("is added to by the app alone, which vouches that the user said so", async () => {
+    const add = (env: NodeJS.ProcessEnv) => new Promise<number | null>((resolve) => {
+      const child = spawn(process.execPath, ["./node_modules/.bin/vite-node", "--script", "src/cli.ts", "allowed", "add", "--app", "pane.close", "--in", root], { env: { ...process.env, AGENTS_HOME: path.join(root, "home"), ...env }, stdio: ["pipe", "ignore", "ignore"] });
+      child.stdin.end("act\n");
+      child.on("close", resolve);
+    });
+    const kept = () => allAllowed({ own: path.join(root, "home", "always-allowed"), roots: path.join(root, "none") }).length;
+    for (const [by, said, count] of [["computer", "other", 0], ["project", "act", 0], ["computer", "act", 1]] as const) {
+      const socket = await vouchSocket(async (act) => act === said, by);
+      expect(await add({ AGENTS_USER_ACT_SOCKET: socket.path }) === 0).toBe(count === 1);
+      expect(kept()).toBe(count);
+      socket.close();
+    }
+  }, 30_000);
 
   it("counts from root alone where a yes takes the password", () => {
     const lists = { own: path.join(root, "own"), roots: path.join(root, "roots") };
