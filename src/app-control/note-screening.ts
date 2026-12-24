@@ -19,6 +19,10 @@
 // every one it should; it still wakes now and then for a change the user asked for in a thread,
 // which it cannot see.
 //
+// On 2026-12-24 it woke a coordinator for threads that only began their task or asked the user
+// something, so the prompt names both as HOLD. Eight runs a note with real Haiku: three such real
+// notes woke in 16 of 24 before and none after, and five made-up ones that should wake did in all 40.
+//
 // How a project takes its notes is its own (program.json noteWakes, Peter 2026-12-20: "what you
 // already did could be the default and the old way an option"):
 //   "screen"  (default) as above;
@@ -113,6 +117,7 @@ export function screenPrompt(digest: string | undefined, notes: string[]) {
     "- the user, writing in a thread, asks for something only the coordinator can do (start, stop or join threads, decide between them);",
     "- something is stuck or failed and no one else will see it.",
     "Otherwise HOLD: the coordinator reads the notes the next time it runs. A thread reporting progress or its result to the user, or the user talking with a thread about that thread's own task, is HOLD.",
+    "So is a thread that begins its own task or says what it will look into, and a thread that asks the user something about its own task: the user sees and answers it there. Threads of one project often work near each other: that a note's subject touches another thread's is no reason to WAKE. The note itself must show the same work done twice, or work that another thread's work is broken by.",
     "Only open threads are listed below. Threads that are done are left out, but their work stays in the project: a note about it calls for the coordinator as much as one about an open thread's.",
     "Answer with one line: WAKE or HOLD, a colon, and at most 15 words why.",
     "",
@@ -134,7 +139,7 @@ export function parseVerdict(text: string) {
 
 /** What a screening said and used: Claude's JSON result (its text, tokens and cost), or Kiro's text
  *  with the credits line it ends on. Numbers only in `usage` (turn-usage.ts TurnUsage). */
-export function screeningAnswer(agent: string, stdout: string) {
+export function screeningAnswer(agent: string, stdout: string): { text: string; failed?: string; usage: unknown } {
   const text = String(stdout || "").replace(/\x1b\[[0-9;]*m/g, "");
   if (agent === "claude") {
     let json;
@@ -144,7 +149,9 @@ export function screeningAnswer(agent: string, stdout: string) {
       const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
       const model = Object.keys(json.modelUsage ?? {})[0];
       return {
-        text: typeof json.result === "string" ? json.result : "",
+        text: typeof json.result === "string" && json.is_error !== true ? json.result : "",
+        // Claude says an error of its own (a limit, a login, a model it lacks) here, not on stderr.
+        ...(json.is_error === true && typeof json.result === "string" ? { failed: json.result } : {}),
         usage: {
           agent: "claude", ...(model ? { model } : {}),
           tokens: { input: number(usage.input_tokens), cachedRead: number(usage.cache_read_input_tokens), cacheWrite: number(usage.cache_creation_input_tokens), output: number(usage.output_tokens), reasoning: number(usage.output_tokens_details?.thinking_tokens) },
@@ -175,21 +182,26 @@ export function runScreening(agent: string, prompt: string, { model = undefined,
   const how = command(agent, prompt, model);
   if (!how) return Promise.resolve({ verdict: undefined, why: `${agent || "its agent"} cannot screen notes` });
   return new Promise((resolve) => {
-    execFile(how.command, how.args, { cwd: os.tmpdir(), timeout, encoding: "utf8", maxBuffer: 1024 * 1024, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout, stderr) => {
+    const child = execFile(how.command, how.args, { cwd: os.tmpdir(), timeout, encoding: "utf8", maxBuffer: 1024 * 1024, env: { ...process.env, NO_COLOR: "1" } }, (error, stdout, stderr) => {
       const answer = screeningAnswer(agent, stdout);
       const parsed = parseVerdict(answer.text);
       if (parsed) resolve({ ...parsed, usage: answer.usage });
-      else resolve({ verdict: undefined, why: error ? screeningFailure(how.command, error, stderr) : "its answer said neither WAKE nor HOLD", usage: answer.usage });
+      else resolve({ verdict: undefined, why: error ? screeningFailure(how.command, error, stderr, answer.failed) : "its answer said neither WAKE nor HOLD", usage: answer.usage });
     });
+    // Nothing comes on its stdin: left open, Claude waits 3 s for it and then warns of it.
+    child.stdin?.on("error", () => { /* it ended first */ });
+    child.stdin?.end();
   });
 }
 
-/** Why a screening's command failed, in its own words: the last line it wrote on stderr, its exit
- *  code, or its timeout. The error's message starts with the whole command line, prompt and all, and
- *  a log line cut from it never said why (Peter's work Mac, 2026-12-21: Kiro failed every
- *  screening, and the log showed only its arguments). */
-export function screeningFailure(command: string, error: Error & { killed?: boolean; code?: string | number | null }, stderr: string) {
-  const said = String(stderr || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((line) => line.trim()).filter(Boolean).at(-1);
+/** Why a screening's command failed, in its own words: the error its answer holds (`answered`), else
+ *  the last line it wrote on stderr, its exit code, or its timeout. Claude puts its reason in the
+ *  answer: five screenings failed on 2026-12-23, and the log named only a warning about stdin. The
+ *  error's message starts with the whole command line, prompt and all, and a log line cut from it
+ *  never said why (Peter's work Mac, 2026-12-21: Kiro failed every screening, and the log showed
+ *  only its arguments). */
+export function screeningFailure(command: string, error: Error & { killed?: boolean; code?: string | number | null }, stderr: string, answered = "") {
+  const said = oneLine(answered, 160) || String(stderr || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((line) => line.trim()).filter(Boolean).at(-1);
   const how = error?.killed ? "timed out" : typeof error?.code === "number" ? `exited ${error.code}` : typeof error?.code === "string" ? error.code : "failed";
   return oneLine(`${command} ${how}${said ? `: ${said}` : ""}`, 200);
 }

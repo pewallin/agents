@@ -81,6 +81,9 @@ describe("screening a coordinator's notes", () => {
     expect(screenPrompt(undefined, [])).toContain("(none open now; earlier threads are done)");
     expect(prompt).toMatch(/their work stays in the project/);
     expect(prompt).toMatch(/bug, gap or wrong assumption in another thread's work/);
+    // A thread that starts, or asks the user something of its own, is no reason to wake (2026-12-24).
+    expect(prompt).toMatch(/a thread that begins its own task/);
+    expect(prompt).toMatch(/asks the user something about its own task/);
   });
 
   it("is the project's way unless it holds every note or lets every note in", () => {
@@ -158,5 +161,19 @@ describe("a screening that fails", () => {
     expect(result.verdict).toBeUndefined();
     expect(result.why).toBe("sh exited 3: error: unknown model claude-haiku-5.5");
     expect(screeningFailure("kiro-cli", { killed: true }, "")).toBe("kiro-cli timed out");
+  });
+
+  it("says the error Claude's answer holds, not its warnings", async () => {
+    const answer = JSON.stringify({ is_error: true, result: "You've hit your limit. HOLD on.", usage: {} });
+    const result = await runScreening("claude", "the prompt", {
+      command: () => ({ command: "sh", args: ["-c", `echo 'Warning: no stdin data received in 3s' >&2; printf '%s' "$0"; exit 1`, answer] }),
+    });
+    expect(result.verdict).toBeUndefined();
+    expect(result.why).toBe("sh exited 1: You've hit your limit. HOLD on.");
+  });
+
+  it("gives the command an ended stdin, so it does not wait for one", async () => {
+    const result = await runScreening("kiro", "the prompt", { timeout: 5000, command: () => ({ command: "sh", args: ["-c", "cat; echo 'HOLD: progress'"] }) });
+    expect(result).toMatchObject({ verdict: "hold", why: "progress" });
   });
 });
