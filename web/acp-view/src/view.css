@@ -1304,7 +1304,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* An open question in the conversation (Peter, 2026-12-05: in the flow, whole, unlike text). */
 .record-question { gap: 8px; }
 .record-question-head { position: relative; font-size: calc(var(--fs) - 1.5px); color: var(--fg2); font-weight: 500; }
-.record-approve-there { margin: 0; color: var(--fg2); font-size: calc(var(--fs) - 1.5px); }
+.record-approve-there { margin: 6px 0 0; color: var(--fg2); font-size: calc(var(--fs) - 1.5px); }
 .record-question-dot { position: absolute; left: -14px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--orange); }
 .record-page .box.answering { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--orange) 70%, transparent), var(--shadow); }
 /* A project's page: the plan sits on the field as a tab of it, on the field's own ground and
