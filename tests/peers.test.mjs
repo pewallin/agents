@@ -184,8 +184,11 @@ test("a thread asks another that rests: signed as itself, one start, and the ans
   const uuid = tmux("show-options", "-p", "-v", "-t", shopPane, "@agents_uuid");
   // (each waits in its queue, or went along with a line that was on its way to it).
   const queue = path.join(shop, ".queue", uuid);
-  const waiting = fs.readdirSync(queue).filter((name) => /\.(info|txt)$/.test(name)).map((name) => fs.readFileSync(path.join(queue, name), "utf8"));
-  assert.ok(waiting.some((note) => note.includes("What is the date column called?")) || received(shop).includes(`Thread ${cart} asked thread ${date}`), waiting.join("\n"));
+  const read = (name) => { try { return fs.readFileSync(path.join(queue, name), "utf8"); } catch { return ""; } };
+  const notes = () => fs.readdirSync(queue).filter((name) => /\.(info|txt)$/.test(name)).map(read);
+  // One on its way is in neither place for a moment (a slow Mac on GitHub, 2026-12-24).
+  await eventually(() => notes().some((note) => note.includes("What is the date column called?")) || received(shop).includes(`Thread ${cart} asked thread ${date}`), "the note of the question");
+  const waiting = notes();
   assert.ok(waiting.some((note) => note.includes("shipped_at") && JSON.parse(note).held), waiting.join("\n"));
 });
 
