@@ -7,20 +7,15 @@
 // them is unknown, whether or not something is there, and the hub fetches no web page for a client:
 // it would reach servers of this computer and its network that the client cannot.
 import { execFile } from "node:child_process";
-import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { sendJson } from "../acp-host.js";
-import { commitInfo, IMAGE_EXTENSIONS, inside, insideAttachments, peekFile, programsRoot, readBeads, readText, resolveNames, saveAttachment } from "../acp-peek.js";
+import { commitInfo, inside, insideAttachments, peekFile, programsRoot, readBeads, readText, resolveNames, saveAttachment } from "../acp-peek.js";
 import { USER_ATTACHMENT_MAX_BYTES } from "../app-control/post.js";
+import { sendPicture } from "../picture-response.js";
 import { readBody } from "../record-host/http.js";
 import { hubFolder } from "./clients.js";
 
-const IMAGE_TYPES: Record<string, string> = {
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
-  ".svg": "image/svg+xml", ".bmp": "image/bmp", ".ico": "image/x-icon", ".tif": "image/tiff", ".tiff": "image/tiff", ".heic": "image/heic",
-};
-const LARGEST_IMAGE = 32 * 1024 * 1024;
 const MOST_NAMES = 400;
 
 /** The files of a project that its clients may read: those in its working folder and in its record's
@@ -90,16 +85,7 @@ export function answerLookup(request: IncomingMessage, response: ServerResponse,
       return true;
     }
     case "GET /api/raw": {
-      const file = files.shown(param("path"));
-      const extension = file ? path.extname(file).toLowerCase() : "";
-      const stat = file ? fs.statSync(file, { throwIfNoEntry: false }) : undefined;
-      if (!file || !IMAGE_EXTENSIONS.has(extension) || !IMAGE_TYPES[extension] || !stat?.isFile() || stat.size > LARGEST_IMAGE) { none("no such picture in the project"); return true; }
-      response.writeHead(200, {
-        "Content-Type": IMAGE_TYPES[extension], "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-        // A drawing (SVG) opened by itself runs nothing and loads nothing.
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", "Cross-Origin-Resource-Policy": "same-origin",
-      });
-      response.end(fs.readFileSync(file));
+      sendPicture(response, files.shown(param("path")));
       return true;
     }
     case "POST /api/attachment":

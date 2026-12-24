@@ -1818,6 +1818,40 @@
       "handler": "menu"
     },
     {
+      "id": "file.copy",
+      "title": "Copy File",
+      "summary": "Puts the file on the clipboard, a copy of it when it is on another computer.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
+      "id": "file.save-to-downloads",
+      "title": "Save to Downloads",
+      "summary": "Saves a copy of a file on another computer to this computer's Downloads.",
+      "subject": "file",
+      "args": [],
+      "consent": {
+        "agent": "you"
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
       "id": "file.copy-path",
       "title": "Copy Path",
       "titles": {

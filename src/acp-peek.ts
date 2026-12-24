@@ -6,10 +6,9 @@
 import { execFile } from "node:child_process";
 import { type Dirent, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentsHome, getProgramsDir } from "./paths.js";
-
-export const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".heic", ".tif", ".tiff"]);
+import { isPicture } from "./picture-response.js";
 
 export type Resolved =
   | { kind: "file" | "image" | "dir"; path: string; rel: string; line?: number }
@@ -243,7 +242,7 @@ export async function resolveNames(names: string[], context: ResolveContext): Pr
     if (!path) continue;
     const stat = statSync(path, { throwIfNoEntry: false });
     if (!stat) continue;
-    const kind = stat.isDirectory() ? "dir" : IMAGE_EXTENSIONS.has(extname(path).toLowerCase()) ? "image" : "file";
+    const kind = stat.isDirectory() ? "dir" : isPicture(path) ? "image" : "file";
     const rel = relative(realpathSync(context.cwd), path);
     result[raw] = { kind, path, rel: rel && !rel.startsWith("..") ? rel : path.replace(homedir(), "~"), ...(line ? { line } : {}) };
   }

@@ -38,7 +38,8 @@ import { askWords } from "./permission-ask.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
-import { changesSince, commitChanges, commitInfo, gitCommandSummary, IMAGE_EXTENSIONS, pictureFile, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
+import { changesSince, commitChanges, commitInfo, gitCommandSummary, pictureFile, readText, linkInfo, paneStates, peekFile, programDirectories, readBeads, resolveNames, saveAttachment, snapshotTree, treeDiff, versionsBetween, workRoots } from "./acp-peek.js";
+import { sendPicture } from "./picture-response.js";
 
 /** How long a closing host waits for its clients and requests to end before it drops them. */
 const CLOSE_WITHIN_MS = 2_000;
@@ -2595,11 +2596,6 @@ export function shrankByCompaction(before: { run?: unknown; tokens?: unknown } |
 
 const PEEK_PATHS = ["/api/resolve", "/api/peek", "/api/raw", "/api/git", "/api/commit", "/api/bead", "/api/link", "/api/open-page", "/api/output", "/api/text", "/api/typed", "/api/attachment"];
 
-const RAW_TYPES: Record<string, string> = {
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
-  ".svg": "image/svg+xml", ".bmp": "image/bmp", ".ico": "image/x-icon", ".tif": "image/tiff", ".tiff": "image/tiff", ".heic": "image/heic",
-};
-
 export function handlePeek(
   request: IncomingMessage,
   response: ServerResponse,
@@ -2644,15 +2640,7 @@ export function handlePeek(
     return true;
   }
   if (path === "/api/raw" && request.method === "GET") {
-    const file = pictureFile(cwd, param("path"));
-    const type = file ? RAW_TYPES[extname(file).toLowerCase()] : undefined;
-    const stat = file ? statSync(file, { throwIfNoEntry: false }) : undefined;
-    if (!file || !type || !IMAGE_EXTENSIONS.has(extname(file).toLowerCase()) || !stat?.isFile() || stat.size > 32 * 1024 * 1024) {
-      response.writeHead(404, { "Cache-Control": "no-store" }).end();
-      return true;
-    }
-    response.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" });
-    response.end(readFileSync(file));
+    sendPicture(response, pictureFile(cwd, param("path")));
     return true;
   }
   if (path === "/api/git/summary" && request.method === "GET") {
