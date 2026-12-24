@@ -2149,7 +2149,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   }, []);
   const chipHost = useMemo<ChipHost>(() => ({
     cwd: info.cwd,
-    inApp: OPEN_REVIEW_BESIDE,
+    inApp: OPEN_REVIEW_BESIDE || PHONE,
     hostJson,
     rawURL: (path) => `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(token ?? "")}`,
     near: nearFolders,

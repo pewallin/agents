@@ -28,6 +28,7 @@ export type ChipTarget =
 /** What a chip needs of the view: the host's address book and how to open things. */
 export interface ChipHost {
   cwd: string;
+  /** On the Mac or the phone in Agents Next, which draws the files' pictures (thumbnailURL). */
   inApp: boolean;
   /** GET (or POST with a body) to the pane's host, with the pane's token. */
   hostJson: <T>(path: string, body?: unknown) => Promise<T>;
@@ -778,7 +779,7 @@ export function useTheme(): string {
   return theme;
 }
 
-/** A picture of a file: in Agents Next the app makes it (QLThumbnailGenerator), so PDFs, pages
+/** A picture of a file: in Agents Next the app makes it (FileThumbnails.swift), so PDFs, pages
  *  and reports have one too, a report or a page drawn in the view's theme; in a browser only
  *  images have one. */
 export function thumbnailURL(host: ChipHost, path: string, size = 256, version = "", theme = ""): string | undefined {
