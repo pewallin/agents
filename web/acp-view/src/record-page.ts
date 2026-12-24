@@ -251,6 +251,8 @@ export function withPendingSends(items: PageItem[], sends: PendingSend[], now?: 
     const unrecorded = now !== undefined && now - Date.parse(send.at) >= (send.steer ? STEER_UNRECORDED_MS : UNRECORDED_MS);
     const mark: YouMark | undefined = send.failed || unrecorded ? { kind: "unsent", ...(send.failed ? { why: send.failed } : {}) }
       : at >= 0 && !waiting && !answering ? { kind: send.steer ? "steering" : "queued" }
+      // Into a turn that shows no row (a wake's).
+      : at < 0 && send.steer ? { kind: "steering" }
       : undefined;
     const bubble: PageItem = { kind: "you", id: send.id, at: send.at, text: send.text, ...(send.attachments?.length ? { attachments: send.attachments } : {}), ...(mark ? { mark } : {}) };
     // The answer to the question that waits goes under it, where the record puts it.
@@ -599,7 +601,8 @@ const atOf = (item: PageItem): string => (item.kind === "work" ? item.startedAt 
  * after the running one, whose work row shows from then on and the turn that takes it up keeps.
  * Live state changes a row (working, its text), never where it is. Every row's id stays the same
  * for its life: a group's work row is `<group>-work`, a bubble the page sent keeps its `cid`.
- * A quiet turn leaves nothing; a turn nothing began (a wake) shows its row only once it posted.
+ * A quiet turn leaves nothing; a turn nothing began (a wake) shows its row only once it posted, or
+ * the user steered a message into it.
  */
 export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: number, settings?: Pick<RecordSettings, "agent">): PageItem[] {
   // What Delete From Here cut is not drawn; its line is. Undo stays while nothing came after it.
@@ -620,6 +623,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   let running: Group | undefined;
   let pending: Group | undefined;
   const open = (id: string): Group => { const group: Group = { id: `g-${id}`, openers: [], content: [], cards: [] }; groups.push(group); return group; };
+  /** A wake's turn shows its row only once there is something to show: a post, or a message the user
+   *  steered into it (the title's mark says it works until then). */
+  const rowShows = (group: Group) => !group.work?.woken || group.content.some((item) => item.kind === "post" || item.kind === "you");
   const current = () => running ?? pending ?? groups.at(-1) ?? open("start");
   let lastResolve: PageItem | undefined;
   /** The questions its agent asked other threads and projects, by their exchange. */
@@ -643,8 +649,13 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   for (const entry of entries) {
     const said = (item: PageItem) => {
       // Into the turn under way only when steered there; else it opens (or joins) the next group.
-      if (running && "steer" in entry && entry.steer) running.content.push(item.kind === "you" ? { ...item, mark: { kind: "steered" } } : item);
-      else {
+      if (running && "steer" in entry && entry.steer) {
+        // A turn no row shows (a wake's) shows one from the user's message on: the row the page drew
+        // under it as it was sent, which went as the record came, so the page sank back and nothing
+        // said the message was taken up (Peter, 2026-12-24).
+        if (item.kind === "you" && running.work && !rowShows(running)) running.work = { ...running.work, id: `g-${item.id}-work`, from: entry.at };
+        running.content.push(item.kind === "you" ? { ...item, mark: { kind: "steered" } } : item);
+      } else {
         // A group a turn took while it ran is over: what is written after it opens its own, at the
         // end (Peter, 2026-12-08: his message went into a group from an hour before, above a post).
         if (pending?.taken) pending = undefined;
@@ -849,7 +860,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     pending.openers = pending.openers.map((item) => (item.kind === "you" ? { ...item, mark: { kind: "queued" } } : item));
   }
   // Behind a turn whose row shows (one that went on by itself), it only waits: one row works.
-  const shownRow = running !== undefined && running !== pending && running.work?.working && !running.work.woken;
+  const shownRow = running !== undefined && running !== pending && running.work?.working && (!running.work.woken || running.content.some((item) => item.kind === "you"));
   if (pending && !pending.work && !shownRow && (work.waitsSince !== undefined || work.stale === "unbegun" || work.stale === "no-agent")) {
     pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: work.waitsSince ?? waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
@@ -893,8 +904,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   let before: string | undefined;
   for (const group of groups) {
     const shown: PageItem[] = [...group.openers, ...group.content];
-    // A wake's turn shows its row only once it has something to show (the title's mark says it works).
-    if (group.work && !(group.work.woken && !group.content.some((item) => item.kind === "post"))) shown.push(group.work);
+    if (group.work && rowShows(group)) shown.push(group.work);
     shown.push(...group.cards);
     if (!shown.length) continue;
     // Where another session than the one before goes on, a quiet line says so over the first the

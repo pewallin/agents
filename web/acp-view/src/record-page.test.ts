@@ -744,6 +744,37 @@ describe("the order of a page as things arrive in any order", () => {
     expect(marks(draw([m1, t1, end1], [queue]))).toEqual(["c1:-", "c3:-"]);
   });
 
+  it("keeps the Working row under a message steered into a turn that showed none (a wake's), so the page never sinks back", () => {
+    const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
+    const p0 = id(e("post", { text: "Klart." }, at(1)), "p0");
+    const t0 = id(e("turn", { run: "r1", phase: "start" }, at(0)), "t0");
+    const e0 = id(e("turn", { run: "r1", phase: "end", outcome: "ok" }, at(1)), "e0");
+    const woke = id({ ...e("turn", { run: "r1", phase: "start" }, at(2)), woke: true } as RecordEntry, "t1");
+    const before = [m1, t0, p0, e0, woke];
+    const steer = { id: "c2", text: "Borde bara åka upp", at: at(3), steer: true };
+    const m2 = id(e("message", { from: "user", text: "Borde bara åka upp", cid: "c2", steer: true }, at(4)), "m2");
+    const p1 = id(e("post", { text: "Jag tittar." }, at(5)), "p1");
+    const quiet = id(e("turn", { run: "r1", phase: "end", outcome: "quiet" }, at(6)), "e1");
+    const shown = (items: PageItem[]) => seenItems(items).map((item) => (item.kind === "you" ? `${item.id}:${item.mark?.kind ?? "-"}` : item.id));
+    const steps = [draw([...before]), draw([...before], [steer]), draw([...before, m2]), draw([...before, m2, p1])];
+    keepsOrder(steps);
+    expect(shown(steps[0])).toEqual(["c1:-", "p0"]);
+    expect(shown(steps[1])).toEqual(["c1:-", "p0", "c2:steering", "g-c2-work"]);
+    expect(shown(steps[2])).toEqual(["c1:-", "p0", "c2:steered", "g-c2-work"]);
+    expect(shown(steps[3])).toEqual(["c1:-", "p0", "c2:steered", "p1", "g-t1-work-p1"]);
+    // It counts from the message, not from the wake the user never saw.
+    expect(steps[2].at(-1)).toMatchObject({ kind: "work", run: "r1", from: at(4), working: true });
+    // A second one goes over the same row; a quiet end leaves the message with no row.
+    const m3 = id(e("message", { from: "user", text: "Och en sak till", cid: "c3", steer: true }, at(5)), "m3");
+    expect(shown(draw([...before, m2, m3]))).toEqual(["c1:-", "p0", "c2:steered", "c3:steered", "g-c2-work"]);
+    expect(shown(draw([...before, m2, quiet]))).toEqual(["c1:-", "p0", "c2:steered"]);
+    // One queued behind it has no second Working row; another agent's message shows none at all.
+    const queued = id(e("message", { from: "user", text: "Sen testerna", cid: "c4" }, at(5)), "m4");
+    expect(shown(draw([...before, m2, queued]))).toEqual(["c1:-", "p0", "c2:steered", "g-c2-work", "c4:queued"]);
+    const relay = id(e("message", { from: "coordinator", text: "Ta med testerna", steer: true }, at(4)), "m5");
+    expect(seenItems(draw([...before, relay])).some((item) => item.kind === "work")).toBe(false);
+  });
+
   it("gives an ended turn's posts how long it worked, and its last post the fold of its steps", () => {
     const m1 = id(e("message", { from: "user", text: "Gör det", cid: "c1" }, at(0)), "m1");
     const t1 = id(e("turn", { run: "r1", phase: "start" }, at(1)), "t1");

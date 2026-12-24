@@ -12,7 +12,9 @@ import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
 import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
-import { glide, placeTop, placesLost, placesMoved } from "./glide";
+import { byHand, useHandledAt } from "./scroll-hand";
+import { filledHeight, sentRoom } from "./end-room";
+import { glide, isSending, placeTop, placesLost, placesMoved, sendsFrom } from "./glide";
 import { isPastEnd, toPageEnd } from "./page-follow";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
@@ -2158,15 +2160,8 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   const lastTop = useRef(0);
   const touched = useRef(false);
   const onTouch = (event: React.TouchEvent) => { touched.current = event.touches.length > 0; };
-  /** When the user last moved anything (a flick goes on a while after the finger). */
-  const handledAt = useRef(-Infinity);
+  const handledAt = useHandledAt();
   const lastRoom = useRef(0);
-  useEffect(() => {
-    const handled = (event: Event) => { if (!(event instanceof PointerEvent) || event.type !== "pointermove" || event.buttons) handledAt.current = performance.now(); };
-    const ways = ["wheel", "touchmove", "touchend", "pointerdown", "pointermove", "keydown"];
-    for (const way of ways) window.addEventListener(way, handled, { capture: true, passive: true });
-    return () => { for (const way of ways) window.removeEventListener(way, handled, { capture: true }); };
-  }, []);
   // A message of yours opened or folded: the end is followed only if it still shows.
   const youFolded = useCallback((shown: boolean) => { pinned.current = shown; }, []);
   // The line goes or comes with the pane's height: what is read higher up stays where it is.
@@ -2190,12 +2185,29 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   // drawn anew, and is at its place at once.
   const writes = useRef<{ turn: string | undefined; height: number }>({ turn: undefined, height: 0 });
   const follow = useRef((_: { still?: boolean }) => {});
+  // The room a long message leaves as the field shrinks stays until the reply fills it, as on a
+  // thread's page: nothing sinks as you send (end-room.ts).
+  const sentHeld = useRef<{ height: number; width: number } | null>(null);
+  const keepSentRoom = (element: HTMLElement): void => {
+    const col = column.current;
+    if (!col) return;
+    const held = sentHeld.current;
+    if (held && (held.width !== element.clientWidth || filledHeight(col) >= held.height - 0.5)) {
+      sentHeld.current = null;
+      col.style.minHeight = "";
+    }
+    const height = isSending(element) ? sentRoom(element, col) : undefined;
+    if (height === undefined) return;
+    sentHeld.current = { height, width: element.clientWidth };
+    col.style.minHeight = `${height}px`;
+  };
   follow.current = ({ still = false }) => {
     const element = scroller.current;
     if (!element || !pinned.current) return;
     const before = writes.current;
     const now = { turn: working ? lastTurn?.id : undefined, height: element.scrollHeight };
     writes.current = now;
+    keepSentRoom(element);
     const writesOn = now.turn !== undefined && now.turn === before.turn && now.height >= before.height;
     glide(element, () => toPageEnd(element), { still: still || touched.current || !writesOn });
   };
@@ -2211,7 +2223,9 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     atEnd.current();
     pinned.current = true;
     const element = scroller.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    sendsFrom(element);
+    element.scrollTop = element.scrollHeight;
   }, []);
 
   useEffect(() => {
@@ -2282,7 +2296,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           // Only the user's own move up leaves the end: as a page opens or changes size its lines
           // move by themselves, and more can have come between that and the word of it.
           const room = element.scrollHeight - element.clientHeight;
-          const byItself = room !== lastRoom.current && performance.now() - handledAt.current > 1500;
+          const byItself = room !== lastRoom.current && !byHand(handledAt.current);
           lastRoom.current = room;
           const stays = cameBack || byItself || element.scrollTop >= lastTop.current - 1;
           pinned.current = room - element.scrollTop < 40 || (wasPinned && stays);
@@ -3737,8 +3751,9 @@ function LiveSaid({ since, from }: { since?: string; from?: string }) {
   const live = turn && liveTurnIsSince(turn, since) && turn.endedAt === undefined ? turn : undefined;
   const said = useMemo(() => (live ? latestSaid(live, from) : undefined), [live, from]);
   // As it writes, a page the user reads at its end stays at its end (pageFollow, never while
-  // they scroll away from it).
-  useLayoutEffect(() => followEnd());
+  // they scroll away from it). Only as its text changes: run as a sent message was drawn too, it
+  // moved everything up past a field still tall with it, and the page then sank (2026-12-24).
+  useLayoutEffect(() => { if (said) followEnd(); }, [said]);
   // One box per Working block: it goes, fading (said-leaving.ts), when its post comes or the turn ends.
   return said ? <LatestSaid key={`${since ?? ""}|${from ?? ""}`} said={said} box={`${since ?? ""}|${from ?? ""}`} render={saidMarkdown} /> : null;
 }

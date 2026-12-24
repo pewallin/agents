@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awayFromPlace, firstStill, slide, springAt } from "./glide";
+import { awayFromPlace, firstStill, sinksMost, slide, springAt } from "./glide";
 
 describe("Gliding to a new place", () => {
   it("slides evenly, never past its place, and is there in well under a second", () => {
@@ -55,5 +55,17 @@ describe("Gliding to a new place", () => {
   it("does not slide in another page", () => {
     expect(awayFromPlace([{ row: "x", top: 0 }], new Map([["a", 100]]), () => undefined)).toBeNull();
     expect(awayFromPlace([{ row: "x", top: 0, sent: true }], new Map([["a", 100]]), () => undefined)).toBeNull();
+  });
+});
+
+describe("nothing sinks as the user sends", () => {
+  const before = new Map([["post", 200], ["working", 500]]);
+  it("says how far the field's shrinking would lower what was in sight, and nothing when the message takes more", () => {
+    // The page's end comes 180 px lower: the message takes less room than the field gave back.
+    expect(sinksMost([{ row: "post", top: 200 }, { row: "sent", top: 400 }], before, 180)).toBe(180);
+    expect(sinksMost([{ row: "post", top: 200 }, { row: "sent", top: 400 }], before, -114)).toBe(0);
+  });
+  it("keeps the Working row under the message from sinking too", () => {
+    expect(sinksMost([{ row: "post", top: 200 }, { row: "sent", top: 500 }, { row: "working", top: 722 }], before, -100)).toBe(122);
   });
 });

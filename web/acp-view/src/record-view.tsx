@@ -15,7 +15,7 @@ import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, Shi
 import type { Attachment } from "./attachments";
 import { PostFiles } from "./post-files-view";
 import { ComposerBox, useComposer } from "./composer";
-import { glide, placesLost, placesMoved, placeTop } from "./glide";
+import { glide, sendsFrom, placesLost, placesMoved, placeTop } from "./glide";
 import { followSent, followsAfterScroll, glidesToEnd, isPastEnd, keepAtEnd, pageFollow } from "./page-follow";
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
@@ -30,7 +30,8 @@ import type { SessionUsage } from "./usage";
 import { KeysHint, MarkIcon } from "./you-mark";
 import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
-import { endRoom, filledHeight } from "./end-room";
+import { endRoom, filledHeight, sentRoom } from "./end-room";
+import { byHand, useHandledAt } from "./scroll-hand";
 import { entryText, minutes, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
@@ -498,6 +499,9 @@ function ContextUsage({ usage, large, acting, act: run, rest, thread, setRest }:
     </span>
   );
 }
+
+/** How long a message just sent may still change size by itself: it folds, its chips are found. */
+const SENT_SETTLES_MS = 500;
 
 const pageScroll = () => document.querySelector<HTMLElement>(".record-page .scroll");
 
@@ -1173,8 +1177,10 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
     const value = text.trim();
     if (!value && attachments.length === 0) return;
     useRecordNotice.setState({ text: null });
+    const scroll = pageScroll();
+    if (scroll) sendsFrom(scroll);
     // At the page's end, however far up it was read, where the message shows.
-    followSent(pageFollow, pageScroll());
+    followSent(pageFollow, scroll);
     // Shown at once as the user's bubble, working; the record's own message takes its place.
     const cid = sendID();
     const sent = attachments.map((attachment) => ({ kind: attachment.kind, name: attachment.name, mimeType: attachment.mimeType, ...(attachment.path ? { path: attachment.path } : { data: attachment.data }) }));
@@ -1373,6 +1379,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
   const touched = useRef(false);
+  const handledAt = useHandledAt();
   const onTouch = (event: React.TouchEvent) => { touched.current = atEnd.touched = event.touches.length > 0; };
   const onScroll = () => {
     const scroll = scrollRef.current;
@@ -1384,9 +1391,10 @@ export function RecordApp({ threads }: { threads?: number }) {
     }
     const resized = scroll.scrollHeight !== lastHeight.current;
     lastHeight.current = scroll.scrollHeight;
-    if (resized && atEnd.atEnd) followEnd();
+    const byItself = !touched.current && !byHand(handledAt.current);
+    if ((resized || byItself) && atEnd.atEnd) followEnd();
     const cameBack = isPastEnd(scroll, lastTop.current);
-    atEnd.atEnd = followsAfterScroll(atEnd.atEnd, scroll, lastTop.current, resized, touched.current);
+    atEnd.atEnd = followsAfterScroll(atEnd.atEnd, scroll, lastTop.current, resized || byItself, touched.current);
     // Back from past the end: what came meanwhile is followed now, at once (glidesToEnd).
     if (cameBack && !touched.current) followEnd({ still: true });
     if (atEnd.atEnd) placesMoved(scroll); else placesLost(scroll);
@@ -1457,7 +1465,25 @@ export function RecordApp({ threads }: { threads?: number }) {
   useLayoutEffect(keepAnchor, [drawn]);
   // The field may have changed with them (a sent line leaves it a line lower): its room is set
   // first, or the page moved down by that line and then up by the message.
-  useLayoutEffect(() => { keepDockSpace(); followEnd(); }, [items, data?.steps]);
+  // A message just sent never lets what is above it sink (sentRoom): as it comes, and as it is
+  // measured and laid out right after.
+  const sentAt = useRef(-Infinity);
+  const keepSentRoom = (): void => {
+    const col = colRef.current;
+    const scroll = scrollRef.current;
+    const held = col && scroll && atEnd.atEnd ? sentRoom(scroll, col) : undefined;
+    if (!col || held === undefined) return;
+    col.style.minHeight = `${held}px`;
+    room.current = { ...room.current, was: held, held };
+  };
+  useLayoutEffect(() => {
+    keepDockSpace();
+    if (items.some((item) => item.kind === "you" && arrived.has(item.id))) sentAt.current = performance.now();
+    if (items.findLast((item) => item.kind !== "work")?.kind === "you") keepSentRoom();
+  }, [items, data?.steps]);
+  // After every draw: a row drawn again (Working counts its seconds) is a little lower for a
+  // moment, and the browser moves the scroll up by that and leaves it there.
+  useLayoutEffect(() => followEnd());
   const prepared = usePagePrepared(data);
   const hasData = Boolean(data) && prepared;
   // It also follows its end when it settles without a new render: right after it opens its rows
@@ -1471,6 +1497,7 @@ export function RecordApp({ threads }: { threads?: number }) {
       keepRoomRef.current();
       // Read away from the end, what grows or shrinks above leaves what the user reads in place.
       if (!atEnd.atEnd) { keepAnchor(); return; }
+      if (performance.now() - sentAt.current < SENT_SETTLES_MS) keepSentRoom();
       followEnd();
       lastTop.current = scroll.scrollTop;
     });
