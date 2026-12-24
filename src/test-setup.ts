@@ -53,6 +53,12 @@ process.env.AGENTS_HOME = agentsHome;
 // writes it must never touch the user's ~/.agents (one overwrote it 2026-12-02).
 process.env.AGENTS_SHARED_HOME = agentsHome;
 process.env.AGENTS_NO_AUTO_SETUP = "1";
+// These tests run the source itself: no agents CLI is there to start, as on a machine without one.
+// Without this the panes they start ran the user's installed CLI, another version than the one
+// under test, and one of its view hosts outlived the run (2026-12-24, bd-q4vx). The commands and
+// hosts of the CLI under test are what tests/*.test.mjs run.
+process.env.AGENTS_APP_AGENTS_BIN = join(agentsHome, "no-agents-cli-in-unit-tests");
+delete process.env.AGENTS_CLI_PREFERRED_PATH;
 // A command waits for an app that restarts; in tests a missing app answers at once.
 process.env.AGENTS_APP_SOCKET_WAIT_MS ??= "0";
 
