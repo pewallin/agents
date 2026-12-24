@@ -32,6 +32,7 @@ import { ensureStartMessage } from "./start-message.js";
 import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
 import { spawnSync } from "node:child_process";
 import { sameAgent } from "../agent-registry.js";
+import { parseSentFrom, sentFromText, type SentFrom } from "./sent-from.js";
 import type { MessageEvent, MessageRequeue, PassedOn, TaskMeta } from "./types.js";
 
 /** How many of the record's latest entries a fresh subagent is given. */
@@ -114,13 +115,13 @@ function startedBefore(file: string, at: string | undefined) {
  * else. A card no longer open (answered elsewhere, or its question went with its turn) takes no
  * answer, and the pick never becomes a message: "Yes" on a permission is no word to the agent.
  */
-export async function answerCard(program: string, task: string | undefined, card: string, choice: string) {
+export async function answerCard(program: string, task: string | undefined, card: string, choice: string, sentFrom?: SentFrom) {
   const dir = recordDir(program, task || undefined);
   const open = openCard(liveEntries(readRecord(dir)));
   if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
     fail(2, "cardClosed", "That question is no longer open.", { card });
   }
-  return deliverToRecord(program, task, choice);
+  return deliverToRecord(program, task, choice, { sentFrom });
 }
 
 /**
@@ -188,8 +189,8 @@ export function coordinatorFor(program: string, options: SubagentWanted = {}) {
  *  state ("steered", "acknowledged", "offered", "queued", "prompted"), or undefined when nothing
  *  took it. `requeue`: what goes into the agent's queue if an offer is withdrawn (its turn ended
  *  before it took it), so the words are never lost. */
-export async function steerIntoTurn(program: string, pane: string, text: string, summary: string, task: string | undefined, requeue: MessageRequeue | undefined = undefined) {
-  const line = deliveryLine(program, [{ summary, text, event: { kind: "message", from: "user", thread: task || undefined } }]);
+export async function steerIntoTurn(program: string, pane: string, text: string, summary: string, task: string | undefined, requeue: MessageRequeue | undefined = undefined, sentFrom?: string) {
+  const line = deliveryLine(program, [{ summary, text, event: { kind: "message", from: "user", thread: task || undefined, sentFrom } }]);
   const file = /· read (\S+\.md)<\/agents-event>/.exec(line)?.[1];
   let body = "";
   try { body = file ? fs.readFileSync(file, "utf8").trim() : ""; } catch { /* the line alone */ }
@@ -232,6 +233,8 @@ interface RecordDelivery {
   who?: string;
   /** The page's own id for what it sent. */
   cid?: string;
+  /** Where the user wrote it, as their app says. */
+  sentFrom?: SentFrom;
   files?: string[];
   forwarded?: ForwardedMessage[];
   /** Into the turn under way, where its agent can take it. An answer to its question goes there anyway. */
@@ -247,7 +250,7 @@ interface RecordDelivery {
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined }: RecordDelivery = {}) {
+export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   // The page asks again with the same id when it never heard how the first time went (the
@@ -292,7 +295,9 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const attached = attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
   const kept = attached.length ? { files: attached } : {};
   const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
-  const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined } };
+  const place = from === "user" ? sentFromText(sentFrom) : undefined;
+  const written = from === "user" && sentFrom ? { sentFrom } : {};
+  const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined, sentFrom: place } };
   const inTurn = running && readRecord(dir).filter((entry) => entry.kind === "turn" && entry.run === running?.run).at(-1);
   const atWork = Boolean(inTurn && "phase" in inTurn && inTurn.phase === "start");
   // An answer to what its agent asked goes into the turn it works on, however it was sent (the
@@ -305,18 +310,18 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const steersInto = intoTurn && running ? addressOf(running.pane) : undefined;
   const behind = steersInto !== undefined && (waitsToBegin(program, steersInto, { byUser: true })
     || !await linesAreIn(program, steersInto) || waitsToBegin(program, steersInto, { byUser: true }));
-  const steered = intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue) : undefined;
+  const steered = intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue, place) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
   const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
-  const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { ...mark, ...kept }) : [];
-  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept });
+  const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { ...mark, ...kept, ...written }) : [];
+  if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept, ...written });
   // A coordinator's message that forwards the user's words keeps them apart, to show as theirs;
   // its text is the whole of what the agent got.
-  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}), ...(peer ? { ...peer.entry, delivery: peer.id } : {}) });
+  const message = question ? { id: question.card } : appendEntry(dir, { kind: "message", from, text, via, ...written, ...(who ? { who } : {}), ...mark, ...kept, ...(forwarded.length ? { forwarded } : {}), ...(peer ? { ...peer.entry, delivery: peer.id } : {}) });
   // The coordinator hears of what the user tells a thread (it may change what another thread
   // builds on); it is told so that it knows, and starts for it only with its next real wake.
   const tellCoordinator = (pane: string) => {
-    if (from === "user" && task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text);
+    if (from === "user" && task) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text, undefined, place);
   };
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
   // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
@@ -340,7 +345,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // It goes in at once, but for one the user or the coordinator lets wait for the end of a turn.
   const atOnce = behind || !atWork;
   const waitsAt = (running && addressOf(running.pane)) || recordAddress(task);
-  const queued = enqueueMessage(program, waitsAt, line.text, line.summary, line.id, { lines: true, event: peer?.event ?? { kind: "message", from: line.from, thread: task || undefined }, atOnce, ...(peer?.said ? { said: peer.said } : {}) });
+  const queued = enqueueMessage(program, waitsAt, line.text, line.summary, line.id, { lines: true, event: peer?.event ?? { kind: "message", from: line.from, thread: task || undefined, sentFrom: place }, atOnce, ...(peer?.said ? { said: peer.said } : {}) });
   let started: ReturnType<typeof startSubagent> | undefined;
   let resumed: ReturnType<typeof resumeLaunch>;
   const notStarted = (run: string | undefined, why: string) => {
@@ -457,6 +462,8 @@ export async function runRecordSend(args: string[]) {
   const card = flag("card");
   // The page's id for this send (its bubble's), kept on the entry it records.
   const cid = flag("cid");
+  // Where the user wrote it, as the app says (JSON, sent-from.ts).
+  const sentFrom = parseSentFrom(flag("sent-from"));
   // Files sent with the message (a pasted screenshot the app saved): --attach <file>, repeated.
   const files: string[] = [];
   for (let file = flag("attach"); file !== undefined; file = flag("attach")) files.push(file);
@@ -481,10 +488,10 @@ export async function runRecordSend(args: string[]) {
   const text = rest.join(" ").trim();
   if (!text && !files.length) fail(64, "usage", "agents project send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
   const send = () => card
-    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text)
+    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text, sentFrom)
     // One after the other: each may wait for the agent to stand there before it is steered in.
     : inOrder(path.join(path.resolve(program), ".run", "sends", task), () =>
-        deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, ...(cid ? { cid } : {}) }));
+        deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, sentFrom, ...(cid ? { cid } : {}) }));
   const result = cid ? await oneAtATime(path.resolve(program), cid, send) : await send();
   void json;
   return { id: requestID("cli"), ok: true, result };

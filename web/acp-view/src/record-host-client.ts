@@ -156,8 +156,16 @@ function openAgent(body: Record<string, unknown>, request: typeof hostRequest): 
 
 /** The request with the app's one-time act for it. */
 async function vouched(body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const act = await askApp({ ask: "act", action: body.action });
-  return typeof act === "string" && act ? { ...body, act } : body;
+  const [act, device] = await Promise.all([
+    askApp({ ask: "act", action: body.action }),
+    // Where the user wrote it, for the agent (record contract `sentFrom`); an app from before says nothing.
+    body.action === "send" ? askApp({ ask: "device" }) : undefined,
+  ]);
+  return {
+    ...body,
+    ...(typeof act === "string" && act ? { act } : {}),
+    ...(device && typeof device === "object" ? { sentFrom: { ...device, page: body.record === "coordinator" ? "project" : "thread" } } : {}),
+  };
 }
 
 /** The record this page of a hub's keeps (hub-client.ts). */

@@ -180,6 +180,8 @@ export interface MessageEvent {
   thread?: string;
   replyTo?: string;
   own?: boolean;
+  /** Where the user wrote it (sentFromText). */
+  sentFrom?: string;
 }
 
 /** A line in an agent's queue. */
@@ -208,7 +210,7 @@ export interface QueuedMessage {
 }
 
 /** Words of the user's a message passes on, with where they said them. */
-export interface PassedOn { id: string; at: string; in: string; text: string }
+export interface PassedOn { id: string; at: string; in: string; text: string; sentFrom?: string }
 
 /** One of the app's commands, as `control.list` answers it. */
 export interface ControlDescriptor {

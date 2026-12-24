@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import { fail } from "./output.js";
+import { sentFromText } from "./sent-from.js";
 import { liveEntries, readRecord, recordDir, type ForwardedMessage, type RecordEntry } from "./record.js";
 
 let cachedName: string | undefined;
@@ -47,6 +48,7 @@ export function forwardedMessage(program: string, id: string, name = userFirstNa
     text: entry.text ?? "",
     ...(name ? { name } : {}),
     ...(entry.files?.length ? { files: entry.files } : {}),
+    ...(entry.sentFrom ? { sentFrom: entry.sentFrom } : {}),
   };
 }
 
@@ -55,8 +57,9 @@ export function forwardedMessage(program: string, id: string, name = userFirstNa
 export function forwardText(forwarded: ForwardedMessage | ForwardedMessage[], added: string | undefined, { from = "the project chat", adds = "Your coordinator adds" } = {}) {
   const words = ([] as ForwardedMessage[]).concat(forwarded).map((message) => {
     const who = message.name ? `${message.name} (the user)` : "the user";
+    const place = sentFromText(message.sentFrom);
     return [
-      `Forwarded from ${from}: ${who} wrote this, word for word:`,
+      `Forwarded from ${from}${place ? ` (sent-from="${place}")` : ""}: ${who} wrote this, word for word:`,
       message.text,
       ...(message.files ?? []).map((file) => `@${file}`),
     ].filter(Boolean).join("\n");

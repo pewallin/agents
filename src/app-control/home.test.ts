@@ -522,6 +522,30 @@ exec '${real}' "$@"
     expect(readRecord(dir).find((entry) => entry.kind === "message")).toMatchObject({ from: "coordinator", text: whole, forwarded: [first, last] });
   });
 
+  it("tells the agent where the user wrote: queued, steered, passed on, and to the coordinator", async () => {
+    const dir = recordDir(program, "ph-03");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ agent: "cat" }));
+    const mac = { device: "mac", name: "Mac mini", here: true, page: "thread", pane: "%12" } as const;
+    const phone = { device: "iphone", name: "iPhone", app: "42", page: "thread" } as const;
+    await deliverToRecord(program, "ph-03", "Det är fel här", { supervise: () => {}, sentFrom: mac });
+    const uuid = tmux("show-options", "-p", "-v", "-t", runningSubagent(program, "ph-03")!.pane, "@agents_uuid");
+    const box = path.join(program, ".queue", uuid);
+    const events = (folder: string) => fs.readdirSync(folder).map((name) => JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")).event);
+    expect(events(box).filter((event) => event.sentFrom)).toEqual([expect.objectContaining({ from: "user", sentFrom: "this Mac (Mac mini), thread page, pane %12" })]);
+    expect(events(path.join(program, ".queue", COORDINATOR_ADDRESS))).toContainEqual(expect.objectContaining({ kind: "thread", sentFrom: "this Mac (Mac mini), thread page, pane %12" }));
+    for (const name of fs.readdirSync(box)) fs.rmSync(path.join(box, name));
+    appendEntry(dir, { kind: "turn", run: runningSubagent(program, "ph-03")!.run, phase: "start" });
+    let given: unknown[] = [];
+    const steerTurn = async (...args: unknown[]) => { given = args; return "steered"; };
+    await deliverToRecord(program, "ph-03", "Och här", { supervise: () => {}, steer: true, steerTurn, sentFrom: phone });
+    expect(given[5]).toMatchObject({ event: { sentFrom: "iPhone, thread page, app 42" } });
+    expect(given[6]).toBe("iPhone, thread page, app 42");
+    expect(readRecord(dir).filter((entry) => entry.kind === "message").map((entry) => "sentFrom" in entry && entry.sentFrom)).toEqual([mac, phone]);
+    const passed = forwardedMessage(program, "last", "Peter", "ph-03");
+    expect(forwardText(passed, undefined)).toBe('Forwarded from the project chat (sent-from="iPhone, thread page, app 42"): Peter (the user) wrote this, word for word:\nOch här');
+  });
+
   it("gives the next run the lines a run before it never took", () => {
     const dir = recordDir(program, "hq");
     fs.mkdirSync(dir, { recursive: true });

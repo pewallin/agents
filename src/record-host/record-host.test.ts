@@ -142,6 +142,10 @@ describe("what the user does on a page, as the app's commands", () => {
       .toEqual(["project", "send", "a", "--from", "user", "--program", program, "Trim them", "--steer", "--cid", "s1", "--json"]);
     expect(actionArguments(program, request("send", { text: "Trim", card: "q1" })))
       .toEqual(["project", "send", "a", "--from", "user", "--program", program, "Trim", "--card", "q1", "--json"]);
+    // Where the user wrote it: only what is known of it, and nothing for a device nobody knows.
+    expect(actionArguments(program, request("send", { text: "Trim", sentFrom: { device: "mac", name: 'Mac "mini"\n', here: true, page: "thread", pane: "%12", more: 1 } })))
+      .toEqual(["project", "send", "a", "--from", "user", "--program", program, "Trim", "--sent-from", '{"device":"mac","name":"Mac mini","here":true,"page":"thread","pane":"%12"}', "--json"]);
+    expect(actionArguments(program, request("send", { text: "Trim", sentFrom: { device: "toaster" } }))).not.toContain("--sent-from");
     expect(actionArguments(program, request("compact"))).toEqual(["project", "send", "a", "--from", "user", "--program", program, "--compact", "--json"]);
     expect(actionArguments(program, request("fresh"))).toEqual(["project", "send", "a", "--from", "user", "--program", program, "--fresh", "--json"]);
     expect(actionArguments(program, request("settings", { target: "thread", agent: "codex", model: "gpt-5", follow: true })))

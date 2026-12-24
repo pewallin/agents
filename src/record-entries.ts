@@ -3,6 +3,7 @@
 // draws a record (web/acp-view/src/record-page.ts). Pure, so both import it. Whether work is under
 // way is record-work.ts's.
 
+import type { SentFrom } from "./app-control/sent-from.js";
 import type { WorkRun } from "./record-work.js";
 
 /** stopped: someone stopped the turn (Stop, Esc in its view); interrupted: its agent went. */
@@ -14,7 +15,7 @@ export type NotifyReason = "waiting" | "done" | "failed";
 interface EntryBase { id: string; at: string }
 
 export type RecordEntry = EntryBase & (
-  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; cid?: string; steer?: boolean; delivery?: string; files?: string[]; forwarded?: ForwardedMessage[];
+  | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; /** Where the user wrote it. */ sentFrom?: SentFrom; cid?: string; steer?: boolean; delivery?: string; files?: string[]; forwarded?: ForwardedMessage[];
       /** From another thread, or another project's agent (app-control/peers.ts): the exchange it is
        *  in, what it is there, and that project's name. */
       exchange?: string; as?: "question" | "answer" | "message"; project?: string;
@@ -29,7 +30,7 @@ export type RecordEntry = EntryBase & (
       /** A permission's tool call (title, kind, input, locations) and each option's kind
        *  (allow_once, reject_once…): the page draws the chat view's card from them. */
       tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> }; kinds?: string[] }
-  | { kind: "answer"; card: string; text?: string; choice?: string; cid?: string; steer?: boolean; files?: string[] }
+  | { kind: "answer"; card: string; text?: string; choice?: string; sentFrom?: SentFrom; cid?: string; steer?: boolean; files?: string[] }
   | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean;
       /** What kind of trouble a failed turn met, and when its limit opens again. */ trouble?: import("./agent-trouble.js").Trouble; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean;
       /** Why it began (start entries, turn-usage.ts TurnCause). */ cause?: string;
@@ -65,7 +66,7 @@ export interface CutCount { messages: number; relayed: number; posts: number }
 /** The user's own message from the project chat that a coordinator's message passes on (agents send
  *  --forward): their words as they wrote them, copied from the coordinator's record by its id, so a
  *  thread's page shows them as theirs, with the whole message the agent got one click away. */
-export interface ForwardedMessage { id: string; at: string; text: string; name?: string; files?: string[] }
+export interface ForwardedMessage { id: string; at: string; text: string; name?: string; files?: string[]; sentFrom?: SentFrom }
 
 /** Why the page says something about a subagent: it has said nothing for long (silent), a
  *  message for it waits because nothing tells whether it is at its prompt (held), its provider

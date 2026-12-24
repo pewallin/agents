@@ -41,6 +41,7 @@ import { appendEntry, isThreadDir, liveEntries, readRecord, recordDir, type Forw
 import { deliverToRecord } from "./record-send.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { threadsDigest } from "./threads.js";
+import { sentFromText } from "./sent-from.js";
 import type { CommandParams, MessageEvent, PaneRecord, PassedOn, TaskMeta } from "./types.js";
 import { parseDuration } from "./watch.js";
 
@@ -156,6 +157,7 @@ function placeOf(from: PeerEnd, to: PeerEnd) {
 
 const saidIn = (from: PeerEnd, to: PeerEnd, forwarded: ForwardedMessage[]): PassedOn[] => forwarded.map((message) => ({
   id: message.id, at: message.at, in: across(from, to) ? programName(from.program) : from.task ?? "project chat",
+  ...(message.sentFrom ? { sentFrom: sentFromText(message.sentFrom) } : {}),
   text: [message.text, ...(message.files ?? []).map((file) => `@${file}`)].filter(Boolean).join("\n"),
 }));
 

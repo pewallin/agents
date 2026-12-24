@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a record host sends (record contract 6)",
+  "title": "What a record host sends (record contract 7)",
   "description": "One JSON object per line of `agents project watch` (ssh stdio), per server-sent event of /api/record/events, or as the body of a POST /api/record answer (a reply). A hello comes first; then the record lines; a reply answers each request (record-request.schema.json). Over HTTP, /api/record/events?record=<record>&after=<entry id> follows one record from the last entry the client has: hello says whether it goes on from there (resumed), the record's entries since then follow, of the other records only their titles and states, and ready ends what the host held; ?rows=1 follows what the list of threads shows alone. A hub (`agents hub serve`) has several projects, each a host of its own under /p/<project>/, and lists them itself (projects). Types, fields and values are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["type", "record"],

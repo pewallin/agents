@@ -65,7 +65,8 @@ export const PAGE_ENTRIES = {
  *  Mac and Windows apps have none of these, so they are no part of BRIDGE_VERSION. */
 export const HOSTED_APP = {
   /** With a reply: { ask: "act" } is a one-time act for what the user just did (src/record-host/
-   *  vouch.ts); { ask: "open", action, task?, run?, … } goes to another page, an agent or a pane,
+   *  vouch.ts); { ask: "device" } is the device it is on ({ device, name?, app? }), for a send's
+   *  `sentFrom`; { ask: "open", action, task?, run?, … } goes to another page, an agent or a pane,
    *  true when the app took it; { ask: "bar", bar } is what the app's own bar over the page says. */
   handler: "agentsNextHosted",
   /** The app calls it when the page's host started again: its new token. The page keeps what it

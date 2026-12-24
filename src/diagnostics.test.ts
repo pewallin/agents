@@ -51,6 +51,9 @@ test("a line's time comes from its JSON fields or its leading date; untimed line
 
 test("tokens, passwords, cookies and environments are taken out; token counts stay", () => {
   const line = JSON.stringify({ at: "x", token: "abc123", usage: { inputTokens: 500 }, env: { PATH: "/bin", GH_TOKEN: "ghp_x" }, cookies: [{ name: "a", value: "b" }], text: "url http://h/?token=s3cr3t&x=1" });
+  const devices = redact(JSON.stringify({ sentFrom: { device: "mac", name: "Peters Mac" }, text: 'x (sent-from="this Mac (Peters Mac)"): hi' })) + redact('<agents-event sent-from="iPhone (Peters iPhone)">');
+  assert.ok(!devices.includes("Peters"));
+  assert.ok(devices.includes("): hi"));
   const out = JSON.parse(redact(line));
   assert.equal(out.token, "[redacted]");
   assert.equal(out.usage.inputTokens, 500);

@@ -63,16 +63,16 @@ describe("a record page with no app around it", () => {
 
   it("carries the app's one-time act with what the user does, and none with a read", async () => {
     let acts = 0;
-    const asked = inApp((body) => (body.ask === "act" ? `act-${acts += 1}` : false));
+    const asked = inApp((body) => (body.ask === "act" ? `act-${acts += 1}` : body.ask === "device" ? { device: "iphone", name: "iPhone", app: "42" } : false));
     const requests: Array<Record<string, unknown>> = [];
     const request = async (body: Record<string, unknown>): Promise<HostReply> => { requests.push(body); return { ok: true }; };
     hostedAct({ action: "send", text: "Trim them", cid: "s1" }, request);
     hostedAct({ action: "resolve", task: "b" }, request);
     hostedAct({ action: "earlier" }, request);
     await settled();
-    expect(asked).toEqual([{ ask: "act", action: "send" }, { ask: "act", action: "resolve" }]);
+    expect(asked).toEqual([{ ask: "act", action: "send" }, { ask: "device" }, { ask: "act", action: "resolve" }]);
     expect(requests).toEqual(expect.arrayContaining([
-      { action: "send", text: "Trim them", cid: "s1", op: "action", record: "a", act: "act-1" },
+      { action: "send", text: "Trim them", cid: "s1", op: "action", record: "a", act: "act-1", sentFrom: { device: "iphone", name: "iPhone", app: "42", page: "thread" } },
       { action: "resolve", task: "b", op: "action", record: "b", act: "act-2" },
       { op: "earlier", record: "a" },
     ]));

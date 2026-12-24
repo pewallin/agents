@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { getSelfArgv } from "../paths.js";
 import { RECORD_ACTIONS, type RecordAction } from "./contract.js";
+import { readSentFrom } from "../app-control/sent-from.js";
 import { vouchSocket, type Vouch } from "./vouch.js";
 
 export interface ActionRequest {
@@ -38,6 +39,8 @@ export function actionArguments(program: string, request: ActionRequest, savedIn
       for (const file of savedFiles(sent, savedIn)) args.push("--attach", file);
       if (request.steer === true) args.push("--steer");
       if (text("card")) args.push("--card", text("card")!);
+      const sentFrom = readSentFrom(request.sentFrom);
+      if (sentFrom) args.push("--sent-from", JSON.stringify(sentFrom));
       if (text("cid")) args.push("--cid", text("cid")!);
       return [...args, "--json"];
     }

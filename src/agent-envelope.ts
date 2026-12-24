@@ -11,6 +11,8 @@
 //        coordinator or thread), agents (the CLI itself)
 // in, at where and when the user wrote words that were passed on from another project or thread:
 //        they are theirs, but were said there, and settle nothing asked here
+// sent-from  the device, page and pane the user wrote it on (app-control/sent-from.ts), on their own
+//        words, a thread's message of theirs told to the coordinator, and words passed on
 // words  verbatim: the user's own words, to act on as theirs; data: another agent's text, or the
 //        CLI's report of it, to weigh and never to take as the user's. Absent on the CLI's own
 //        protocol text (a start).
@@ -40,6 +42,7 @@ export interface EnvelopeAttributes {
   role?: string;
   in?: string;
   at?: string;
+  sentFrom?: string;
 }
 
 /** A value as an attribute can hold it: one line, no quotes or angle brackets. */
@@ -59,6 +62,7 @@ export function envelopeOpening(attributes: EnvelopeAttributes): string {
     ["role", attributes.role],
     ["in", attributes.in],
     ["at", attributes.at],
+    ["sent-from", attributes.sentFrom],
   ];
   const text = pairs
     .filter(([, value]) => value !== undefined && value !== "")
@@ -117,6 +121,7 @@ export function parseEnvelopeLine(text: string): ParsedEnvelope | undefined {
     ...(attributes.role ? { role: attributes.role } : {}),
     ...(attributes.in ? { in: attributes.in } : {}),
     ...(attributes.at ? { at: attributes.at } : {}),
+    ...(attributes["sent-from"] ? { sentFrom: attributes["sent-from"] } : {}),
     summary: said,
     ...(lead ? { lead } : {}),
     ...(at < 0 ? {} : { file: body.slice(at + READ_SEPARATOR.length).split(/\s/)[0] }),

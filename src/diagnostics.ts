@@ -114,6 +114,7 @@ export function linesInRange(text: string, range: Range): string[] {
 
 const SECRET_KEY = /token|secret|passw|cookie|authori[sz]ation|api[_-]?key|credential|private[_-]?key|^act$|^env$|^environment$/i;
 const SECRET_TEXT: [RegExp, string][] = [
+  [/(\bsent-from=\\?")[^"\\]*/g, "$1[left out]"],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, "$1 [redacted]"],
   [/\bsk-ant-[A-Za-z0-9_-]{8,}/g, "[redacted]"],
   [/\bsk-[A-Za-z0-9_-]{20,}/g, "[redacted]"],
@@ -129,6 +130,8 @@ const SECRET_TEXT: [RegExp, string][] = [
 ];
 
 function redactValue(value: unknown, key = ""): unknown {
+  // The user's devices and their names (app-control/sent-from.ts) never leave their computers.
+  if (key === "sentFrom") return "[left out]";
   if (key && SECRET_KEY.test(key) && typeof value === "string" && value !== "") return "[redacted]";
   if (key && SECRET_KEY.test(key) && value && typeof value === "object" && /cookie|credential|secret|passw|^env$|^environment$/i.test(key)) return "[redacted]";
   if (Array.isArray(value)) return value.map(item => redactValue(item));

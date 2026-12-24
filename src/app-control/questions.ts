@@ -10,6 +10,7 @@ import { ensurePaneUUID, readJSON, writeFileAtomic } from "./program.js";
 import { setWorkerReportState } from "./report.js";
 import { processAlive } from "./supervisor-control.js";
 import { COORDINATOR_ADDRESS } from "./home.js";
+import type { SentFrom } from "./sent-from.js";
 import type { PaneRecord, Question, QuestionAnswer } from "./types.js";
 
 // Questions. A worker's question for its coordinator (`agents ask`) keeps a record under the id of
@@ -163,7 +164,7 @@ export function answerQuestion(program: string, question: Question, target: Pane
 // By task, not pane: a thread reopened in a new pane answers what was asked in its old one.
 // `sent`: what else a page's answer carried (its own id, by which one sent again is known, and the
 // files with it).
-export function answerUserQuestions(program: string, record: Pick<PaneRecord, "task"> & Partial<PaneRecord>, userAt: number, text?: string, sent: { cid?: string; steer?: boolean; files?: string[] } = {}) {
+export function answerUserQuestions(program: string, record: Pick<PaneRecord, "task"> & Partial<PaneRecord>, userAt: number, text?: string, sent: { cid?: string; steer?: boolean; files?: string[]; sentFrom?: SentFrom } = {}) {
   if (!record?.task || !userAt) return [];
   const at = new Date().toISOString();
   const answered = (questionsByTask(program).get(record.task) || [])

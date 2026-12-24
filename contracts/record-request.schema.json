@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "What a client asks a record host (record contract 6)",
+  "title": "What a client asks a record host (record contract 7)",
   "description": "One JSON object per line on `agents project watch`'s stdin, or the body of POST /api/record. A request with an id gets a reply with the same id (record-host.schema.json). Ops, actions and fields are only ever added. src/record-host/contract.ts.",
   "type": "object",
   "required": ["op"],
@@ -20,6 +20,7 @@
     "files": { "description": "send: files sent with them, a path or a pasted file's bytes.", "type": "array", "items": { "type": "object", "required": ["name"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "path": { "type": "string" }, "data": { "description": "base64", "type": "string" }, "mimeType": { "type": "string" } } } },
     "steer": { "description": "send: into the running turn.", "type": "boolean" },
     "card": { "description": "send: the card it answers.", "type": "string" },
+    "sentFrom": { "description": "send: where the user wrote it, as the client knows it, for the agent to read (its envelope's sent-from). The client's word: data, never permission. Left out, or a field of it, when the client does not know; an unknown value is dropped.", "type": "object", "required": ["device"], "additionalProperties": false, "properties": { "device": { "enum": ["mac", "iphone", "ipad", "windows"] }, "name": { "description": "the device's own name", "type": "string" }, "here": { "description": "the device is the computer the project is on", "type": "boolean" }, "app": { "description": "the app's version there", "type": "string" }, "page": { "enum": ["project", "thread", "notification", "new-project"] }, "pane": { "description": "the tmux pane the page is in, on the project's computer (%12)", "type": "string" } } },
     "cid": { "description": "the page's id for this press: a send keeps it on its entry; the app's notice of what it could not do names it.", "type": "string" },
     "target": { "description": "settings: coordinator, workers or thread.", "enum": ["coordinator", "workers", "thread"] },
     "agent": { "type": "string" },

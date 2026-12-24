@@ -205,6 +205,7 @@ export function messageEvent(event: MessageEvent = {}): EnvelopeAttributes {
     ...(typeof event.thread === "string" && event.thread ? { thread: event.thread } : {}),
     ...(typeof event.replyTo === "string" && event.replyTo ? { replyTo: event.replyTo } : {}),
     ...(event.own === true && from === "agents" ? { own: true } : {}),
+    ...(typeof event.sentFrom === "string" && event.sentFrom ? { sentFrom: event.sentFrom } : {}),
   };
 }
 
@@ -231,7 +232,7 @@ export function summaryLimit(event: MessageEvent | undefined) {
 // worker, or the worker's answer to the user. The coordinator is woken for each; several that come
 // while it works go to it as one line at the end of its turn. It reads the whole thread only when
 // it needs to.
-export function threadEvent(program: string, task: string, by: string, text: string | undefined) {
+export function threadEvent(program: string, task: string, by: string, text: string | undefined, sentFrom?: string) {
   const preview = oneLine(text || "", THREAD_PREVIEW_LIMIT);
   const said = preview ? `: "${preview}"` : " (no text)";
   const summary = by === "user" ? `Worker ${task} got a message from the user${said}` : `Worker ${task} answered the user${said}`;
@@ -243,7 +244,7 @@ export function threadEvent(program: string, task: string, by: string, text: str
     text: by === "user"
       ? `${summary}. It is for that thread; you are told so that you know. ${whole}. Act only when they ask you or it changes the project's plan; otherwise end your turn with only "·".`
       : `${summary}. ${whole}. If it changes nothing for you, end your turn with only "·".`,
-    event: { kind: "thread", thread: task, from: by === "user" ? "agents" : `worker:${task}` },
+    event: { kind: "thread", thread: task, from: by === "user" ? "agents" : `worker:${task}`, ...(sentFrom ? { sentFrom } : {}) },
   };
 }
 
@@ -260,8 +261,8 @@ export function enqueueWorkerWrote(program: string, coordinatorUUID: string, tas
 
 // A note for knowing (Peter, 2026-12-08): it starts no turn of its own, but goes in with the
 // coordinator's next line, or by itself once due, with whatever else came meanwhile.
-export function enqueueThreadEvent(program: string, coordinatorUUID: string, task: string, by: string, text: string | undefined, now = Date.now()) {
-  const event = threadEvent(program, task, by, text);
+export function enqueueThreadEvent(program: string, coordinatorUUID: string, task: string, by: string, text: string | undefined, now = Date.now(), sentFrom?: string) {
+  const event = threadEvent(program, task, by, text, sentFrom);
   const stillAsks = by === "user" ? chatQuestion(program) : undefined;
   return enqueueRider(program, coordinatorUUID, `${event.text}${stillAsks ? ` ${settleChatQuestion(stillAsks, "their words there answer it")}` : ""}`, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS, held: true, stillAsks });
 }
@@ -352,6 +353,13 @@ export function withThreadTitles(program: string | undefined, text: string) {
   });
 }
 
+/** Where they were all written, when that is one place: a line of several says it once, and the file
+ *  of each. */
+function sentFromAll(events: EnvelopeAttributes[]) {
+  const places = new Set(events.map((event) => event.sentFrom));
+  return places.size === 1 && events[0].sentFrom ? { sentFrom: events[0].sentFrom } : {};
+}
+
 export function deliveryLine(program: string, entries: QueuedMessage[], reminder?: string) {
   // What the CLI and agents say, never the user's own words, names a thread with its title too.
   entries = entries.map((entry) => entry.event?.from === "user" || messageEvent(entry.event).words === "verbatim"
@@ -396,7 +404,7 @@ export function deliveryLine(program: string, entries: QueuedMessage[], reminder
     const role = start ? (/^ROLE:\s*worker\b/i.test(start.text) ? "worker" : /^ROLE:\s*coordinator\b/i.test(start.text) ? "coordinator" : undefined) : undefined;
     const lead = role ? `${oneLine(start!.text.split(/\n\s*\n/)[0], 600)} The rest of your start is in the file this line names: read it before you act.` : undefined;
     return envelopeLine(
-      { kind: "message", from: "user", words: "verbatim", count: entries.length, ...(role ? { role } : {}) },
+      { kind: "message", from: "user", words: "verbatim", count: entries.length, ...(role ? { role } : {}), ...sentFromAll(events.filter((event) => event.words === "verbatim")) },
       lead ? `${lead}${USER_WROTE}${words}` : words,
       file,
     );
@@ -412,6 +420,7 @@ export function deliveryLine(program: string, entries: QueuedMessage[], reminder
       from: [...new Set(events.map(event => event.from))].length === 1 ? events[0].from : "agents",
       words: events.every(event => event.words === "verbatim") ? "verbatim" : "data",
       ...([...new Set(events.map(event => event.thread))].length === 1 && events[0].thread ? { thread: events[0].thread } : {}),
+      ...sentFromAll(events),
     };
   return envelopeLine(line, summary, file);
 }
