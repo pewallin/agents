@@ -158,6 +158,12 @@ export async function runAllowed(words: string[]): Promise<void> {
     words = words.filter((word) => !["--json", "--password"].includes(word));
     // Found before any goes: the numbers are those of the list as it was shown.
     const chosen = words.slice(1).map((word) => list.find(({ id }, index) => String(index + 1) === word || (word.length >= 8 && id.startsWith(word))) ?? (json ? fail(4, "gone", `Nothing on the list is ${word}.`) : stop(`Nothing on the list is ${word}.`)));
+    const rooted = chosen.some((each) => each?.roots);
+    if (json && rooted) {
+      const onlyNo = cannotProve();
+      if (onlyNo) fail(2, "onlyNo", onlyNo);
+      if (password === undefined) fail(2, "passwordNeeded", `It takes the password of ${thisComputer()}.`);
+    }
     const kept: string[] = [];
     for (const each of new Set(chosen)) {
       if (!each) continue;
@@ -165,7 +171,7 @@ export async function runAllowed(words: string[]): Promise<void> {
       if (!each.roots) forget(each.id);
       if (!json) console.log(`Asked about again: ${line(ruleWords(each.rule))}`);
     }
-    const why = `Still allowed: ${kept.join("; ")}. It takes this computer's password.`;
+    const why = `${thisComputer()} did not take that password. Still allowed: ${kept.join("; ")}.`;
     if (json) { if (kept.length) fail(2, "passwordRefused", why); told(); }
     else if (kept.length) { console.error(why); process.exitCode = 1; }
     return;
