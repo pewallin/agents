@@ -13,7 +13,7 @@ import path from "node:path";
 import { feedbackDirectory, feedbackLogPath } from "./app-control/feedback.js";
 import { amount, costText, readProjectUsage, sumUsage, usageReport } from "./project-usage.js";
 import { tokenTotal } from "./turn-usage.js";
-import { getProductHome, getProgramsDir, getRuntimeDir, getRuntimeTempDir, getSharedAgentsHome } from "./paths.js";
+import { getProductHome, getProgramsDir, getRuntimeDir, getRuntimeTempDir, getCommonHome } from "./paths.js";
 
 export const DEFAULT_RANGE_MS = 60 * 60 * 1000;
 // A log section keeps its last lines past this many bytes; a state file is left out past it.
@@ -512,7 +512,7 @@ export async function exportDiagnostics(options: DiagnosticsOptions): Promise<Di
     "Agents Next diagnostics",
     `Range: ${new Date(range.since).toISOString()} to ${new Date(range.until).toISOString()} (local ${new Date(range.since).toLocaleString()} to ${new Date(range.until).toLocaleString()})`,
     `Written: ${new Date(options.now ?? Date.now()).toISOString()}`,
-    `Shared home: ${shown(getSharedAgentsHome(env), home)}`,
+    `Home: ${shown(getCommonHome(env), home)}`,
     `Projects: ${projectDirs.map(projectName).join(", ") || "none with activity in the range"}`,
     "Tokens, passwords, cookies and environments are replaced by [redacted].",
     "",

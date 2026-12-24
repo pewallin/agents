@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP_SKILL_NAME, getBuildInfo, getSelfArgv, getSharedAgentsHome, getSharedCLIPath } from "../paths.js";
+import { APP_SKILL_NAME, getBuildInfo, getSelfArgv, getSharedSkillsDir, getSharedCLIPath } from "../paths.js";
 
 /** The command that runs this CLI again. */
 export function appControlArgv(): string[] {
@@ -17,7 +17,7 @@ function shellQuote(value: string): string {
 }
 
 /** What an agent types to run the CLI again: the shared launcher of its app instance
- *  (~/.agents/<app>/bin/agents, written by ensureSharedCLI). */
+ *  (~/.local/share/<app>/bin/agents, written by ensureSharedCLI). */
 export function appControlCommandText(): string {
   return shellQuote(getSharedCLIPath());
 }
@@ -57,7 +57,7 @@ export function appControlSkillDirectory(): string | undefined {
   const candidates = [
     process.env.AGENTS_APP_SKILL_DIR,
     bundledSkillDirectory(),
-    path.join(getSharedAgentsHome(), "skills", APP_SKILL_NAME),
+    path.join(getSharedSkillsDir(), APP_SKILL_NAME),
     path.join(home, ".claude", "skills", APP_SKILL_NAME),
     path.join(home, ".kiro", "skills", APP_SKILL_NAME),
   ].filter((candidate): candidate is string => Boolean(candidate));
@@ -79,7 +79,7 @@ export const PINNED_ENVIRONMENT = [
   "AGENTS_APP_AGENTS_BIN", "AGENTS_APP_CONFIG_PATH",
 ];
 
-/** The launcher every agent of this app instance runs the CLI by, ~/.agents/<app>/bin/agents
+/** The launcher every agent of this app instance runs the CLI by, ~/.local/share/<app>/bin/agents
  *  (the MCP server's command too): written again whenever what it runs changes. The CLI finds
  *  the agent that runs it by its process tree, so no agent needs a script of its own. */
 export function ensureSharedCLI(): string {

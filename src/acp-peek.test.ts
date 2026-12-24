@@ -261,12 +261,12 @@ describe("the coordination's files", () => {
     const previous = process.env.HOME;
     const shared = process.env.AGENTS_SHARED_HOME;
     process.env.HOME = home;
-    process.env.AGENTS_SHARED_HOME = join(home, ".agents");
+    process.env.AGENTS_SHARED_HOME = join(home, ".local/share");
     try {
-      mkdirSync(join(home, ".agents/projects/app/tasks/ui"), { recursive: true });
-      writeFileSync(join(home, ".agents/projects/app/tasks/ui/brief.md"), "# Task: ui\n\n## Brief\n\nFix it.\n");
+      mkdirSync(join(home, ".local/share/agents-next/projects/app/tasks/ui"), { recursive: true });
+      writeFileSync(join(home, ".local/share/agents-next/projects/app/tasks/ui/brief.md"), "# Task: ui\n\n## Brief\n\nFix it.\n");
       writeFileSync(join(home, "secret.txt"), "no");
-      expect(readText(root, join(home, ".agents/projects/app/tasks/ui/brief.md"))).toContain("Fix it.");
+      expect(readText(root, join(home, ".local/share/agents-next/projects/app/tasks/ui/brief.md"))).toContain("Fix it.");
       expect(readText(root, join(home, "secret.txt"))).toBeNull();
       expect(readText(root, "README.md")).toBe("# Hello\n");
     } finally {

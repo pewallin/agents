@@ -157,8 +157,8 @@ The main issue is not the boundary itself. The issue is that the current runtime
    - This is better than the previous split-brain model, but still narrower than ideal.
 
 5. Local app refresh does not fully align with contributor state.
-   - The app watcher watches `~/.agents/state/`.
-   - Auxiliary contributor state also lives in `~/.agents/state-contrib/`.
+   - The app watcher watches `~/.local/share/agents-next/state/`.
+   - Auxiliary contributor state also lives in `~/.local/share/agents-next/state-contrib/`.
    - That means supplemental approval overlays may only show up on the slower poll path.
 
 6. Reporter plumbing is duplicated across integrations.
@@ -198,8 +198,8 @@ This is the current intended order of work.
 ### 5. Fix local contributor-state refresh
 
 - [ ] Update the macOS app watcher to observe both:
-  - `~/.agents/state/`
-  - `~/.agents/state-contrib/`
+  - `~/.local/share/agents-next/state/`
+  - `~/.local/share/agents-next/state-contrib/`
 - [ ] Verify that auxiliary Pi approval overlays refresh immediately in the app without waiting for polling.
 
 ### 6. Deduplicate integration reporting primitives

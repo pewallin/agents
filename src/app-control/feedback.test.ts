@@ -23,8 +23,8 @@ const table = parseProcessTable([
 function home(enabled: boolean) {
   const shared = fs.mkdtempSync(path.join(os.tmpdir(), "agents-feedback-"));
   if (enabled) {
-    fs.mkdirSync(path.join(shared, "feedback"));
-    fs.writeFileSync(path.join(shared, "feedback", "enabled"), "");
+    fs.mkdirSync(path.join(shared, "agents-next", "feedback"), { recursive: true });
+    fs.writeFileSync(path.join(shared, "agents-next", "feedback", "enabled"), "");
   }
   return { AGENTS_SHARED_HOME: shared, HOME: shared };
 }
@@ -41,7 +41,7 @@ test("the agent of a command is the nearest agent executable above it", () => {
 test("off, nothing is recorded, no invitation is given and the MCP server does not list the tool", () => {
   const env = home(false);
   assert.equal(recordFailure({ code: "usage", message: "open takes one file" }, ["open"], { env, table, pid: 30, now }), undefined);
-  assert.equal(fs.existsSync(path.join(env.AGENTS_SHARED_HOME, "feedback")), false);
+  assert.equal(fs.existsSync(path.join(env.AGENTS_SHARED_HOME, "agents-next", "feedback")), false);
   assert.equal(mcpTools(env).some(tool => tool.name === "report_feedback"), false);
   const written = writeFeedback({ command: "agents app open", happened: "It failed." }, { env, table, pid: 30, now });
   assert.equal(written.error?.code, "feedbackOff");

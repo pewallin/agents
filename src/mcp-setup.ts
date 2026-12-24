@@ -17,7 +17,7 @@
  *   - Pi: `mcpServers.agents` in ~/.pi/agent/mcp.json, its tools declared to the model directly
  *
  * Only what we can recognise is ours: an entry named `agents` whose command is our
- * launcher (~/.agents/<app>/bin/agents) with the argument `mcp`, or Codex's table under our marker. A server of that
+ * launcher (~/.local/share/<app>/bin/agents) with the argument `mcp`, or Codex's table under our marker. A server of that
  * name that is not ours is left alone and reported as kept. What carries no marker (Claude's
  * allow rule, a file or an object we created) is recorded in the manifest, and uninstall takes
  * back only that. A file that cannot be parsed is skipped and reported, never rewritten, and a

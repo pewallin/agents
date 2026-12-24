@@ -3145,7 +3145,7 @@
     {
       "id": "host.install-cli",
       "title": "Install agents CLI",
-      "summary": "Installs the agents CLI on a remote host from GitHub, into ~/.agents/agents-cli/source, so the app sees what its agents do. Nothing else on the host changes.",
+      "summary": "Installs the agents CLI on a remote host from GitHub, into ~/.local/share/agents-next/agents-cli/source, so the app sees what its agents do. Nothing else on the host changes.",
       "subject": "app",
       "args": [
         {

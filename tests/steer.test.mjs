@@ -25,7 +25,7 @@ const socket = path.join(tmuxDir, `tmux-${process.getuid()}`, "default");
 const runtimeFile = path.join(root, "runtime.json");
 const fakeAgents = path.join(root, "agents");
 const program = path.join(root, "program");
-const endpoints = path.join(home, ".agents", "agents-steer-test", "runtime", "tmp", "codex-app-server");
+const endpoints = path.join(home, ".local", "share", "agents-steer-test", "runtime", "tmp", "codex-app-server");
 
 // AGENTS_TEST_TMUX=/path/to/tmux runs these tests on that tmux build; otherwise the one on PATH.
 const testTmuxPath = process.env.AGENTS_TEST_TMUX ? `${path.dirname(process.env.AGENTS_TEST_TMUX)}:` : "";
@@ -376,7 +376,7 @@ test("a line whose CLI stopped before it typed it waits again, and is typed once
 // Claude Code and Pi: the pane's steer inbox, which the agent's own hook or extension takes from.
 function inboxOf(pane) {
   const server = tmux("display-message", "-p", "#{pid}");
-  return path.join(home, ".agents", "agents-steer-test", "runtime", "tmp", "steer", `${server}-pane-${pane.slice(1)}`);
+  return path.join(home, ".local", "share", "agents-steer-test", "runtime", "tmp", "steer", `${server}-pane-${pane.slice(1)}`);
 }
 
 function inboxWorker(name, harness) {

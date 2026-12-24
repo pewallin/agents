@@ -67,7 +67,7 @@ export function userInstructions() {
   return readFileOr(userInstructionsPath(), "").trim();
 }
 
-// The program directories under ~/.agents/projects, for a coordinator whose pane is gone.
+// The program directories under ~/.local/share/agents-next/projects, for a coordinator whose pane is gone.
 export function programDirectories() {
   const dir = programsRoot();
   try {

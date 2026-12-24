@@ -34,9 +34,9 @@ export function getResourceRoot(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..");
 }
 
-/** Where the app installs compiled binaries (<shared home>/agents-cli/versions/<commit>/agents). */
+/** Where the app installs compiled binaries (<our folder>/agents-cli/versions/<commit>/agents). */
 export function getManagedCliRoot(): string {
-  return process.env.AGENTS_MANAGED_CLI_ROOT || join(resolveSharedAgentsHome(), "agents-cli");
+  return process.env.AGENTS_MANAGED_CLI_ROOT || join(getCommonHome(), "agents-cli");
 }
 
 /** A compiled binary outside the app's install location, e.g. a fresh dist-bin/ build being
@@ -55,13 +55,17 @@ export function getSelfArgv(): string[] {
   return process.argv[1] ? [process.execPath, process.argv[1]] : [];
 }
 
-// Every folder the CLI and the app share is worked out here, from two names: the shared folder
-// (~/.agents, AGENTS_SHARED_HOME) and the app's folder in it (agents-next, AGENTS_PRODUCT_DIRNAME,
-// which a private app instance sets). Renaming the app changes DEFAULT_PRODUCT_DIRNAME here and
-// the hook scripts' own fallback in extensions/ (paths-rules.test.ts holds them to it); files in
-// the app's folder never repeat its name. Agents Next follows the same rules (AgentsPaths in
+// Every folder the CLI and the app share is worked out here, from two names: the folder ours lies
+// in (~/.local/share, AGENTS_SHARED_HOME) and the app's folder in it (agents-next,
+// AGENTS_PRODUCT_DIRNAME, which a private app instance sets). Never ~/.agents: other tools share
+// that one, so only the skills they read there are ours (Peter, 2026-12-24). XDG_DATA_HOME is not
+// read: the app, an ssh shell and a hook can each see another value and would then look in
+// different places. Windows still keeps ours in %USERPROFILE%\.agents. Renaming the app changes
+// DEFAULT_PRODUCT_DIRNAME here and the hook scripts' own fallback in extensions/
+// (paths-rules.test.ts holds them to it); files in the app's folder never repeat its name. Agents Next follows the same rules (AgentsPaths in
 // AgentsCore, acp_view.rs in its shared core).
-const DEFAULT_SHARED_FOLDER = ".agents";
+const WINDOWS = process.platform === "win32";
+const DEFAULT_SHARED_FOLDER = WINDOWS ? ".agents" : join(".local", "share");
 export const DEFAULT_PRODUCT_DIRNAME = "agents-next";
 
 /** The app's skill, named after the app (its folder skills/<name> in the app). */
@@ -75,12 +79,24 @@ function homeOf(env: NodeJS.ProcessEnv): string {
   return env.HOME || homedir();
 }
 
-/** ~/.agents: the folder several agents share (skills, the user's instructions, programs). */
+/** The folder our folders lie in: ~/.local/share, or a test's own. */
 export function getSharedAgentsHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.AGENTS_SHARED_HOME || join(homeOf(env), DEFAULT_SHARED_FOLDER);
 }
 
-/** The app instance's folder in it: ~/.agents/agents-next, or a private instance's own. */
+/** What every app instance shares (projects, session logs, the user's instructions, feedback, the
+ *  installed CLI): the ordinary app's folder, ~/.local/share/agents-next. */
+export function getCommonHome(env: NodeJS.ProcessEnv = process.env): string {
+  return WINDOWS ? getSharedAgentsHome(env) : join(getSharedAgentsHome(env), DEFAULT_PRODUCT_DIRNAME);
+}
+
+/** Where the app links its skills for the agents that read them there (Codex, Pi, OpenCode,
+ *  Copilot): ~/.agents/skills, the only thing of ours in ~/.agents. */
+export function getSharedSkillsDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(env.AGENTS_SHARED_HOME || join(homeOf(env), ".agents"), "skills");
+}
+
+/** The app instance's folder: ~/.local/share/agents-next, or a private instance's own beside it. */
 export function getProductHome(env: NodeJS.ProcessEnv = process.env): string {
   return join(getSharedAgentsHome(env), env.AGENTS_PRODUCT_DIRNAME || DEFAULT_PRODUCT_DIRNAME);
 }
@@ -90,10 +106,6 @@ export function getProductHome(env: NodeJS.ProcessEnv = process.env): string {
 export function privateInstanceHome(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const own = resolve(homeOf(env), DEFAULT_SHARED_FOLDER, DEFAULT_PRODUCT_DIRNAME);
   return [getProductHome(env), resolveAgentsHome(env)].find((folder) => resolve(folder) !== own);
-}
-
-function resolveSharedAgentsHome(): string {
-  return getSharedAgentsHome();
 }
 
 /** Where the CLI keeps its state: AGENTS_HOME, else the app instance's folder. */
@@ -150,7 +162,7 @@ export function getSharedCLIPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(getProductHome(env), "bin", "agents");
 }
 
-/** Where projects keep their records, briefs and memory (~/.agents/projects), or a private
+/** Where projects keep their records, briefs and memory (~/.local/share/agents-next/projects), or a private
  *  instance's own (AGENTS_PROJECTS_DIR): two instances' supervisors on one project each took the
  *  other's agents for gone, on the user's real projects (2026-12-05). */
 export function getProgramsDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -160,12 +172,12 @@ export function getProgramsDir(env: NodeJS.ProcessEnv = process.env): string {
   // rig that forgot AGENTS_PROJECTS_DIR still never runs supervisors on the user's (2026-12-05).
   const product = env.AGENTS_PRODUCT_DIRNAME?.trim();
   if (product && product !== DEFAULT_PRODUCT_DIRNAME) return join(getProductHome(env), "projects");
-  return join(getSharedAgentsHome(env), "projects");
+  return join(getCommonHome(env), "projects");
 }
 
 /** What the user wants every coordinator and worker to know; the app's Settings edits it. */
 export function getUserInstructionsPath(env: NodeJS.ProcessEnv = process.env): string {
-  return env.AGENTS_INSTRUCTIONS_PATH || join(getSharedAgentsHome(env), "instructions.md");
+  return env.AGENTS_INSTRUCTIONS_PATH || join(getCommonHome(env), "instructions.md");
 }
 
 /** The app's remote hosts. */

@@ -192,7 +192,7 @@ test("a watch whose pid now belongs to another process leaves that process alone
   const agent = newAgentWindow("reused");
   setRuntime([{ session: agent, status: "idle" }]);
   // A private instance (this suite's own product folder) keeps its own projects.
-  const program = path.join(home, ".agents", env.AGENTS_PRODUCT_DIRNAME, "projects", "web-reused");
+  const program = path.join(home, ".local", "share", env.AGENTS_PRODUCT_DIRNAME, "projects", "web-reused");
   const watchFile = id => path.join(program, ".watches", `${id}.json`);
   const started = id => fs.existsSync(watchFile(id)) && JSON.parse(fs.readFileSync(watchFile(id), "utf8")).pid;
   const timedOut = run(agent, "watch", "--cmd", "sleep 600", "stale");
@@ -235,7 +235,7 @@ test("agent spawn names a new thread: without --title it stops, with an example 
 
 test("spawn --profile takes the launch command of an app agent profile", () => {
   const pane = tmux("display-message", "-p", "-t", "web:main", "#{pane_id}");
-  const config = path.join(home, ".agents", "agents-coord-test", "config.json");
+  const config = path.join(home, ".local", "share", "agents-coord-test", "config.json");
   fs.mkdirSync(path.dirname(config), { recursive: true });
   fs.writeFileSync(config, JSON.stringify({ profiles: { codex: { command: "codex --dangerously-bypass-approvals-and-sandbox" } } }));
   const codex = run(pane, "spawn", "Review the diff", "--profile", "codex", "--model", "gpt-5.5", "--no-parent", "--dry-run");
@@ -261,7 +261,7 @@ test("a Codex worker gets an app-server of its own, not the shared one or its so
 });
 
 test("controls invoke takes --submit as a flag on its own", async () => {
-  const runtimeDir = path.join(home, ".agents", "agents-coord-test", "app", "runtime");
+  const runtimeDir = path.join(home, ".local", "share", "agents-coord-test", "app", "runtime");
   fs.mkdirSync(runtimeDir, { recursive: true });
   fs.writeFileSync(path.join(runtimeDir, "app-control.token"), "token");
   const invoked = [];

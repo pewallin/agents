@@ -155,7 +155,7 @@ class Instance {
       // Thread notes are due after 40 s, not 2 minutes, so they are screened while the threads run
       // their 90 s suite (with 2 minutes every note rode with a done wake and the screener never ran).
       AGENTS_THREAD_NOTE_DUE_MS: "40000",
-      AGENTS_MANAGED_CLI_ROOT: path.join(os.homedir(), ".agents", "agents-cli"), AGENTS_SKIP_CODEX_UPDATE_PREFLIGHT: "1",
+      AGENTS_MANAGED_CLI_ROOT: path.join(os.homedir(), ".local", "share", "agents-next", "agents-cli"), AGENTS_SKIP_CODEX_UPDATE_PREFLIGHT: "1",
       ...(restMs ? { AGENTS_COORDINATOR_REST_IDLE_MS: String(restMs) } : {}),
     };
     // A tmux server of its own, its environment the instance's (no TMUX of the user's).

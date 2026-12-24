@@ -10,9 +10,9 @@ EXPECTED_AGENTS_COMMIT="${AGENTS_BOOTSTRAP_EXPECTED_AGENTS_COMMIT:-}"
 MIN_NODE_MAJOR="${AGENTS_BOOTSTRAP_MIN_NODE_MAJOR:-22}"
 REPO_URL="${AGENTS_BOOTSTRAP_REPO_URL:-https://github.com/pewallin/agents.git}"
 REPO_REF="${AGENTS_BOOTSTRAP_REF:-main}"
-INSTALL_ROOT="${AGENTS_BOOTSTRAP_INSTALL_ROOT:-$HOME/.agents/agents-cli/source}"
+INSTALL_ROOT="${AGENTS_BOOTSTRAP_INSTALL_ROOT:-$HOME/.local/share/agents-next/agents-cli/source}"
 WRAPPER_PATH="${AGENTS_BOOTSTRAP_BIN:-$HOME/.local/bin/agents}"
-MANIFEST_PATH="${AGENTS_BOOTSTRAP_MANIFEST:-$HOME/.agents/agents-next/install.json}"
+MANIFEST_PATH="${AGENTS_BOOTSTRAP_MANIFEST:-$HOME/.local/share/agents-next/install.json}"
 
 ACTION_IDS=()
 ACTION_STATES=()
@@ -41,7 +41,7 @@ Options:
                          Required agents git commit for app-managed installs
   --repo-url URL         Agents git repo (default: https://github.com/pewallin/agents.git)
   --ref REF              Git ref to checkout (default: main)
-  --install-root PATH    Source checkout path (default: ~/.agents/agents-cli/source)
+  --install-root PATH    Source checkout path (default: ~/.local/share/agents-next/agents-cli/source)
   --bin PATH             agents wrapper path (default: ~/.local/bin/agents)
   -h, --help             Show this help
 

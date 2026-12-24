@@ -162,7 +162,7 @@ test("nothing listens until the user starts a hub, and it serves only the projec
   assert.equal(refused.status, 64);
   assert.match(refused.stderr, /Shop/);
   assert.equal(hubCommand("serve", "--project", "Shop", "--listen", "0.0.0.0").status, 64);
-  assert.equal(fs.existsSync(path.join(home, ".agents", "agents-hub-test", "hub")), false);
+  assert.equal(fs.existsSync(path.join(home, ".local", "share", "agents-hub-test", "hub")), false);
 
   hub = spawn(cli, ["hub", "serve", "--project", "Shop", "--port", "0"], { env, cwd: folder });
   let said = "";
@@ -216,7 +216,7 @@ test("a project's agent makes no link, and a client reads no other project's fil
   const read = async (file) => (await fetch(`${wire.url}${at}/api/text?path=${encodeURIComponent(file)}`, { headers: { Authorization: `Bearer ${key}`, Connection: "close" } })).status;
   assert.equal(await read(path.join(program, "program.json")), 200);
   assert.equal(await read(path.join(path.dirname(program), "diary", "program.json")), 404);
-  assert.equal(await read(path.join(home, ".agents", "agents-hub-test", "hub", "clients.json")), 404);
+  assert.equal(await read(path.join(home, ".local", "share", "agents-hub-test", "hub", "clients.json")), 404);
 });
 
 test("a client reads a thread's page and answers its question, and the words reach the agent", async () => {

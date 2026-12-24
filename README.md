@@ -26,7 +26,7 @@ npm run build:binary -- --target all     # darwin-arm64, darwin-x64, linux-x64, 
 ```
 
 Ship the whole `dist-bin/<platform>/` directory: hooks point at its `extensions/`, and the ACP
-host serves its `acp-view/`. Agents Next installs this build to `~/.agents/agents-cli/app` and
+host serves its `acp-view/`. Agents Next installs this build to `~/.local/share/agents-next/agents-cli/app` and
 links `~/.local/bin/agents` to it after the user agrees.
 
 For remote hosts, see [Remote hosts](#remote-hosts).
@@ -53,7 +53,7 @@ they were. Kiro reports only while the `agents-reporting` agent is active (`kiro
 
 Hooks and extensions call `agents report --agent <name> --state <state> --session $TMUX_PANE`
 with optional detail, intent, response preview, model, context-window and spend fields. Each
-report lands in `~/.agents/agents-next/state/<agent>-<pane>.json`.
+report lands in `~/.local/share/agents-next/state/<agent>-<pane>.json`.
 
 The scanner lists tmux panes, walks each pane's process tree for known agent binaries (also
 behind `node`/`bun`/`npx` wrappers), and merges in the state files. It never reads terminal
@@ -67,14 +67,14 @@ content. Agents without hooks get an activity-only status from tmux's window act
 | `◐` | stalled | Codex stream disconnected, or a hookless agent with output in the last 2 min |
 | `○` | idle | |
 
-Hooks run the CLI recorded in `~/.agents/agents-next/hook-runtime.env` (a binary, or a node plus
+Hooks run the CLI recorded in `~/.local/share/agents-next/hook-runtime.env` (a binary, or a node plus
 `cli.js`) and log failures to `logs/hooks.log`. `agents doctor` checks each integration's
 installed events against what it should have, runs the hook lookup with a minimal PATH, and warns
 when another `agents` version shadows this one on PATH.
 
 When the integration files change, any `agents` command re-runs `setup --quiet` in the
 background, but only if `setup` was run before, this install is the one recorded in
-`hook-runtime.env`, and it isn't a binary outside `~/.agents/agents-cli/`. An explicit `agents
+`hook-runtime.env`, and it isn't a binary outside `~/.local/share/agents-next/agents-cli/`. An explicit `agents
 setup` always takes the hooks over. `AGENTS_NO_AUTO_SETUP=1` turns auto-setup off.
 
 ## Commands
@@ -138,7 +138,7 @@ agents mcp                  The `agents` MCP server: post, report, ask, send and
 ```
 
 Every one prints one JSON line. The app's agents-next skill documents them; agents run the CLI by
-the launcher `~/.agents/agents-next/bin/agents` (it keeps the app instance's environment). An old
+the launcher `~/.local/share/agents-next/bin/agents` (it keeps the app instance's environment). An old
 form (`agents-app-control`, `agents app agent post`, `agents app controls invoke`) answers
 `{"ok":false,"error":{"code":"moved","try":"agents post …"}}` with the form to run instead.
 
@@ -150,7 +150,7 @@ For a global jump-back key: `bind -n M-b run-shell "agents back || tmux last-win
 
 ## Configuration
 
-`~/.agents/agents-next/config.json` (override with `AGENTS_CONFIG_PATH`). Everything is optional;
+`~/.local/share/agents-next/config.json` (override with `AGENTS_CONFIG_PATH`). Everything is optional;
 without a file there is one `claude` profile and built-in `default` and `small` layouts.
 
 ```json
@@ -187,7 +187,7 @@ without a file there is one `claude` profile and built-in `default` and `small` 
 Each agent pane can have an ACP host: a server on 127.0.0.1 that serves the React client in
 `web/acp-view` and starts one ACP adapter process per WebSocket client. The WebSocket needs the
 pane's token, a matching Origin and Host; the token and address are in a 0600 metadata file under
-`~/.agents/agents-next/runtime/tmp`, which is where Agents Next finds them.
+`~/.local/share/agents-next/runtime/tmp`, which is where Agents Next finds them.
 
 There are two modes:
 
@@ -241,7 +241,7 @@ agent-side pieces:
 - After a compaction, the Claude and Codex `SessionStart` hooks give a pane marked
   `@agents_role=coordinator` its protocol back as context.
 - `agents setup --mcp` registers the app's `agents` MCP server (`agents mcp`, run through the
-  stable launcher `~/.agents/agents-next/bin/agents`, which it writes) with each harness
+  stable launcher `~/.local/share/agents-next/bin/agents`, which it writes) with each harness
   found, so agents report, ask and send as tools, also where their shell is sandboxed. Claude
   Code: `claude mcp add --scope user` and `mcp__agents` in `permissions.allow`; Codex: a
   `[mcp_servers.agents]` table under a `# added by agents setup` line, with
@@ -250,7 +250,7 @@ agent-side pieces:
   first); OpenCode: `mcp.agents` in `~/.config/opencode/config.json`; Pi: `~/.pi/agent/mcp.json`
   with direct exposure. Only entries it recognises as its own (name plus command, or the marker)
   are changed; a foreign `agents` server is kept. What it adds without a marker (the Claude rule,
-  files and objects it created) is recorded in `~/.agents/agents-next/integration.json`, and
+  files and objects it created) is recorded in `~/.local/share/agents-next/integration.json`, and
   `agents uninstall --mcp` takes back exactly that, leaving each file byte for byte as before.
   Agents Next runs both for its `agents-mcp` component.
 
@@ -295,14 +295,14 @@ curl -fsSL https://raw.githubusercontent.com/pewallin/agents/main/scripts/bootst
   | bash -s -- --dry-run [--json]      # then: --yes
 ```
 
-It checks or installs tmux (≥ 3.3), Node, git, agents (cloned to `~/.agents/agents-cli/source`,
+It checks or installs tmux (≥ 3.3), Node, git, agents (cloned to `~/.local/share/agents-next/agents-cli/source`,
 wrapper at `~/.local/bin/agents`) and, unless `--no-tools`, nvim, micro, lazygit and yazi, then
 starts an `agents` tmux session if no server runs. It never uses sudo; without Homebrew it
 reports blocked steps instead. The app passes `--expected-agents-commit <sha>` so a stale
 remote is updated even when the semver matches.
 
 `agents target list` returns `local` plus the SSH hosts in
-`~/.agents/agents-next/app/config/remote-hosts.json` (written by the app). `agents checkout
+`~/.local/share/agents-next/app/config/remote-hosts.json` (written by the app). `agents checkout
 create --name <seed>` makes a worktree at `<repo parent>/.shape-worktrees/<repo>/<name>` on a
 `shape/<name>` branch, locally or on a target (with a local landing checkout when asked).
 `agents session start|resume|list` run agents in those checkouts. All of them take `--json` and
@@ -310,8 +310,8 @@ return structured errors with the failing phase.
 
 ## Files and environment
 
-Everything lives under `~/.agents/agents-next/` (`AGENTS_HOME`, or
-`$AGENTS_SHARED_HOME/$AGENTS_PRODUCT_DIRNAME`, defaults `~/.agents` and `agents-next`):
+Everything lives under `~/.local/share/agents-next/` (`AGENTS_HOME`, or
+`$AGENTS_SHARED_HOME/$AGENTS_PRODUCT_DIRNAME`, defaults `~/.local/share` and `agents-next`):
 
 | Path | Contents |
 | --- | --- |

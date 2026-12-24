@@ -25,9 +25,9 @@ src/
   shell.ts          — shared exec/execAsync wrapper (single source of truth)
   constants.ts      — agent display colours for `agents ls`
   scanner.ts        — pane discovery, process detection, status detection
-  state.ts          — read/write ~/.agents/state/ files (hook-reported state)
+  state.ts          — read/write ~/.local/share/agents-next/state/ files (hook-reported state)
   setup.ts          — install/uninstall hooks and extensions for each agent
-  config.ts         — ~/.agents/config.json (helpers, workspace layouts, profiles)
+  config.ts         — ~/.local/share/agents-next/config.json (helpers, workspace layouts, profiles)
   workspace.ts      — tmux workspace creation (new-window + helper splits)
   pane-ops.ts       — switchToPane (through Agents Next, or this tmux client) for `agents ls`
   tmux-env.ts       — insideTmux()
@@ -40,7 +40,7 @@ src/
                       command); the bundled `codex-acp` and `claude-acp` adapter commands
   app-control/      — `agents app ...` (Agents Next's control socket) and an agent's own verbs
                       (`agents post|report|ask|send|spawn|...`, supervisor, `agents mcp`); agents
-                      run them by ~/.agents/<app>/bin/agents (self.ts writes it) and read the
+                      run them by ~/.local/share/<app>/bin/agents (self.ts writes it) and read the
                       app's agents-next skill (every module is type checked;
                       type-checked.test.ts fails on a `// @ts-nocheck`)
   record-host/      — the record contract (contract.ts, contracts/record-*.schema.json): a project's
@@ -75,7 +75,7 @@ docs/                — feature plans and the ACP view client notes
 **Agent detection**: The scanner walks pane process trees looking for known agent binaries (`claude`, `copilot`, `opencode`, `codex`, `cursor`, `pi`, `kiro-cli`, `hermes`). It also checks TTY sessions for agents that spawn under shells.
 
 **Status detection** has two modes:
-- **Hook-based** (claude, codex, copilot, pi, opencode, kiro, hermes): Authoritative state from `~/.agents/state/` files, written by agent hooks/extensions via `agents report`.
+- **Hook-based** (claude, codex, copilot, pi, opencode, kiro, hermes): Authoritative state from `~/.local/share/agents-next/state/` files, written by agent hooks/extensions via `agents report`.
 - **Process/runtime fallback** (cursor, others): Detects panes by process name and reports conservative activity-derived status without reading terminal content.
 
 ## Important patterns
@@ -118,7 +118,7 @@ through `getResourceRoot()` in `paths.ts` (extensions/, acp-view/), and anything
 that starts this CLI again goes through `getSelfArgv()` (never `process.argv[1]`, which is a
 virtual path in the binary). Ship the whole `dist-bin/<platform>/` directory, not just the
 executable: `agents setup` points hooks at its `extensions/`, and `hook-runtime.env` records
-the binary as `AGENTS_HOOK_BIN`. A binary outside `~/.agents/agents-cli/` (the app's install
+the binary as `AGENTS_HOOK_BIN`. A binary outside `~/.local/share/agents-next/agents-cli/` (the app's install
 location) never runs auto-setup, so trying out a fresh build leaves the user's hooks alone.
 Auto-setup also stays away when another install owns the hooks (the CLI recorded in
 `hook-runtime.env`, shown by `agents doctor`); only an explicit `agents setup` moves them.
@@ -137,7 +137,7 @@ agents of its own, so it never reaches the user's; `KEEP=1` leaves them for a lo
 Use tmux 3.8 and a UTF-8 `LANG`. GitHub runs both commands on Linux and macOS on every push.
 
 - Run the unit tests with `npm test` or `npx vitest run`, never `bun test`: it skips `src/test-setup.ts`,
-  which keeps the tests away from the user's real `~/.agents`, `~/.claude` and `~/.codex`.
+  which keeps the tests away from the user's real `~/.local/share/agents-next`, `~/.claude` and `~/.codex`.
 - `npm run build:web` before anything that shows a page or starts real agents: with no `dist-web` they run in their terminals instead of Chat, which behaves and costs differently.
 - **Never run `agents setup` or `agents uninstall` to try something**, and set `AGENTS_NO_AUTO_SETUP=1` for every
   CLI under test: they rewrite the settings of the user's own agents.

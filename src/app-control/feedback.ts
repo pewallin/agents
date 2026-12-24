@@ -11,7 +11,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getSharedAgentsHome } from "../paths.js";
+import { getCommonHome } from "../paths.js";
 import { agentExecutable, processTable, type ProcessTable } from "./processes.js";
 import type { CommandError } from "./types.js";
 
@@ -24,7 +24,7 @@ const MAX_ARGUMENT_LENGTH = 300;
 export const FEEDBACK_KEPT_DAYS = 90;
 
 export function feedbackDirectory(env = process.env) {
-  return path.join(getSharedAgentsHome(env), "feedback");
+  return path.join(getCommonHome(env), "feedback");
 }
 
 export function feedbackLogPath(env = process.env) {
