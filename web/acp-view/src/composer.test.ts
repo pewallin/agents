@@ -61,3 +61,44 @@ describe("files for a hub", () => {
     expect(tooBigToSend([file("a.png", 18)], [{ data: "x".repeat(24 * 1024 * 1024) }])).toMatch(/more than one message can carry/);
   });
 });
+
+describe("files put in the field", () => {
+  const MB = 1024 * 1024;
+  const file = (name: string, size: number, broken = false) => ({ name, size, type: "", arrayBuffer: async () => { if (broken) throw new Error("no"); return new ArrayBuffer(4); } }) as unknown as File;
+
+  it("takes several at once, in their order, a big one by the path the app gives", async () => {
+    const { takeFiles, leftOutLine } = await import("./composer");
+    const app = { files: [{ name: "film 1.mov", path: "/Users/me/film 1.mov", size: 900 * MB }, { name: "a.txt", path: "/Users/me/a.txt", size: 3 }] };
+    const { taken, leftOut } = await takeFiles([file("a.txt", 3), file("film 1.mov", 900 * MB), file("b.txt", 3)], 20 * MB, app);
+    expect(taken.map((each) => [each.name, each.path])).toEqual([["a.txt", undefined], ["film 1.mov", "/Users/me/film 1.mov"], ["b.txt", undefined]]);
+    expect(leftOutLine(leftOut)).toBeUndefined();
+  });
+
+  it("sends by path what is too much together, not only what is big alone", async () => {
+    const { takeFiles } = await import("./composer");
+    const files = [file("a.zip", 15 * MB), file("b.zip", 15 * MB)];
+    const { taken } = await takeFiles(files, 20 * MB, { files: files.map(({ name, size }) => ({ name, size, path: `/d/${name}` })) });
+    expect(taken.map((each) => each.path)).toEqual([undefined, "/d/b.zip"]);
+  });
+
+  it("does not take another file's path for one the app does not know", async () => {
+    const { takeFiles } = await import("./composer");
+    const { taken } = await takeFiles([file("a.zip", 30 * MB)], 20 * MB, { files: [{ name: "a.zip", path: "/old/a.zip", size: 5 }] });
+    expect(taken[0]).toMatchObject({ name: "a.zip", data: "AAAAAA==" });
+    expect(taken[0].path).toBeUndefined();
+  });
+
+  it("names what it cannot take and keeps the rest", async () => {
+    const { takeFiles, leftOutLine } = await import("./composer");
+    const { taken, leftOut } = await takeFiles([file("folder", 96, true), file("a.txt", 3), file("huge.iso", 900 * MB)], 20 * MB, undefined);
+    expect(taken.map((each) => each.name)).toEqual(["a.txt"]);
+    expect(leftOutLine(leftOut)).toBe("Not attached: huge.iso is bigger than 100 MB; folder could not be read.");
+  });
+
+  it("says what another computer does not take, however the app knows the file", async () => {
+    const { takeFiles, leftOutLine } = await import("./composer");
+    const { taken, leftOut } = await takeFiles([file("film.mov", 40 * MB)], 20 * MB, { largest: 32 * MB, files: [{ name: "film.mov", path: "/d/film.mov", size: 40 * MB }] });
+    expect(taken).toEqual([]);
+    expect(leftOutLine(leftOut)).toBe("Not attached: film.mov is bigger than 32 MB.");
+  });
+});

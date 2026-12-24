@@ -33,7 +33,7 @@ import { linesAreIn } from "./taken.js";
 import { newMessageID, writeMessageRecord } from "./delivery.js";
 import { resumeLaunch } from "./record-resume.js";
 import { ensureStartMessage } from "./start-message.js";
-import { attachFiles, USER_ATTACHMENT_MAX_BYTES } from "./post.js";
+import { attachFiles } from "./post.js";
 import { spawnSync } from "node:child_process";
 import { sameAgent } from "../agent-registry.js";
 import { parseSentFrom, sentFromText, type SentFrom } from "./sent-from.js";
@@ -309,7 +309,8 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // what is queued for it waits for that one (the supervisor holds it, then moves it over).
   if (running && followSettings(program, task, running) === "now") running = undefined;
   const question = card && card.ask !== "permission" ? card : undefined;
-  const attached = attachFiles(dir, files, { maxBytes: USER_ATTACHMENT_MAX_BYTES });
+  // The user's own files, whatever their size: they are copied on disk, never read here.
+  const attached = attachFiles(dir, files, { maxBytes: Infinity });
   const kept = attached.length ? { files: attached } : {};
   const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
   const place = from === "user" ? sentFromText(sentFrom) : undefined;

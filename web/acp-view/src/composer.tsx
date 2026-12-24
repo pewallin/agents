@@ -23,7 +23,7 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
 /** What the app reads of the pasteboard for a paste that came empty: its text, and its files or
  *  images as attachments. Nothing when the app does not answer. A remote view gets the files'
  *  bytes (`attached`), not their paths. */
-export async function pasteFromApp(): Promise<{ text?: string; attachments: Attachment[] }> {
+export async function pasteFromApp(): Promise<{ text?: string; attachments: Attachment[]; notice?: string }> {
   const app = appHandler(APP_HANDLERS.pasteboard);
   if (!app) return { attachments: [] };
   try {
@@ -32,6 +32,8 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
       files?: Array<{ name: string; path: string }>;
       attached?: Array<{ name: string; mimeType: string; data: string }>;
       images?: Array<{ name: string; mimeType: string; data: string }>;
+      leftOut?: string[];
+      largest?: number;
     } | undefined;
     const files: Attachment[] = (reply?.files ?? []).flatMap((file) => attachmentsFromURIs(fileURI(file.path)));
     const attached: Attachment[] = (reply?.attached ?? []).map((file, index) => {
@@ -48,7 +50,8 @@ export async function pasteFromApp(): Promise<{ text?: string; attachments: Atta
     const all = [...files, ...attached, ...images];
     // The text of a paste with files is mostly their names (a picked element's, its details
     // file's path).
-    return { ...(reply?.text && !all.length ? { text: reply.text } : {}), attachments: all };
+    const notice = reply?.leftOut?.length ? leftOutLine({ tooBig: reply.leftOut, unread: [], largest: reply.largest ?? LARGEST_READ }) : undefined;
+    return { ...(reply?.text && !all.length && !notice ? { text: reply.text } : {}), attachments: all, ...(notice ? { notice } : {}) };
   } catch {
     return { attachments: [] };
   }
@@ -71,12 +74,64 @@ export function pasteWay(paste: { files: number; types: string[]; uris: string }
 const LARGEST_FILE = 20 * 1024 * 1024;
 const LARGEST_TOGETHER = 34 * 1024 * 1024;
 
+const heldBytes = (held: Array<{ data?: string }>) => held.reduce((sum, { data }) => sum + (data?.length ?? 0) * 0.75, 0);
+
 /** Why files are not taken into the field: said before a phone sends them all that way for nothing. */
 export function tooBigToSend(files: Array<{ name: string; size: number }>, held: Array<{ data?: string }> = []): string | undefined {
   const big = files.find((file) => file.size > LARGEST_FILE);
   if (big) return `Not attached: ${big.name} is bigger than 20 MB.`;
-  const together = files.reduce((sum, file) => sum + file.size, 0) + held.reduce((sum, { data }) => sum + (data?.length ?? 0) * 0.75, 0);
+  const together = files.reduce((sum, file) => sum + file.size, 0) + heldBytes(held);
   return together > LARGEST_TOGETHER ? "Not attached: more than one message can carry. Send some of the files first." : undefined;
+}
+
+/** What the page reads of files itself, all of one message's together: past it a file goes by its
+ *  path, which the app knows, so a big one is never held in the page or sent as one long request. */
+const READ_TOGETHER = 20 * 1024 * 1024;
+/** What is read all the same when a file has no path (dragged out of a browser, say). */
+const LARGEST_READ = 100 * 1024 * 1024;
+
+/** The app's word on the files of a paste, a drop or a pick: where each is, and the largest it takes
+ *  (`largest`, only where they go to another computer). */
+export interface AppFiles { files?: Array<{ name: string; path: string; size?: number }>; largest?: number }
+
+/** Asks the app where the files of a paste, a drop or a pick are. Asked while the event is handled, when
+ *  the pasteboard is still that paste's or that drag's. */
+async function filesFromApp(from: "paste" | "drag" | "picked"): Promise<AppFiles | undefined> {
+  try { return (await appHandler(APP_HANDLERS.pasteboard)?.postMessage({ files: from })) as AppFiles | undefined; } catch { return undefined; }
+}
+
+export interface LeftOut { tooBig: string[]; unread: string[]; largest: number }
+
+/** What was not taken into the field, by name. */
+export function leftOutLine({ tooBig, unread, largest }: LeftOut): string | undefined {
+  const parts = [
+    tooBig.length ? `${tooBig.join(", ")} ${tooBig.length > 1 ? "are" : "is"} bigger than ${Math.round(largest / 1024 / 1024)} MB` : "",
+    unread.length ? `${unread.join(", ")} could not be read` : "",
+  ].filter(Boolean);
+  return parts.length ? `Not attached: ${parts.join("; ")}.` : undefined;
+}
+
+/** Files as attachments, in their order: read while `room` lasts, then by the path the app gives.
+ *  One that cannot be taken is named and never costs the others their place. */
+export async function takeFiles(files: File[], room: number, app: AppFiles | undefined): Promise<{ taken: Attachment[]; leftOut: LeftOut }> {
+  const leftOut: LeftOut = { tooBig: [], unread: [], largest: app?.largest ?? LARGEST_READ };
+  const known = [...(app?.files ?? [])];
+  let read = 0;
+  const taken = await Promise.all(files.map(async (file): Promise<Attachment | undefined> => {
+    // The same name and size: an app that answers with something else on its pasteboard is not believed.
+    const at = known.findIndex((each) => each.size === file.size && each.name.normalize() === file.name.normalize());
+    const path = at < 0 ? undefined : known.splice(at, 1)[0].path;
+    if (app?.largest !== undefined && file.size > app.largest) { leftOut.tooBig.push(file.name); return undefined; }
+    const fits = read + file.size <= room;
+    if (!fits && path) {
+      const [named] = attachmentsFromURIs(fileURI(path));
+      return { ...named, ...(file.type.startsWith("image/") ? { preview: URL.createObjectURL(file) } : {}) };
+    }
+    if (!fits && read + file.size > LARGEST_READ) { leftOut.tooBig.push(file.name); return undefined; }
+    read += file.size;
+    try { return await readAttachment(file); } catch { leftOut.unread.push(file.name); return undefined; }
+  }));
+  return { taken: taken.filter((each) => each !== undefined), leftOut };
 }
 
 export interface Composer {
@@ -87,8 +142,8 @@ export interface Composer {
   input: RefObject<HTMLTextAreaElement | null>;
   /** A file is dragged over the page. */
   dropping: boolean;
-  /** Files from a paste or a drop: read into the field, or named by path. */
-  attach: (files: File[], uris: string) => boolean;
+  /** Files from a paste, a drop or a pick: read into the field, or named by path. */
+  attach: (files: File[], uris: string, from?: "paste" | "drag" | "picked") => boolean;
   dictation: { available: boolean; state: DictationState; error: string | null; toggle: () => void };
   /** Send's arrow flies off as a message goes. */
   flying: boolean;
@@ -106,13 +161,13 @@ export interface Composer {
   mark: SpokenMark | null;
 }
 
-/** Picks files or pictures (a phone offers its photos and its camera too). A browser has no Finder
- *  to drag from and a phone no pasteboard of files; in the app a paste or a drop does it. */
+/** Picks files or pictures, several at once (a phone offers its photos and its camera too): on a
+ *  hub's page and in the computers' app, where a browser's list of downloads drags one at a time. */
 function AttachButton({ composer }: { composer: Composer }) {
   const picker = useRef<HTMLInputElement>(null);
   return (
     <>
-      <input ref={picker} type="file" multiple hidden onChange={(event) => { composer.attach([...(event.target.files ?? [])], ""); event.target.value = ""; }} />
+      <input ref={picker} type="file" multiple hidden onChange={(event) => { composer.attach([...(event.target.files ?? [])], "", "picked"); event.target.value = ""; }} />
       <button type="button" className="icon attach" title="Attach a file" aria-label="Attach a file" onClick={() => picker.current?.click()}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
       </button>
@@ -131,16 +186,19 @@ export function useComposer({ draft, setDraft, onNotice }: {
   const notice = useRef(onNotice);
   notice.current = onNotice;
 
-  const attach = (files: File[], uris: string) => {
+  const attach = (files: File[], uris: string, from?: "paste" | "drag" | "picked") => {
     const tooBig = isHub ? tooBigToSend(files, attachments) : undefined;
     if (tooBig) { notice.current(tooBig); return true; }
     const named = files.length === 0 ? attachmentsFromURIs(uris) : [];
     if (named.length) setAttachments((current) => [...current, ...named]);
     if (files.length === 0) return named.length > 0;
-    void Promise.all(files.map(readAttachment)).then(
-      (read) => setAttachments((current) => [...current, ...read]),
-      () => notice.current("The file could not be read."),
-    );
+    const room = Math.max(0, READ_TOGETHER - heldBytes(attachments));
+    const paths = from && files.reduce((sum, file) => sum + file.size, 0) > room ? filesFromApp(from) : Promise.resolve(undefined);
+    void paths.then((app) => takeFiles(files, isHub ? Infinity : room, app)).then(({ taken, leftOut }) => {
+      if (taken.length) setAttachments((current) => [...current, ...taken]);
+      const line = leftOutLine(leftOut);
+      if (line) notice.current(line);
+    });
     input.current?.focus();
     return true;
   };
@@ -167,7 +225,7 @@ export function useComposer({ draft, setDraft, onNotice }: {
       setDropping(false);
       if (!carries(event) || !event.dataTransfer) return;
       event.preventDefault();
-      attachRef.current([...event.dataTransfer.files], event.dataTransfer.getData("text/uri-list"));
+      attachRef.current([...event.dataTransfer.files], event.dataTransfer.getData("text/uri-list"), "drag");
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -424,10 +482,11 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
     const way = pasteWay({ files: files.length, types: [...data.types], uris }, REMOTE_VIEW);
     if (way === "text") return;
     event.preventDefault();
-    if (way === "files" || way === "uris") { attach(files, uris); return; }
+    if (way === "files" || way === "uris") { attach(files, uris, "paste"); return; }
     void pasteFromApp().then((pasted) => {
       if (pasted.text) setDraft((current) => current + pasted.text);
       if (pasted.attachments.length) setAttachments((current) => [...current, ...pasted.attachments]);
+      if (pasted.notice) composer.notice(pasted.notice);
     });
   };
   return (
@@ -467,7 +526,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
       />
       </div>
       <div className="row">
-        {isHub && <AttachButton composer={composer} />}
+        {(isHub || appHandler(APP_HANDLERS.pasteboard)) && <AttachButton composer={composer} />}
         {chips}
         <span className="sp" />
         <MicButton dictation={dictation} sending={sending !== null} />

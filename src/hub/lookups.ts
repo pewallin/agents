@@ -11,7 +11,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { sendJson } from "../acp-host.js";
 import { commitInfo, inside, insideAttachments, peekFile, programsRoot, readBeads, readText, resolveNames, saveAttachment } from "../acp-peek.js";
-import { USER_ATTACHMENT_MAX_BYTES } from "../app-control/post.js";
 import { sendPicture } from "../picture-response.js";
 import { readBody } from "../record-host/http.js";
 import { hubFolder } from "./clients.js";
@@ -58,6 +57,9 @@ export async function resolveOwn(names: string[], files: ProjectFiles): Promise<
   return Object.fromEntries(Object.entries(found).map(([name, target]) => [name, target && "path" in target && !files.shown(target.path) ? null : target]));
 }
 
+/** The most a file sent over a hub's network may be (the page says so first, composer.tsx). */
+const LARGEST_FILE = 20 * 1024 * 1024;
+
 /** Answers a lookup; false for an address that is none. */
 export function answerLookup(request: IncomingMessage, response: ServerResponse, url: URL, files: ProjectFiles): boolean {
   const asked = `${request.method} ${url.pathname}`;
@@ -93,7 +95,7 @@ export function answerLookup(request: IncomingMessage, response: ServerResponse,
         const { name, data } = (JSON.parse(text) ?? {}) as { name?: unknown; data?: unknown };
         if (typeof data !== "string") throw new Error("data is needed");
         const bytes = Buffer.from(data, "base64");
-        if (bytes.length > USER_ATTACHMENT_MAX_BYTES) throw new Error("The file is too big (20 MB at most).");
+        if (bytes.length > LARGEST_FILE) throw new Error("The file is too big (20 MB at most).");
         sendJson(response, 200, { path: saveAttachment(typeof name === "string" ? name : "pasted", bytes) });
       }).catch(failed);
       return true;

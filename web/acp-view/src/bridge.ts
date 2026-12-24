@@ -3,7 +3,7 @@
 // version it speaks (data-acp-bridge on <html>), so a view and an app of different releases are
 // noticed in the pane's log instead of failing quietly. Bump BRIDGE_VERSION when a channel or its
 // message changes.
-export const BRIDGE_VERSION = 19;
+export const BRIDGE_VERSION = 20;
 
 /** The app's message handlers (window.webkit.messageHandlers.<name>.postMessage). */
 export const APP_HANDLERS = {
@@ -24,7 +24,9 @@ export const APP_HANDLERS = {
    *  reopen | open | subagents | back, task?, text?, steer?, address?, tab?}. */
   record: "agentsNextRecord",
   /** What the pasteboard holds, read by the app for a paste that came empty (a reply:
-   *  { text?, files?: [{ name, path }], images?: [{ name, mimeType, data }] }). */
+   *  { text?, files?: [{ name, path }], images?: [{ name, mimeType, data }] }). Asked with
+   *  { files: "paste" | "drag" | "picked" } it says only where those files are, for ones too
+   *  big for the page to read ({ files: [{ name, path, size }], largest? }). */
   pasteboard: "agentsNextPasteboard",
   /** The user's press on a card for an app command the agent asked for (app-asks.ts):
    *  { id, answer: allow | always | deny }. */
