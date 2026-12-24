@@ -319,7 +319,7 @@ test("a key taken back lets nobody in", async () => {
   assert.match(hubCommand("clients").stdout, /Phone/);
   assert.doesNotMatch(hubCommand("clients", "--json").stdout, /hash/);
   assert.equal(JSON.parse(hubCommand("clients", "--json").stdout).result.clients[0].name, "Phone");
-  assert.equal(hubCommand("unlink", "Phone").status, 0);
+  assert.deepEqual(JSON.parse(hubCommand("unlink", "Phone", "--json").stdout), { ok: true, result: {} });
   assert.equal((await request("/api/record", { op: "projects" })).status, 401);
   assert.doesNotMatch(hubCommand("clients").stdout, /Phone/);
 });
