@@ -84,6 +84,7 @@ Inspection:
 ```
 agents ls [--json]          One-shot list; interactive picker on a TTY
 agents runtime --json       Reconciled runtime state per pane (--pane %N, repeatable)
+agents allowed              What you always allow agents here, one list for all of them; `forget <number>` takes one back
 agents history              Past sessions per agent and cwd (--agent, --cwd, --pane, --limit, --json);
                             with --pane, a session another pane has open says where (openIn)
 agents usage --json         Provider quota windows (Codex, Claude, Copilot, Kiro)

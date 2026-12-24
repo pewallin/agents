@@ -19,6 +19,7 @@ import { AcpUsageFill } from "./acp-usage-fill.js";
 import { KiroSteering } from "./kiro-steering.js";
 import { AcpCompaction, type CompactionWay } from "./acp-compaction.js";
 import type { StateUsage } from "./scanner-state-runtime.js";
+import { AlwaysLine, type AlwaysPlace } from "./approvals/always-line.js";
 
 type Id = string | number;
 
@@ -67,6 +68,8 @@ export interface HostedSessionTaps {
   /** Whether a view here may only refuse what the agent asks leave to do, and choose no level: a yes
    *  takes the computer's password then, which no view asks for (docs/approvals.md). */
   onlyRefuses?: () => boolean;
+  /** Where what is always allowed counts (approvals/always-line.ts). */
+  always?: () => AlwaysPlace;
 }
 
 export interface HostedView {
@@ -125,12 +128,14 @@ export class HostedSession {
   private opening: Promise<void> | undefined;
   private readonly exited: Promise<void>;
   private readonly launchSettings: AcpLaunchSettingsApplier | undefined;
+  private readonly always: AlwaysLine | undefined;
   private readonly usage: AcpUsageFill | undefined;
   private readonly steering: KiroSteering | undefined;
   private readonly compaction: AcpCompaction | undefined;
 
   constructor(private readonly child: ChildProcess, private readonly taps: HostedSessionTaps = {}) {
     this.launchSettings = taps.launchSettings && new AcpLaunchSettingsApplier(taps.launchSettings, (line) => this.toAgent(line), taps.log, (line) => this.fromAgent(line));
+    this.always = taps.always && new AlwaysLine({ place: taps.always, toAgent: (line) => this.toAgent(line), log: taps.log });
     this.usage = taps.sessionUsage && new AcpUsageFill(taps.sessionUsage, (line) => this.fromAgent(line));
     this.steering = taps.kiroSteering ? new KiroSteering((line) => this.writeToAgent(line), (line) => this.fromAgent(line), taps.log) : undefined;
     this.compaction = taps.compaction && new AcpCompaction(taps.compaction, (line) => this.writeToAgent(line), (line) => this.fromAgent(line), taps.log);
@@ -476,7 +481,7 @@ export class HostedSession {
 
   private writeToAgent(line: string): void {
     this.taps.onClientLine?.(line);
-    this.child.stdin?.write(`${line}\n`);
+    this.child.stdin?.write(`${this.always ? this.always.clientLine(line) : line}\n`);
   }
 
   /** A message of the user's, block by block as it was sent: a view that loads the session later
@@ -497,9 +502,10 @@ export class HostedSession {
 
   private fromAgent(raw: string): void {
     const steered = this.steering ? this.steering.agentLine(raw) : raw;
-    const line = steered !== undefined && this.compaction ? this.compaction.agentLine(steered) : steered;
+    const said = steered !== undefined && this.compaction ? this.compaction.agentLine(steered) : steered;
+    if (said === undefined || this.launchSettings?.agentLine(said)) return;
+    const line = this.always ? this.always.agentLine(said) : said;
     if (line === undefined) return;
-    if (this.launchSettings?.agentLine(line)) return;
     this.usage?.agentLine(line);
     this.taps.onAgentLine?.(line);
     const message = parse(line);
