@@ -40,6 +40,11 @@ function parse(line: string): Message | undefined {
   }
 }
 
+/** The options of a permission that say no. */
+function refusals(options: unknown): Array<{ optionId?: unknown; kind?: unknown }> {
+  return (Array.isArray(options) ? options as Array<{ optionId?: unknown; kind?: unknown }> : []).filter((option) => typeof option?.kind === "string" && option.kind.startsWith("reject"));
+}
+
 export interface HostedSessionTaps {
   /** Each line from the agent, as the host's other bridges report them. */
   onAgentLine?: (line: string) => void;
@@ -59,6 +64,9 @@ export interface HostedSessionTaps {
   /** That question no longer waits: answered in a view, cancelled with its turn, or gone with
    *  the agent. Not called for an answerAsk. */
   onAskSettled?: (id: string) => void;
+  /** Whether a view here may only refuse what the agent asks leave to do, and choose no level: a yes
+   *  takes the computer's password then, which no view asks for (docs/approvals.md). */
+  onlyRefuses?: () => boolean;
 }
 
 export interface HostedView {
@@ -539,7 +547,14 @@ export class HostedSession {
       // A view not given the history yet gets this update with it.
       if (!this.view?.synced) return;
     }
-    this.view?.send(line);
+    this.view?.send(key !== undefined ? this.askedOf(line) : line);
+  }
+
+  /** The agent's question as a view gets it: with its no alone where a view may only refuse. */
+  private askedOf(line: string): string {
+    const message = parse(line);
+    if (message?.method !== "session/request_permission" || !this.taps.onlyRefuses?.()) return line;
+    return JSON.stringify({ ...message, params: { ...message.params, options: refusals(message.params?.options) } });
   }
 
   private loadsOwnSession(message: Message): boolean {
@@ -556,7 +571,7 @@ export class HostedSession {
   private answerLoad(view: AttachedView, id: Id): void {
     const { sessionId: _sessionId, ...opened } = this.opened ?? {};
     view.send(JSON.stringify({ jsonrpc: "2.0", id, result: opened }));
-    for (const ask of this.asks.values()) view.send(ask);
+    for (const ask of this.asks.values()) view.send(this.askedOf(ask));
   }
 
   /** `answer` once `work` is done, for a view still attached; an error answer if it failed. */
@@ -584,6 +599,14 @@ export class HostedSession {
     }
   }
 
+  /** Whether a view's setting is the agent's approval level: any mode, and any option but its model or effort. */
+  private setsLevel(message: Message): boolean {
+    if (message.method === "session/set_mode") return true;
+    const options = Array.isArray(this.opened?.configOptions) ? this.opened.configOptions as Array<{ id?: unknown; category?: unknown }> : [];
+    const option = options.find((each) => each.id === (message.params as { configId?: unknown } | undefined)?.configId);
+    return option?.category !== "model" && option?.category !== "thought_level";
+  }
+
   private fromView(view: AttachedView, line: string): void {
     const message = parse(line);
     if (!message) return;
@@ -605,6 +628,9 @@ export class HostedSession {
     }
     if (message.method === undefined) {
       // The view answers the agent's question, unless it was answered from elsewhere meanwhile.
+      const asked = parse(this.asks.get(String(id)) ?? "");
+      const picked = (message.result as { outcome?: { optionId?: unknown } } | undefined)?.outcome?.optionId;
+      if (asked?.method === "session/request_permission" && picked !== undefined && this.taps.onlyRefuses?.() && !refusals(asked.params?.options).some((option) => option.optionId === picked)) return;
       if (!this.asks.delete(String(id))) return;
       this.taps.onAskSettled?.(String(id));
       this.toAgent(line);
@@ -617,6 +643,10 @@ export class HostedSession {
     if (this.loadsOwnSession(message) && this.opened) {
       this.giveHistory(view);
       this.answerLoad(view, id);
+      return;
+    }
+    if ((message.method === "session/set_mode" || message.method === "session/set_config_option") && this.taps.onlyRefuses?.() && this.setsLevel(message)) {
+      view.send(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32600, message: "What this agent may do without asking was chosen when this computer joined the project." } }));
       return;
     }
     const agentId = `view-${this.nextViewId++}`;

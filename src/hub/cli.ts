@@ -3,8 +3,7 @@
 // command (no daemon).
 import fs from "node:fs";
 import path from "node:path";
-import { paneOfProcessTree } from "../app-control/panes.js";
-import { coordinationPaneRecords } from "../app-control/program.js";
+import { projectAgent } from "../app-control/project-agent.js";
 import { listProjects } from "../app-control/project-list.js";
 import { getProgramsDir } from "../paths.js";
 import { HUB_PORT, listenAddress } from "./address.js";
@@ -43,15 +42,6 @@ function stop(message: string): never {
 /** The invitation goes after the #, which a browser sends to no server. */
 export function linkTo(url: string, invitation: string): string {
   return `${url.replace(/\/+$/, "")}/?page=projects#pair=${invitation}`;
-}
-
-/** The project agent this command runs under, if one does. A link lets whoever opens it act as the
- *  user, which an agent may not (requireUserAct). It holds for an agent that follows its tools; one
- *  that may write any file of the user's is held by its own approvals alone. */
-function runningAgent(): string | undefined {
-  const { paneID } = paneOfProcessTree();
-  const pane = paneID ? coordinationPaneRecords().find((record) => record.paneID === paneID) : undefined;
-  return pane && (pane.task || pane.role || pane.program) ? pane.title || pane.task || pane.role : undefined;
 }
 
 /** The projects `--project` names, by name or folder; an error names what there is. */
@@ -126,7 +116,7 @@ export async function runHub(words: string[]): Promise<void> {
     let url: string | undefined;
     try { url = JSON.parse(fs.readFileSync(servingFile(), "utf8")).url; } catch { /* none runs */ }
     if (!url) stop("No hub runs here: start one first (agents hub serve --project <name>).");
-    if (runningAgent()) stop("A project's agent makes no links to a hub: whoever opens one acts as the user. Ask the user to run it.");
+    if (projectAgent()) stop("A project's agent makes no links to a hub: whoever opens one acts as the user. Ask the user to run it.");
     const clients = new Clients();
     if (clients.list().some((client) => client.name === name)) stop(`${name} has a key already. Give this one another name, or take that one back: agents hub unlink ${JSON.stringify(name)}.`);
     console.log(`Open this on ${name} within ten minutes. It works once:\n\n  ${linkTo(url, clients.invite(name))}\n`);

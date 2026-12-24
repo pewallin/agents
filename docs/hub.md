@@ -37,9 +37,13 @@ in the field attaches files and, on a phone, photos (20 MB each); they can be pa
 
 ## Who may do what
 
-**A key is as strong as the agents it reaches.** Its client can do to the served projects what you can,
+**A key is as strong as the agents it reaches.** Its client can read and write in the served projects,
 and an agent can do on that computer whatever its approvals allow: with Allow all, anything you can. The
 limits below keep a client to what a page needs. They do not make a key safe to give away.
+
+**It gives no yes.** What an agent asks leave to do can be refused from a hub's page, and is allowed on the
+project's computer: in Agents Next, or with `agents approve` there or over SSH. Nor can the page let an agent do
+more without asking. The rule and why: [approvals.md](approvals.md).
 
 Getting in:
 

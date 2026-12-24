@@ -19,6 +19,7 @@ import { appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRu
 import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { requireUserAct } from "./user-act.js";
+import { mayAnswer, thisComputer, whereToAllow, type GivenBy } from "../approvals/rule.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
 import { shellQuote } from "./launch.js";
 import { protocolFile } from "./coordinator.js";
@@ -115,13 +116,13 @@ function startedBefore(file: string, at: string | undefined) {
  * else. A card no longer open (answered elsewhere, or its question went with its turn) takes no
  * answer, and the pick never becomes a message: "Yes" on a permission is no word to the agent.
  */
-export async function answerCard(program: string, task: string | undefined, card: string, choice: string, sentFrom?: SentFrom) {
+export async function answerCard(program: string, task: string | undefined, card: string, choice: string, sentFrom?: SentFrom, by: GivenBy = "computer") {
   const dir = recordDir(program, task || undefined);
   const open = openCard(liveEntries(readRecord(dir)));
   if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
     fail(2, "cardClosed", "That question is no longer open.", { card });
   }
-  return deliverToRecord(program, task, choice, { sentFrom });
+  return deliverToRecord(program, task, choice, { sentFrom, by });
 }
 
 /**
@@ -239,6 +240,8 @@ interface RecordDelivery {
   forwarded?: ForwardedMessage[];
   /** Into the turn under way, where its agent can take it. An answer to its question goes there anyway. */
   steer?: boolean;
+  /** What whoever wrote it has access to: a permission is given from this computer alone. */
+  by?: GivenBy;
   start?: typeof startSubagent;
   supervise?: (program: string) => unknown;
   steerTurn?: typeof steerIntoTurn;
@@ -250,7 +253,7 @@ interface RecordDelivery {
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined }: RecordDelivery = {}) {
+export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, by = "computer", steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   // The page asks again with the same id when it never heard how the first time went (the
@@ -272,6 +275,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // works never refuses what it asked (Peter's flow, 2026-12-04: its command was refused and the
   // card went from under him).
   const picked = card?.ask === "permission" && !files.length && (card.options ?? []).includes(text);
+  if (card && picked && !mayAnswer(card, text, by)) fail(2, "approveThere", whereToAllow(thisComputer()));
   if (card?.ask === "permission" && (picked || steer)) {
     appendEntry(dir, { kind: "answer", card: card.card, ...(picked ? { choice: text, ...(cid ? { cid } : {}) } : {}) });
     if (picked) return { message: card.card, delivered: true, permission: true };
@@ -478,7 +482,7 @@ export async function runRecordSend(args: string[]) {
   if (fresh) words.splice(words.indexOf("--fresh"), 1);
   if (from !== "user") fail(64, "usage", "agents project send takes --from user: the user's message, from the app.");
   // Only the app sends as the user (AGENTS_USER_ACT, checked over its socket).
-  await requireUserAct();
+  const by = await requireUserAct();
   if (!program) fail(64, "usage", "agents send needs --program <dir>.");
   const [task, ...rest] = words;
   if (compact || fresh) {
@@ -488,10 +492,10 @@ export async function runRecordSend(args: string[]) {
   const text = rest.join(" ").trim();
   if (!text && !files.length) fail(64, "usage", "agents project send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
   const send = () => card
-    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text, sentFrom)
+    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text, sentFrom, by)
     // One after the other: each may wait for the agent to stand there before it is steered in.
     : inOrder(path.join(path.resolve(program), ".run", "sends", task), () =>
-        deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, sentFrom, ...(cid ? { cid } : {}) }));
+        deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, sentFrom, by, ...(cid ? { cid } : {}) }));
   const result = cid ? await oneAtATime(path.resolve(program), cid, send) : await send();
   void json;
   return { id: requestID("cli"), ok: true, result };
@@ -728,7 +732,7 @@ export async function runProjectSet(args: string[]) {
   if (!program || (thread && workers) || (follow && !thread && !workers) || (!agent && model === undefined && effort === undefined && approvals === undefined && !follow)) {
     fail(64, "usage", usage);
   }
-  await requireUserAct();
+  const by = await requireUserAct();
   const dir = path.resolve(program);
   if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
   const target: SettingsTarget = thread ? { kind: "thread", task: thread } : workers ? { kind: "workers" } : { kind: "coordinator" };
@@ -743,7 +747,7 @@ export async function runProjectSet(args: string[]) {
   }
   let choice;
   try {
-    choice = writeSettings(dir, target, { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(approvals !== undefined ? { approvals } : {}), follow });
+    choice = writeSettings(dir, target, { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(approvals !== undefined ? { approvals } : {}), follow, noLooser: by === "project" });
   } catch (error) {
     fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
   }

@@ -29,7 +29,7 @@ export type RecordEntry = EntryBase & (
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean; files?: string[]; sources?: string[];
       /** A permission's tool call (title, kind, input, locations) and each option's kind
        *  (allow_once, reject_once…): the page draws the chat view's card from them. */
-      tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> }; kinds?: string[] }
+      tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }>; /** Some of it was too long to keep. */ cut?: boolean }; kinds?: string[] }
   | { kind: "answer"; card: string; text?: string; choice?: string; sentFrom?: SentFrom; cid?: string; steer?: boolean; files?: string[] }
   | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean;
       /** What kind of trouble a failed turn met, and when its limit opens again. */ trouble?: import("./agent-trouble.js").Trouble; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean;

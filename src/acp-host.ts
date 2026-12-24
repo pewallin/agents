@@ -34,6 +34,8 @@ import { appendThreadMessage, appendThreadTurn, endsOnQuietMark, notifyOptionVal
 import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { PACKED_HEADERS, packedAsset } from "./packed-asset.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
+import { proven, requestHash } from "./approvals/proof.js";
+import { keptElsewhere, saysNo } from "./approvals/rule.js";
 import { askWords } from "./permission-ask.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
@@ -416,23 +418,33 @@ export function isLoopbackOrigin(origin: string | undefined): boolean {
 /** The last lines of a log file, or why there are none. */
 /** A permission's tool call as its record card keeps it: title, kind, locations, and its input
  *  with long text cut (a file write's content), so the page can say what it would do. */
-export function recordedToolCall(value: unknown): { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }> } {
+export function recordedToolCall(value: unknown): { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }>; cut?: boolean } {
   const call = value && typeof value === "object" ? value as { title?: unknown; kind?: unknown; rawInput?: unknown; locations?: unknown } : {};
-  const cut = (input: unknown, depth = 0): unknown => {
-    if (typeof input === "string") return input.length > 2000 ? `${input.slice(0, 2000)}…` : input;
-    if (Array.isArray(input)) return depth > 3 ? "…" : input.slice(0, 50).map((item) => cut(item, depth + 1));
-    if (input && typeof input === "object") return depth > 3 ? "…" : Object.fromEntries(Object.entries(input).slice(0, 50).map(([key, item]) => [key, cut(item, depth + 1)]));
+  // What is left out is said (`cut`): whoever allows it must know that there is more.
+  let left = false;
+  const most = <T>(items: T[]): T[] => { if (items.length > 50) left = true; return items.slice(0, 50); };
+  const cut = (input: unknown, depth = 0, longest = 2000): unknown => {
+    if (typeof input === "string") { if (input.length > longest) left = true; return input.length > longest ? `${input.slice(0, longest)}…` : input; }
+    if (input && typeof input === "object" && depth > 3) { left = true; return "…"; }
+    if (Array.isArray(input)) return most(input).map((item) => cut(item, depth + 1, longest));
+    // A command is what is decided on: kept far longer than a file's content.
+    if (input && typeof input === "object") return Object.fromEntries(most(Object.entries(input)).map(([key, item]) => [key, cut(item, depth + 1, depth === 0 && key === "command" ? 20_000 : undefined)]));
     return input;
   };
+  const rawInput = call.rawInput !== undefined && call.rawInput !== null ? cut(call.rawInput) : undefined;
   const locations = Array.isArray(call.locations)
     ? call.locations.flatMap((location: { path?: unknown }) => typeof location?.path === "string" ? [{ path: location.path }] : []).slice(0, 20) : [];
   return {
     ...(typeof call.title === "string" && call.title.trim() ? { title: call.title.trim().slice(0, 2000) } : {}),
     ...(typeof call.kind === "string" ? { kind: call.kind } : {}),
-    ...(call.rawInput !== undefined && call.rawInput !== null ? { rawInput: cut(call.rawInput) } : {}),
+    ...(rawInput !== undefined ? { rawInput } : {}),
     ...(locations.length > 0 ? { locations } : {}),
+    ...(left ? { cut: true } : {}),
   };
 }
+
+/** What a permission card asks, as the record has it: a yes that is proven is for exactly this. */
+type PermissionAsked = { text: string; options: string[]; kinds?: string[]; tool: ReturnType<typeof recordedToolCall> };
 
 export function tailOf(file: string, lines: number): string[] {
   try {
@@ -1025,14 +1037,23 @@ ${ENVELOPE_CLOSE}`);
   };
   // A subagent in the agents' home asks for permission where nobody sees its terminal or a view:
   // its thread gets a card with the agent's options, and the user's pick on its page answers it.
-  const permissionCards = new Map<string, { dir: string; askId: string; sessionId: string; options: Array<{ optionId: string; name: string }> }>();
+  const permissionCards = new Map<string, { dir: string; askId: string; sessionId: string; options: Array<{ optionId: string; name: string }>; asked: PermissionAsked }>();
   let answerPermission: ((askId: string, optionId: string | null) => boolean) | undefined;
   let permissionTimer: NodeJS.Timeout | undefined;
   const settlePermissionCards = () => {
-    for (const [card, waiting] of permissionCards) {
+    for (const [card, waiting] of [...permissionCards]) {
       const answer = readRecord(waiting.dir).find((entry) => entry.kind === "answer" && entry.card === card) as { choice?: string; text?: string } | undefined;
       if (!answer) continue;
       const picked = waiting.options.find((option) => option.name === (answer.choice ?? answer.text));
+      // For a project kept on another computer a yes in the record is not enough: whoever wrote it
+      // there showed no access to this one. It is asked again, as it stands still.
+      const program = programOf(waiting.dir);
+      if (picked && keptElsewhere(program) && !saysNo(waiting.asked, picked.name) && !proven(requestHash(program, { card, ...waiting.asked }, picked.name))) {
+        log(`"${picked.name}" on a permission card came without this computer's password: asked again`);
+        permissionCards.delete(card);
+        askOnCard(waiting);
+        continue;
+      }
       answerPermission?.(waiting.askId, picked?.optionId ?? null);
       log(`the user ${picked ? `picked "${picked.name}"` : "answered no option"} on a permission card`);
       permissionCards.delete(card);
@@ -1055,12 +1076,25 @@ ${ENVELOPE_CLOSE}`);
     if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
   };
   /** Where a subagent's own plumbing lives: its CLI, its project, the skills it reads. */
+  const programOf = (dir: string) => dir.includes(`${sep}tasks${sep}`) ? resolve(dir, "..", "..") : dir;
   const plumbingPlaces = (dir: string) => {
-    const program = dir.includes(`${sep}tasks${sep}`) ? resolve(dir, "..", "..") : dir;
+    const program = programOf(dir);
     const cli = getSharedCLIPath();
     return { cli, program, readable: skillFolders(cli, appControlSkillDirectory()) };
   };
+  /** Whether its project is kept on another computer: a view of it here gives no yes, which takes this
+   *  computer's password (`agents approve`), and no looser level. */
+  const elsewhere = (): boolean => {
+    const program = options.coordinatorProgram?.() ?? options.ownThread?.()?.program;
+    return program !== undefined && keptElsewhere(program);
+  };
   const agentName = options.agent.name;
+  const askOnCard = (waiting: { dir: string; askId: string; sessionId: string; options: Array<{ optionId: string; name: string }>; asked: PermissionAsked }) => {
+    // Never the same twice: a yes that is proven is for this card alone.
+    const card = `perm-${Date.now().toString(36)}-${randomBytes(8).toString("hex")}`;
+    appendEntry(waiting.dir, { kind: "card", card, ask: "permission", run: runOf(waiting.sessionId), ...waiting.asked });
+    permissionCards.set(card, waiting);
+  };
   const permissionCard = (askId: string, params: Record<string, unknown>) => {
     const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
     runOf(sessionId);
@@ -1080,14 +1114,12 @@ ${ENVELOPE_CLOSE}`);
       });
       return;
     }
-    const card = `perm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     // The question in plain words (what the app and a coordinator read), and the tool call and
     // option kinds the page draws the chat view's card from.
     const tool = recordedToolCall(params.toolCall);
     const kinds = (Array.isArray(params.options) ? params.options : []).flatMap((option: { optionId?: unknown; name?: unknown; kind?: unknown }) =>
       typeof option?.optionId === "string" && typeof option?.name === "string" ? [typeof option.kind === "string" ? option.kind : ""] : []);
-    appendEntry(dir, { kind: "card", card, ask: "permission", run: runOf(sessionId), text: askWords(tool, agentName).question, options: options.map((option) => option.name), tool, ...(kinds.some(Boolean) ? { kinds } : {}) });
-    permissionCards.set(card, { dir, askId, sessionId, options });
+    askOnCard({ dir, askId, sessionId, options, asked: { text: askWords(tool, agentName).question, options: options.map((option) => option.name), tool, ...(kinds.some(Boolean) ? { kinds } : {}) } });
     // Its work line says it waits on the user, not the step it asks to take.
     writeNow(sessionId, workSteps.waiting());
     permissionTimer ??= setInterval(() => { try { settlePermissionCards(); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } }, 1000);
@@ -1445,7 +1477,8 @@ ${ENVELOPE_CLOSE}`);
         // with modes (Claude, Codex) takes the mode.
         if (typeof wanted.approvals === "string" && wanted.approvals.trim()) {
           const level = wanted.approvals.trim();
-          if (options.offersAllowAll && (level === "ask" || level === "all")) { setAllowAll(level === "all", "the project's settings"); applied = true; }
+          if (elsewhere()) said.push("what its agents may do unasked is chosen where the computer joined the project");
+          else if (options.offersAllowAll && (level === "ask" || level === "all")) { setAllowAll(level === "all", "the project's settings"); applied = true; }
           else {
             // The agent's own permissions option (Copilot's), else its mode (Claude's, Codex's).
             const outcome = await session.setSetting("approvals", level).catch((error: unknown) => error instanceof Error ? error.message : String(error));
@@ -1605,7 +1638,7 @@ ${ENVELOPE_CLOSE}`);
     const message = parseJson(line);
     if (message?.method !== ALLOW_ALL_METHOD || (typeof message.id !== "string" && typeof message.id !== "number")) return undefined;
     const wanted = (message.params as { allowAll?: unknown } | undefined)?.allowAll;
-    if (options.offersAllowAll && typeof wanted === "boolean") setAllowAll(wanted, "a view");
+    if (options.offersAllowAll && typeof wanted === "boolean" && !(wanted && elsewhere())) setAllowAll(wanted, "a view");
     return JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { offered: options.offersAllowAll === true, allowAll: options.offersAllowAll === true && allowAll } });
   };
   // One view per session: two adapters on one session answer each other's questions (codex-acp
@@ -1963,6 +1996,7 @@ ${ENVELOPE_CLOSE}`);
       launchSettings,
       onAsk: (askId, params) => { try { permissionCard(askId, params); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       onAskSettled: (askId) => { try { permissionSettled(askId); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
+      onlyRefuses: elsewhere,
       kiroSteering: options.agent.id === "kiro",
       compaction: compactionWay(options.agent.id),
       sessionUsage: options.sessionUsage,

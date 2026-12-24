@@ -376,6 +376,21 @@ export function namedAgentNote(program: string, task: string, { agent: named, mo
   return `This thread runs ${agentOf(runs.agent) || runs.agent}${runs.model ? ` (${runs.model})` : ""}, as ${whose}; the agent and model you named were not used. Only the user chooses a thread's agent and model, in its field. If they asked you for another, tell them to choose it there.`;
 }
 
+/** Whether a choice lets its agent do more without asking than the one before: a level further along its
+ *  own, one not known here, or another agent at any but its strictest. */
+export function looser(was: AgentChoice, now: AgentChoice): boolean {
+  const agent = agentOf(now.agent);
+  const levels = APPROVALS[agent]?.levels.map((level) => level.value);
+  // "default" is no level of its own: what the command says then holds.
+  const level = (choice: AgentChoice) => clean(choice.approvals) ?? approvalsOf(choice.agent);
+  const at = levels?.indexOf(level(now) ?? "") ?? -1;
+  if (agentOf(was.agent) !== agent) return at !== 0;
+  if (level(was) === level(now) || at === 0) return false;
+  return at < 0 || at > (levels?.indexOf(level(was) ?? "") ?? -1);
+}
+
+const NOT_FROM_THERE = "That would let the agent do more without asking. It is chosen on the computer it runs on.";
+
 export type SettingsTarget = { kind: "coordinator" } | { kind: "workers" } | { kind: "thread"; task: string };
 
 export interface SettingsChange {
@@ -388,6 +403,9 @@ export interface SettingsChange {
   approvals?: string;
   /** Workers or a thread follow again: their own choice goes. */
   follow?: boolean;
+  /** From someone who may not have it do more without asking (approvals/rule.ts): a looser level is
+   *  refused, and another agent starts at its strictest. */
+  noLooser?: boolean;
 }
 
 /** Writes a change to the coordinator's, the workers' or a thread's choice. Answers the choice it
@@ -413,7 +431,10 @@ function writeChoice(program: string, target: SettingsTarget, change: SettingsCh
     const before = switched ? choiceOf({ agent, ...earlierOf(earlier)[agentOf(agent)] }) : undefined;
     const model = change.model !== undefined ? clean(change.model) : switched ? before?.model : base.model;
     const effort = change.effort !== undefined ? clean(change.effort) : switched ? before?.effort : base.effort;
-    const approvals = change.approvals !== undefined ? clean(change.approvals) : switched ? before?.approvals : base.approvals;
+    let approvals = change.approvals !== undefined ? clean(change.approvals) : switched ? before?.approvals : base.approvals;
+    // The one it had when it ran before was chosen here; else it starts as it asks most.
+    if (change.noLooser && switched && !before?.approvals && change.approvals === undefined) approvals = agentOf(agent) === agentOf(base.agent) ? base.approvals ?? approvalsOf(base.agent) : APPROVALS[agentOf(agent)]?.levels[0].value;
+    if (change.noLooser && !(switched && before?.approvals && approvals === before.approvals) && looser(base, { agent, ...(approvals ? { approvals } : {}) })) throw new Error(NOT_FROM_THERE);
     if (approvals && approvals !== base.approvals && !approvalLevels(agent, offeredApprovals(agent)).some((level) => level.value === approvals)) throw new Error(`'${approvals}' is not an approval level of ${agentOf(agent) || agent}`);
     return { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(approvals ? { approvals } : {}) };
   };
@@ -443,6 +464,8 @@ function writeChoice(program: string, target: SettingsTarget, change: SettingsCh
   }
   if (target.kind === "workers") {
     if (change.follow) {
+      const own = workersOwnChoice(program);
+      if (change.noLooser && own && looser(own, coordinatorChoice(program))) throw new Error(NOT_FROM_THERE);
       write(programFile(program), (object) => { delete object.workers; });
       return undefined;
     }
@@ -458,6 +481,8 @@ function writeChoice(program: string, target: SettingsTarget, change: SettingsCh
   }
   const file = taskFile(program, target.task);
   if (change.follow) {
+    const own = threadOwnChoice(program, target.task);
+    if (change.noLooser && own && looser(own, workersSettings(program))) throw new Error(NOT_FROM_THERE);
     write(file, (object) => { delete object.agent; delete object.model; delete object.effort; delete object.approvals; });
     return undefined;
   }

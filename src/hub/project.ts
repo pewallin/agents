@@ -80,6 +80,7 @@ export class FolderProject implements HubProject {
       ...(options.run ? { run: options.run } : {}),
       // The act this project gave the request below, once: whoever sent it held a client's key.
       vouch: async (act) => this.acts.delete(act),
+      by: "project",
     });
     this.streams = new RecordStreams({
       program, project: () => this.session.project(), store: this.store, want,

@@ -238,6 +238,36 @@ test("a client reads a thread's page and answers its question, and the words rea
   page.leave();
 });
 
+test("a client refuses what an agent asks leave to do, and allows nothing; a terminal of the computer does", async () => {
+  const act = async (body) => (await request(`/p/${path.basename(program)}/api/record`, { op: "action", ...body })).json();
+  const run = tmux("show-options", "-p", "-v", "-t", worker.pane, "@agents_run");
+  const record = path.join(program, "tasks", task, "conversation.jsonl");
+  const ask = (card) => fs.appendFileSync(record, `${JSON.stringify({ id: `c-${Date.now().toString(36)}-${card}`, at: new Date().toISOString(), kind: "card", card, ask: "permission", run, text: "May Kiro run this?", options: ["Allow once", "Reject"], kinds: ["allow_once", "reject_once"], tool: { title: "npm publish", kind: "execute", rawInput: { command: "npm publish" } } })}\n`);
+  const answers = (card) => readLines(record).filter((entry) => entry.kind === "answer" && entry.card === card).map((entry) => entry.choice);
+  ask("leave-1");
+  const yes = await act({ action: "send", record: task, text: "Allow once", card: "leave-1" });
+  assert.equal(yes.error?.code, "approveThere", JSON.stringify(yes));
+  assert.deepEqual(answers("leave-1"), []);
+  const no = await act({ action: "send", record: task, text: "Reject", card: "leave-1" });
+  assert.equal(no.ok, true, JSON.stringify(no));
+  assert.deepEqual(answers("leave-1"), ["Reject"]);
+  // Nor has it the agent ask less.
+  const loose = await act({ action: "settings", record: "coordinator", target: "coordinator", approvals: "all" });
+  assert.match(loose.error?.message ?? "", /more without asking/);
+
+  ask("leave-2");
+  const piped = spawnSync(cli, ["approve"], { encoding: "utf8", env, cwd: folder });
+  assert.match(piped.stderr, /asks you at a terminal/);
+  tmux("new-window", "-d", "-t", "work:", "-n", "yes", "-c", folder, `${JSON.stringify(cli)} approve; sleep 60`);
+  const screen = () => tmux("capture-pane", "-p", "-t", "work:yes");
+  await eventually(() => /npm publish[^]*Reject[^]*leave it waiting:/.test(screen()), 20000);
+  // Which number the no has: a computer that asks for no password offers no yes.
+  tmux("send-keys", "-t", "work:yes", /(\d) {2}Reject/.exec(screen())[1], "Enter");
+  await eventually(() => /Reject: told its agent/.test(screen()), 10000);
+  assert.deepEqual(answers("leave-2"), ["Reject"]);
+  tmux("kill-window", "-t", "work:yes");
+});
+
 test("a connection that goes comes back to where it was: what came meanwhile once, and no message twice", async () => {
   const at = `/p/${path.basename(program)}`;
   const first = await follow(`${at}/api/record/events?record=${task}`);

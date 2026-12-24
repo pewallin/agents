@@ -5,7 +5,7 @@
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { coveredTop, hostedAct, isHosted } from "./record-host-client";
-import { isHub } from "./hub-client";
+import { hubName, isHub } from "./hub-client";
 import { HubCrumb, HubWaiting } from "./hub-pages";
 import { FINGER, PHONE, usePageBar } from "./phone";
 import { keep, readKept, useDraft } from "./kept";
@@ -678,11 +678,15 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       // would do in plain words, and its options on one column (Peter, 2026-12-16: "May it:
       // post?" with buttons out of line).
       if (!item.terminal && item.ask === "permission" && item.options && item.options.length > 0) {
+        // Whoever has only the project says no; a yes takes the computer it runs on (docs/approvals.md).
+        const request = permissionRequest(item);
+        if (isHub) request.options = request.options.filter((option) => option.kind?.startsWith("reject"));
         return (
           <div className="record-question" role="group" aria-label="Waits for your answer">
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
-            <AskCard inline focused request={permissionRequest(item)} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
+            <AskCard inline focused={!isHub} request={request} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
               answer={(optionId) => { if (optionId !== null) act({ action: "send", task: data.task, text: optionId, card: item.card }); }} />
+            {isHub && <p className="record-approve-there">To allow it, open Agents Next on {whereItRuns(data)}, or run <code>agents approve</code> there or over SSH.</p>}
           </div>
         );
       }
@@ -798,6 +802,9 @@ type Target = "coordinator" | "workers" | "thread";
 /** The value a thread's or the workers' agent menu gives "follow". */
 const FOLLOW = "\u0000follow";
 
+/** The computer the page's agent runs on, for a page read from another one. */
+const whereItRuns = (_data: RecordPageData): string => hubName(location.hostname) === "The hub" ? "the project's computer" : hubName(location.hostname);
+
 /** Asks the app to save a choice for the coordinator, the workers or this thread. */
 function choose(data: RecordPageData, target: Target, change: { agent?: string; model?: string; effort?: string; approvals?: string; follow?: boolean }): void {
   act({ action: "settings", target, ...(target === "thread" ? { task: data.task } : {}), ...change });
@@ -846,7 +853,9 @@ function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting:
           {settingChoices(offered.effort, setting.effort).map((choice) => <option key={choice.value} value={choice.value}>{choice.name}</option>)}
         </Row>
       )}
-      {setting.approvals && (() => {
+      {/* What its agents may do unasked is chosen on the project's computer (docs/approvals.md). */}
+      {setting.approvals && isHub && <Off label="Approvals" why={`Chosen on ${whereItRuns(data)}`} value={choiceName(setting.approvals.levels, setting.approvals.value)} card={card} slot={slotOf("approvals")} />}
+      {setting.approvals && !isHub && (() => {
         const { value, levels } = setting.approvals;
         const name = choiceName(levels, value);
         // The level that asks about nothing is marked, as the ACP view marks Allow all.

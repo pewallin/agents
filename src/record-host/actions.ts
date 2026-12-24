@@ -11,6 +11,7 @@ import { getSelfArgv } from "../paths.js";
 import { RECORD_ACTIONS, type RecordAction } from "./contract.js";
 import { readSentFrom } from "../app-control/sent-from.js";
 import { vouchSocket, type Vouch } from "./vouch.js";
+import type { GivenBy } from "../approvals/rule.js";
 
 export interface ActionRequest {
   action: RecordAction;
@@ -153,7 +154,7 @@ export const runSelf: CommandRunner = (args, options) => new Promise((resolve, r
  *  act goes where the command reads it: on stdin where something answers for it over a socket (the
  *  app's, forwarded to this host in AGENTS_USER_ACT_SOCKET, or the host's own to the client that
  *  started it, `vouch`), else in AGENTS_USER_ACT. */
-export async function runAction(program: string, request: ActionRequest, run: CommandRunner = runSelf, vouch?: Vouch): Promise<Record<string, unknown>> {
+export async function runAction(program: string, request: ActionRequest, run: CommandRunner = runSelf, vouch?: Vouch, by?: GivenBy): Promise<Record<string, unknown>> {
   const folder = Array.isArray(request.files) && request.files.length ? fs.mkdtempSync(path.join(os.tmpdir(), "agents-record-send-")) : undefined;
   let socket: Awaited<ReturnType<typeof vouchSocket>> | undefined;
   try {
@@ -161,7 +162,7 @@ export async function runAction(program: string, request: ActionRequest, run: Co
     const env = { ...process.env };
     delete env.AGENTS_USER_ACT;
     if (request.act && vouch) {
-      socket = await vouchSocket(vouch);
+      socket = await vouchSocket(vouch, by);
       env.AGENTS_USER_ACT_SOCKET = socket.path;
     }
     const forwarded = Boolean(env.AGENTS_USER_ACT_SOCKET);

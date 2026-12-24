@@ -50,6 +50,8 @@ src/
                       and one request per command (`project request`, how the app sends actions)
   hub/              — `agents hub serve|link|clients|unlink` (experimental, docs/hub.md): the record host for
                       several projects over the tailnet, a key per client, pages for a browser elsewhere
+  approvals/        — who may say yes to what an agent asks, for every way an answer comes (docs/approvals.md):
+                      the rule (rule.ts), the computer's password through sudo (proof.ts), `agents approve`
   acp-handoff.ts    — `acp-session --tui`: an agent without a shared session runs its TUI under
                       a supervisor that hands the session to the ACP view and back
   components/

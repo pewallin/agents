@@ -5,12 +5,15 @@ import { ActionError, runAction, type ActionRequest, type CommandRunner } from "
 import { RECORD_ACTIONS, answered, failed, recordName, type RecordReply, type RecordRequest } from "./contract.js";
 import { readFrom, type RecordStore } from "./store.js";
 import type { Vouch } from "./vouch.js";
+import type { GivenBy } from "../approvals/rule.js";
 
 export interface SessionOptions {
   /** Runs an action's command (tests give their own). */
   run?: CommandRunner;
   /** Asks the client that started the host whether it gave an act (`agents project host --vouch`). */
   vouch?: Vouch;
+  /** What whoever asks through it has access to: this computer unless said. */
+  by?: GivenBy;
   /** Hands on a line the store took because of a request (an `earlier`), as the stream would. */
   publish?: (line: Record<string, unknown>) => void;
   /** Reads entries from a cursor (an entry id): the record files by default. A host over other
@@ -57,7 +60,7 @@ export class RecordSession {
           if (typeof request.action !== "string" || !(RECORD_ACTIONS as readonly string[]).includes(request.action)) {
             return failed(request, "unknownAction", `action is one of ${RECORD_ACTIONS.join(", ")}.`);
           }
-          const result = await runAction(this.program, { ...request, record: name } as ActionRequest, this.options.run, this.options.vouch);
+          const result = await runAction(this.program, { ...request, record: name } as ActionRequest, this.options.run, this.options.vouch, this.options.by);
           return answered(request, { result });
         }
         default:

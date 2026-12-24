@@ -4,14 +4,16 @@ import fs from "node:fs";
 import net from "node:net";
 import { fail } from "./output.js";
 import { appRequestIfRunning } from "./user-input.js";
+import type { GivenBy } from "../approvals/rule.js";
 
 /** How long the app may take to answer: a busy Mac took over 3 s, and the message was refused. */
 const ANSWER_WAIT_MS = 15_000;
 
 // The app runs what the user does on a page (`agents project send`, and the like) with a token of
 // its own (AGENTS_USER_ACT) and confirms it over its control socket; anything else that claims to be
-// the user is refused.
-export async function requireUserAct() {
+// the user is refused. Answers what whoever acts has shown access to: this computer, or, where a hub
+// vouches for a client of its own (hub/project.ts), the project alone (approvals/rule.ts).
+export async function requireUserAct(): Promise<GivenBy> {
   // On a remote host the app forwards a socket of its own over the command's ssh
   // (AGENTS_USER_ACT_SOCKET), which answers only whether the act is one it gave. The act comes on
   // stdin there, never in the environment or the command line, which others on the host can read
@@ -22,6 +24,7 @@ export async function requireUserAct() {
     : forwarded ? await verifyOverSocket(forwarded, act).finally(() => { try { fs.unlinkSync(forwarded); } catch { /* sshd's to clean */ } })
       : await appRequestIfRunning("user.act.verify", { act }, ANSWER_WAIT_MS);
   if (answer?.verified !== true) fail(2, "userActRefused", "Only Agents Next sends a message as the user's; nothing was sent.");
+  return (answer as { by?: unknown }).by === "project" ? "project" : "computer";
 }
 
 let givenAct: string | undefined;

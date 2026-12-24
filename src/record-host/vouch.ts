@@ -14,6 +14,7 @@ import fs from "node:fs";
 import { createServer, type Server } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import type { GivenBy } from "../approvals/rule.js";
 
 /** Whether the client gave this act to its user. */
 export type Vouch = (act: string) => Promise<boolean>;
@@ -42,8 +43,9 @@ export class ClientVouch {
 }
 
 /** A socket of its own for one command, in a folder only this user can open: it answers whether
- *  the client gave the act it is asked about (user-act.ts, verifyOverSocket). */
-export async function vouchSocket(vouch: Vouch): Promise<{ path: string; close: () => void }> {
+ *  the client gave the act it is asked about (user-act.ts, verifyOverSocket), and what whoever did
+ *  it has access to: this computer, or `by` "project" the project alone. */
+export async function vouchSocket(vouch: Vouch, by: GivenBy = "computer"): Promise<{ path: string; close: () => void }> {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "agents-act-"));
   const socket = path.join(folder, "s");
   const server: Server = createServer((connection) => {
@@ -58,7 +60,7 @@ export async function vouchSocket(vouch: Vouch): Promise<{ path: string; close: 
       try { act = JSON.parse(text.slice(0, end)).act; } catch { act = undefined; }
       text = "";
       const asked = typeof act === "string" && act ? vouch(act) : Promise.resolve(false);
-      void asked.catch(() => false).then((verified) => connection.end(`${JSON.stringify({ verified })}\n`));
+      void asked.catch(() => false).then((verified) => connection.end(`${JSON.stringify({ verified, ...(by === "project" ? { by } : {}) })}\n`));
     });
   });
   const close = () => { server.close(); fs.rmSync(folder, { recursive: true, force: true }); };
