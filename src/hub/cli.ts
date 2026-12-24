@@ -3,6 +3,7 @@
 // command (no daemon).
 import fs from "node:fs";
 import path from "node:path";
+import { fail } from "../app-control/output.js";
 import { projectAgent } from "../app-control/project-agent.js";
 import { listProjects } from "../app-control/project-list.js";
 import { getProgramsDir } from "../paths.js";
@@ -20,10 +21,10 @@ const USAGE = `Usage: agents hub <command>   (experimental)
       --address <url>   where clients reach it when something stands in front of it (tailscale serve)
   agents hub link [--name <client>]   a link to open on another device, once, within ten minutes: it gets a key
   agents hub clients [--json]         the clients that have a key, and when each was last here
-  agents hub unlink <name|id>         takes a client's key back
+  agents hub unlink <name|id> [--json]   takes a client's key back
 
-A client can do to these projects what you can, and have their agents do anything they can do on this
-computer. Give no key to a device or a person you would not let sit at it.`;
+A client can read and write in these projects as you do, and so steer what their agents do on this computer. It
+can refuse what an agent asks leave to do, never allow it (docs/approvals.md). Give no key to a device or a person you would not let sit at it.`;
 
 /** Where the hub that runs can be reached: written by serve for link. */
 const servingFile = () => path.join(hubFolder(), "serving.json");
@@ -127,10 +128,10 @@ export async function runHub(words: string[]): Promise<void> {
     const seen = clients.seen();
     // For an app's Settings: who is let in, never what a key is made of.
     if (rest[0] === "--json") {
-      console.log(JSON.stringify({
+      console.log(JSON.stringify({ ok: true, result: {
         clients: clients.list().map(({ id, name, createdAt }) => ({ id, name, createdAt, ...(seen[id] ? { seenAt: seen[id] } : {}) })),
         invited: clients.invited().map(({ id, name, until }) => ({ id, name, until })),
-      }));
+      } }));
       return;
     }
     const lines = [
@@ -143,6 +144,11 @@ export async function runHub(words: string[]): Promise<void> {
   if (command === "unlink") {
     if (!rest[0]) stop("Name the client: agents hub unlink <name|id>.");
     const gone = new Clients().remove(rest[0]);
+    if (rest[1] === "--json") {
+      if (!gone.length) fail(4, "gone", `No client is called ${rest[0]}.`);
+      console.log(JSON.stringify({ ok: true, result: {} }));
+      return;
+    }
     if (!gone.length) stop(`No client is called ${rest[0]}.`);
     console.log(`${gone.map((client) => client.name).join(", ")} can no longer read or write here.`);
     return;

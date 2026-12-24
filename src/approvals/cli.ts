@@ -22,6 +22,9 @@ const USAGE = `Usage: agents approve [<project>]
 Asks you about each thing this computer's agents wait to be allowed. A yes takes this
 computer's password, or a finger on a Mac that asks for one with sudo.`;
 
+/** An app's answer, in the shape every command it runs answers in (output.ts): `{ok, result}`, else fail(). */
+const told = (result: Record<string, unknown> = {}) => console.log(JSON.stringify({ ok: true, result }));
+
 const stop = (message: string): never => { console.error(message); process.exit(64); };
 
 /** What a terminal offers: yes to this one, always where it says what that covers, and no. */
@@ -51,7 +54,7 @@ export async function runApprove(words: string[]): Promise<void> {
   if (app === "--answer") return answerGiven(waits);
   if (app) {
     const reason = waits.length ? cannotProve() : undefined;
-    console.log(JSON.stringify(waits.map(({ name, program, waiting }) => listed(program, name, waiting, reason))));
+    told({ waiting: waits.map(({ name, program, waiting }) => listed(program, name, waiting, reason)) });
     return;
   }
   if (!waits.length) { console.log("Nothing waits for your approval here."); return; }
@@ -124,11 +127,11 @@ async function answerGiven(waits: Array<{ program: string; waiting: Waiting }>):
   const came = give(found.program, found.waiting, option, typeof said.password === "string" ? said.password : undefined);
   if (came === "gone") fail(4, "gone", "It no longer waits.");
   if (came === "unproven") fail(2, "passwordRefused", `${thisComputer()} did not take that password. Nothing was allowed.`);
-  console.log(JSON.stringify({ ok: true }));
+  told();
 }
 
 const ALLOWED = `Usage: agents allowed [--json]
-       agents allowed forget <number or id>... [--password]   (an app's, the password on stdin)
+       agents allowed forget <number or id>... [--json] [--password]   (an app's: the password on stdin)
        agents allowed add --app <command> --in <folder>   (the app, when you say so there)
 
 What you always allow agents to do on this computer, one list for all of them, and how to take it back.`;
@@ -140,26 +143,32 @@ export async function runAllowed(words: string[]): Promise<void> {
     const [, app, command, within, scope] = words;
     if (words.length !== 5 || app !== "--app" || !/^[\w.-]+$/.test(command) || within !== "--in" || !scope) stop(ALLOWED);
     // The app vouches that the user pressed it (user-act.ts); whoever has a project alone gives no yes.
-    if (await requireUserAct() !== "computer") stop(whereToAllow(thisComputer()));
+    if (await requireUserAct() !== "computer") fail(2, "approveThere", whereToAllow(thisComputer()));
     alwaysAllow(scope, { kind: "app", value: command });
+    told();
     return;
   }
   if (words[0] === "forget" && words.length > 1) {
     if (projectAgent()) stop("What is always allowed is the user's to change.");
+    const json = words.includes("--json");
     // An app asked for the password, and gives it on stdin.
-    const password = words.at(-1) === "--password" ? await firstLineOfStdin() : undefined;
-    if (password !== undefined) words = words.slice(0, -1);
+    const password = words.includes("--password") ? await firstLineOfStdin() : undefined;
+    words = words.filter((word) => !["--json", "--password"].includes(word));
     // Found before any goes: the numbers are those of the list as it was shown.
-    const chosen = words.slice(1).map((word) => list.find(({ id }, index) => String(index + 1) === word || (word.length >= 8 && id.startsWith(word))) ?? stop(`Nothing on the list is ${word}.`));
+    const chosen = words.slice(1).map((word) => list.find(({ id }, index) => String(index + 1) === word || (word.length >= 8 && id.startsWith(word))) ?? (json ? fail(4, "gone", `Nothing on the list is ${word}.`) : stop(`Nothing on the list is ${word}.`)));
+    const kept: string[] = [];
     for (const each of new Set(chosen)) {
       if (!each) continue;
-      if (each.roots && !forgetAsRoot(each.id, rootsList(), { password })) { console.error(`Still allowed: ${line(ruleWords(each.rule))}. It takes this computer's password.`); process.exitCode = 1; continue; }
+      if (each.roots && !forgetAsRoot(each.id, rootsList(), { password })) { kept.push(line(ruleWords(each.rule))); continue; }
       if (!each.roots) forget(each.id);
-      console.log(`Asked about again: ${line(ruleWords(each.rule))}`);
+      if (!json) console.log(`Asked about again: ${line(ruleWords(each.rule))}`);
     }
+    const why = `Still allowed: ${kept.join("; ")}. It takes this computer's password.`;
+    if (json) { if (kept.length) fail(2, "passwordRefused", why); told(); }
+    else if (kept.length) { console.error(why); process.exitCode = 1; }
     return;
   }
-  if (words.length === 1 && words[0] === "--json") { console.log(JSON.stringify(list)); return; }
+  if (words.length === 1 && words[0] === "--json") { told({ allowed: list }); return; }
   if (words.length) { if (["--help", "-h"].includes(words[0])) { console.log(ALLOWED); return; } stop(ALLOWED); }
   if (!list.length) { console.log("Nothing is always allowed here. Agents ask you as their level says."); return; }
   console.log(list.map(({ rule, scope, name, at, roots }, index) => `${String(index + 1).padStart(3)}  ${line(ruleWords(rule))}\n     in ${line(name ?? scope)}, since ${String(at).slice(0, 10)}${roots ? ", with your password" : ""}`).join("\n"));

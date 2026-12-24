@@ -39,7 +39,7 @@ What proves it is an empty file that root alone can write, named by the hash of 
 five minutes, and old ones go with the next. Only `sh`, `mkdir`, `find` and `rm` run as root, never this CLI. Remove the
 folder to be rid of it.
 
-An app gives the same yes for a computer it is on or reaches over SSH: `agents approve --json` lists what waits, each with
+An app gives the same yes for a computer it is on or reaches over SSH: `agents approve --json` lists what waits, as `{ok, result}`, each with
 an `ask` that names exactly what was shown, and `agents approve --answer` takes `{ask, option, password}` on a line of
 stdin. The password goes on to `sudo` the same way, never in a command line or the environment, and is kept nowhere.
 

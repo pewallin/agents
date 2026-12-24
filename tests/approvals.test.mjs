@@ -2,6 +2,7 @@
 // machine gives: here it is refused, and what a no does is seen in the record.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -27,7 +28,7 @@ const answer = (said) => run(["approve", "--answer"], `${JSON.stringify(said)}\n
 const answers = () => fs.readFileSync(record, "utf8").trim().split("\n").map((each) => JSON.parse(each)).filter((entry) => entry.kind === "answer").map((entry) => entry.choice);
 
 test("an app lists what waits, and a yes without the password is no answer", () => {
-  const [waiting, ...others] = run(["approve", "--json"]).said;
+  const [waiting, ...others] = run(["approve", "--json"]).said.result.waiting;
   assert.equal(others.length, 0);
   assert.equal(waiting.detail, "npm publish");
   assert.equal(waiting.keptElsewhere, true);
@@ -38,7 +39,23 @@ test("an app lists what waits, and a yes without the password is no answer", () 
   assert.equal(answer({ ask: "0".repeat(64), option: "No" }).said.error.code, "gone");
   assert.equal(answer({ ask: waiting.ask, option: "Maybe" }).said.error.code, "invalidArguments");
   assert.deepEqual(answers(), []);
-  assert.deepEqual(answer({ ask: waiting.ask, option: "No" }).said, { ok: true });
+  assert.deepEqual(answer({ ask: waiting.ask, option: "No" }).said, { ok: true, result: {} });
   assert.deepEqual(answers(), ["No"]);
-  assert.deepEqual(run(["approve", "--json"]).said, []);
+  assert.deepEqual(run(["approve", "--json"]).said, { ok: true, result: { waiting: [] } });
+});
+
+// The app takes an answer for a failure unless it says ok (AgentCoordinatorPromotion.failureMessage).
+test("every command an app runs answers with ok, or says why not", () => {
+  const list = path.join(root, "home", "always-allowed");
+  assert.deepEqual(run(["allowed", "--json"]).said, { ok: true, result: { allowed: [] } });
+  const rule = { kind: "app", value: "pane.focus" };
+  const id = createHash("sha256").update(JSON.stringify(["always", 1, root, rule.kind, rule.value, null])).digest("hex");
+  fs.mkdirSync(list, { recursive: true });
+  fs.writeFileSync(path.join(list, id), JSON.stringify({ rule, scope: root, at: "2026-12-24T13:00:00.000Z" }));
+  assert.deepEqual(run(["allowed", "--json"]).said.result.allowed.map((each) => [each.id, each.words]), [[id, "In Agents Next: pane.focus"]]);
+  assert.deepEqual(run(["allowed", "forget", id, "--json"]).said, { ok: true, result: {} });
+  assert.equal(run(["allowed", "forget", id, "--json"]).said.error.code, "gone");
+  assert.equal(run(["allowed", "add", "--app", "pane.focus", "--in", root]).said.error.code, "userActRefused");
+  assert.deepEqual(run(["hub", "clients", "--json"]).said, { ok: true, result: { clients: [], invited: [] } });
+  assert.equal(run(["hub", "unlink", "nobody", "--json"]).said.error.code, "gone");
 });

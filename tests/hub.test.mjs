@@ -193,7 +193,7 @@ test("nothing listens until the user starts a hub, and it serves only the projec
   const pair = () => fetch(`${wire.url}/api/pair`, { method: "POST", headers: { Connection: "close" }, body: JSON.stringify({ invitation }) });
   assert.equal((await request("/api/record", { op: "projects" }, invitation)).status, 401);
   assert.match(hubCommand("clients").stdout, /Phone {2}has a link not opened yet/);
-  const letIn = JSON.parse(hubCommand("clients", "--json").stdout);
+  const letIn = JSON.parse(hubCommand("clients", "--json").stdout).result;
   assert.deepEqual([letIn.clients, letIn.invited.map((each) => Object.keys(each))], [[], [["id", "name", "until"]]]);
   key = (await (await pair()).json()).key;
   assert.equal((await pair()).status, 403);
@@ -318,7 +318,7 @@ test("a hub that stops and starts again takes its clients on from where they wer
 test("a key taken back lets nobody in", async () => {
   assert.match(hubCommand("clients").stdout, /Phone/);
   assert.doesNotMatch(hubCommand("clients", "--json").stdout, /hash/);
-  assert.equal(JSON.parse(hubCommand("clients", "--json").stdout).clients[0].name, "Phone");
+  assert.equal(JSON.parse(hubCommand("clients", "--json").stdout).result.clients[0].name, "Phone");
   assert.equal(hubCommand("unlink", "Phone").status, 0);
   assert.equal((await request("/api/record", { op: "projects" })).status, 401);
   assert.doesNotMatch(hubCommand("clients").stdout, /Phone/);
