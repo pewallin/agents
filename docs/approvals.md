@@ -58,6 +58,8 @@ ever tells the agent to allow once.
 - It takes the same proof as allowing once. Where a yes takes the password, only root writes the list
   (`always-allowed/` beside the proofs), and `agents approve` puts the rule there. Elsewhere it is the user's own folder,
   `<agents home>/always-allowed/`.
+- The app's own commands (closing a pane an agent did not open, say) are on the same list, as `app` rules: the app asks and puts
+  one there with `agents allowed add`, which it vouches for.
 - `agents allowed` shows the list, `agents allowed forget <number>` takes one back.
 - Rules already in an agent's own settings go on working: they decide whether it asks at all. An agent run
   in its own terminal screen does not know this list.

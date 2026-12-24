@@ -120,7 +120,7 @@ if (firstArg === "approve") {
   process.exit(0);
 }
 if (firstArg === "allowed") {
-  (await import("./approvals/cli.js")).runAllowed(args.slice(1));
+  await (await import("./approvals/cli.js")).runAllowed(args.slice(1));
   process.exit(process.exitCode ?? 0);
 }
 // What the app runs for the user on a project's records (threads rework): the user's message to a
