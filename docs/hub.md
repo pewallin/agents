@@ -98,6 +98,17 @@ The page says "does not answer" after 2.5 s without the hub, keeps what it shows
 growing intervals up to about ten seconds, or at once when the browser is back in sight or on a network. A message that
 could not be sent stays with Retry.
 
+## Its pages are one document
+
+In the apps every page is a document of its own. A hub's pages change in place (`web/acp-view/src/hub-place.ts`,
+`hub-router.ts`): the address is the same as ever, so a link, a reload and the browser's Back work, and a page
+seen before is drawn in the same frame, where it was read, with the words in its field. So on a hub's page:
+
+- Ask where the page is when it matters (`useHubPlace`, `hubBase()`), never once as the code loads.
+- What a page has under way is its record's (`UnderWay`, record-page.ts). An answer that comes when the user has
+  gone on is said on the page it was asked on.
+- A reading of the hub that ends takes its listeners with it and draws nothing more (`stop`).
+
 ## Where it is built to grow
 
 The design is "Shared project server"; this is the first part of its step E1. Three seams keep the rest open:

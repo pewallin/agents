@@ -10,7 +10,8 @@ import { HubCrumb, HubWaiting } from "./hub-pages";
 import { FINGER, PHONE, feel, usePageBar } from "./phone";
 import { fieldTurns } from "./field-form";
 import { ToEnd } from "./to-end";
-import { keep, readKept, useDraft } from "./kept";
+import { KEEPS, keep, keptFor, readKept, useDraft } from "./kept";
+import { onLeaving, readingAt, recordKey, shownRecord, useHubPlace } from "./hub-place";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
 import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
@@ -49,11 +50,16 @@ function Markdown(props: ComponentProps<typeof LazyMarkdown>) {
 }
 /** How long a page waits for its chips' names before it shows without them. */
 const NAMES_WAIT_MS = 600;
+/** The pages shown before, by name, in a document that goes between them. */
+const shownWhole = new Set<string>();
 /** Whether the page can show: markdown has loaded and the names in its newest entries have been
  *  looked up (or a moment has passed), so it shows once, whole, and nothing changes shape after. */
 function usePagePrepared(data: RecordPageData | null): boolean {
   const host = useContext(ChipHostContext);
-  const [prepared, setPrepared] = useState(() => markdownModule !== null && !host);
+  const name = data && `${host?.cwd ?? ""}|${data.project}|${data.task ?? ""}`;
+  // One of a hub's gone back to has its names from before: it shows in the same frame.
+  const [prepared, setPrepared] = useState(() => markdownModule !== null && (!host || (name !== null && shownWhole.has(name))));
+  useEffect(() => { if (prepared && name) shownWhole.add(name); }, [prepared, name]);
   const started = useRef(false);
   useEffect(() => {
     if (prepared || started.current || !data) return;
@@ -1152,7 +1158,7 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
 }
 
 // Before the page draws anything: what did not go when it was last here.
-if (FINGER) usePendingSends.setState({ sends: readKept().sends ?? [] });
+if (KEEPS && !isHub) usePendingSends.setState({ sends: readKept().sends ?? [] });
 
 export function Field({ data, busy, scroller }: { data: RecordPageData; busy: boolean; scroller: RefObject<HTMLDivElement | null> }) {
   const [text, setText] = useDraft();
@@ -1319,7 +1325,10 @@ export function RecordApp({ threads }: { threads?: number }) {
     return () => clearTimeout(timer);
   }, [recorded, acts]);
   const sends = usePendingSends((state) => state.sends);
-  useEffect(() => { if (FINGER) keep({ sends }); }, [sends]);
+  const [keptAs] = useState(() => (KEEPS ? keptFor() : ""));
+  useEffect(() => { if (KEEPS) keep({ sends }, keptAs); }, [sends, keptAs]);
+  // Where a hub's page was read when the user left it for another one, to come back to.
+  const [record] = useState(() => { const shown = isHub ? shownRecord(useHubPlace.getState().place) : undefined; return shown && recordKey(shown); });
   const data = useMemo(() => (recorded ? reopenedBySends(acts.length ? withPendingActs(recorded, acts) : recorded, sends) : recorded), [recorded, acts, sends]);
   usePageBar(data, act);
   const [now, setNow] = useState(() => Date.now());
@@ -1387,7 +1396,16 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (firstID !== drawFrom) drawEarlier();
   }, [firstID]);
   useEffect(() => () => clearTimeout(restTimer.current), []);
-  const anchor = useRef<{ id: string; top: number; scrollTop: number } | null>(null);
+  const cameTo = record ? readingAt.get(record)?.row : undefined;
+  const anchor = useRef<{ id: string; top: number; scrollTop: number } | null>(cameTo ? { ...cameTo, scrollTop: 0 } : null);
+  useEffect(() => {
+    if (!record) return;
+    return onLeaving(() => {
+      rememberAnchor();
+      const row = anchor.current;
+      readingAt.set(record, { atEnd: atEnd.atEnd || !row, ...(row ? { row: { id: row.id, top: row.top } } : {}) });
+    });
+  }, [record]);
   // Following stops the moment the user moves up and starts again at the very end
   // (followsAfterScroll).
   const lastTop = useRef(0);

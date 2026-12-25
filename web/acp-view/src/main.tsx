@@ -49,8 +49,9 @@ import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpe
 import { coveredTop, openHostedLink } from "./record-host-client";
 import { FINGER, openOnPhone, PHONE } from "./phone";
 import { useDraft } from "./kept";
-import { HUB, isHub } from "./hub-client";
-import { HubAway, HubCrumb, HubProjectsPage, useHubRefusal } from "./hub-pages";
+import { isHub } from "./hub-client";
+import { HubAway, HubCrumb, HubPages, HubProjectsPage, useHubRefusal } from "./hub-pages";
+import { useKeptState, type Place } from "./hub-place";
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, HOSTED_APP, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
 import { typedTicketTokens, useTicketRules } from "./tickets";
@@ -3121,7 +3122,7 @@ const transcriptPage = typeof location !== "undefined" && new URLSearchParams(lo
 const activityPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "activity";
 if (activityPage) definePageEntry(PAGE_ENTRIES.applyActivity, (value: unknown) => { useActivity.setState({ groups: readActivity(value) }); });
 const threadsPageProgram = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "threads"
-  ? new URLSearchParams(location.search).get("program") ?? (HUB ? decodeURIComponent(HUB.slice("/p/".length)) : null) : null;
+  ? new URLSearchParams(location.search).get("program") : null;
 const NOTES_HREF = "agents-notes:";
 
 /** A coordinator's threads (/threads?program=&from=). */
@@ -3206,10 +3207,10 @@ function FoldChevron({ open }: { open: boolean }) {
 function ThreadsPage({ program: named, folder }: { program: string; folder: string }) {
   const { list, fromApp } = useThreadsList();
   const [failed, setFailed] = useState(false);
-  const [selected, setSelected] = useState<string | null>(new URLSearchParams(location.search).get("from"));
-  const [showsResolved, setShowsResolved] = useState(false);
+  const [selected, setSelected] = useKeptState<string | null>(`${named}:selected`, new URLSearchParams(location.search).get("from"));
+  const [showsResolved, setShowsResolved] = useKeptState(`${named}:resolved`, false);
   // Whether the idle threads under the fold show; undecided until the rows come.
-  const [showsEarlier, setShowsEarlier] = useState<boolean | null>(null);
+  const [showsEarlier, setShowsEarlier] = useKeptState<boolean | null>(`${named}:earlier`, null);
   useEffect(() => { document.title = "Threads"; }, []);
   // A page the app does not feed reads the host's listing once.
   useEffect(() => {
@@ -3273,10 +3274,10 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   const listBox = useRef<HTMLDivElement>(null);
   useSoftMoves(listBox, drawsStill);
   // Resolved is drawn as far as it is scrolled: a project gathers hundreds.
-  const [resolvedDrawn, setResolvedDrawn] = useState(RESOLVED_STEP);
+  const [resolvedDrawn, setResolvedDrawn] = useKeptState(`${named}:drawn`, RESOLVED_STEP);
   const resolvedGroups = useMemo(() => (showsResolved ? timeGroups(resolved) : []), [resolved, showsResolved]);
   const drawnGroups = useMemo(() => firstRows(resolvedGroups, resolvedDrawn), [resolvedGroups, resolvedDrawn]);
-  const drawMoreResolved = useCallback(() => setResolvedDrawn((count) => count + RESOLVED_STEP), []);
+  const drawMoreResolved = useCallback(() => setResolvedDrawn(resolvedDrawn + RESOLVED_STEP), [resolvedDrawn]);
   const ordered = useMemo(() => [
     ...sections.flatMap((section) => (section.name === "Idle" ? [...idle.shown, ...(showsEarlier ? idle.rest : [])] : section.rows)),
     ...drawnGroups.flatMap((group) => group.rows),
@@ -3812,6 +3813,13 @@ function TranscriptTurn({ index, turn, last, working, cwd }: { index: number; tu
   );
 }
 
+/** A page of a hub's, by its place (hub-place.ts). */
+function hubPage({ base, page }: Place) {
+  if (page === "projects") return <PageBoundary><HubProjectsPage /></PageBoundary>;
+  if (page === "threads") return <ThreadsPage program={decodeURIComponent(base.slice("/p/".length))} folder="" />;
+  return <PageBoundary>{page === "subagents" ? <SubagentsApp /> : <RecordWithLive />}</PageBoundary>;
+}
+
 function App() {
   const refusal = useHubRefusal();
   const [info, setInfo] = useState<HostInfo | null>(null);
@@ -3823,7 +3831,7 @@ function App() {
   }, []);
   useEffect(() => {
     // A record's pages ask their record host, never a pane's (record-host-client.ts).
-    if (!token || HUB !== undefined || recordPage || subagentsPage || transcriptPage || threadsPageProgram) return;
+    if (!token || isHub || recordPage || subagentsPage || transcriptPage || threadsPageProgram) return;
     fetch("/api/info", { headers: { Authorization: `Bearer ${token}` } })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`the host answered ${response.status}`))))
       .then((value: HostInfo) => { mark("info"); setInfo(value); })
@@ -3832,7 +3840,7 @@ function App() {
   // The specimen draws from data of its own: it needs no host.
   if (specimenFrame !== null) return <SpecimenPage />;
   if (refusal) return <Notice>{refusal}</Notice>;
-  if (HUB === "") return <PageBoundary><HubProjectsPage /></PageBoundary>;
+  if (isHub) return <HubPages draw={hubPage} />;
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
   if (recordPage) return <PageBoundary><RecordWithLive /></PageBoundary>;
   if (subagentsPage) return <PageBoundary><SubagentsApp /></PageBoundary>;

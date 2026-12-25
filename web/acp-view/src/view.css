@@ -1541,6 +1541,8 @@ samp,
 .hub-connect p { margin: 0; color: var(--dim); }
 .hub-connect .hub-connect-failed { color: var(--fg); }
 .hub-connect .pill { margin-top: 6px; }
+/* The page a hub's document shows (HubPages): a box to find it by, none to draw. */
+.hub-page { display: contents; }
 /* A hub's projects (hub-pages.tsx): the rows of Threads, each with its project's symbol. */
 .hub-projects .thread-list { gap: 4px; }
 .hub-projects .thread-row { align-items: center; }

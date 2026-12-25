@@ -1,8 +1,39 @@
 // What only a hub's pages have (hub-client.ts): its list of projects, and what stands in a page's
 // place when this browser may not read it. The rows are the Threads page's own.
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { StateMark } from "./chips";
 import { connectHub, forgetInvitation, hubInvitation, hubKey, hubName, isHub, useHubProjects, useHubState, type HubProjectRow } from "./hub-client";
+import { onLeaving, placeName, useHubPlace, type Place } from "./hub-place";
+import { openHub } from "./hub-router";
+
+/** How far the page's content comes from as the user goes to it, and in what time (duration-fast). */
+const COMES_FROM = 24;
+const COMES_MS = 120;
+/** Where each list was scrolled as it was left; a record's page keeps its own place (readingAt). */
+const scrolled = new Map<string, number>();
+
+/** The page of the place the document is at, one after the other in the same document: it comes in
+ *  from the side it lies on, under the bar, which stays. */
+export function HubPages({ draw }: { draw: (place: Place) => ReactNode }) {
+  const { place, came } = useHubPlace();
+  const name = placeName(place);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = () => box.current?.querySelector<HTMLElement>(".view:not(.record-page) .scroll, .subagents-page .scroll");
+    const at = scrolled.get(name);
+    const scroll = list();
+    if (scroll && at) scroll.scrollTop = at;
+    const stop = onLeaving(() => { const now = list(); if (now) scrolled.set(name, now.scrollTop); });
+    if (came !== "still" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const from = came === "in" ? COMES_FROM : -COMES_FROM;
+      for (const part of box.current?.querySelectorAll(".main > :not(.crumb-bar)") ?? []) {
+        part.animate([{ transform: `translateX(${from}px)`, opacity: 0.35 }, { transform: "none", opacity: 1 }], { duration: COMES_MS, easing: "ease-out" });
+      }
+    }
+    return stop;
+  }, [name]);
+  return <div className="hub-page" key={name} ref={box}>{draw(place)}</div>;
+}
 
 /** Where the list of projects is, as every page of a hub's names it on its top line. */
 export function HubCrumb() {
@@ -96,7 +127,7 @@ function HubConnect({ invitation }: { invitation: string }) {
     void connectHub(invitation).then((failed) => {
       if (failed) { setWhy(failed); setTrying(false); return; }
       forgetInvitation();
-      location.reload();
+      openHub();
     });
   };
   return (

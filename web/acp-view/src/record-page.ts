@@ -423,21 +423,30 @@ export const useRecordNotice = create<{ text: string | null }>(() => ({ text: nu
 /** What the app could not do for the page (`cid`: the press or send it is about, when the app
  *  names it): said under a send's bubble, or above the field for anything else. */
 export function takeRecordNotice(text: string | null, cid?: unknown): void {
+  takeUnderWay(withNotice(underWay(), text, cid));
+}
+
+/** What a page has under way that its record does not show: a hub's page keeps it for the record
+ *  as the user goes to another one (hub-router.ts). */
+export interface UnderWay { sends: PendingSend[]; acts: PendingAct[]; notice: string | null }
+
+export const underWay = (): UnderWay => ({ sends: usePendingSends.getState().sends, acts: usePendingActs.getState().acts, notice: useRecordNotice.getState().text });
+
+export function takeUnderWay({ sends, acts, notice }: UnderWay): void {
+  if (usePendingSends.getState().sends !== sends) usePendingSends.setState({ sends });
+  if (usePendingActs.getState().acts !== acts) usePendingActs.setState({ acts });
+  useRecordNotice.setState({ text: notice });
+}
+
+/** What is under way once the page is told what could not be done. */
+export function withNotice(page: UnderWay, text: string | null, cid?: unknown): UnderWay {
   const said = typeof text === "string" && text.trim() ? text.trim().slice(0, 300) : null;
-  const { sends } = usePendingSends.getState();
+  const { sends, acts } = page;
   // A press shown at once that the app could not do goes back, and its notice says so.
-  const { acts } = usePendingActs.getState();
-  if (typeof cid === "string" && acts.some((pending) => pending.id === cid)) {
-    usePendingActs.setState({ acts: acts.filter((pending) => pending.id !== cid) });
-    useRecordNotice.setState({ text: said });
-    return;
-  }
+  if (typeof cid === "string" && acts.some((pending) => pending.id === cid)) return { ...page, acts: acts.filter((pending) => pending.id !== cid), notice: said };
   const named = typeof cid === "string" && sends.some((send) => send.id === cid) ? cid : undefined;
-  if (said && (named || (said.startsWith("Not sent") && sends.some((send) => !send.failed)))) {
-    usePendingSends.setState({ sends: failedSends(sends, said.replace(/^Not sent:?\s*/, ""), named) });
-    return;
-  }
-  useRecordNotice.setState({ text: said });
+  if (said && (named || (said.startsWith("Not sent") && sends.some((send) => !send.failed)))) return { ...page, sends: failedSends(sends, said.replace(/^Not sent:?\s*/, ""), named) };
+  return { ...page, notice: said };
 }
 
 if (typeof window !== "undefined") {
