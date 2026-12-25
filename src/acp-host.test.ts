@@ -82,6 +82,8 @@ describe("acp-host", () => {
   it("serves the app shell for thread addresses and hashed assets as immutable", async () => {
     const h = await start();
     const shell = await fetch(`${h.url}/thread/abc`);
+    // The faces of the app's Settings › Fonts reach the page.
+    expect(shell.headers.get("content-security-policy")).toContain("font-src 'self' agents-font:;");
     expect(shell.status).toBe(200);
     expect(shell.headers.get("cache-control")).toBe("no-cache");
     const html = await shell.text();

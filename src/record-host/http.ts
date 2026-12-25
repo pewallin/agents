@@ -127,7 +127,7 @@ export function serveBundle(webRoot: string, url: URL, request: IncomingMessage,
     "Cache-Control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    ...(isAsset ? {} : { "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: agents-next-thumbnail:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }),
+    ...(isAsset ? {} : { "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: agents-next-thumbnail:; font-src 'self' agents-font:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }),
   });
   if (request.method === "HEAD") { response.end(); return; }
   response.end(small ?? fs.readFileSync(file));

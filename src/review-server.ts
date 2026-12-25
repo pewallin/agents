@@ -292,7 +292,7 @@ export async function runReviewServer(webRoot: string): Promise<void> {
       "Cache-Control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
-      ...(isAsset ? {} : { "Content-Security-Policy": "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'" }),
+      ...(isAsset ? {} : { "Content-Security-Policy": "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' agents-font:; frame-ancestors 'none'" }),
     });
     if (request.method === "HEAD") { response.end(); return; }
     response.end(readFileSync(filePath));
