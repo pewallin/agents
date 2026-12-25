@@ -5,7 +5,7 @@
 // live here once; each page brings what is its own: the chips in its row, its figures, what its
 // keys do first (the ACP view's / commands and @ mentions) and where a message goes.
 import { isHub } from "./hub-client";
-import { FINGER } from "./phone";
+import { FINGER, feel } from "./phone";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type Dispatch, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, shownAttachments, type Attachment } from "./attachments";
@@ -455,6 +455,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
   // the words as they were written down (Peter, 2026-12-22).
   const submit = (alt: boolean) => {
     const what = sendDuring(dictation.state, sending !== null);
+    if (composer.ready && !sending) feel("send");
     if (what === "send") { onSubmit(alt); return; }
     if (sending) return;
     setSending({ alt });
@@ -542,7 +543,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
         <span className="sp" />
         <MicButton dictation={dictation} sending={sending !== null} />
         {figures}
-        <SendOrStop composer={composer} busy={busy} label={sendLabel} title={form.slim ? keys : undefined} onStop={onStop} onHold={FINGER && altLabel ? () => setOffersAlt(true) : undefined} />
+        <SendOrStop composer={composer} busy={busy} label={sendLabel} title={form.slim ? keys : undefined} onStop={onStop} onHold={FINGER && altLabel ? () => { feel("hold"); setOffersAlt(true); } : undefined} />
         {offersAlt && altLabel && (
           <div className="pop hold-pop"><button type="button" className="it" onClick={() => { setOffersAlt(false); submit(true); }}>{altLabel}</button></div>
         )}

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { askWords } from "../../../src/permission-ask";
 import { PointerMoves } from "./ask-hold";
 import { commandKey, isMac, keyNames } from "./keys";
+import { feel } from "./phone";
 import type { PermissionRequest } from "./session-state";
 import { shortPath } from "./turns";
 
@@ -108,6 +109,7 @@ export function AskCard({ request, agentName, answer, focused, cwd, onClicked, g
             onPointerMove={() => { if (pointerChose()) setSelected(index); }}
             onClick={(event) => {
               if (event.detail > 0 && !pointerChose()) return;
+              feel("answer");
               onClicked?.();
               answer(option.optionId);
             }}>
