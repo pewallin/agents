@@ -116,7 +116,7 @@ function fetchInto(store: string, address: string, branch: string): { commit: st
   }
   const fetched = git(["-C", store, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth", "1", "--", address, `+refs/heads/${branch}:${REF}`]);
   if (!fetched.ok) {
-    if (/couldn't find remote ref/i.test(fetched.error)) throw new SourceError("noNotes", `The repository has no branch ${branch}. The job at Claude makes it the first time it copies.`);
+    if (/couldn't find remote ref/i.test(fetched.error)) throw new SourceError("noNotes", `The repository has no branch ${branch}. Claude makes it when it copies the memory.`);
     throw new SourceError("noAccess", `The repository could not be read with your Git login: ${fetched.error.split("\n").at(-1)}`);
   }
   const commit = runGit(store, ["rev-parse", REF]);

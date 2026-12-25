@@ -8,6 +8,7 @@
 //   agents project sources mark <source>/<item>... --outcome <what became of it> [--memory <k-id>]...
 //   agents project sources follow <repository> [--folder <name>]     a project at Claude, from its copy
 //   agents project sources look <repository> [--code <folder>]      what following it would give, before there is a project
+//   agents project sources instructions [<repository>]               how that copy is made, by hand or with an agent's help
 //   agents project sources take <source> [--with <item>]... [--leave <item>]...   a new project's memory, whole, after
 //                                                                    the user's yes; private-looking ones only by --with
 //   agents project sources fetch | unfollow                          its newest copy | no longer
@@ -25,6 +26,7 @@ import { changeJSON, ownCoordinationRecord, programMeta, readJSON } from "../pro
 import type { CommandParams } from "../types.js";
 import { claudeNotes } from "./claude-notes.js";
 import { fetchClaudeProject, followClaudeProject, followedClaudeProject, forgetClaudeProject, lookAtClaudeProject, SourceError, type Follow } from "./claude-project.js";
+import { claudeProjectInstructions } from "./instructions.js";
 import { privateReason, takeOver } from "./take-over.js";
 
 export interface SourceItem { id: string; kind: "note" | "index"; title: string; summary?: string; type?: string; updatedAt: string; bytes: number; sha256: string;
@@ -113,6 +115,16 @@ function lookAt(positional: string[], params: CommandParams) {
   }
 }
 
+function instructionsFor(positional: string[]) {
+  if (positional.length > 1) fail(64, "usage", USAGE);
+  try {
+    return { id: requestID("cli"), ok: true, result: { ...claudeProjectInstructions(positional[0]) } };
+  } catch (error) {
+    if (error instanceof SourceError) return fail(2, error.code, error.message);
+    throw error;
+  }
+}
+
 /** One project at Claude for a project here: which it is, is the user's choice. */
 function changeFollowed(program: string, action: "follow" | "fetch" | "unfollow", url: string, params: CommandParams) {
   const was = ledgerOf(program).follow;
@@ -134,12 +146,13 @@ function changeFollowed(program: string, action: "follow" | "fetch" | "unfollow"
   return { followed: true, ...next, changed: next.commit !== was?.commit };
 }
 
-const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow | look <repository> [--folder <name>] [--code <folder>] [--private] | take <source> [--with <item>]... [--leave <item>]... --json";
+const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow | look <repository> [--folder <name>] [--code <folder>] [--private] | instructions [<repository>] | take <source> [--with <item>]... [--leave <item>]... --json";
 
 export function runProjectSources(args: string[]) {
   const { positional, params } = parseOptions(args, new Set(["items", "private"]), new Set(["memory", "with", "leave"]));
-  const action = ["read", "mark", "follow", "fetch", "unfollow", "take", "look"].includes(positional[0]) ? positional.shift()! : "list";
+  const action = ["read", "mark", "follow", "fetch", "unfollow", "take", "look", "instructions"].includes(positional[0]) ? positional.shift()! : "list";
   if (action === "look") return lookAt(positional, params);
+  if (action === "instructions") return instructionsFor(positional);
   const program = programFor(action === "list" ? positional.join(" ") : "", params);
   const answer = (result: Record<string, unknown>) => ({ id: requestID("cli"), ok: true, result });
   let sources: Source[];
