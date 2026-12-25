@@ -1412,6 +1412,8 @@ samp,
 :root[data-phone] :is(.ask:not(.inline), .close-card, .record-card, .record-failure, .note, .thread-brief) { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
 :root[data-phone] .ask.inline .choices { margin-left: -12px; margin-right: -12px; }
 :root[data-phone] .ask:not(.inline) .choices { margin-left: 0; margin-right: 0; }
+:root[data-phone] .record-question > .record-card-options { margin-left: -12px; margin-right: -12px; }
+:root[data-phone] .record-question > .record-card-options .pbtn { padding: 0 12px; }
 :root[data-phone] .say > div > .code, :root[data-phone] .say > .code { margin-left: -12px; margin-right: -12px; }
 :root[data-phone] .say > div > [data-streamdown="table-wrapper"] { margin-left: -24px; margin-right: -24px; padding: 0 24px; }
 /* In the app the page runs from edge to edge: under the bar, whose height is part of --covered-top

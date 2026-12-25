@@ -7,7 +7,7 @@ import { APP_HANDLERS, appHandler } from "./bridge";
 import { coveredTop, hostedAct, isHosted } from "./record-host-client";
 import { hubName, isHub } from "./hub-client";
 import { HubCrumb, HubWaiting } from "./hub-pages";
-import { FINGER, PHONE, usePageBar } from "./phone";
+import { FINGER, PHONE, feel, usePageBar } from "./phone";
 import { fieldTurns } from "./field-form";
 import { ToEnd } from "./to-end";
 import { keep, readKept, useDraft } from "./kept";
@@ -701,7 +701,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
             {item.options && item.options.length > 0 && (
               <div className="record-card-options">
                 {item.options.map((option) => (
-                  <button type="button" key={option} className="pbtn" onClick={() => act({ action: "send", task: data.task, text: option, card: item.card })}>{option}</button>
+                  <button type="button" key={option} className="pbtn" onClick={() => { feel("answer"); act({ action: "send", task: data.task, text: option, card: item.card }); }}>{option}</button>
                 ))}
               </div>
             )}
@@ -714,7 +714,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
           {item.options && item.options.length > 0 && (
             <div className="record-card-options">
               {item.options.map((option) => (
-                <button type="button" key={option} className="pbtn" onClick={() => act({ action: "send", task: data.task, text: option, card: item.card })}>{option}</button>
+                <button type="button" key={option} className="pbtn" onClick={() => { feel("answer"); act({ action: "send", task: data.task, text: option, card: item.card }); }}>{option}</button>
               ))}
             </div>
           )}
