@@ -29,7 +29,7 @@ interface Manifest { format: 1; project: string; method?: string; copiedAt: stri
 
 /** Something the user can act on, with a code for the app. */
 export class SourceError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
+  constructor(readonly code: string, message: string, readonly details?: Record<string, unknown>) { super(message); }
 }
 
 const storeOf = (program: string) => path.join(program, "sources", `${CLAUDE_PROJECT}.git`);
@@ -140,7 +140,7 @@ export function followClaudeProject(program: string, given: { url: string; branc
     if (open === undefined && !given.isPrivate) throw new SourceError("maybePublic", "It cannot be seen whether that repository is private. Check it, and add --private if it is.");
     const folder = given.folder ?? (folders.length === 1 ? folders[0] : undefined);
     if (!folders.length) throw new SourceError("noNotes", `No folder on ${branch} has a manifest.json.`);
-    if (!folder || !folders.includes(folder)) throw new SourceError("whichFolder", `Name the project's folder with --folder: ${folders.join(", ")}.`);
+    if (!folder || !folders.includes(folder)) throw new SourceError("whichFolder", `Name the project's folder with --folder: ${folders.join(", ")}.`, { folders });
     const follow = { url, branch, folder, fetchedAt: now.toISOString(), commit };
     claudeProject(trial, follow);
     fs.rmSync(store, { recursive: true, force: true });
@@ -148,6 +148,17 @@ export function followClaudeProject(program: string, given: { url: string; branc
     return follow;
   } finally {
     fs.rmSync(trial, { recursive: true, force: true });
+  }
+}
+
+/** What following it would give, before there is a project for it: nothing of it stays here. */
+export function lookAtClaudeProject<T>(given: Parameters<typeof followClaudeProject>[1], codeFolders: string[], look: (source: Source, follow: Follow) => T): T {
+  const nowhere = fs.mkdtempSync(path.join(os.tmpdir(), "agents-look-"));
+  try {
+    const follow = followClaudeProject(nowhere, given, codeFolders);
+    return look(followedClaudeProject(nowhere, follow), follow);
+  } finally {
+    fs.rmSync(nowhere, { recursive: true, force: true });
   }
 }
 

@@ -136,7 +136,9 @@ function named(files: MemoryFile[], name: string): MemoryFile {
 const LINK = /\]\((?:\.\/)?memory\/([^)\s]+)\.md\)/g;
 const linksIn = (text: string) => [...text.matchAll(LINK)].map((match) => match[1]);
 
-const indexLine = (file: Pick<MemoryFile, "slug" | "head">) => `- [${file.head.title.replace(/[[\]]/g, "")}](memory/${file.slug}.md): ${file.head.summary}`;
+export const memoryID = (now: Date) => `k-${now.getTime().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+
+export const indexLine = (file: Pick<MemoryFile, "slug" | "head">) => `- [${file.head.title.replace(/[[\]]/g, "")}](memory/${file.slug}.md): ${file.head.summary}`;
 
 /** The index with `line` for the file `name` (undefined takes its line out). Its own line changes in
  *  place; a new one goes after the last line of a file, else right under the title, above the rest. */
@@ -210,6 +212,19 @@ function checked(program: string, words: MemoryWords) {
   }
 }
 
+/** Whether the project remembers anything yet: a file, or more in MEMORY.md than its title. */
+export const remembersNothing = (program: string) => !slugsIn(program).length && !readText(indexFile(program)).replace(/^# .*$/m, "").trim();
+
+/** Memory taken over whole from another place into a project without any: the files as they were
+ *  there, however long, and the index with them. */
+export function takeOverMemory(program: string, files: MemoryFile[], index: string) {
+  locked(program, () => {
+    if (!remembersNothing(program)) throw new MemoryError("memoryExists", "This project has a memory already, so another cannot be taken over whole. Nothing was written.");
+    for (const file of files) writeFileAtomic(fileOf(program, file.slug), memoryText(file.head, file.body));
+    writeFileAtomic(indexFile(program), index);
+  });
+}
+
 function write(program: string, file: MemoryFile) {
   const text = memoryText(file.head, file.body);
   const bytes = Buffer.byteLength(text);
@@ -243,7 +258,7 @@ export function addMemory(program: string, words: MemoryWords & { replaces?: str
     const file: MemoryFile = {
       slug: name,
       head: {
-        id: `k-${now.getTime().toString(36)}-${crypto.randomBytes(3).toString("hex")}`, title, type: words.type!, summary, status: "active", version: 1,
+        id: memoryID(now), title, type: words.type!, summary, status: "active", version: 1,
         created: day(now), updated: day(now), approved: words.approved === "user" ? "user" : "none", sources: words.sources ?? [], ...(old ? { replaces: old.head.id } : {}),
       },
       body: bodyOf(words.text!, words.why, words.how),
@@ -312,7 +327,9 @@ export function checkMemory(program: string): MemoryProblem[] {
   for (const file of files) {
     if (file.head.status === "active" && !links.has(file.slug)) add("notInIndex", file.slug, `No line in MEMORY.md names memory/${file.slug}.md, so no agent opens it.`);
     if (file.head.status !== "active" && links.has(file.slug)) add("stillInIndex", file.slug, `MEMORY.md names memory/${file.slug}.md, which is ${file.head.status}.`);
-    if (fs.statSync(fileOf(program, file.slug)).size > MEMORY_FILE_CAP_BYTES) add("fileOverCap", file.slug, `memory/${file.slug}.md is over 4 KB: split it by subject.`);
+    // One taken over whole is as long as it was; the first change to it brings it under the cap.
+    const whole = file.head.version === 1 && file.head.sources[0]?.kind === "claude-project";
+    if (!whole && fs.statSync(fileOf(program, file.slug)).size > MEMORY_FILE_CAP_BYTES) add("fileOverCap", file.slug, `memory/${file.slug}.md is over 4 KB: split it by subject.`);
     const other = seen.get(file.head.id);
     if (other) add("sameID", file.slug, `memory/${file.slug}.md has the id of memory/${other}.md.`);
     seen.set(file.head.id, file.slug);

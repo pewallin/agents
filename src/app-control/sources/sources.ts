@@ -7,6 +7,9 @@
 //   agents project sources read <source>/<item>                      one item's text
 //   agents project sources mark <source>/<item>... --outcome <what became of it> [--memory <k-id>]...
 //   agents project sources follow <repository> [--folder <name>]     a project at Claude, from its copy
+//   agents project sources look <repository> [--code <folder>]      what following it would give, before there is a project
+//   agents project sources take <source> [--with <item>]... [--leave <item>]...   a new project's memory, whole, after
+//                                                                    the user's yes; private-looking ones only by --with
 //   agents project sources fetch | unfollow                          its newest copy | no longer
 //
 // <program>/sources.json keeps what became of each item, by its hash, so the next look says what is
@@ -15,12 +18,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { requestID } from "../app-socket.js";
 import { parseOptions } from "../command.js";
+import { MemoryError } from "../memory.js";
 import { fail } from "../output.js";
 import { findProject } from "../peers.js";
 import { changeJSON, ownCoordinationRecord, programMeta, readJSON } from "../program.js";
 import type { CommandParams } from "../types.js";
 import { claudeNotes } from "./claude-notes.js";
-import { fetchClaudeProject, followClaudeProject, followedClaudeProject, forgetClaudeProject, SourceError, type Follow } from "./claude-project.js";
+import { fetchClaudeProject, followClaudeProject, followedClaudeProject, forgetClaudeProject, lookAtClaudeProject, SourceError, type Follow } from "./claude-project.js";
+import { privateReason, takeOver } from "./take-over.js";
 
 export interface SourceItem { id: string; kind: "note" | "index"; title: string; summary?: string; type?: string; updatedAt: string; bytes: number; sha256: string;
   /** A copy that is not what its list says: not to be read. */
@@ -87,6 +92,27 @@ function programFor(name: string, params: CommandParams): string {
   return own;
 }
 
+const withPrivate = <T extends Pick<SourceItem, "id"> & Partial<SourceItem>>(source: Source, item: T) => {
+  const reason = item.problem || !source.items.some((candidate) => candidate.id === item.id) ? undefined : privateReason(source.read(item.id), item.type);
+  return { ...item, ...(reason ? { private: reason } : {}) };
+};
+
+/** For New Project: which files there are, before anything is made. */
+function lookAt(positional: string[], params: CommandParams) {
+  if (positional.length !== 1) fail(64, "usage", USAGE);
+  const text = (name: string) => params[name] === undefined ? undefined : String(params[name]);
+  try {
+    const result = lookAtClaudeProject({ url: positional[0], branch: text("branch"), folder: text("folder"), isPrivate: Boolean(params.private) }, params.code ? [path.resolve(String(params.code))] : [], (source, follow) => ({
+      kind: source.kind, title: source.title, url: follow.url, branch: follow.branch, folder: follow.folder, copiedAt: source.copiedAt, ...(source.leftOut ? { leftOut: source.leftOut } : {}),
+      items: source.items.map((item) => withPrivate(source, item)),
+    }));
+    return { id: requestID("cli"), ok: true, result };
+  } catch (error) {
+    if (error instanceof SourceError) return fail(2, error.code, error.message, error.details);
+    throw error;
+  }
+}
+
 /** One project at Claude for a project here: which it is, is the user's choice. */
 function changeFollowed(program: string, action: "follow" | "fetch" | "unfollow", url: string, params: CommandParams) {
   const was = ledgerOf(program).follow;
@@ -108,11 +134,12 @@ function changeFollowed(program: string, action: "follow" | "fetch" | "unfollow"
   return { followed: true, ...next, changed: next.commit !== was?.commit };
 }
 
-const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow --json";
+const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow | look <repository> [--folder <name>] [--code <folder>] [--private] | take <source> [--with <item>]... [--leave <item>]... --json";
 
 export function runProjectSources(args: string[]) {
-  const { positional, params } = parseOptions(args, new Set(["items", "private"]), new Set(["memory"]));
-  const action = ["read", "mark", "follow", "fetch", "unfollow"].includes(positional[0]) ? positional.shift()! : "list";
+  const { positional, params } = parseOptions(args, new Set(["items", "private"]), new Set(["memory", "with", "leave"]));
+  const action = ["read", "mark", "follow", "fetch", "unfollow", "take", "look"].includes(positional[0]) ? positional.shift()! : "list";
+  if (action === "look") return lookAt(positional, params);
   const program = programFor(action === "list" ? positional.join(" ") : "", params);
   const answer = (result: Record<string, unknown>) => ({ id: requestID("cli"), ok: true, result });
   let sources: Source[];
@@ -123,7 +150,7 @@ export function runProjectSources(args: string[]) {
     }
     sources = sourcesOfProject(program);
   } catch (error) {
-    if (error instanceof SourceError) return fail(2, error.code, error.message);
+    if (error instanceof SourceError) return fail(2, error.code, error.message, error.details);
     return fail(2, "sourceUnreadable", `Claude's notes could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (action === "list") {
@@ -131,10 +158,20 @@ export function runProjectSources(args: string[]) {
     return answer({ sources: sources.map((source) => {
       const items = itemStates(source, ledger);
       const count = (state: ItemState) => items.filter((item) => item.state === state).length;
-      return { kind: source.kind, ref: source.ref, title: source.title, mode: source.mode, counts: { items: source.items.length, new: count("new"), changed: count("changed"), known: count("known"), gone: count("gone"), ...(source.items.some((item) => item.problem) ? { unreadable: source.items.filter((item) => item.problem).length } : {}) }, ...(source.copiedAt ? { copiedAt: source.copiedAt, fetchedAt: source.fetchedAt } : {}), ...(source.leftOut ? { leftOut: source.leftOut } : {}), ...(params.items ? { items } : {}) };
+      return { kind: source.kind, ref: source.ref, title: source.title, mode: source.mode, counts: { items: source.items.length, new: count("new"), changed: count("changed"), known: count("known"), gone: count("gone"), ...(source.items.some((item) => item.problem) ? { unreadable: source.items.filter((item) => item.problem).length } : {}) }, ...(source.copiedAt ? { copiedAt: source.copiedAt, fetchedAt: source.fetchedAt } : {}), ...(source.leftOut ? { leftOut: source.leftOut } : {}), ...(params.items ? { items: items.map((item) => withPrivate(source, item)) } : {}) };
     }) });
   }
   if (!positional.length) fail(64, "usage", USAGE);
+  if (action === "take") {
+    const source = sources.find((candidate) => candidate.kind === positional[0]);
+    if (!source || positional.length > 1) return fail(2, "noSource", `The project has no source '${positional.join(" ")}'.`);
+    try {
+      return answer({ ...takeOver(program, source, { with: params.with, leave: params.leave }) });
+    } catch (error) {
+      if (error instanceof MemoryError) return fail(2, error.code, error.message);
+      throw error;
+    }
+  }
   const found = positional.map((name) => {
     const at = name.indexOf("/");
     const source = sources.find((candidate) => candidate.kind === name.slice(0, at));
