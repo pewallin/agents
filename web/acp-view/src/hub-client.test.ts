@@ -161,6 +161,43 @@ describe("following a hub", () => {
     following.stop();
   });
 
+  it("keeps the connection it has just asked for as the page has loaded", async () => {
+    const page = new EventTarget();
+    vi.stubGlobal("window", page);
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+    try {
+      const signals: AbortSignal[] = [];
+      const following = followHub({ address: () => "/events", key: () => "x", take: () => {}, state: () => {}, fetcher: ((_at: string, { signal }: RequestInit) => {
+        signals.push(signal!);
+        return Promise.resolve(new Response(new ReadableStream({ start(controller) { signal!.addEventListener("abort", () => controller.error(new Error("aborted"))); } })));
+      }) as unknown as typeof fetch });
+      // A browser tells of `pageshow` on every page, right after it has loaded.
+      page.dispatchEvent(new Event("pageshow"));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+      following.stop();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("asks at once for a new connection when the page is back after a silence", async () => {
+    const page = new EventTarget();
+    vi.stubGlobal("window", page);
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+    try {
+      let asked = 0;
+      const following = followHub({ address: () => "/events", key: () => "x", take: () => {}, state: () => {}, fetcher: ((_at: string, { signal }: RequestInit) => {
+        asked += 1;
+        return Promise.resolve(new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(": beat\n\n")); signal!.addEventListener("abort", () => controller.error(new Error("aborted"))); } })));
+      }) as unknown as typeof fetch });
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(asked).toBe(1);
+      page.dispatchEvent(new Event("pageshow"));
+      await vi.advanceTimersByTimeAsync(600);
+      expect(asked).toBe(2);
+      following.stop();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("waits longer between tries, never more than about ten seconds", () => {
     expect(retryDelay(0, 0.5)).toBe(400);
     expect(retryDelay(3, 0.5)).toBe(3200);
