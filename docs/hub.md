@@ -34,6 +34,10 @@ a network where someone answers at the hub's address, a page of theirs could rea
 stops the hub (`tailscale serve --https=443 off` takes down the first form's address). Never put a hub
 behind `tailscale funnel` or a public proxy.
 
+On a phone, Share > Add to Home Screen makes an app of it, with no browser around it. Such an app has nothing
+of what Safari keeps, so it is a client of its own: make one more link and paste it in the field the app
+shows. (Open the link in the browser instead and it is the browser that connects.)
+
 In the browser: the projects, each project's coordinator, Threads and thread pages, with
 writing, answering questions, Resolve and the agent's settings. A file or a picture opens as a peek. The +
 in the field attaches files and, on a phone, photos (20 MB each); they can be pasted and dropped too.
@@ -67,6 +71,9 @@ Other web pages:
   browser sends a computer's cookies to all its ports, so a page an agent serves there would get the key.
 - It is in the browser's local storage, which belongs to the hub's address. Serve nothing else under the same
   address (another path of the same `tailscale serve`): a page there could read it.
+- The browser keeps the pages it last showed (IndexedDB, `kept-pages.ts`: the newest 30), so they show before the hub
+  has answered. They are erased when the hub refuses the key, so a device whose key you took back holds them
+  until it next reaches the hub. What you wrote and have not sent stays.
 - It is in no address either. A picture's address, which can send no header, carries a token that shows
   pictures of that project to that client, until the hub stops.
 
@@ -100,6 +107,22 @@ What a client does is a request (`POST /p/<project>/api/record`). A message has 
 The page says "does not answer" after 2.5 s without the hub, keeps what it shows, and tries again at
 growing intervals up to about ten seconds, or at once when the browser is back in sight or on a network. A message that
 could not be sent stays with Retry.
+
+## Its pages are one document
+
+In the apps every page is a document of its own. A hub's pages change in place (`web/acp-view/src/hub-place.ts`,
+`hub-router.ts`): the address is the same as ever, so a link, a reload and the browser's Back work, and a page
+seen before is drawn in the same frame, where it was read, with the words in its field. So on a hub's page:
+
+- The bar (`hub-bar.tsx`) is all the way there is on a Home Screen: Back goes to the page before, or, on one opened by its
+  address, to the page above. From 900 px the Threads rows stand beside the page (`useHubWide`), which takes
+  one more stream.
+- Ask where the page is when it matters (`useHubPlace`, `hubBase()`), never once as the code loads.
+- What a page has under way is its record's (`UnderWay`, record-page.ts). An answer that comes when the user has
+  gone on is said on the page it was asked on.
+- After an update of the agents CLI the document is older than the hub's files. It looks now and then, and the next
+  page the user goes to is then a document of its own (`loadAnew`).
+- A reading of the hub that ends takes its listeners with it and draws nothing more (`stop`).
 
 ## Where it is built to grow
 

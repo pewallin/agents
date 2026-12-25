@@ -15,7 +15,9 @@ import { APP_HANDLERS, HOSTED_APP, PAGE_ENTRIES, appHandler } from "./bridge";
 import { useRecordPage, type RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName } from "./agent-marks";
 import { useThreadsList, type ThreadsList } from "./threads-list";
-import { HUB, hubKey, isHub, openHubProjects, openHubRecord, openHubThreads } from "./hub-client";
+import { hubBase, hubKey, isHub } from "./hub-client";
+import { goPlace, useHubPlace } from "./hub-place";
+import { earlierOnHub, heldRecord, noticeOn, startHub } from "./hub-router";
 
 const TOKEN_KEY = "record-host-token";
 
@@ -70,9 +72,9 @@ export function openHostedLink(url: string): void {
 
 export interface HostReply { ok: boolean; error?: { code: string; message: string }; [key: string]: unknown }
 
-/** One request of the contract, answered by the host. */
-export async function hostRequest(body: Record<string, unknown>, fetcher: typeof fetch = fetch): Promise<HostReply> {
-  const response = await fetcher(`${HUB ?? ""}/api/record`, {
+/** One request of the contract, answered by the host: a hub's for the project the page is in. */
+export async function hostRequest(body: Record<string, unknown>, fetcher: typeof fetch = fetch, base = isHub ? hubBase() ?? "" : ""): Promise<HostReply> {
+  const response = await fetcher(`${base}/api/record`, {
     method: "POST",
     headers: { Authorization: `Bearer ${hostToken() ?? ""}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -93,13 +95,16 @@ const NOT_DONE: Record<string, string> = {
   resolve: "Not resolved", reopen: "Not reopened",
 };
 
-function notice(text: string, cid?: unknown): void {
+/** `from`: the record of a hub's whose page asked, which may not be the one shown by now. */
+function notice(text: string, cid?: unknown, from?: string): void {
+  if (isHub) { noticeOn(from, text, cid); return; }
   const entry = (window as unknown as Record<string, unknown>)[PAGE_ENTRIES.recordNotice];
   if (typeof entry === "function") (entry as (text: string, cid?: unknown) => void)(text, cid);
 }
 
 /** Goes to another page of the same project on the same host. */
-function go(page: string, task?: string): void {
+function go(page: "record" | "threads" | "subagents", task?: string): void {
+  if (isHub) { goPlace({ base: useHubPlace.getState().place.base, page, ...(task ? { task } : {}) }); return; }
   const params = new URLSearchParams(location.search);
   params.set("page", page);
   if (task) params.set("task", task); else params.delete("task");
@@ -117,7 +122,7 @@ function goTo(page: "record" | "threads" | "subagents", task?: string): void {
 export function hostedAct(body: Record<string, unknown>, request = hostRequest): void {
   const action = typeof body.action === "string" ? body.action : "";
   const record = typeof body.task === "string" && body.task ? body.task : ownRecord();
-  if (action === "earlier" && hubRecord) { hubRecord.earlier(); return; }
+  if (action === "earlier" && isHub) { earlierOnHub(); return; }
   if (action === "earlier") { void request({ op: "earlier", record }).then(refresh, () => {}); return; }
   if (action === "record") { goTo("record", record === "coordinator" ? undefined : record); return; }
   if (action === "subagents") { goTo("subagents", record === "coordinator" ? undefined : record); return; }
@@ -131,13 +136,14 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
     return;
   }
   const asked = { ...body, op: "action", action, record };
+  const from = isHub ? heldRecord() : undefined;
   void (hostedApp() ? vouched(asked).then((given) => request(given)) : request(asked)).then((reply) => {
     if (reply.ok) { refresh(); return; }
-    if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${reply.error?.message ?? "the host said no"}`, body.cid);
+    if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${reply.error?.message ?? "the host said no"}`, body.cid, from);
   }, (error: unknown) => {
     // A fetch the computer never answered is a TypeError whose words are the browser's ("Load failed").
     const why = error instanceof TypeError ? "no answer" : error instanceof Error ? error.message : String(error);
-    if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${why}`, body.cid);
+    if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${why}`, body.cid, from);
   });
 }
 
@@ -167,9 +173,6 @@ async function vouched(body: Record<string, unknown>): Promise<Record<string, un
     ...(device && typeof device === "object" ? { sentFrom: { ...device, page: body.record === "coordinator" ? "project" : "thread" } } : {}),
   };
 }
-
-/** The record this page of a hub's keeps (hub-client.ts). */
-let hubRecord: ReturnType<typeof openHubRecord> | undefined;
 
 let version: unknown;
 let pending: ReturnType<typeof setTimeout> | undefined;
@@ -215,10 +218,10 @@ async function read(): Promise<void> {
 
 /** The page's own address for its host's lookups: the host names where it listens on its
  *  computer, and a tunnel may have brought the page here under another port. */
-export function throughThisPage(page: RecordPageData): RecordPageData {
+export function throughThisPage(page: RecordPageData, base = isHub ? hubBase() ?? "" : ""): RecordPageData {
   if (!page.host) return page;
   // A picture's address cannot carry a hub's key: the hub gave a token for pictures alone.
-  return { ...page, host: { ...page.host, url: `${location.origin}${HUB ?? ""}`, token: hostToken() ?? page.host.token, ...(isHub ? { pictures: page.host.token } : {}) } };
+  return { ...page, host: { ...page.host, url: `${location.origin}${base}`, token: hostToken() ?? page.host.token, ...(isHub ? { pictures: page.host.token } : {}) } };
 }
 
 /** The lines that change what this page shows: its own record's, and what every page shows of the
@@ -232,9 +235,10 @@ export function concernsPage(line: { type?: unknown; record?: unknown }, record:
 /** Follows the host: reads the page now, then again whenever a line concerns it. A dropped
  *  connection comes back by itself (EventSource), and the page reads itself again then. */
 function follow(): void {
+  if (isHub) { startHub({ here: throughThisPage, request: (base, body) => hostRequest(body, fetch, base) }); return; }
   const threads = pageKind() === "threads";
   const record = ownRecord();
-  if (!isHub) load();
+  load();
   // Links between a project's pages go to the same host's pages.
   document.addEventListener("click", (event) => {
     const link = (event.target as Element | null)?.closest?.("a[href]");
@@ -245,13 +249,6 @@ function follow(): void {
     const task = decodeURIComponent(href.replace(/^agents-thread:/, ""));
     if (task) goTo("record", task); else goTo("threads");
   }, true);
-  if (HUB !== undefined) {
-    // Every page of a hub's is under its project's address, its list of projects apart.
-    if (HUB === "") openHubProjects();
-    else if (threads) openHubThreads(HUB, hostRequest);
-    else hubRecord = openHubRecord(HUB, record, throughThisPage, hostRequest);
-    return;
-  }
   let events: EventSource | undefined;
   // Only what this page shows (contract 4): the whole project's records came over the phone's
   // network each time it connected.

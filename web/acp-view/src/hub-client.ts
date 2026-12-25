@@ -8,14 +8,14 @@
 // presses Connect and the page changes it for a key of this browser's own, kept here and sent in each
 // request's header, never in an address.
 import { PageStore } from "../../../src/record-host/page-store";
-import { useRecordPage, type RecordPageData } from "./record-page";
-import { useThreadsList, type ThreadsList } from "./threads-list";
+import type { RecordPageData } from "./record-page";
+import type { ThreadsList } from "./threads-list";
+import { forgetKeptPages, keepPage, keptPage } from "./kept-pages";
 import { create } from "zustand";
 
 export type Line = Record<string, unknown> & { type?: unknown; record?: unknown };
 
 const KEY = "agents-hub-key";
-const KEPT = "agents-hub-page:";
 
 /** A hub's address for a project's pages: "/p/<project>"; "" on its list of projects; undefined
  *  for a page no hub serves. */
@@ -26,8 +26,8 @@ export function hubBase(at: { pathname: string; search: string } | undefined = t
   return new URLSearchParams(at.search).get("page") === "projects" ? "" : undefined;
 }
 
-export const HUB = hubBase();
-export const isHub = HUB !== undefined;
+/** Whether a hub serves this document, whichever of its pages it shows (hub-place.ts). */
+export const isHub = hubBase() !== undefined;
 
 /** This browser's key to the hub. */
 export function hubKey(): string | null {
@@ -37,6 +37,23 @@ export function hubKey(): string | null {
 /** The invitation of the link this page was opened by. */
 export function hubInvitation(hash = location.hash): string | undefined {
   return new URLSearchParams(hash.slice(1)).get("pair") || undefined;
+}
+
+/** The invitation in what the user pasted: a whole link of this hub's, or what follows its "#pair=".
+ *  A link of another hub's is no use here, and its invitation is not sent to this one. */
+export function pastedInvitation(text: string, host: string): { invitation: string } | { wrong: string } {
+  const pasted = text.trim();
+  if (/^https?:\/\//i.test(pasted)) {
+    try {
+      const url = new URL(pasted);
+      if (url.host !== host) return { wrong: `This link is for ${url.host}, and this is ${host}.` };
+      const invitation = hubInvitation(url.hash);
+      if (invitation) return { invitation };
+    } catch { /* no address */ }
+    return { wrong: "This is not a link from agents hub link." };
+  }
+  const invitation = pasted.replace(/^#?pair=/, "");
+  return /^[\w-]+\.[\w-]+$/.test(invitation) ? { invitation } : { wrong: "This is not a link from agents hub link." };
 }
 
 /** Takes the invitation out of the address: it is used, or this browser is connected already. */
@@ -58,9 +75,8 @@ export async function connectHub(invitation: string, fetcher: typeof fetch = fet
 
 /** What this browser kept of the hub's pages goes with its key. */
 function forgetPages(): void {
-  try {
-    for (const name of Object.keys(sessionStorage)) if (name.startsWith(KEPT)) sessionStorage.removeItem(name);
-  } catch { /* none */ }
+  opened.clear();
+  void forgetKeptPages();
 }
 
 // A new link opened over a page of the hub's changes only the hash: the page starts over with it.
@@ -126,9 +142,11 @@ export function followHub(options: FollowOptions): { again: () => void; stop: ()
       heardAt = Date.now();
       try {
         const response = await fetcher(options.address(), { headers: { Authorization: `Bearer ${options.key() ?? ""}` }, signal: connection.signal, cache: "no-store" });
+        if (stopped) return;
         if (response.status === 401) { clearTimeout(away); forgetPages(); options.state("refused"); clearTimeout(watchdog); return; }
         if (response.status === 404) {
           const answer = await response.json() as { error?: { message?: unknown } };
+          if (stopped) return;
           clearTimeout(watchdog);
           clearTimeout(away);
           away = undefined;
@@ -142,6 +160,8 @@ export function followHub(options: FollowOptions): { again: () => void; stop: ()
         const lines = eventLines(options.take);
         for (;;) {
           const { done, value } = await reader.read();
+          // A page that was left takes nothing more.
+          if (stopped) return;
           if (done) break;
           heardAt = Date.now();
           clearTimeout(watchdog);
@@ -172,7 +192,20 @@ export function followHub(options: FollowOptions): { again: () => void; stop: ()
   }
   lost();
   void run();
-  return { again, stop: () => { stopped = true; clearTimeout(away); current?.abort(); wake?.(); } };
+  return {
+    again,
+    stop: () => {
+      stopped = true;
+      clearTimeout(away);
+      if (typeof window !== "undefined") {
+        document.removeEventListener("visibilitychange", look);
+        window.removeEventListener("online", again);
+        window.removeEventListener("pageshow", look);
+      }
+      current?.abort();
+      wake?.();
+    },
+  };
 }
 
 /** A record as a page of a hub's keeps it: put together from the lines, and where it is in them. */
@@ -243,11 +276,12 @@ export class FollowedRecord {
   }
 }
 
-/** Where a page's record is kept for this tab, so going back and forth between a project's pages, or
- *  a reload with no network, shows it at once. */
-const keptAt = (base: string, record: string) => `${KEPT}${base}:${record}`;
-/** More than this is not kept: a tab's room is about 5 MB for every page together. */
-const MOST_KEPT = 1_500_000;
+/** Records this document has had open, the last one last: gone back to, one is drawn at once. */
+const opened = new Map<string, { followed: FollowedRecord; since: string }>();
+/** How many of them stay in memory. */
+const MOST_OPENED = 30;
+/** A page that changes is kept this long after, not at every line. */
+const KEEP_MS = 2000;
 
 /** Why there is nothing to show yet, or no longer. */
 export const useHubState = create<{ state: Connection | "opening"; why?: string }>(() => ({ state: "opening" }));
@@ -257,34 +291,40 @@ export function hubName(hostname: string): string {
   return /^[\d.:[\]]+$|^localhost$/.test(hostname) ? "The hub" : hostname.split(".")[0];
 }
 
-/** Opens a record's page and keeps it at what its host has. `here` gives a page's lookups their
- *  address (record-host-client.ts). */
-export function openHubRecord(base: string, record: string, here: (page: RecordPageData) => RecordPageData, request: (body: Record<string, unknown>) => Promise<Record<string, unknown> & { ok: boolean }>): { earlier: () => void } {
-  const program = decodeURIComponent(base.replace(/^\/p\//, ""));
-  const followed = new FollowedRecord(program, record);
-  let since = new Date().toISOString();
+type Request = (body: Record<string, unknown>) => Promise<Record<string, unknown> & { ok: boolean }>;
+/** One of a page's readings of the hub; after `stop` it draws and says nothing more. */
+export interface HubReading { stop: () => void; again: () => void }
+
+/** Opens a record's page and keeps it at what its host has: `draw` is given it each time, first as
+ *  this browser last had it: at once when the document did, else from what the browser keeps. */
+export function openHubRecord(base: string, record: string, { draw: show, request, state: tell }: { draw: (page: RecordPageData) => void; request: Request; state: (state: Connection, why?: string) => void }): HubReading & { earlier: () => void } {
+  const name = `${base}:${record}`;
+  const before = opened.get(name);
+  const own = before ?? { followed: new FollowedRecord(decodeURIComponent(base.replace(/^\/p\//, "")), record), since: new Date().toISOString() };
+  const { followed } = own;
+  opened.delete(name);
+  opened.set(name, own);
+  for (const [oldest] of opened) { if (opened.size <= MOST_OPENED) break; opened.delete(oldest); }
   let away = false;
+  let stopped = false;
   let drawing: ReturnType<typeof setTimeout> | undefined;
   const draw = () => {
     clearTimeout(drawing);
     drawing = undefined;
-    if (!followed.ready) return;
-    const page = here(followed.page() as unknown as RecordPageData);
-    useRecordPage.setState({ data: away ? { ...page, stale: { host: hubName(location.hostname), since } } : page }, true);
+    if (stopped || !followed.ready) return;
+    const page = followed.page() as unknown as RecordPageData;
+    show(away ? { ...page, stale: { host: hubName(location.hostname), since: own.since } } : page);
   };
+  /** Whether there is something here the browser has not kept yet, and when it will be. */
+  let keeping: ReturnType<typeof setTimeout> | undefined;
   const keep = () => {
-    if (!followed.ready || useHubState.getState().state === "refused") return;
-    try {
-      const text = JSON.stringify({ at: since, lines: followed.kept() });
-      if (text.length <= MOST_KEPT) sessionStorage.setItem(keptAt(base, record), text);
-      else sessionStorage.removeItem(keptAt(base, record));
-    } catch { /* no room: it is read again */ }
+    if (!keeping) return;
+    clearTimeout(keeping);
+    keeping = undefined;
+    if (followed.ready && useHubState.getState().state !== "refused") void keepPage(name, { at: own.since, lines: followed.kept() });
   };
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(keptAt(base, record)) ?? "null") as { at: string; lines: Line[] } | null;
-    if (kept) { for (const line of kept.lines) followed.take(line); since = kept.at; draw(); }
-  } catch { /* none, or not ours: it is read */ }
-  const following = followHub({
+  draw();
+  const start = () => followHub({
     address: () => {
       const query = new URLSearchParams({ record });
       if (followed.last) query.set("after", followed.last);
@@ -292,59 +332,79 @@ export function openHubRecord(base: string, record: string, here: (page: RecordP
     },
     key: hubKey,
     take: (line) => {
-      since = new Date().toISOString();
+      own.since = new Date().toISOString();
       const what = followed.take(line);
-      if (what === "over") { try { sessionStorage.removeItem(keptAt(base, record)); } catch { /* none */ } following.again(); return; }
+      if (what === "over") { clearTimeout(keeping); keeping = undefined; void keepPage(name, undefined); following?.again(); return; }
+      if (line.type !== "hello") keeping ??= setTimeout(keep, KEEP_MS);
       // A burst of lines is one drawing.
       if (what === "draw") { if (line.type === "ready") draw(); else drawing ??= setTimeout(draw, 40); }
     },
     state: (state, why) => {
-      if (useHubState.getState().state !== state) useHubState.setState({ state, why });
+      tell(state, why);
       if (away !== (state !== "on")) { away = state !== "on"; draw(); }
     },
   });
+  let following: HubReading | undefined;
+  if (before) following = start();
+  else void keptPage<{ at: string; lines: Line[] }>(name).then((kept) => {
+    if (stopped) return;
+    if (kept && Array.isArray(kept.lines)) { for (const line of kept.lines) followed.take(line); own.since = kept.at; draw(); }
+    following = start();
+  });
+  const hidden = () => { if (document.visibilityState === "hidden") keep(); };
   window.addEventListener("pagehide", keep);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") keep(); });
+  document.addEventListener("visibilitychange", hidden);
   let asking = false;
   return {
+    again: () => following?.again(),
+    stop: () => {
+      keep();
+      stopped = true;
+      clearTimeout(drawing);
+      following?.stop();
+      window.removeEventListener("pagehide", keep);
+      document.removeEventListener("visibilitychange", hidden);
+    },
     earlier: () => {
-      const before = followed.before;
-      if (!before || asking) return;
+      const cursor = followed.before;
+      if (!cursor || asking) return;
       asking = true;
-      void request({ op: "read", record, before }).then((reply) => {
-        if (reply.ok) { followed.earlier(before, reply.entries, reply.more); draw(); }
+      void request({ op: "read", record, before: cursor }).then((reply) => {
+        if (reply.ok) { followed.earlier(cursor, reply.entries, reply.more); draw(); }
       }, () => { /* no answer: asked again at the next scroll */ }).finally(() => { asking = false; });
     },
   };
 }
 
-/** The Threads page of a project: its rows as the host puts them together, read again as they change. */
-export function openHubThreads(base: string, request: (body: Record<string, unknown>) => Promise<Record<string, unknown> & { ok: boolean }>): void {
+/** The Threads rows of a project, as the host puts them together, read again as they change. */
+export function openHubThreads(base: string, { draw, request, state }: { draw: (list: ThreadsList) => void; request: Request; state: (state: Connection, why?: string) => void }): HubReading {
   let pending: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
   const read = () => {
     pending ??= setTimeout(() => {
       pending = undefined;
-      void request({ op: "threads" }).then((reply) => { if (reply.ok) useThreadsList.setState({ list: reply.threads as ThreadsList, fromApp: true }); }, () => { /* the next connection reads it */ });
+      void request({ op: "threads" }).then((reply) => { if (reply.ok && !stopped) draw(reply.threads as ThreadsList); }, () => { /* the next connection reads it */ });
     }, 60);
   };
   let told = false;
-  followHub({
+  const following = followHub({
     address: () => { told = false; return `${base}/api/record/events?rows=1`; },
     key: hubKey,
     take: (line) => { if (line.type === "ready") told = true; if (told) read(); },
-    state: (state, why) => useHubState.setState({ state, why }),
+    state,
   });
+  return { again: following.again, stop: () => { stopped = true; clearTimeout(pending); following.stop(); } };
 }
 
 export interface HubProjectRow { program: string; name: string; color?: string; icon?: { letter?: string; nerd?: string }; state: "needs-you" | "working" | "idle"; needsYou: number }
 export const useHubProjects = create<{ projects: HubProjectRow[] | null }>(() => ({ projects: null }));
 
 /** The hub's own page: its projects. */
-export function openHubProjects(): void {
-  followHub({
+export function openHubProjects(state: (state: Connection, why?: string) => void): HubReading {
+  return followHub({
     address: () => "/api/record/events",
     key: hubKey,
     take: (line) => { if (line.type === "projects") useHubProjects.setState({ projects: line.projects as HubProjectRow[] }); },
-    state: (state) => useHubState.setState({ state }),
+    state,
   });
 }
