@@ -299,7 +299,10 @@ export class WorkingCopy {
       after.push(() => { this.synced.subjects[name] = hash; });
     }
     if (!lines.length) { if (after.length) { for (const each of after) each(); this.keep(); } return undefined; }
-    return { uploads, lines: lines.map((line) => carried(line, this.places)), done: () => { for (const each of after) each(); this.keep(); } };
+    // The memory is one for all: a folder in it is each computer's own. What a thread says and asks is
+    // about this checkout, whose files the project's computer has not: it keeps this folder's path.
+    const said = { ...this.places, folder: "" };
+    return { uploads, lines: lines.map((line) => carried(line, line.type === "memory" || line.type === "subject" ? this.places : said)), done: () => { for (const each of after) each(); this.keep(); } };
   }
 
   /** Whether a file changed since the hub was last told of it. */

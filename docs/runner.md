@@ -21,6 +21,11 @@ On the other, in your checkout there, the line the second one printed:
     agents runner join 'https://…/#runner=…' --folder .
     agents runner start
 
+An agents CLI from a checkout needs `npm run build` and `npm run build:web` there. Without its pages an agent
+starts in its terminal, and what it asks as it starts is seen by nobody. On a computer whose `sudo` asks for no
+password (a Raspberry Pi as it comes, a rented machine) nothing an agent asks can be allowed, so say when it
+joins what it may do without asking: `--agent claude --approvals acceptEdits`, or `auto`.
+
 Then ask the project's coordinator to run something on Laptop. It starts the thread with
 
     agents spawn "<brief>" --title "<title>" --on Laptop
@@ -56,8 +61,9 @@ the name leads to an address of the tailnet, and asks nobody otherwise.
   What the user writes is in the project's record at once and goes down from there. Files sent with a
   message go with it, both ways; the small files beside a record (steps, usage, report) go whole.
 - **Paths are each computer's own.** What crosses says `agents-project:`, `agents-folder:` and
-  `agents-cli:` where one computer's folders stood (`src/runner/carry.ts`), so a link in a post to a
-  file of the checkout opens the hub's copy of that file.
+  `agents-cli:` where one computer's folders stood (`src/runner/carry.ts`). Only the checkout's own path in what
+  a thread there says and asks stays as it is there: that is where the file is and the command runs, and
+  the project's computer has another version of it.
 - **The memory is one**: `MEMORY.md` and the files in `memory/`. Written on one side, a file replaces the
   other's; written on both at once, each side's new lines are kept, and nobody has approved the two
   together. That the user approved a memory is taken from a runner only with words of theirs that are in

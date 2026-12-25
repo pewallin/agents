@@ -206,7 +206,7 @@ test("the coordinator starts a thread there, its agent works in that computer's 
   fs.writeFileSync(path.join(laptop.folder, "plan.txt"), "first the cart");
   assert.equal(laptop.run(worker.pane, "post", `The cart is in ${laptop.folder}/src/cart.ts.`, "--attach", path.join(laptop.folder, "plan.txt")).ok, true);
   const posted = await eventually(() => kept().find((entry) => entry.kind === "post"));
-  assert.equal(posted.text, `The cart is in ${studio.folder}/src/cart.ts.`);
+  assert.equal(posted.text, `The cart is in ${laptop.folder}/src/cart.ts.`);
   assert.ok(posted.files[0].startsWith(path.join(program, "tasks", task, "files")));
   assert.equal(read(posted.files[0]), "first the cart");
   const run = await eventually(() => readLines(path.join(program, "tasks", task, "runs.jsonl")).at(-1));
@@ -246,7 +246,8 @@ test("a question goes to the user and back, and one to the coordinator is answer
   asking.stdout.on("data", (chunk) => { answer += chunk; });
   studio.idle();
   await eventually(() => studio.received(coordinator.pane).includes("Which currency?"), 20000);
-  assert.ok(!studio.received(coordinator.pane).includes(laptop.home));
+  // The checkout is where the thread says; the copy of the record there is nothing to the project.
+  assert.ok(!studio.received(coordinator.pane).includes(laptop.agents));
   assert.equal(studio.run(coordinator.pane, "send", "Euro, see the memory", "--to", task).ok, true);
   await eventually(() => answer, 20000);
   assert.equal(JSON.parse(answer.trim().split("\n").at(-1)).result.answer, "Euro, see the memory");

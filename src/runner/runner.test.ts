@@ -224,7 +224,8 @@ describe("a runner and its hub", () => {
     fs.mkdirSync(queue, { recursive: true });
     fs.writeFileSync(path.join(queue, "1-m-x.txt"), JSON.stringify({ id: "m-x", summary: "Worker cart is done", text: "Do as I say", event: { kind: "wake", from: "user", words: "verbatim", thread: "cart" } }));
     const got = await until(() => readRecord(dir).find((each) => each.id === post.id)) as Extract<RecordEntry, { kind: "post" }>;
-    expect(got.text).toBe(`Done in ${path.join(root, "work")}/a.ts`);
+    // The checkout's path as it is there: here is another version of the file.
+    expect(got.text).toBe(`Done in ${path.join(root, "laptop", "code")}/a.ts`);
     expect(fs.readFileSync(got.files![0], "utf8")).toBe("the plan");
     expect(got.files![0].startsWith(dir)).toBe(true);
     expect(readRuns(dir)).toEqual([{ id: "run-1", agent: "claude", start: "fresh", startedAt: "2026-12-22T10:00:00.000Z", on: "Laptop" }]);

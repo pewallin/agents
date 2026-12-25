@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, settleScreened, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
+import { enqueueRider, moveQueued, QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, settleScreened, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
 import { recordUserQuestion, writeQuestion } from "./questions.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
 import { restingThreadsLine, settledThreadsLine, threadsDigest } from "./threads.js";
@@ -130,6 +130,16 @@ describe("a thread's note for its coordinator", () => {
     expect(digests.map((note) => note.summary)).toEqual([THREADS_NOW]);
     expect(digests[0].text).toBe("Open threads now\n- a: working");
     expect(digests[0].due).toBeUndefined();
+  });
+});
+
+describe("what waited for an agent that starts", () => {
+  it("is with it before its first line goes in, notes too, but not what was of the run before", () => {
+    const program = newProgram();
+    enqueueRider(program, "coordinator", "Threads can also run on Laptop", "Laptop can run threads now");
+    enqueueThreadsNow(program, "coordinator", "Open threads now\n- a: idle");
+    moveQueued(program, "coordinator", COORDINATOR);
+    expect(queued(program, RIDER_SUFFIX).map((note) => note.summary)).toEqual(["Laptop can run threads now"]);
   });
 });
 

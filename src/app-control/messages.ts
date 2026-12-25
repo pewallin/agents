@@ -41,10 +41,11 @@ export function isOfOneRun(entry: QueuedMessage) {
   return entry.event?.kind === "start" || (entry.event?.kind === "note" && (entry.summary === "Reminder" || entry.summary === THREADS_NOW));
 }
 
-/** The lines that wait for a wake, moved from the address of one subagent of a record to the next
- *  one's; each keeps its place in time. */
+/** The lines that wait, moved from the address of one subagent of a record to the next one's; each keeps
+ *  its place in time. Its riders too: they go in with its first line, and came after it when they
+ *  waited for the supervisor's next look (a coordinator was asked for a computer it had not heard of). */
 export function moveQueued(program: string, from: string, to: string) {
-  const names = from === to ? [] : queueNames(program, from, ".txt");
+  const names = from === to ? [] : [...queueNames(program, from, ".txt"), ...queueNames(program, from, RIDER_SUFFIX)];
   if (names.length > 0) fs.mkdirSync(path.join(program, ".queue", to), { recursive: true });
   for (const name of names) {
     const entry = readQueued(path.join(program, ".queue", from, name));

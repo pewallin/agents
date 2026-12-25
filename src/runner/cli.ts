@@ -17,6 +17,7 @@ import { waitingApprovals } from "../approvals/waiting.js";
 import { cannotProve } from "../approvals/proof.js";
 import { copiesFolder } from "../approvals/rule.js";
 import { WorkingCopy, type RunnerChoice } from "./copy.js";
+import { pageBundleRoot } from "../record-host/loopback.js";
 import { freshWord, proofOf, sameProof, signer } from "./proof.js";
 
 const USAGE = `Usage: agents runner <command>   (experimental)
@@ -130,7 +131,8 @@ async function start(entries: Joined[]): Promise<void> {
       : `${project}: no connection (${why}). Its threads go on here; what they say is sent when it is back.`));
     return { entry, connection };
   });
-  if (onlyNo) console.log(`What its agents ask leave to do can only be refused here. ${onlyNo}`);
+  if (onlyNo) console.log(`What its agents ask leave to do can only be refused here. ${onlyNo} What they may do without asking is said when it joins: --agent claude --approvals <level>.`);
+  if (!fs.existsSync(path.join(pageBundleRoot(), "index.html"))) console.log("This agents CLI has no pages (npm run build:web makes them), so its agents run in their terminals here: what one asks there is seen on this computer alone.");
   const said = new Set<string>();
   const sayWaiting = () => {
     for (const { program, project } of entries) {
