@@ -11,6 +11,7 @@ import { APP_HANDLERS, appHandler } from "./bridge";
 import { attachmentsFromURIs, fileURI, readAttachment, shownAttachments, type Attachment } from "./attachments";
 import { PickChip } from "./chips";
 import { flushSync } from "react-dom";
+import { useFieldForm, type FieldForm } from "./field-form";
 import { caretAfterPlacing, endingText, fieldHeight, followEdit, markedParts, placeSpoken, sendDuring, spokenMark, spotAt, useAppDictation, waitingSend, type DictationState, type SpokenMark, type SpokenSpot } from "./dictation";
 
 /** The page is an agent's view on another computer than the app's (the app says `remote=1`): a
@@ -159,6 +160,8 @@ export interface Composer {
   typed: (previous: string, next: string) => void;
   /** Dictated words not final yet, which stand dimmed. */
   mark: SpokenMark | null;
+  /** One row or open (field-form.ts). */
+  form: FieldForm;
 }
 
 /** Picks files or pictures, several at once (a phone offers its photos and its camera too): on a
@@ -310,8 +313,11 @@ export function useComposer({ draft, setDraft, onNotice }: {
     setMark(spokenMark(spot.current));
   };
 
+  const form = useFieldForm(input, { text: draft !== "", files: attachments.length > 0, dictating: dictation.state !== "idle" || sending !== null });
+
   // The field fits its text after every change: typing, a paste, a cut or undo, and the clear
-  // after sending. Up to 40% of the page, then it scrolls inside; empty, it is one line again.
+  // after sending, and in the other form, where its lines have another width. Up to 40% of the
+  // page, then it scrolls inside; empty, it is one line again.
   useLayoutEffect(() => {
     const element = input.current;
     if (!element) return;
@@ -320,7 +326,7 @@ export function useComposer({ draft, setDraft, onNotice }: {
     const limit = Math.max(80, Math.round(window.innerHeight * 0.4));
     element.style.height = `${fieldHeight(element.scrollHeight, limit, heldHeight.current)}px`;
     element.style.overflowY = element.scrollHeight > limit ? "auto" : "hidden";
-  }, [draft]);
+  }, [draft, form.slim]);
 
   const flyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(flyTimer.current), []);
@@ -331,7 +337,7 @@ export function useComposer({ draft, setDraft, onNotice }: {
   };
 
   return {
-    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly, typed, mark, sending, setSending,
+    draft, setDraft, attachments, setAttachments, input, dropping, attach, dictation, flying, fly, typed, mark, sending, setSending, form,
     notice: onNotice,
     ready: Boolean(draft.trim()) || attachments.length > 0 || dictation.state !== "idle",
   };
@@ -386,7 +392,7 @@ export function MicButton({ dictation, sending }: { dictation: Composer["dictati
 }
 
 /** Send, which turns into Stop while the agent works and nothing is in the field. */
-export function SendOrStop({ composer, busy, label, onStop, onHold }: { composer: Composer; busy: boolean; label: string; onStop: () => void; onHold?: () => void }) {
+export function SendOrStop({ composer, busy, label, title, onStop, onHold }: { composer: Composer; busy: boolean; label: string; title?: string; onStop: () => void; onHold?: () => void }) {
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const held = useRef(false);
   useEffect(() => () => clearTimeout(hold.current), []);
@@ -405,7 +411,7 @@ export function SendOrStop({ composer, busy, label, onStop, onHold }: { composer
     );
   }
   return (
-    <button className={`go${composer.ready ? "" : " off"}${composer.flying ? " fly" : ""}`} type="submit" aria-label={label} disabled={!composer.ready && !composer.flying}
+    <button className={`go${composer.ready ? "" : " off"}${composer.flying ? " fly" : ""}`} type="submit" aria-label={label} title={title} disabled={!composer.ready && !composer.flying}
       onPointerDown={() => { held.current = false; if (onHold) hold.current = setTimeout(() => { held.current = true; onHold(); }, 420); }}
       onPointerUp={() => clearTimeout(hold.current)} onPointerCancel={() => clearTimeout(hold.current)}
       onClick={(event) => { if (held.current) event.preventDefault(); }}>
@@ -417,7 +423,7 @@ export function SendOrStop({ composer, busy, label, onStop, onHold }: { composer
 /** The composer's box: files waiting, the field, and its row (the page's chips, the microphone,
  *  the page's figures, Send or Stop). What the keys do while the agent works is said above the
  *  box, never in the row, where it would stand on the chips. */
-export function ComposerBox({ composer, placeholder, className, busy, sendLabel, altLabel, canStop, onSubmit, onStop, onChange, onSelect, onKeyDown, leading, chips, figures }: {
+export function ComposerBox({ composer, placeholder, className, busy, sendLabel, altLabel, keys, canStop, onSubmit, onStop, onChange, onSelect, onKeyDown, leading, chips, figures }: {
   composer: Composer;
   placeholder: string;
   /** More classes for the box (`answering`). */
@@ -427,6 +433,8 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
   sendLabel: string;
   /** What ⌥ makes of Send while the agent works; on a phone a long press on Send offers it. */
   altLabel?: string;
+  /** What the keys do now, Send's tooltip in the one-row field, which has no line for them. */
+  keys?: string;
   /** Esc stops the turn (not while the agent asks something the page shows). */
   canStop: boolean;
   /** Enter (or Send) with ⌥ held or not: each page says what ⌥ does. */
@@ -442,7 +450,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
   chips?: ReactNode;
   figures?: ReactNode;
 }) {
-  const { draft, setDraft, attachments, setAttachments, input, attach, dictation, sending, setSending } = composer;
+  const { draft, setDraft, attachments, setAttachments, input, attach, dictation, sending, setSending, form } = composer;
   // Send during a dictation does what a click on the microphone does, and the message goes with
   // the words as they were written down (Peter, 2026-12-22).
   const submit = (alt: boolean) => {
@@ -490,7 +498,10 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
     });
   };
   return (
-    <form className={`box${composer.dropping ? " dropping" : ""}${className ? ` ${className}` : ""}`} onSubmit={(event) => { event.preventDefault(); submit(false); }}>
+    <form className={`box${form.slim ? " slim" : ""}${form.turning ? ` ${form.turning}` : ""}${composer.dropping ? " dropping" : ""}${className ? ` ${className}` : ""}`}
+      onSubmit={(event) => { event.preventDefault(); submit(false); }}
+      // Beside its buttons the one row is all field, and it is the click itself that brings a phone's keyboard.
+      onClick={(event) => { if (form.slim && !(event.target as Element).closest("button, a, label, select, input, textarea, .pop, .attachments")) input.current?.focus(); }}>
       <FieldAttachments attachments={attachments} remove={(id) => setAttachments((current) => current.filter((entry) => entry.id !== id))} />
       {leading}
       <div className="field">
@@ -531,7 +542,7 @@ export function ComposerBox({ composer, placeholder, className, busy, sendLabel,
         <span className="sp" />
         <MicButton dictation={dictation} sending={sending !== null} />
         {figures}
-        <SendOrStop composer={composer} busy={busy} label={sendLabel} onStop={onStop} onHold={FINGER && altLabel ? () => setOffersAlt(true) : undefined} />
+        <SendOrStop composer={composer} busy={busy} label={sendLabel} title={form.slim ? keys : undefined} onStop={onStop} onHold={FINGER && altLabel ? () => setOffersAlt(true) : undefined} />
         {offersAlt && altLabel && (
           <div className="pop hold-pop"><button type="button" className="it" onClick={() => { setOffersAlt(false); submit(true); }}>{altLabel}</button></div>
         )}

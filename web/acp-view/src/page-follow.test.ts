@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followSent, followsAfterScroll, glidesToEnd, isPastEnd, keepAtEnd, type PageFollow, type ScrollBox } from "./page-follow";
+import { followSent, followsAfterScroll, glidesToEnd, isPastEnd, keepAtEnd, wayDown, wayDownTo, type PageFollow, type ScrollBox } from "./page-follow";
 
 /** A page 3000 high in a box 500 high, scrolled to `top`. */
 const page = (top: number, height = 3000): ScrollBox => ({ scrollTop: top, scrollHeight: height, clientHeight: 500 });
@@ -116,5 +116,26 @@ describe("page follow", () => {
     const follow: PageFollow = { atEnd: false };
     followSent(follow, null);
     expect(follow.atEnd).toBe(true);
+  });
+});
+
+describe("the arrow to the latest message", () => {
+  it("shows once the end is more than a third of a page away", () => {
+    expect(wayDown(page(2500), null).shows).toBe(false);
+    expect(wayDown(page(2340), null).shows).toBe(false);
+    expect(wayDown(page(2330), null)).toEqual({ shows: true, question: false });
+    // A page that fits, and one pulled past its end.
+    expect(wayDown(page(0, 400), null).shows).toBe(false);
+    expect(wayDown(page(2560), null).shows).toBe(false);
+  });
+
+  it("tells of a question below, and stops at its first line", () => {
+    expect(wayDown(page(1000), 1900)).toEqual({ shows: true, question: true });
+    expect(wayDown(page(2400), 2950).question).toBe(false);
+    expect(wayDownTo(page(1000), 1900)).toBe(1884);
+    expect(wayDownTo(page(1000), 1900, 100)).toBe(1784);
+    // One near the end: the page goes no further than its end.
+    expect(wayDownTo(page(1000), 2900)).toBe(2500);
+    expect(wayDownTo(page(1000), null)).toBe(2500);
   });
 });

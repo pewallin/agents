@@ -2,12 +2,14 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
-import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { coveredTop, hostedAct, isHosted } from "./record-host-client";
 import { hubName, isHub } from "./hub-client";
 import { HubCrumb, HubWaiting } from "./hub-pages";
 import { FINGER, PHONE, usePageBar } from "./phone";
+import { fieldTurns } from "./field-form";
+import { ToEnd } from "./to-end";
 import { keep, readKept, useDraft } from "./kept";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
@@ -27,7 +29,7 @@ import { answerAppAsk, useAppAsks } from "./app-asks";
 import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import type { SessionUsage } from "./usage";
-import { KeysHint, MarkIcon } from "./you-mark";
+import { KeysHint, keysTitle, MarkIcon } from "./you-mark";
 import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight, sentRoom } from "./end-room";
@@ -573,7 +575,7 @@ function AppAsks({ data }: { data: RecordPageData }) {
 export function AppAskCards({ requests, data }: { requests: PermissionRequest[]; data: RecordPageData }) {
   return <>{requests.map((request, index) => (
     <div key={request.id} data-id={request.id} className="record-item kind-card">
-      <div className="record-question" role="group" aria-label="Waits for your answer">
+      <div className="record-question" role="group" aria-label="Waits for your answer" data-waits="">
         <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
         <AskCard inline focused={index === 0} request={request} agentName="it" cwd={data.host?.cwd ?? ""}
           answer={(optionId) => { answerAppAsk(request.id, optionId); }} />
@@ -682,7 +684,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         const request = permissionRequest(item);
         if (isHub) request.options = request.options.filter((option) => option.kind?.startsWith("reject"));
         return (
-          <div className="record-question" role="group" aria-label="Waits for your answer">
+          <div className="record-question" role="group" aria-label="Waits for your answer" data-waits="">
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
             <AskCard inline focused={!isHub} request={request} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
               answer={(optionId) => { if (optionId !== null) act({ action: "send", task: data.task, text: optionId, card: item.card }); }} />
@@ -692,7 +694,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       }
       if (!item.terminal) {
         return (
-          <div className="record-question say" role="group" aria-label="Waits for your answer">
+          <div className="record-question say" role="group" aria-label="Waits for your answer" data-waits="">
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span title={item.edited ? footTitle(item.at, undefined, item.edited) : undefined}>{data.task ? "The thread asks you" : "The coordinator asks you"}{item.edited ? " · edited" : ""}</span></div>
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
             <PostFiles files={item.files} />
@@ -707,7 +709,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         );
       }
       return (
-        <div className="record-card" role="group" aria-label="Waits for you">
+        <div className="record-card" role="group" aria-label="Waits for you" data-waits="">
           <div className="record-card-text">{item.text}</div>
           {item.options && item.options.length > 0 && (
             <div className="record-card-options">
@@ -1118,15 +1120,15 @@ function NotesRows({ data, settings, notes }: { data: RecordPageData; settings: 
 /** The agent, model, effort and approvals the page's record runs (Project Agent Settings): chips
  *  under the field, each a standard menu, in one row that folds what does not fit under ⋯. A
  *  thread's agent menu starts with the workers' default. */
-function SettingsRow({ data, settings }: { data: RecordPageData; settings: RecordSettings }) {
+function SettingsRow({ data, settings, slim }: { data: RecordPageData; settings: RecordSettings; slim: boolean }) {
   const target: Target = data.task ? "thread" : "coordinator";
   const title = agentTitle(data.agents, settings);
   const follows = Boolean(data.task) && settings.follows !== false;
   const keys = ["agent", ...(settings.takes.model ? ["model"] : []), ...(settings.takes.effort || settings.effortWhy ? ["effort"] : []),
     ...(settings.approvals || settings.approvalsWhy ? ["approvals"] : [])];
   const { box, slotOf, compact, refOf } = useRowFold(keys, !data.task);
-  // On a phone one control says who answers, and opens every choice.
-  if (FINGER) return <div className="settings-chips" ref={box}><SettingsCard data={data} settings={settings} compact refOf={refOf} /></div>;
+  // On a phone one control says who answers, and opens every choice; in the one-row field it is ⋯.
+  if (FINGER || slim) return <div className="settings-chips" ref={box}><SettingsCard data={data} settings={settings} compact refOf={refOf} /></div>;
   return (
     <div className="settings-chips" ref={box}>
       <Chip value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)} slot={slotOf("agent")}
@@ -1152,13 +1154,14 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
 // Before the page draws anything: what did not go when it was last here.
 if (FINGER) usePendingSends.setState({ sends: readKept().sends ?? [] });
 
-export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
+export function Field({ data, busy, scroller }: { data: RecordPageData; busy: boolean; scroller: RefObject<HTMLDivElement | null> }) {
   const [text, setText] = useDraft();
   // The field, its files, its microphone and Send: the composer every page shares with the ACP
   // view (composer.tsx). A screenshot pasted (or a file dropped) goes with the message (Peter,
   // 2026-12-05: pasting one did nothing).
   const composer = useComposer({ draft: text, setDraft: setText, onNotice: (notice) => useRecordNotice.setState({ text: notice }) });
   const { attachments, setAttachments } = composer;
+  const slim = composer.form.slim && !FINGER;
   // A question waits on the user: what is written answers it.
   // A permission its agent waits on: ↵ queues, so writing on never answers it (a steer goes past it
   // to the agent, record-send.ts); ⌥↵ steers.
@@ -1173,6 +1176,7 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const queueFirst = permitting || appAsking;
   const answers = asked && !queueFirst;
   const keysShown = busy && !asked;
+  const keys = queueFirst ? { enter: "queue" as const, altEnter: "steer" as const } : { enter: "steer" as const, altEnter: "queue" as const };
   const worksOn = busy && asked;
   const usage = pageUsage(data);
   const notice = useRecordNotice((state) => state.text);
@@ -1208,7 +1212,8 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
   const [contextAction, setContextAction] = useState<{ kind: "compact" | "fresh"; at: string } | null>(null);
   const acting = contextActionLine(contextAction, data);
   return (
-    <div className="dock"><div className="inner">
+    <div className={slim ? "dock slim" : "dock"}><div className="inner">
+      <ToEnd scroller={scroller} onEnd={() => followSent(pageFollow, scroller.current)} />
       {data.task && data.state === "resolved" && <ResolvedBar task={data.task} />}
       {notice
         ? <div className="note-line" role="status">{notice}</div>
@@ -1223,19 +1228,19 @@ export function Field({ data, busy }: { data: RecordPageData; busy: boolean }) {
         {worksOn && <span className="works-on shim"><ShimmerText text="Still working" /></span>}
         <span className="sp" />
         <span className={keysShown ? undefined : "unseen"} aria-hidden={!keysShown}>
-          {queueFirst ? <KeysHint enter="queue" altEnter="steer" /> : <KeysHint enter="steer" altEnter="queue" />}
+          <KeysHint {...keys} />
         </span>
       </div>
       {/* The plan is a tab of the field, so it sits right on the box, under the notice and the keys
           line: between the tab and the box they cut its foot off (Peter, 2026-12-19). A resolved
           thread's steps are over: no list (its page says what it did). */}
       {data.steps && data.steps.steps.length > 0 && data.state !== "resolved" && <Steps steps={data.steps} working={busy} />}
-      <ComposerBox composer={composer} busy={busy} canStop className={asked ? "answering" : undefined}
+      <ComposerBox composer={composer} busy={busy} canStop keys={keysShown ? keysTitle(keys) : undefined} className={asked ? "answering" : undefined}
         sendLabel={busy && !answers ? (queueFirst ? "Queue" : "Steer") : "Send"} altLabel={busy && !answers ? (queueFirst ? "Steer" : "Queue") : undefined}
-        placeholder={asked ? "Answer the question" : busy ? (queueFirst ? "Queue a message for when the turn ends" : `Steer the ${data.task ? "thread" : "coordinator"} while it works`) : data.task ? "Write to the thread" : "Write to the coordinator"}
+        placeholder={asked ? "Answer the question" : busy ? (queueFirst ? "Queue a message" : `Steer the ${data.task ? "thread" : "coordinator"}`) : data.task ? "Write to the thread" : "Write to the coordinator"}
         onSubmit={(alt) => send(busy && (answers || (queueFirst ? alt : !alt)))}
         onStop={() => { useRecordNotice.setState({ text: null }); act({ action: "stop", task: data.task }); }}
-        chips={settings && <SettingsRow data={data} settings={settings} />}
+        chips={settings && <SettingsRow key={slim ? "slim" : "whole"} data={data} settings={settings} slim={slim} />}
         figures={
           // As in the ACP view: how full its context is, and its spend, beside Send.
           <FiguresSlot>
@@ -1530,7 +1535,9 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!dock) return;
     const apply = () => {
       keepDockSpace();
-      followEnd({ still: true });
+      // As the field opens or closes the lines over it glide; as it grows under what is written they
+      // are at their place at once.
+      followEnd({ still: !fieldTurns() });
     };
     apply();
     const observer = new ResizeObserver(apply);
@@ -1551,7 +1558,7 @@ export function RecordApp({ threads }: { threads?: number }) {
           </Fragment>))}</YouFoldContext.Provider>
           <AppAsks data={data} />
         </div></div></div>
-        <Field data={data} busy={busy} />
+        <Field data={data} busy={busy} scroller={scrollRef} />
       </div>
     </div>
   );

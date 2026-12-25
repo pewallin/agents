@@ -1026,18 +1026,42 @@ button:disabled, select:disabled { cursor: default; }
 .crumb-agent:hover { color: var(--fg); background: var(--tint); }
 .crumb-link.count { display: inline-flex; align-items: center; gap: 5px; }
 a.crumb-link { color: var(--fg2); text-decoration: none; }
-/* A low pane (fold.ts): no top line, and one row for the prompt, which grows with what is written. */
-.compact-link { flex: none; align-self: flex-end; font-size: var(--prose-caption); line-height: 24px; margin: 0; padding: 0 5px; white-space: nowrap; }
-.dock.compact { padding-bottom: 8px; }
-.dock.compact .box { flex-direction: row; align-items: flex-end; gap: 6px; padding: 5px 6px 5px 8px; }
-.dock.compact .box:has(> .attachments) { flex-wrap: wrap; }
-.dock.compact .box > .attachments { flex: 1 0 100%; }
-.dock.compact .box .field { flex: 1 1 auto; min-width: 0; }
-.dock.compact .box .input, .dock.compact .box .spoken-mirror { padding: 2px 0; }
-.dock.compact .box .row { flex: none; }
-.dock.compact .box .row > :not(.go, .more, .mic) { display: none; }
-.dock.compact .more.fold-only { display: inline-flex; }
-.dock.compact .pop.more-pop .it.folded { display: flex; }
+/* A project's page in a low pane (fold.ts) has no top line: its way to the threads is in the field. */
+.compact-link { flex: none; align-self: flex-end; font-size: var(--prose-caption); line-height: 26px; margin: 0; padding: 0 5px; white-space: nowrap; }
+/* The field as one row (field-form.ts), which grows with what is written: attach, the text, the
+   microphone and Send at its foot, where they also stand in the open field. */
+.box.slim { flex-direction: row; align-items: flex-end; gap: 4px; padding: 5px 6px; }
+.box.slim:has(> .attachments) { flex-wrap: wrap; }
+.box.slim > .attachments { flex: 1 0 100%; order: -2; }
+.box.slim > .compact-link { order: -1; }
+.box.slim > :is(.field, .input) { flex: 1 1 0; width: auto; min-width: 0; order: 1; margin-left: 4px; }
+.box.slim .input, .box.slim .spoken-mirror { box-sizing: border-box; padding: 3px 0; min-height: 26px; }
+.box.slim .input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box.slim > .row { display: contents; }
+.box.slim > .row > * { order: 2; }
+.box.slim > .row > .attach { order: 0; }
+.box.slim > .row > :not(.attach, .go, .more, .settings-chips, .mic, .hold-pop, .figures:has(.ring.large)) { display: none; }
+.dock.slim { padding-bottom: 8px; }
+.dock.slim .more.fold-only { display: inline-flex; }
+.dock.slim .pop.more-pop .it.folded { display: flex; }
+.dock.slim .box > .row .opt.level { height: 26px; box-sizing: border-box; padding: 0 6px; }
+.dock.slim .box > .row > .figures { height: 26px; }
+/* No line for the keys: Send says them. That it still works after a question stands over the field. */
+.dock.slim .status:not(.keys-line, .it) { display: none; }
+.dock.slim .keys-line { height: 0; margin-bottom: -6px; padding: 0; }
+.dock.slim .keys-line > :not(.works-on) { display: none; }
+.dock.slim .keys-line .works-on { top: -22px; }
+
+/* The arrow to the latest message (to-end.tsx), over Send and over the lines, which it never moves. */
+.to-end { all: unset; box-sizing: border-box; position: absolute; right: 0; bottom: calc(100% + 12px); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--fg2);
+  background: var(--pop); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 0 0 1px var(--edge), var(--shadow);
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--duration-fast) ease-out, visibility var(--duration-fast), color var(--duration-fast) ease-out; }
+.to-end.shows { opacity: 1; visibility: visible; pointer-events: auto; }
+.to-end:hover { color: var(--fg); }
+.to-end:focus-visible { box-shadow: 0 0 0 1px var(--edge), 0 0 0 2px var(--acc); }
+.to-end svg { width: 16px; height: 16px; }
+.to-end .dot { position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); opacity: 0; transition: opacity var(--duration-fast) ease-out; }
+.to-end .dot.on { opacity: 1; }
 
 /* A thread's page (presentation=thread): its brief under the top line, folded to three lines
    ("Brief ›" opens it), and one work line per turn in place of its steps (P9). */
@@ -1379,8 +1403,17 @@ samp,
 :root[data-phone] :is(.record-page:not(.subagents-page) .scroll, .scroll.under-dock) > .col { box-sizing: border-box; justify-content: flex-end; }
 /* A page that fits stretches too: it is one point longer than its box. */
 :root[data-phone] .scroll > .col { min-height: calc(100% + 1px); }
-:root[data-phone] .col { padding-left: 16px; padding-right: 16px; }
-:root[data-phone] .dock { padding: 0 8px 8px; }
+/* Two lines down the page (Peter, 2026-12-25): what has a ground of its own begins 12 from the
+   edge, words 24, and what is in a ground is 12 in from its edge: so all words are on one line. */
+:root[data-phone] .col { padding-left: 24px; padding-right: 24px; }
+:root[data-phone] .dock { padding: 0 12px 8px; }
+:root[data-phone] .you { margin-right: -12px; padding: 8px 12px; }
+:root[data-phone] .you.external:not(.with-text) { margin-right: 0; padding: 2px 0; }
+:root[data-phone] :is(.ask:not(.inline), .close-card, .record-card, .record-failure, .note, .thread-brief) { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
+:root[data-phone] .ask.inline .choices { margin-left: -12px; margin-right: -12px; }
+:root[data-phone] .ask:not(.inline) .choices { margin-left: 0; margin-right: 0; }
+:root[data-phone] .say > div > .code, :root[data-phone] .say > .code { margin-left: -12px; margin-right: -12px; }
+:root[data-phone] .say > div > [data-streamdown="table-wrapper"] { margin-left: -24px; margin-right: -24px; padding: 0 24px; }
 /* In the app the page runs from edge to edge: under the bar, whose height is part of --covered-top
    (coverTop), and under the field, which stands --page-bottom above the screen's edge, or on the
    keyboard (--keyboard). Its first and last lines rest clear of both. */
@@ -1403,20 +1436,38 @@ samp,
 :root[data-phone] .keys-line { height: 0; margin-bottom: -6px; padding: 0; }
 :root[data-phone] .keys-line > :not(.works-on) { display: none; }
 :root[data-phone] .keys-line .works-on { top: -22px; }
-:root[data-phone] .box { padding: 11px 8px 8px 14px; gap: 8px; border-radius: 20px; }
+/* 48 high and round at rest, and the same foot with the same buttons in the same places when open. */
+:root[data-phone] .box { padding: 6px; gap: 6px; border-radius: 24px; }
+:root[data-phone] .box > .field { padding: 6px 6px 0; }
+:root[data-phone] .box > .attachments { padding: 6px 6px 0; }
+:root[data-phone] .box > .row > .mic, :root[data-phone] .box > .row > .go { order: 3; }
+:root[data-phone] .box.slim { align-items: center; gap: 4px; }
+:root[data-phone] .box.slim > :is(.field, .input) { padding: 0; margin-left: 6px; }
+:root[data-phone] .box.slim :is(.input, .spoken-mirror) { padding: 0; min-height: 22px; }
+:root[data-phone] .box.slim > .row > :is(.more, .settings-chips, .figures) { display: none; }
+/* Between the two the field is drawn from its one row up; the page has its end size at once. */
+:root[data-phone] .box.opens { animation: field-opens var(--duration-base) ease-out; }
+:root[data-phone] .box.closes { animation: field-opens var(--duration-base) ease-out reverse both; }
+@keyframes field-opens { from { clip-path: inset(calc(100% - 48px) -1px -1px round 24px); } to { clip-path: inset(-1px round 25px); } }
+@media (prefers-reduced-motion: reduce) { :root[data-phone] .box:is(.opens, .closes) { animation: none; } }
+:root[data-phone] .to-end { width: 40px; height: 40px; }
+:root[data-phone] .to-end::after { content: ""; position: absolute; inset: -4px; }
+:root[data-phone] .to-end svg { width: 18px; height: 18px; }
 /* A chat says in its turn that the agent works, and for how long. */
 :root[data-phone] .dock .status:not(.keys-line, .it) { display: none; }
 /* The page ends right under the field, so a shadow would be cut off there. */
 :root[data-phone] .dock .box { --shadow: 0 0 0 0 transparent; }
 :root[data-phone] .box .input, :root[data-phone] .box .spoken-mirror { font-size: 16px; line-height: 22px; min-height: 22px; }
-:root[data-phone] .box .row { min-height: 32px; gap: 8px; margin-left: -6px; font-size: var(--prose-small); }
+:root[data-phone] .box .row { min-height: 36px; gap: 4px; font-size: var(--prose-small); }
 :root[data-phone] .box .row .settings-chips { flex: 0 1 auto; }
 :root[data-phone] .box .row .settings-chips .more { flex: 0 1 auto; min-width: 0; }
 :root[data-phone] .box .row .opt.level { min-height: 32px; padding: 0 8px; max-width: 100%; box-sizing: border-box; }
 :root[data-phone] .box .row .opt.level .v { display: block; }
-:root[data-phone] .box .row .icon { width: 32px; height: 32px; }
-:root[data-phone] .go { width: 32px; height: 32px; }
-:root[data-phone] .go svg { width: 15px; height: 15px; }
+:root[data-phone] .box .row .icon { width: 36px; height: 36px; position: relative; border-radius: 50%; }
+:root[data-phone] .box .row .icon svg { width: 18px; height: 18px; }
+:root[data-phone] .go { width: 34px; height: 34px; margin: 1px; }
+/* A finger's size, with the room around them. */
+:root[data-phone] .box .row :is(.icon, .go)::after { content: ""; position: absolute; inset: -6px -4px; }
 /* Inside the field's own glass nothing behind the card is blurred: it is solid instead. */
 :root[data-phone] .box .pop { background: linear-gradient(var(--pop), var(--pop)), var(--bg); }
 :root[data-phone] .pop.settings-card { left: 0; right: 0; width: auto; max-width: none; bottom: calc(100% + 8px); padding: 6px; border-radius: 20px; max-height: min(60vh, calc(100vh - var(--covered-top, 0px) - var(--keyboard, 0px) - var(--dock-space, 150px))); overflow-y: auto; }
@@ -1428,13 +1479,14 @@ samp,
 :root[data-phone] .pop .gh { font-size: var(--prose-caption); padding: 8px 12px 2px; }
 .pop.hold-pop { left: auto; right: 0; width: auto; min-width: 120px; }
 .pop.hold-pop .it { all: unset; display: flex; align-items: center; cursor: pointer; }
-:root[data-phone] .threads-page .col { padding: 4px 6px 24px; gap: 12px; }
+:root[data-phone] .threads-page .col { padding: 4px 12px 24px; gap: 12px; }
 :root[data-phone="app"] .threads-page .scroll > .col { padding-top: calc(4px + var(--covered-top, 0px)); }
-:root[data-phone] .threads-page .thread-section { padding-left: 10px; -webkit-user-select: none; user-select: none; }
-:root[data-phone] .thread-row { min-height: 44px; padding: 9px 10px; border-radius: var(--radius-lg); line-height: 21px; }
-/* No pointer to show Copy on a block of code: it is always there, beside the language. */
-:root[data-phone] [data-streamdown="code-block"] [data-streamdown="code-block-actions"] { opacity: 1; }
-:root[data-phone] [data-streamdown="code-block"] [data-streamdown="code-block-header"] { opacity: 1; right: 34px; }
+:root[data-phone] .threads-page .thread-section { padding-left: 12px; -webkit-user-select: none; user-select: none; }
+:root[data-phone] .thread-row { min-height: 44px; padding: 9px 12px; border-radius: var(--radius-lg); line-height: 21px; }
+/* Copy over a block of code is a finger's size: the row it is in, and a little of the code under it. */
+:root[data-phone] .code .ch { min-height: 28px; padding: 4px 6px 4px 12px; }
+:root[data-phone] .code .ch button { position: relative; }
+:root[data-phone] .code .ch button::after { content: ""; position: absolute; inset: -9px -6px -17px; }
 /* Opaque, pressed or not: held, the system lifts a picture of the row over the row itself. */
 :root[data-phone] .thread-row { background: var(--bg); }
 :root[data-phone] .thread-row:active { background: color-mix(in srgb, var(--fg) 12%, var(--bg)); }

@@ -97,7 +97,7 @@ export function AskCard({ request, agentName, answer, focused, cwd, onClicked, g
   }, [focused, request, selected, answer, reject, always]);
 
   return (
-    <div className={`ask${isPlan ? " plan" : ""}${inline ? " inline" : ""}`} role="alertdialog" aria-label={question} ref={card}>
+    <div className={`ask${isPlan ? " plan" : ""}${inline ? " inline" : ""}`} role="alertdialog" aria-label={question} data-waits="" ref={card}>
       <span className="q">{question}</span>
       {detail && <span className={words.prose && !request.app ? "said" : "cmd"}>{detail}</span>}
       {command && title && title !== command && <span className="sub">{title}</span>}
