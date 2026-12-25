@@ -155,7 +155,7 @@ function RecordBar({ data }: { data: RecordPageData }) {
   const { threads, waiting } = pageBar(data);
   const resolved = state === "resolved";
   return (
-    <HubBar title={task ? data.title ?? task : data.project} under={task ? data.project : undefined} symbol={task ? undefined : <HubSymbol />}
+    <HubBar title={task ? data.title ?? task : data.project} under={task ? `${data.project}${data.runner ? ` · on ${data.runner.name}` : ""}` : undefined} symbol={task ? undefined : <HubSymbol />}
       state={state} threads={{ open: threads, waiting }} since={data.stale && clock(data.stale.since)}
       acts={[
         { label: "Agents", count: data.runs.length, run: () => act({ action: "subagents", task }) },
