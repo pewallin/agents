@@ -60,10 +60,15 @@ export function useFieldForm(input: RefObject<HTMLTextAreaElement | null>, holds
     let touched = false;
     const touch = (event: TouchEvent) => { touched = event.touches.length > 0; };
     const rest = () => {
-      const next = afterRest({ focused: document.activeElement === field, touched, choosing: choosing(), holds: now.current });
+      // A keyboard the finger drew down leaves the field the page's active element, without the focus.
+      const focused = document.activeElement === field && document.hasFocus();
+      const next = afterRest({ focused, touched, choosing: choosing(), holds: now.current });
       if (next === "wait") timer = setTimeout(rest, FIELD_RESTS_MS);
       else if (next === "keep") setOpen(false);
       else if (next === "close") {
+        // Or the next tap anywhere on the page gives it the focus for a moment, and it opens and closes.
+        field.blur();
+        clearTimeout(timer);
         setTurning("closes");
         timer = setTimeout(() => { setTurning(undefined); setOpen(false); }, FIELD_TURNS_MS);
       }
