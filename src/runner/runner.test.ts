@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addEntries, appendEntry, appendRun, readRecord, readRuns, recordDir, type RecordEntry } from "../app-control/record.js";
 import { pinToRunner, runnersOf, runnerState } from "../app-control/runner-threads.js";
 import { addMemory, checkMemory, dropMemory, memoryText, readMemory, replaceMemory } from "../app-control/memory.js";
+import { leaveHere } from "./act.js";
 import { resumeTick } from "../app-control/resume.js";
 import { Clients } from "../hub/clients.js";
 import { FolderProject } from "../hub/project.js";
@@ -462,6 +463,14 @@ describe("a runner and its hub", () => {
     await up([{ type: "subject", record: "", name: "../program", was: "", text: memoryText(head(words), "x") }, { type: "subject", record: "", name: "odd", was: "", text: "no head" }]);
     expect(readMemory(program).files.map((file) => [file.slug, file.head.approved])).toEqual([["forged", "none"], ["mine", "user"]]);
     expect(fs.existsSync(path.join(program, "program.md"))).toBe(false);
+  });
+
+  it("tells a thread's agent what it may run there, where nobody can allow it anything", () => {
+    const rule = (value: string, scope = fs.realpathSync(program), roots = true) => ({ id: "a", at: "", rule: { kind: "command" as const, value }, scope, roots });
+    expect(leaveHere(program, { onlyNo: false, allowed: [rule("npm run lint", "/elsewhere"), rule("npm start", undefined, false)] })).toBeUndefined();
+    const told = leaveHere(program, { onlyNo: true, allowed: [rule("npm test"), rule("npm run lint")] });
+    expect(told).toMatch(/nobody can allow/);
+    expect(told).toContain("\n- npm test\n- npm run lint");
   });
 
   it("says which folder its agents work in, for the thread's page", async () => {

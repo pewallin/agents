@@ -26,7 +26,9 @@ starts in its terminal, and what it asks as it starts is seen by nobody. On a co
 password (a Raspberry Pi as it comes, a rented machine) nothing an agent asks can be allowed, so say when it
 joins what it may do without asking: `--allow "npm test"` for one exact command (again for each), or a level,
 `--agent claude --approvals acceptEdits`. What `--allow` names is on that computer's one list of what it always
-allows: `agents allowed` shows it and takes it back.
+allows: `agents allowed` shows it and takes it back. A thread's brief there names them, as only the very same
+command, by itself, is let through. An agent that edits files can change what `npm test` runs, and where `sudo`
+asks for nothing that is everything on the computer: allow it only where that is all right.
 
 Then ask the project's coordinator to run something on Laptop. It starts the thread with
 

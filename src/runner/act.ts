@@ -1,6 +1,9 @@
 // `agents runner act <file>` (docs/runner.md): what a runner does in a thread for the project's
 // user or coordinator, who asked for it on the computer that keeps the project: starts the thread's
 // agent, or gives it what was said to it. The runner's own, vouched for by it (copy.ts runAct).
+import fs from "node:fs";
+import { allAllowed } from "../approvals/always.js";
+import { cannotProve } from "../approvals/proof.js";
 import { writeBrief } from "../app-control/briefs.js";
 import { startSubagent } from "../app-control/home.js";
 import { fail, outputResponse } from "../app-control/output.js";
@@ -31,13 +34,24 @@ export async function runAct(file: string | undefined): Promise<never> {
 }
 
 function startThread(program: string, task: string, { prompt, language, title }: NonNullable<Work["start"]>): void {
-  writeBrief(program, task, prompt, { paneID: "", role: "coordinator", task: "" }, language);
+  writeBrief(program, task, [prompt, leaveHere(program)].filter(Boolean).join("\n\n"), { paneID: "", role: "coordinator", task: "" }, language);
   const command = recordAgent(program, task);
   const started = startSubagent(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: "its coordinator started it" });
   if (title) setPaneOption(localPaneRef(started.pane), "@agents_title", title);
   const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
   if (uuid) enqueueStart(program, uuid, task);
   ensureSupervisor(program);
+}
+
+/** What a thread's agent is told of leave on this computer, where it differs from others: it cannot know that
+ *  nobody can allow what it asks, nor that only the exact command is let through. */
+export function leaveHere(program: string, { onlyNo = cannotProve() !== undefined, allowed = allAllowed() } = {}): string | undefined {
+  const always = allowed.filter(({ roots, scope, rule }) => roots && rule.kind === "command" && !rule.with && scope === fs.realpathSync(program)).map(({ rule }) => `- ${rule.value}`);
+  const lines = [
+    onlyNo ? "On this computer nobody can allow what you ask leave to do, only refuse it. Do what you can without it, and say in a post what you could not do." : undefined,
+    always.length ? `Always allowed here, only when run exactly so, each by itself and with nothing before or after it:\n${always.join("\n")}` : undefined,
+  ].filter(Boolean);
+  return lines.length ? lines.join("\n\n") : undefined;
 }
 
 async function deliver(program: string, task: string, entry: NonNullable<Work["entry"]>): Promise<void> {
