@@ -6,9 +6,14 @@ import { catalogCommands } from "./catalog.js";
 // `agents app ...` command line that names one of them, which answers with the form to run.
 export const AGENT_VERBS: ReadonlySet<string> = new Set([
   "post", "report", "ask", "send", "steps", "edit", "quiet", "notify", "resolve", "status", "wait",
-  "spawn", "respawn", "remind", "watch", "close", "reopen", "title", "name", "language", "delivery",
+  "spawn", "respawn", "remind", "watch", "close", "reopen", "title", "name", "language", "memory", "delivery",
   "pane", "serve", "feedback", "mcp", "remove", "archive", "protocol", "supervise",
 ]);
+
+/** What `agents memory` does (memory.ts). */
+export const MEMORY_ACTIONS = ["add", "replace", "drop", "list", "check"] as const;
+export type MemoryAction = (typeof MEMORY_ACTIONS)[number];
+export const isMemoryAction = (word: string | undefined): word is MemoryAction => (MEMORY_ACTIONS as readonly (string | undefined)[]).includes(word);
 
 export const CLI_COMMANDS: ReadonlySet<string> = new Set([
   "session-log", "threads", "history", "project", "diagnostics", "doctor", "setup",

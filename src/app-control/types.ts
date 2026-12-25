@@ -116,6 +116,7 @@ export type AgentCommand =
     | { kind: "agent-title"; task: string; title: string }
     | { kind: "agent-reopen"; task: string; why: string }
     | { kind: "agent-language"; language: string }
+    | { kind: "agent-memory"; action: import("./verbs.js").MemoryAction; name: string }
     | { kind: "agent-steps"; steps: string[] }
     | { kind: "agent-name"; name: string }
     | { kind: "agent-pane"; pane: string }

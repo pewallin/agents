@@ -6,7 +6,8 @@ import path from "node:path";
 import { helpTopics } from "./app-commands.js";
 import { MESSAGE_ID_PATTERN } from "./delivery.js";
 import { agentUsage, fail, usage } from "./output.js";
-import { AGENT_VERBS, appCommandIDs, appNouns, CLI_COMMANDS, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
+import { AGENT_VERBS, appCommandIDs, appNouns, CLI_COMMANDS, isMemoryAction, nearestAppCommand, nearestVerb, unknownCommand } from "./verbs.js";
+import type { MemoryAction } from "./verbs.js";
 import type { AgentCommand, CommandOf, CommandParams } from "./types.js";
 
 // Flags that never take a value, wherever they stand: `--approved "<brief>"` keeps its brief, `--user
@@ -490,6 +491,18 @@ export function parseCommand(argv: string[]): AgentCommand {
     const { positional, params } = parseOptions(rest);
     if (positional.length === 0) fail(64, "usage", "agents language needs the user's language, e.g. agents language Swedish.");
     return { kind: "agent-language", language: positional.join(" "), params };
+  }
+
+  if (command === "agent" && subcommand === "memory") {
+    const { positional: [action, ...words], params } = parseOptions(rest, new Set(["all"]), new Set(["source"]));
+    if (!isMemoryAction(action)) fail(64, "usage", agentUsage("memory"));
+    const known = ({ add: ["type", "summary", "text", "file", "why", "how", "source", "approved", "replaces"], replace: ["title", "type", "summary", "text", "file", "why", "how", "source", "approved"], drop: ["why"], list: ["all"], check: [] } satisfies Record<MemoryAction, string[]> as Record<MemoryAction, string[]>)[action];
+    const unknown = Object.keys(params).find((name) => ![...known, "program", "as", "pane"].includes(name));
+    if (unknown) fail(64, "usage", `agents memory ${action} takes no --${unknown}.\n${agentUsage("memory")}`);
+    const name = words.join(" ").trim();
+    if (["add", "replace", "drop"].includes(action) !== Boolean(name)) fail(64, "usage", name ? `agents memory ${action} takes no name.` : `agents memory ${action} needs ${action === "add" ? "a title" : "the memory's name (agents memory list)"}.`);
+    if (params.file !== undefined || params.text !== undefined) params.text = verbText(`memory ${action}`, [], params, "text") ?? params.text;
+    return { kind: "agent-memory", action, name, params };
   }
 
   if (command === "agent" && subcommand === "steps") {

@@ -11,6 +11,7 @@ import { runAgentNotify } from "./notify.js";
 import { runAgentQuiet } from "./quiet.js";
 import { runAgentPost } from "./post.js";
 import { runAgentLanguage } from "./language.js";
+import { runAgentMemory } from "./memory.js";
 import { runAgentEdit } from "./answer-edits.js";
 import { writeFeedback } from "./feedback.js";
 import { agentUsage, fail, outputResponse, setCommandArgv, usage } from "./output.js";
@@ -124,6 +125,9 @@ async function runCommand(argv: string[]) {
   }
   if (command.kind === "agent-language") {
     outputResponse(await runAgentLanguage(command));
+  }
+  if (command.kind === "agent-memory") {
+    outputResponse(runAgentMemory(command));
   }
   if (command.kind === "agent-steps") {
     outputResponse(runAgentSteps(command));

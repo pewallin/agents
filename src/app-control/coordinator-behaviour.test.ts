@@ -267,7 +267,8 @@ describe("every thread keeps the project's memory (M1)", () => {
     const text = workerGuideLines(program, "agents-app-control").join("\n");
     expect(text).toContain("## Project memory");
     expect(text).toContain(path.join(program, "MEMORY.md"));
-    expect(text).toMatch(/in the user's language, one subject per section/);
+    expect(text).toContain("memory add");
+    expect(text).toMatch(/in the user's language:/);
     expect(text).not.toMatch(/open a file or preview for the user, split a pane/);
   });
 
@@ -275,7 +276,7 @@ describe("every thread keeps the project's memory (M1)", () => {
     const text = workerGuideLines(program, "agents-app-control").join("\n");
     expect(text).toMatch(/Write the fact itself, not where to find it/);
     expect(text).toMatch(/never to a task's folder or report\.md/);
-    expect(text).toMatch(/never the only place a\s+lasting fact is written/);
+    expect(text).toMatch(/never the only place a\s+lasting\s+fact\s+is\s+written/);
     fs.writeFileSync(path.join(program, "MEMORY.md"), "x".repeat(9000));
     const reminder = memoryReminder(program) ?? "";
     expect(reminder).toMatch(/repository's document/);
