@@ -112,6 +112,7 @@ export interface FollowOptions {
 export function followHub(options: FollowOptions): { again: () => void; stop: () => void } {
   const fetcher = options.fetcher ?? fetch;
   let stopped = false;
+  /** When the host last said something, or was asked to: a connection just asked for is alive. */
   let heardAt = 0;
   let current: AbortController | undefined;
   let wake: (() => void) | undefined;
@@ -122,6 +123,7 @@ export function followHub(options: FollowOptions): { again: () => void; stop: ()
     for (let tries = 0; !stopped;) {
       const connection = current = new AbortController();
       let watchdog = setTimeout(() => connection.abort(), CONNECT_MS);
+      heardAt = Date.now();
       try {
         const response = await fetcher(options.address(), { headers: { Authorization: `Bearer ${options.key() ?? ""}` }, signal: connection.signal, cache: "no-store" });
         if (response.status === 401) { clearTimeout(away); forgetPages(); options.state("refused"); clearTimeout(watchdog); return; }
