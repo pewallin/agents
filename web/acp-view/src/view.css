@@ -1055,9 +1055,10 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 
 /* The arrow to the latest message (to-end.tsx), over Send and over the lines, which it never moves. */
 .to-end { all: unset; box-sizing: border-box; position: absolute; right: 0; bottom: calc(100% + 12px); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: var(--fg2);
-  background: var(--pop); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 0 0 1px var(--edge), var(--shadow);
-  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--duration-fast) ease-out, visibility var(--duration-fast), color var(--duration-fast) ease-out; }
-.to-end.shows { opacity: 1; visibility: visible; pointer-events: auto; }
+  background: var(--pop); box-shadow: 0 0 0 1px var(--edge), var(--shadow);
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--duration-fast) ease-out, visibility var(--duration-fast), -webkit-backdrop-filter 0s var(--duration-fast), backdrop-filter 0s var(--duration-fast), color var(--duration-fast) ease-out; }
+/* The blur is there only while the arrow is: a hidden layer that blurs still costs the window server. */
+.to-end.shows { opacity: 1; visibility: visible; pointer-events: auto; -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); transition-delay: 0s; }
 .to-end:hover { color: var(--fg); }
 .to-end:focus-visible { box-shadow: 0 0 0 1px var(--edge), 0 0 0 2px var(--acc); }
 .to-end svg { width: 16px; height: 16px; }
