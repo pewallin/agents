@@ -99,6 +99,12 @@ export function levelHash(program: string, level: string): string {
   return crypto.createHash("sha256").update(JSON.stringify(["level", 1, fs.realpathSync(program), level])).digest("hex");
 }
 
+/** Puts a rule on the list only root writes, outside any request: as this computer joins a project with a link
+ *  that only the user has (docs/runner.md). With the password, where this computer asks for one. */
+export function allowAsRoot({ folder, hash, text }: RootRule, { sudo = ourSudo(), password = undefined as string | undefined } = {}): boolean {
+  return HASH.test(hash) && asRoot(sudo, ["/bin/sh", "-c", 'umask 022 && mkdir -p "$1" && printf %s "$3" > "$1/$2"', "sh", folder, hash, text], password);
+}
+
 /** Takes a rule off the list only root writes, with the password. */
 export function forgetAsRoot(hash: string, folder: string, { sudo = ourSudo(), password = undefined as string | undefined } = {}): boolean {
   return HASH.test(hash) && asRoot(sudo, ["/bin/rm", "-f", path.join(folder, hash)], password);

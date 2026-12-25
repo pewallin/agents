@@ -12,7 +12,7 @@ import { verifyOverSocket } from "../app-control/user-act.js";
 import { vouchSocket } from "../record-host/vouch.js";
 import { listed } from "./cli.js";
 import { allow, offered } from "./give.js";
-import { asksAlways, cannotProve, forgetAsRoot, prove, proven, requestHash, rootsAlone, setAsksAlways } from "./proof.js";
+import { asksAlways, cannotProve, allowAsRoot, forgetAsRoot, prove, proven, requestHash, rootsAlone, setAsksAlways } from "./proof.js";
 import { keptElsewhere, mayAnswer, saysNo } from "./rule.js";
 import { answer, waitingApprovals } from "./waiting.js";
 
@@ -62,6 +62,12 @@ describe("an app that answers for this computer", () => {
     expect(forgetAsRoot(hash, root, { sudo, password: "open sesame" })).toBe(true);
     expect(fs.existsSync(file)).toBe(false);
     expect(prove("not a hash", { sudo, password: "open sesame" })).toBe(false);
+    // A rule given as the computer joins a project goes on the same list, whole.
+    const given = { folder: path.join(root, "list"), hash, text: "{\"rule\":\"npm test -- 'a b' $HOME\"}" };
+    expect(allowAsRoot(given, { sudo, password: "wrong" })).toBe(false);
+    expect(allowAsRoot(given, { sudo, password: "open sesame" })).toBe(true);
+    expect(fs.readFileSync(path.join(root, "list", hash), "utf8")).toBe(given.text);
+    expect(allowAsRoot({ ...given, hash: "../x" }, { sudo, password: "open sesame" })).toBe(false);
     const words = fs.readFileSync(said, "utf8");
     expect(words.startsWith("-k|-S|-p||/bin/rm|")).toBe(true);
     expect(words).not.toContain("sesame");

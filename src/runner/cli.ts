@@ -14,7 +14,9 @@ import { dialled, privateWay } from "../hub/address.js";
 import { getAgentsHome } from "../paths.js";
 import { Connection, fetchFile, KeyRefused, type HubAddress } from "./connection.js";
 import { waitingApprovals } from "../approvals/waiting.js";
-import { cannotProve } from "../approvals/proof.js";
+import { allowedText, rootsList, ruleHash } from "../approvals/always.js";
+import type { Rule } from "../approvals/always-rule.js";
+import { allowAsRoot, cannotProve } from "../approvals/proof.js";
 import { copiesFolder } from "../approvals/rule.js";
 import { WorkingCopy, type RunnerChoice } from "./copy.js";
 import { pageBundleRoot } from "../record-host/loopback.js";
@@ -27,6 +29,8 @@ const USAGE = `Usage: agents runner <command>   (experimental)
                         \`agents hub link --runner --project <name>\` there
       --agent "<command>"     how this computer starts the agent of that name
       --approvals <level>     what its agents may do here without asking (as the agent asks by itself without it)
+      --allow "<command>"     one exact command its agents may always run here without asking, such as "npm test";
+                              again for each. \`agents allowed\` shows them
   agents runner start [<project>]   connects and runs what it is given, until it is stopped (Ctrl-C)
   agents runner list                the projects this computer has joined
   agents runner leave <project>     forgets its key; what its threads did stays in ${"`runner/projects`"}
@@ -68,11 +72,13 @@ function named(word: string | undefined): Joined[] {
 async function join(words: string[]): Promise<void> {
   const flags: Record<string, string> = {};
   const rest: string[] = [];
+  const allow: string[] = [];
   for (let index = 0; index < words.length; index += 1) {
     if (!words[index].startsWith("--")) { rest.push(words[index]); continue; }
     const value = words[index + 1];
-    if (!["--folder", "--agent", "--approvals"].includes(words[index]) || !value) stop(`${words[index]}: not understood.\n\n${USAGE}`);
-    flags[words[index].slice(2)] = value;
+    if (!["--folder", "--agent", "--approvals", "--allow"].includes(words[index]) || !value?.trim()) stop(`${words[index]}: not understood.\n\n${USAGE}`);
+    if (words[index] === "--allow") allow.push(value);
+    else flags[words[index].slice(2)] = value;
     index += 1;
   }
   const link = /^(https?:\/\/[^/#]+)\/?.*#runner=([\w.-]+)$/.exec(rest[0] ?? "");
@@ -106,6 +112,11 @@ async function join(words: string[]): Promise<void> {
   fs.mkdirSync(program, { recursive: true, mode: 0o700 });
   fs.writeFileSync(joinedFile(id), `${JSON.stringify(entry, null, 2)}\n`, { mode: 0o600 });
   fs.chmodSync(joinedFile(id), 0o600);
+  for (const command of allow) {
+    const rule: Rule = { kind: "command", value: command };
+    console.log(allowAsRoot({ folder: rootsList(), hash: ruleHash(program, rule), text: allowedText(program, rule) })
+      ? `Always allowed here for ${entry.project}: ${command}` : `Not allowed, it is asked about each time: ${command}`);
+  }
   console.log(`This computer is ${entry.name} for ${entry.project}. Its agents work in ${folder}. Start it with:\n\n  agents runner start\n`);
 }
 
@@ -131,7 +142,7 @@ async function start(entries: Joined[]): Promise<void> {
       : `${project}: no connection (${why}). Its threads go on here; what they say is sent when it is back.`));
     return { entry, connection };
   });
-  if (onlyNo) console.log(`What its agents ask leave to do can only be refused here. ${onlyNo} What they may do without asking is said when it joins: --agent claude --approvals <level>.`);
+  if (onlyNo) console.log(`What its agents ask leave to do can only be refused here. ${onlyNo} What they may do without asking is said when it joins: --allow "<command>", or --agent claude --approvals <level>.`);
   if (!fs.existsSync(path.join(pageBundleRoot(), "index.html"))) console.log("This agents CLI has no pages (npm run build:web makes them), so its agents run in their terminals here: what one asks there is seen on this computer alone.");
   const said = new Set<string>();
   const sayWaiting = () => {

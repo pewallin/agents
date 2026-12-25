@@ -78,6 +78,9 @@ ever tells the agent to allow once.
 - The app's own commands (closing a pane an agent did not open, say) are on the same list, as `app` rules: the app asks and puts
   one there with `agents allowed add`, which it vouches for.
 - `agents allowed` shows the list, `agents allowed forget <number>` takes one back (an app adds `--password` and gives it on stdin).
+- A computer that joins a project kept elsewhere can put exact commands on the list right then: `agents runner join …
+  --allow "npm test"` ([runner.md](runner.md)). The link, which only the user has, says that it is them, also where
+  `sudo` asks for no password and nothing can be allowed later.
 - Rules already in an agent's own settings go on working: they decide whether it asks at all. An agent run
   in its own terminal screen does not know this list.
 

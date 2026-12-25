@@ -24,7 +24,9 @@ On the other, in your checkout there, the line the second one printed:
 An agents CLI from a checkout needs `npm run build` and `npm run build:web` there. Without its pages an agent
 starts in its terminal, and what it asks as it starts is seen by nobody. On a computer whose `sudo` asks for no
 password (a Raspberry Pi as it comes, a rented machine) nothing an agent asks can be allowed, so say when it
-joins what it may do without asking: `--agent claude --approvals acceptEdits`, or `auto`.
+joins what it may do without asking: `--allow "npm test"` for one exact command (again for each), or a level,
+`--agent claude --approvals acceptEdits`. What `--allow` names is on that computer's one list of what it always
+allows: `agents allowed` shows it and takes it back.
 
 Then ask the project's coordinator to run something on Laptop. It starts the thread with
 
