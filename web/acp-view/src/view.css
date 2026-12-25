@@ -276,7 +276,8 @@ th, td { overflow-wrap: break-word; }
 :root[data-theme="dark"] [data-streamdown="code-block-body"] code span span { color: var(--shiki-dark, var(--sdm-c, inherit)); }
 .say .fl, .say a { color: inherit; text-decoration: underline dotted; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .say .fl:hover, .say a:hover { color: var(--link); text-decoration-color: var(--link); }
-.say strong { font-weight: 600; }
+/* Streamdown draws bold as a span of its own. */
+.say :is(strong, [data-streamdown="strong"]) { font-weight: 600; }
 
 /* the agent's work: gray one-liners, depth on click */
 .quiet { color: var(--dim); font-size: calc(var(--fs) - 0.5px); }
@@ -307,7 +308,7 @@ th, td { overflow-wrap: break-word; }
 .trail .think p, .trail .remark p, .trail .think ul, .trail .remark ul, .trail .think ol, .trail .remark ol { margin: 0 0 4px; }
 .trail .think > :last-child, .trail .remark > :last-child, .trail .think > div > :last-child, .trail .remark > div > :last-child { margin-bottom: 0; }
 /* Codex's reasoning headers (**Checking row counts**) as a quiet bold line, not shouted. */
-.trail .think strong, .trail .remark strong { font-weight: 600; color: var(--fg2); }
+.trail .think :is(strong, [data-streamdown="strong"]), .trail .remark :is(strong, [data-streamdown="strong"]) { font-weight: 600; color: var(--fg2); }
 .trail .think code, .trail .remark code { font-family: var(--mono); font-size: var(--code-inline); }
 .trail .out.cmd { color: var(--fg2); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Times, as in Claude: beside your message on hover, and quietly under a turn that ended. */
@@ -879,7 +880,7 @@ th, td { overflow-wrap: break-word; }
    it is writing now and the remarks before it look the same, so nothing restyles when the next
    step starts. Once the turn is done they are quiet notes in the folded steps. */
 .trail.live-turn .remark.writing, .trail.remarks .remark { color: var(--fg); max-width: 100ch; }
-.trail.live-turn .remark.writing strong, .trail.remarks .remark strong { color: inherit; }
+.trail.live-turn .remark.writing :is(strong, [data-streamdown="strong"]), .trail.remarks .remark :is(strong, [data-streamdown="strong"]) { color: inherit; }
 /* What the agent said between steps, folded: its first words on one quiet line. */
 .trail .remark .ln .tp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* What the agent says stands apart from its steps: room above and below, a shade brighter. */
@@ -887,7 +888,7 @@ th, td { overflow-wrap: break-word; }
 .trail .remark .ln .tp { color: var(--fg); }
 .trail .remark .ln.can-open:hover .tp { color: var(--fg); }
 .trail .remark.open { cursor: pointer; color: var(--fg); }
-.trail .remark.open strong { color: inherit; }
+.trail .remark.open :is(strong, [data-streamdown="strong"]) { color: inherit; }
 
 /* What a click and a ⌘-click on the link do, under its peek. */
 .peek-hint { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--hair); font-size: calc(var(--fs) - 2.5px); color: var(--faint); }
