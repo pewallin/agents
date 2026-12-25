@@ -74,8 +74,13 @@ function show(place: Place, came: Came, address?: () => void): void {
 /** How many pages of the hub's the browser's Back has under this one. */
 const depth = (): number => (typeof (history.state as { hub?: unknown } | null)?.hub === "number" ? (history.state as { hub: number }).hub : 0);
 
+let anew: (() => boolean) | undefined;
+/** The next page is to be a document of its own, once `free` says nothing here would be cut off. */
+export function loadAnew(free: () => boolean): void { anew = free; }
+
 export function goPlace(to: Place): void {
   if (placeName(to) === placeName(useHubPlace.getState().place)) return;
+  if (anew?.()) { location.assign(addressOf(to)); return; }
   show(to, "in", () => history.pushState({ hub: depth() + 1 }, "", addressOf(to)));
 }
 

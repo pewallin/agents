@@ -21,7 +21,10 @@ const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml",
   ".png": "image/png", ".woff2": "font/woff2", ".wasm": "application/wasm",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
 };
+/** The bundle's files outside assets/, by names that stay the same (web/acp-view/public). */
+const NAMED_FILES = new Set(["/site.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"]);
 
 /** The token a request carries: a fetch's in its header; an <img> and an EventSource can only have
  *  it in the query. */
@@ -113,7 +116,7 @@ export function readBody(request: IncomingMessage, largest = LARGEST_BODY): Prom
  *  `pack` sends its scripts and styles compressed to every client (packedAsset). */
 export function serveBundle(webRoot: string, url: URL, request: IncomingMessage, response: ServerResponse, pack = false): void {
   const isAsset = url.pathname.startsWith("/assets/");
-  let asked = "/index.html";
+  let asked = NAMED_FILES.has(url.pathname) ? url.pathname : "/index.html";
   if (isAsset) try { asked = decodeURIComponent(url.pathname); } catch { asked = "/assets/"; }
   const file = path.normalize(path.join(webRoot, asked));
   if (!file.startsWith(webRoot + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {

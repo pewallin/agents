@@ -2,9 +2,10 @@
 // reading of the page's record and one of its project's Threads rows, whichever of them the place
 // shows, and for each record what was under way on its page. A page that was left draws nothing in
 // the next one; a message on its way goes on, and what came of it is there when the user is back.
-import { hubKey, openHubProjects, openHubRecord, openHubThreads, useHubState, type Connection, type HubReading } from "./hub-client";
-import { addressOf, goPlace, followHistory, onPlace, placeAt, readingAt, recordKey, shownRecord, useHubPlace, useHubWide, type Place } from "./hub-place";
+import { hubKey, openHubProjects, openHubRecord, openHubThreads, useHubProjects, useHubState, type Connection, type HubProjectRow, type HubReading } from "./hub-client";
+import { addressOf, goPlace, followHistory, loadAnew, onPlace, placeAt, readingAt, recordKey, shownRecord, useHubPlace, useHubWide, type Place } from "./hub-place";
 import { keep, keptFor, readKept } from "./kept";
+import { keepPage, keptPage } from "./kept-pages";
 import { pageFollow } from "./page-follow";
 import { takeUnderWay, underWay, useRecordPage, withNotice, type RecordPageData, type UnderWay } from "./record-page";
 import { useThreadsList, type ThreadsList } from "./threads-list";
@@ -30,7 +31,9 @@ function follow(place: Place): void {
   const name = shown ? recordKey(shown) : place.page;
   // The page's own reading says how the hub answers; the rows beside a page say nothing of it.
   const tell = (own: boolean) => (state: Connection, why?: string) => {
-    if (own || state === "refused") useHubState.setState({ state, why });
+    if (state === "refused") lists.clear();
+    const now = useHubState.getState();
+    if ((own || state === "refused") && (now.state !== state || now.why !== why)) useHubState.setState({ state, why });
   };
   if (page && page.name !== name) { page.stop(); page = undefined; }
   if (!page && place.page === "projects") page = { name, ...openHubProjects(tell(true)) };
@@ -45,9 +48,11 @@ function follow(place: Place): void {
   const base = place.page === "threads" || (useHubWide.getState().wide && place.base) ? place.base : undefined;
   if (rows && rows.base !== base) { rows.stop(); rows = undefined; }
   if (!rows && base !== undefined) {
-    useThreadsList.setState({ list: lists.get(base) ?? null, fromApp: true });
+    const seen = lists.get(base);
+    useThreadsList.setState({ list: seen ?? null, fromApp: true });
+    if (!seen) void keptPage<ThreadsList>(`${base}:rows`).then((list) => { if (list && rows?.base === base && !lists.has(base)) useThreadsList.setState({ list, fromApp: true }); });
     rows = { base, ...openHubThreads(base, {
-      draw: (list) => { lists.set(base, list); useThreadsList.setState({ list, fromApp: true }); },
+      draw: (list) => { lists.set(base, list); useThreadsList.setState({ list, fromApp: true }); void keepPage(`${base}:rows`, list); },
       request: (body) => parts.request(base, body), state: tell(!shown),
     }) };
   }
@@ -65,7 +70,21 @@ function enter(place: Place): void {
     pageFollow.touched = false;
   }
   follow(place);
+  lookForNewer();
 }
+
+/** How often a document that stays asks whether the hub has a newer one. */
+const NEWER_MS = 60_000;
+let askedAt = Date.now();
+/** The hub's agents CLI was updated under this document: the parts of it not loaded yet are gone, so
+ *  the next page the user goes to is a document of its own, from the new one. */
+function lookForNewer(): void {
+  if (Date.now() - askedAt < NEWER_MS) return;
+  askedAt = Date.now();
+  const own = document.querySelector<HTMLScriptElement>("script[type=module][src]")?.getAttribute("src");
+  if (own) void fetch("/", { cache: "no-store" }).then(async (response) => { if (response.ok && !(await response.text()).includes(own)) loadAnew(() => underWay().sends.every((send) => send.failed)); }, () => {});
+}
+
 /** The record whose page's sends and presses the stores hold: the last one shown. */
 let holds: string | undefined;
 
@@ -96,6 +115,9 @@ export function openHub(): void {
   follow(useHubPlace.getState().place);
 }
 
+/** From this width the Threads rows stand beside the page. */
+const ROWS_BESIDE_PX = 900;
+
 /** Follows the user between the hub's pages from now on, beginning where the document was opened. */
 export function startHub(given: HubParts): void {
   parts = given;
@@ -103,7 +125,22 @@ export function startHub(given: HubParts): void {
   followHistory();
   document.addEventListener("click", follows, true);
   document.addEventListener("auxclick", follows, true);
+  const room = matchMedia(`(min-width: ${ROWS_BESIDE_PX}px)`);
+  useHubWide.setState({ wide: room.matches });
+  room.addEventListener("change", () => {
+    useHubWide.setState({ wide: room.matches });
+    enter(useHubPlace.getState().place);
+  });
+  // The projects as this browser last had them, whose names and symbols every page's bar has.
+  void keptPage<HubProjectRow[]>("projects").then((projects) => { if (projects && !useHubProjects.getState().projects) useHubProjects.setState({ projects }); });
+  useHubProjects.subscribe(({ projects }) => { if (projects) void keepPage("projects", projects); });
   enter(useHubPlace.getState().place);
+  // The system's own bar around the page has its ground, by day and by night.
+  for (const [scheme, content] of [["light", "#fcfcfd"], ["dark", "#1c1c1f"]]) {
+    const meta = document.createElement("meta");
+    Object.assign(meta, { name: "theme-color", content, media: `(prefers-color-scheme: ${scheme})` });
+    document.head.append(meta);
+  }
 }
 
 /** A click on a link to another of the hub's pages goes there in this document; with a modifier or

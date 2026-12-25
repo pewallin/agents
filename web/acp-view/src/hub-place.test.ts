@@ -48,6 +48,8 @@ describe("going between a hub's pages", () => {
   let answerSend: ((reply: unknown) => void) | undefined;
   let entries: Array<{ state: unknown; url: URL }> = [];
   let now = 0;
+  let room = { matches: false, addEventListener: (_: string, _run: () => void) => {} };
+  let widened = () => {};
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -71,7 +73,9 @@ describe("going between a hub's pages", () => {
       back: () => { now -= 1; for (const run of listeners.get("popstate") ?? []) run({}); },
     });
     vi.stubGlobal("window", { ...target, location: globalThis.location, matchMedia: () => ({ matches: false }) });
-    vi.stubGlobal("document", { ...target, visibilityState: "visible" });
+    vi.stubGlobal("document", { ...target, visibilityState: "visible", createElement: () => ({}), head: { append: () => {} } });
+    room = { matches: false, addEventListener: (_: string, run: () => void) => { widened = run; } };
+    vi.stubGlobal("matchMedia", (query: string) => (query.includes("min-width") ? room : { matches: false }));
     vi.stubGlobal("fetch", vi.fn(async (address: string, init: RequestInit) => {
       const url = new URL(address, "https://mini.example.ts.net");
       if (init.method === "POST") {
@@ -102,8 +106,8 @@ describe("going between a hub's pages", () => {
     const hub = await opened();
     expect(asked).toEqual(["/p/shop/api/record/events?rows=1"]);
     hub.goPlace({ base: "/p/shop", page: "record", task: "cart" });
-    const after = listening();
     await vi.advanceTimersByTimeAsync(100);
+    const after = listening();
     expect(location.search).toBe("?page=record&task=cart");
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
     expect(hub.useRecordPage.getState().data?.entries.map((entry) => entry.id)).toEqual(["e-cart"]);
@@ -124,6 +128,22 @@ describe("going between a hub's pages", () => {
     expect(hub.useHubPlace.getState()).toEqual({ place: { base: "/p/shop", page: "record", task: "cart" }, came: "back" });
     expect(hub.useRecordPage.getState().data?.entries.map((entry) => entry.id)).toEqual(["e-cart"]);
     expect(asked.at(-1)).toBe("/p/shop/api/record/events?record=cart&after=e-cart");
+  });
+
+  it("reads the rows beside the page as the window gets room for them, and lets them be as the page changes", async () => {
+    const hub = await opened();
+    hub.goPlace({ base: "/p/shop", page: "record", task: "cart" });
+    await vi.advanceTimersByTimeAsync(100);
+    room.matches = true;
+    widened();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked.slice(1)).toEqual(["/p/shop/api/record/events?record=cart", "/p/shop/api/record/events?rows=1"]);
+    hub.goPlace({ base: "/p/shop", page: "threads" });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked.slice(3)).toEqual(["/p/shop/api/record/events?record=coordinator"]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true, false, false]);
+    hub.goPlace({ base: "", page: "projects" });
+    expect(signals.map((signal) => signal.aborted).slice(0, 4)).toEqual([true, true, true, true]);
   });
 
   it("goes a level up from a page opened by its address", async () => {

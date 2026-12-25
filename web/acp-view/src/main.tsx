@@ -50,7 +50,8 @@ import { coveredTop, openHostedLink } from "./record-host-client";
 import { FINGER, openOnPhone, PHONE } from "./phone";
 import { useDraft } from "./kept";
 import { isHub } from "./hub-client";
-import { HubAway, HubCrumb, HubPages, HubProjectsPage, useHubRefusal } from "./hub-pages";
+import { HubBar } from "./hub-bar";
+import { HubCoordinatorRow, HubOpening, HubPages, HubProjectsPage, HubRowsHead, useHubRefusal } from "./hub-pages";
 import { useKeptState, type Place } from "./hub-place";
 import { announceBridge, APP_ACTIONS, APP_HANDLERS, appHandler, definePageEntry, HOSTED_APP, PAGE_ENTRIES, PAGE_EVENTS, type AppHandler } from "./bridge";
 import { gateFromHost, historyArriving, HISTORY_SETTLED_MS, initialGate, nextViewPhase, SessionWait, type GatePhase, type HostSession, type ViewPhase } from "./opening";
@@ -3204,14 +3205,17 @@ function FoldChevron({ open }: { open: boolean }) {
  *  thread like any other: the app's one link rule takes its clicks and their modifiers, and Return
  *  on the selected row is a click with the same ones. A row that changes section glides there, and
  *  while the pointer is over the list every row keeps its place (useSoftMoves, heldSections). */
-function ThreadsPage({ program: named, folder }: { program: string; folder: string }) {
+function ThreadsPage({ program: named, folder, beside }: { program: string; folder: string;
+  /** Beside a hub's page (hub-pages.tsx): the thread it shows, or null for the coordinator. */
+  beside?: { task: string | null } }) {
   const { list, fromApp } = useThreadsList();
   const [failed, setFailed] = useState(false);
-  const [selected, setSelected] = useKeptState<string | null>(`${named}:selected`, new URLSearchParams(location.search).get("from"));
+  const [pressedRow, setSelected] = useKeptState<string | null>(`${named}:selected`, new URLSearchParams(location.search).get("from"));
+  const selected = beside ? beside.task : pressedRow;
   const [showsResolved, setShowsResolved] = useKeptState(`${named}:resolved`, false);
   // Whether the idle threads under the fold show; undecided until the rows come.
   const [showsEarlier, setShowsEarlier] = useKeptState<boolean | null>(`${named}:earlier`, null);
-  useEffect(() => { document.title = "Threads"; }, []);
+  useEffect(() => { if (!beside) document.title = "Threads"; }, [beside]);
   // A page the app does not feed reads the host's listing once.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -3283,6 +3287,8 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
     ...drawnGroups.flatMap((group) => group.rows),
   ], [sections, idle, showsEarlier, drawnGroups]);
   useEffect(() => {
+    // Beside a page the keys are the page's: its field, its scroll.
+    if (beside) return;
     const onKey = (event: KeyboardEvent) => {
       if (!ordered.length) return;
       const at = ordered.findIndex((thread) => thread.task === selected);
@@ -3300,7 +3306,9 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ordered, selected, program, drawMoreResolved]);
+  }, [ordered, selected, program, drawMoreResolved, beside]);
+  if (!list && beside) return <div className="view threads-page"><div className="main"><HubRowsHead /></div></div>;
+  if (!list && isHub) return <HubOpening />;
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
   const row = (thread: ThreadRow, isNew = false) => (
     <a key={thread.task} style={isNew ? { pointerEvents: "none" } : undefined} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
@@ -3328,16 +3336,15 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   return (
     <div className="view threads-page"><div className="main">
       {/* The same line, in the same place, as on the coordinator's and a thread's page. */}
-      <div className="crumb-bar">
+      {beside ? <HubRowsHead /> : isHub ? <HubBar title="Threads" under={list.name} /> : <div className="crumb-bar">
         <nav className="crumb deep" aria-label="Threads">
-          <HubCrumb />
           <a className="crumb-link" href={COORDINATOR_HREF} title="Click: go to the coordinator · ⌥-click: as a tab">{list.name}</a>
           <span className="crumb-sep" aria-hidden="true">›</span>
           <span className="crumb-here">Threads</span>
-          <HubAway />
         </nav>
-      </div>
+      </div>}
       <div className="scroll"><div className="col">
+      {beside && <HubCoordinatorRow name={list.name} selected={beside.task === null} />}
       {open.length === 0 && allResolved.length === 0 && <p className="threads-empty">Threads your coordinator starts show here.</p>}
       {/* The rows' own box: the pointer holds them only while it is over them, not the page's margins. */}
       <div className="thread-list" ref={listBox} onPointerEnter={() => setPointerOver(true)} onPointerLeave={() => setPointerOver(false)}>
@@ -3820,6 +3827,13 @@ function hubPage({ base, page }: Place) {
   return <PageBoundary>{page === "subagents" ? <SubagentsApp /> : <RecordWithLive />}</PageBoundary>;
 }
 
+/** The Threads rows beside a hub's page, where the window has room for both. */
+function HubRows({ base, task }: Place) {
+  const beside = useMemo(() => ({ task: task ?? null }), [task]);
+  return <ThreadsPage program={decodeURIComponent(base.slice("/p/".length))} folder="" beside={beside} />;
+}
+const hubRows = (place: Place) => <HubRows {...place} />;
+
 function App() {
   const refusal = useHubRefusal();
   const [info, setInfo] = useState<HostInfo | null>(null);
@@ -3839,8 +3853,8 @@ function App() {
   }, []);
   // The specimen draws from data of its own: it needs no host.
   if (specimenFrame !== null) return <SpecimenPage />;
-  if (refusal) return <Notice>{refusal}</Notice>;
-  if (isHub) return <HubPages draw={hubPage} />;
+  if (refusal) return refusal;
+  if (isHub) return <HubPages draw={hubPage} rows={hubRows} />;
   // A page from a record (threads rework, step 3): the app feeds it; no host, no agent.
   if (recordPage) return <PageBoundary><RecordWithLive /></PageBoundary>;
   if (subagentsPage) return <PageBoundary><SubagentsApp /></PageBoundary>;

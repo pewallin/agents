@@ -1521,28 +1521,55 @@ samp,
 :root[data-phone] .record-page .scroll .crumb-link { white-space: nowrap; flex: none; }
 :root[data-phone] .choice kbd { display: none; }
 :root[data-phone] .record-question-dot { position: static; display: inline-block; flex: none; margin: 0 6px 1px 0; vertical-align: middle; }
-:root[data-phone="browser"] .crumb-bar { box-sizing: border-box; height: 48px; padding: 2px 6px 2px 16px; border-bottom: 1px solid var(--edge); }
-:root[data-phone="browser"] .record-page .crumb-bar.record-top { padding-bottom: 2px; }
-:root[data-phone="browser"] .crumb { font-size: var(--prose-small); }
-:root[data-phone="browser"] .crumb-bar a.crumb-link { padding: 13px 4px; margin: 0 -4px; }
-:root[data-phone="browser"] .page-icon { min-width: 40px; min-height: 40px; }
-/* A phone's top line has the way up and where you are, not the whole way there. */
-:root[data-phone="browser"] .crumb.deep > .crumb-up { display: none; }
-:root[data-phone="browser"] .crumb-bar { position: relative; }
-/* That the hub does not answer stands under the line, over the page: nothing on it moves. A
-   list's own line has room for it. */
-:root[data-phone="browser"] .record-page .crumb-stale { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 0; padding: 6px 16px; box-sizing: border-box; background: var(--bg); color: var(--fg2); border-bottom: 1px solid var(--edge); }
 /* In reach of a home indicator and a notch. */
 :root[data-phone="browser"] .view { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
-/* A link to a hub opened in a browser that is not connected yet (hub-pages.tsx). */
-.hub-connect { max-width: 340px; display: grid; gap: 10px; justify-items: center; }
-.hub-connect strong { font-weight: 600; color: var(--fg); }
-.hub-connect p { margin: 0; color: var(--dim); }
+/* The bar over a hub's pages (hub-bar.tsx): one height everywhere, whatever a title takes. */
+.hub-bar { box-sizing: border-box; position: relative; z-index: 6; container: none; max-width: none; height: 56px; padding: 0 4px; gap: 4px; border-bottom: 1px solid var(--edge); -webkit-user-select: none; user-select: none; }
+.hub-bar > :is(.hub-title, .project-mark):first-child { margin-left: 20px; }
+.hub-bar .project-mark { margin-right: 4px; }
+.hub-icon + .project-mark { margin-left: 2px; }
+.hub-title { flex: 1; min-width: 0; line-height: 18px; }
+.hub-title h1 { margin: 0; display: flex; align-items: center; font: inherit; font-size: 15px; font-weight: 600; color: var(--fg); }
+.hub-title h1 > span:first-child { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.hub-title .crumb-mark { flex: none; display: inline-flex; margin-left: 6px; }
+.hub-under { display: block; font-size: 12px; line-height: 15px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-icon { all: unset; box-sizing: border-box; position: relative; flex: none; min-width: 44px; height: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: var(--radius-lg); color: var(--fg2); font-size: 13px; cursor: pointer; }
+.hub-icon:hover { background: var(--tint); color: var(--fg); }
+.hub-icon:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.hub-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.hub-icon svg .dots { stroke-width: 2.6; }
+.hub-count { min-width: 1ch; font-variant-numeric: tabular-nums; }
+.hub-dot { position: absolute; left: 26px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 2px var(--bg); }
+.hub-more { position: relative; }
+.hub-more .pop { left: auto; right: 4px; top: calc(100% + 4px); bottom: auto; width: 200px; max-width: none; flex-direction: column; }
+.hub-more .pop button.it { all: unset; box-sizing: border-box; display: flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: var(--radius-sm); color: var(--fg); font-size: var(--fs); cursor: pointer; }
+.hub-more .pop button.it:is(:hover, :focus-visible) { background: var(--tint2); }
+:root[data-phone] .hub-more .pop button.it { min-height: 44px; }
+.hub-away { position: absolute; left: 0; right: 0; top: 100%; padding: 6px 24px; box-sizing: border-box; background: var(--bg); color: var(--fg2); font-size: 13px; line-height: 18px; border-bottom: 1px solid var(--edge); }
+/* A browser that is not connected yet (hub-pages.tsx), or an app on a Home Screen. */
+.hub-connect { box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto; padding: 24px 24px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.hub-connect strong { font-size: 17px; line-height: 24px; font-weight: 600; color: var(--fg); }
+.hub-connect p { margin: 0; color: var(--fg2); }
 .hub-connect .hub-connect-failed { color: var(--fg); }
-.hub-connect .pill { margin-top: 6px; }
+.hub-connect .hub-connect-what { color: var(--dim); font-size: 13px; line-height: 18px; }
+.hub-connect code { font: 13px var(--mono); }
+.hub-connect input { box-sizing: border-box; width: calc(100% + 24px); margin: 0 -12px; height: 48px; padding: 0 12px; border: 0; border-radius: var(--radius-lg); background: var(--field); box-shadow: 0 0 0 1px var(--hair); color: var(--fg); font: inherit; font-size: 16px; }
+.hub-connect input:focus { outline: 2px solid var(--acc); outline-offset: 0; }
+.hub-connect .pill { justify-content: center; height: 44px; margin: 0 -12px; font-size: 15px; border-radius: var(--radius-lg); }
 /* The page a hub's document shows (HubPages): a box to find it by, none to draw. */
-.hub-page { display: contents; }
+:is(.hub-frame, .hub-page) { display: contents; }
+/* From 900 px the Threads rows stand beside the page (hub-router.ts, ROWS_BESIDE_PX). */
+.hub-frame[data-rows] { display: flex; position: fixed; inset: 0; }
+.hub-frame[data-rows] > .hub-rows { flex: none; width: 260px; position: relative; border-right: 1px solid var(--edge); }
+.hub-frame[data-rows] > .hub-page { display: block; flex: 1; min-width: 0; position: relative; }
+.hub-frame[data-rows] .view { position: absolute; }
+.hub-rows .scroll > .col { max-width: none; padding: 8px 8px 24px; }
+.hub-rows .thread-section { padding-left: 10px; }
+.hub-coordinator { align-items: center; }
+.hub-up { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px 0 10px; border-radius: var(--radius-lg); color: var(--fg2); font-size: 13px; text-decoration: none; }
+.hub-up:hover { background: var(--tint); color: var(--fg); }
+.hub-up svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* A hub's projects (hub-pages.tsx): the rows of Threads, each with its project's symbol. */
 .hub-projects .thread-list { gap: 4px; }
 .hub-projects .thread-row { align-items: center; }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectHub, eventLines, FollowedRecord, followHub, hubBase, hubInvitation, hubKey, hubName, retryDelay, SAY_AWAY_MS, type Connection, type Line } from "./hub-client";
+import { connectHub, eventLines, FollowedRecord, followHub, hubBase, hubInvitation, hubKey, hubName, pastedInvitation, retryDelay, SAY_AWAY_MS, type Connection, type Line } from "./hub-client";
 
 const entry = (id: string, more: Record<string, unknown> = {}): Line => ({ type: "entry", record: "a", entry: { id, at: "2026-12-22T10:00:00.000Z", kind: "message", from: "user", text: id, ...more } });
 const hello = (resumed: boolean): Line => ({ type: "hello", record: "", contract: 4, project: "Shop", resumed });
@@ -227,6 +227,15 @@ describe("a link opened in a browser", () => {
     expect(await connectHub("a.b", answering(403, { message: "This link has been used." }))).toEqual({ text: "This link has been used. Make a new one on the hub's computer: agents hub link", again: false });
     expect(await connectHub("a.b", vi.fn(async () => { throw new TypeError("Load failed"); }) as unknown as typeof fetch)).toEqual({ text: "mini does not answer.", again: true });
     expect(hubKey()).toBeNull();
+  });
+});
+
+describe("a link pasted in an app on a Home Screen", () => {
+  it("is taken whole or by its end, and only when it is this hub's", () => {
+    const host = "mini.example.ts.net:7717";
+    for (const text of ["http://mini.example.ts.net:7717/?page=projects#pair=a1.b-2_c", "  #pair=a1.b-2_c\n", "pair=a1.b-2_c", "a1.b-2_c"]) expect(pastedInvitation(text, host)).toEqual({ invitation: "a1.b-2_c" });
+    expect(pastedInvitation("https://laptop.example.ts.net/?page=projects#pair=a.b", host)).toEqual({ wrong: "This link is for laptop.example.ts.net, and this is mini.example.ts.net:7717." });
+    for (const text of ["http://mini.example.ts.net:7717/?page=projects", "hello there", "http://"]) expect(pastedInvitation(text, host)).toEqual({ wrong: "This is not a link from agents hub link." });
   });
 });
 

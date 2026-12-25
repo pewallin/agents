@@ -6,8 +6,9 @@ import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffe
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { coveredTop, hostedAct, isHosted } from "./record-host-client";
 import { hubName, isHub } from "./hub-client";
-import { HubCrumb, HubWaiting } from "./hub-pages";
-import { FINGER, PHONE, feel, usePageBar } from "./phone";
+import { HubBar } from "./hub-bar";
+import { HubOpening, HubSymbol } from "./hub-pages";
+import { FINGER, PHONE, feel, pageBar, usePageBar } from "./phone";
 import { fieldTurns } from "./field-form";
 import { ToEnd } from "./to-end";
 import { KEEPS, keep, keptFor, readKept, useDraft } from "./kept";
@@ -148,11 +149,25 @@ function ResolveIcon({ data }: { data: RecordPageData }) {
   );
 }
 
+/** The bar over a hub's page of the record, with what the top line's icons do behind "…". */
+function RecordBar({ data }: { data: RecordPageData }) {
+  const { task, state } = data;
+  const { threads, waiting } = pageBar(data);
+  const resolved = state === "resolved";
+  return (
+    <HubBar title={task ? data.title ?? task : data.project} under={task ? data.project : undefined} symbol={task ? undefined : <HubSymbol />}
+      state={state} threads={{ open: threads, waiting }} since={data.stale && clock(data.stale.since)}
+      acts={[
+        { label: "Agents", count: data.runs.length, run: () => act({ action: "subagents", task }) },
+        ...(task ? [{ label: resolved ? "Reopen" : "Resolve", run: () => act({ action: resolved ? "reopen" : "resolve", task }) }] : []),
+      ]} />
+  );
+}
+
 function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) {
   return (
     <div className="crumb-bar record-top">
       <nav className={`crumb${data.task ? " deep" : ""}`} aria-label={data.task ? "Thread" : "Coordinator"}>
-        <HubCrumb />
         {data.task ? (
           <>
             <a className="crumb-link crumb-up" href="agents-coordinator:" title="Click: go to the coordinator · ⌥-click: as a tab">{data.project}</a>
@@ -170,9 +185,8 @@ function TopLine({ data, threads }: { data: RecordPageData; threads?: number }) 
             <span className="crumb-here">{data.project}</span>
             <span className="crumb-sep" aria-hidden="true">·</span>
             <a className="crumb-link" href="agents-thread:" title="Click: open Threads · ⌥-click: as a tab">Threads{threads ? ` ${threads}` : ""}</a>
-            {/* The notes open beside, which a hub's browser has no place for. */}
-            {!isHub && <span className="crumb-sep" aria-hidden="true">·</span>}
-            {!isHub && <a className="crumb-link" href="agents-notes:" title="Click: open the notes beside · ⌥-click: as a tab">Notes</a>}
+            <span className="crumb-sep" aria-hidden="true">·</span>
+            <a className="crumb-link" href="agents-notes:" title="Click: open the notes beside · ⌥-click: as a tab">Notes</a>
             {/* Last on the line, so it moves nothing as it comes and goes: the coordinator works
                 (a wake's turn shows no row of its own until it posts). */}
             {["working", "needs-you", "failed"].includes(data.state) && (
@@ -1285,9 +1299,10 @@ export class PageBoundary extends Component<{ children: ReactNode }, { error?: s
 function Waiting() {
   const [late, setLate] = useState(false);
   useEffect(() => { const timer = setTimeout(() => setLate(true), 3000); return () => clearTimeout(timer); }, []);
+  if (isHub) return <HubOpening />;
   return (
     <div className="view record-page"><div className="main"><div className="scroll-wrap"><div className="scroll"><div className="col">
-      {isHub ? <HubWaiting /> : late && <p className="threads-empty">This page's record has not arrived yet. If it stays empty, close the tab and open the thread again from Threads.</p>}
+      {late && <p className="threads-empty">This page's record has not arrived yet. If it stays empty, close the tab and open the thread again from Threads.</p>}
     </div></div></div></div></div>
   );
 }
@@ -1568,7 +1583,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   return (
     <div className="view record-page" data-acp-ready="true" data-attention={data.state}>
       <div className="main" ref={mainRef}>
-        {!PHONE && <TopLine data={data} threads={threads} />}
+        {isHub ? <RecordBar data={data} /> : !PHONE && <TopLine data={data} threads={threads} />}
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchStart={onTouch}><div className="col" ref={colRef}>
           {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           <YouFoldContext.Provider value={youFolded}>{drawn.map((item) => (<Fragment key={item.id}>
@@ -1597,7 +1612,7 @@ export function SubagentsApp() {
   const notice = useRecordNotice((state) => state.text);
   const [showEarlier, setShowEarlier] = useState(false);
   useEffect(() => { document.title = "Agents"; }, []);
-  if (!data) return <div className="view record-page" />;
+  if (!data) return isHub ? <HubOpening /> : <div className="view record-page" />;
   // One row per session; the ones running now first, the ended ones folded under Earlier (Peter,
   // 2026-12-04: they are history).
   const sessions = subagentSessions(data.runs);
@@ -1620,14 +1635,14 @@ export function SubagentsApp() {
   return (
     <div className="view record-page subagents-page" data-acp-ready="true">
       <div className="main">
-        <div className="crumb-bar record-top">
+        {isHub ? <HubBar title="Agents" under={data.task ? data.title ?? data.task : data.project} since={data.stale && clock(data.stale.since)} /> : <div className="crumb-bar record-top">
           <nav className="crumb" aria-label="Agents">
             {/* Its thread's or the coordinator's page (⌘[ goes back the way it came). */}
             <a className="crumb-link" href="#" onClick={(event) => { event.preventDefault(); act({ action: "record" }); }}>{data.task ? data.title ?? data.task : data.project}</a>
             <span className="crumb-sep" aria-hidden="true">›</span>
             <span className="crumb-here">Agents</span>
           </nav>
-        </div>
+        </div>}
         <div className="scroll-wrap"><div className="scroll"><div className="col">
           {notice && <div className="note-line" role="status">{notice}</div>}
           {sessions.length === 0 && <p className="threads-empty">No agent has worked here yet. One starts when you write.</p>}
