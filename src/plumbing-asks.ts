@@ -9,9 +9,9 @@ import { dirname, resolve, sep } from "node:path";
 import { agentsTool } from "./permission-ask.js";
 
 export interface PlumbingPlaces {
-  /** The agents CLI the subagent was told to run (the shared launcher, ~/.agents/<app>/bin/agents). */
+  /** The agents CLI the subagent was told to run (the shared launcher, ~/.local/share/<app>/bin/agents). */
   cli: string;
-  /** The project's folder (~/.agents/projects/<name>). */
+  /** The project's folder (~/.local/share/agents-next/projects/<name>). */
   program: string;
   /** Folders whose files it may read without asking (the skills of the app). */
   readable?: string[];

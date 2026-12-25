@@ -29,7 +29,7 @@ test("a worker runs the CLI the app installs, not a ~/.local/bin/agents of the u
   assert.equal(agentsCLI(), "agents");
   const own = executable(path.join(home, ".local", "bin", "agents"));
   assert.equal(agentsCLI(), own);
-  const installed = executable(path.join(home, ".agents", "agents-cli", "app", "agents"));
+  const installed = executable(path.join(home, ".local", "share", "agents-next", "agents-cli", "app", "agents"));
   assert.equal(agentsCLI(), installed);
   const preferred = executable(path.join(home, "dev", "agents"));
   process.env.AGENTS_CLI_PREFERRED_PATH = preferred;

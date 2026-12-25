@@ -47,7 +47,7 @@ the name leads to an address of the tailnet, and asks nobody otherwise.
   the difference as they cross, so a computer whose clock is wrong does not mix up the order.
 - **A thread is pinned as it starts**, by `tasks/<task>/runner.json`, and runs there for its whole
   life. The computer that keeps the project never starts an agent for it.
-- **The runner works in a copy**: `~/.agents/agents-app/runner/projects/<project>` has the same files a
+- **The runner works in a copy**: `~/.local/share/agents-next/runner/projects/<project>` has the same files a
   project has, for the threads that run there. The agents, the supervisor and every command work in it
   as they always do; nothing in them knows of a hub. The copy has no coordinator: what a thread says
   to it is carried up into the project's queue. `src/runner/copy.ts`.

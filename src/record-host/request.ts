@@ -19,15 +19,16 @@ import { readFrom } from "./store.js";
  *  keep its end open. */
 function readInput(input: NodeJS.ReadableStream): Promise<string> {
   return new Promise((resolve) => {
-    let text = "";
+    // Only what came is looked through: a request with a file's bytes comes in thousands of pieces.
+    const parts: string[] = [];
     input.setEncoding("utf8");
-    const done = (value: string) => { input.removeAllListeners("data"); input.pause(); resolve(value); };
+    const done = () => { input.removeAllListeners("data"); input.pause(); resolve(parts.join("")); };
     input.on("data", (chunk: string) => {
-      text += chunk;
-      const end = text.indexOf("\n");
-      if (end >= 0) done(text.slice(0, end));
+      const end = chunk.indexOf("\n");
+      parts.push(end >= 0 ? chunk.slice(0, end) : chunk);
+      if (end >= 0) done();
     });
-    input.on("end", () => done(text));
+    input.on("end", done);
   });
 }
 

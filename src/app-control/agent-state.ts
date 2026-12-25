@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { paneIDFromRef } from "./panes.js";
-import { getStateDir } from "../paths.js";
+import { getCommonHome, getStateDir } from "../paths.js";
 import type { PaneRef } from "./types.js";
 
 // Where the agents CLI keeps each pane's state, as it resolves it (src/paths.ts in pewallin/agents).
@@ -80,7 +80,7 @@ export function agentsCLI() {
   if (process.env.AGENTS_APP_AGENTS_BIN) return process.env.AGENTS_APP_AGENTS_BIN;
   const candidates = [
     process.env.AGENTS_CLI_PREFERRED_PATH,
-    path.join(os.homedir(), ".agents", "agents-cli", "app", "agents"),
+    path.join(getCommonHome({ HOME: os.homedir() }), "agents-cli", "app", "agents"),
     path.join(os.homedir(), ".local", "bin", "agents"),
   ];
   return candidates.find(candidate => candidate && isExecutable(candidate)) || "agents";

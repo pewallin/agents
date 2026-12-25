@@ -416,7 +416,7 @@ What this decides:
 ## The session log (2026-11-26)
 
 The pane's ACP host writes what its views draw to a log per session,
-`~/.agents/sessions/<harness>/<session-id>.jsonl` (`AGENTS_SESSIONS_DIR` elsewhere), as the
+`~/.local/share/agents-next/sessions/<harness>/<session-id>.jsonl` (`AGENTS_SESSIONS_DIR` elsewhere), as the
 traffic between a view (or the host's own session) and the agent passes through it
 (src/session-log.ts, `SessionLogTap`). One JSON line each, `{v: 1, n, at, kind, …}`, `n` counting
 from 0:

@@ -29,7 +29,7 @@ const lasting = path.join(root, "lasting", "claude");
 const shelled = path.join(root, "shelled", "kiro-cli");
 const codexArgs = path.join(root, "codex-args.txt");
 const product = "agents-launch-test";
-const runtimeDir = path.join(home, ".agents", product, "app", "runtime");
+const runtimeDir = path.join(home, ".local", "share", product, "app", "runtime");
 
 const cli = agentsCLIUnderTest();
 const skillDir = skillFolder();
@@ -246,7 +246,7 @@ test("live: a real Codex worker starts on its own app-server, is respawned, and 
     "--into", first, "--cwd", work, "--launch-command", `${liveCodex} --no-daemon`, "--startup-wait", "12");
   assert.equal(spawned.ok, true, JSON.stringify(spawned));
   assert.equal(spawned.result.startup.started, true);
-  const endpointFile = pane => path.join(home, ".agents", product, "runtime", "tmp", "codex-app-server", `pane-${pane.slice(1)}.json`);
+  const endpointFile = pane => path.join(home, ".local", "share", product, "runtime", "tmp", "codex-app-server", `pane-${pane.slice(1)}.json`);
   const endpoint = JSON.parse(fs.readFileSync(endpointFile(first), "utf8"));
   assert.match(endpoint.url, /^ws:\/\/127\.0\.0\.1:\d+$/);
   const tree = spawnSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" }).stdout;

@@ -1729,13 +1729,13 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
             }
           }}
           chips={<>
-          <button className="icon" type="button" aria-label="Add a file" onClick={() => {
+          <button className="icon" type="button" title="Mention a file" aria-label="Mention a file" onClick={() => {
             const next = draft.endsWith(" ") || !draft ? `${draft}@` : `${draft} @`;
             setDraft(next);
             setMention({ start: next.length - 1, query: "" });
             input.current?.focus();
           }}>
-            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2.5v9M2.5 7h9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10.5 5.4v3.3a1.65 1.65 0 0 0 3.3 0V8a5.8 5.8 0 1 0-2.3 4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
           {/* While the agent still opens the session its history shows above, and the row says
               so where the session's choices come once it is open. */}

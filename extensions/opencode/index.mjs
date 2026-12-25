@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
-const AGENTS_SHARED_HOME = process.env.AGENTS_SHARED_HOME || join(homedir(), ".agents");
+const AGENTS_SHARED_HOME = process.env.AGENTS_SHARED_HOME || (process.platform === "win32" ? join(homedir(), ".agents") : join(homedir(), ".local", "share"));
 const AGENTS_PRODUCT_DIRNAME = process.env.AGENTS_PRODUCT_DIRNAME || "agents-next";
 const AGENTS_HOME = process.env.AGENTS_HOME || join(AGENTS_SHARED_HOME, AGENTS_PRODUCT_DIRNAME);
 const AGENTS_LOG_DIR = process.env.AGENTS_LOG_DIR || join(AGENTS_HOME, "logs");

@@ -7,7 +7,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { enqueueRider } from "../app-control/messages.js";
 import { effectiveSettings } from "../app-control/agent-settings.js";
-import { USER_ATTACHMENT_MAX_BYTES } from "../app-control/post.js";
 import { programLanguage, programName, readJSON, taskPaths, writeFileAtomic } from "../app-control/program.js";
 import { addEntries, appendRun, CONVERSATION_FILE, readRecord, readRuns, recordDir, type RecordEntry, type RunLine } from "../app-control/record.js";
 import { asksFolder, pinToRunner, runnerOf, runnersLine, writeRunners, type RunnerPin, type RunnerState } from "../app-control/runner-threads.js";
@@ -17,6 +16,7 @@ import { readBody, streamLines } from "../record-host/http.js";
 import { carried, CLOCK_HEADER, filesOf, ownID, placed, RUNNER_PROTOCOL, sentFile, shifted, SILENT_MS, THREAD_FILES, withAdded, type Down, type Places, type Up } from "../runner/carry.js";
 import { sendJson } from "../acp-host.js";
 import type { Client, Clients } from "./clients.js";
+import { LARGEST_SENT } from "./lookups.js";
 
 /** What of a runner's record may be written here. The user's words are written here first, a thread
  *  is resolved and opened again here, and a purge rewrites this record: none of those comes from a
@@ -360,7 +360,7 @@ export class RunnerDesk {
     let size = 0;
     for await (const chunk of request as AsyncIterable<Buffer>) {
       size += chunk.length;
-      if (size > USER_ATTACHMENT_MAX_BYTES) throw new Error("The file is too big.");
+      if (size > LARGEST_SENT) throw new Error("The file is too big.");
       chunks.push(chunk);
     }
     if (!fs.existsSync(target)) {

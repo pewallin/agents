@@ -1,6 +1,6 @@
 // Claude's ACP adapter (claude-agent-acp) runs Anthropic's Claude Agent SDK, whose terms do not
 // allow passing its code on, so the compiled CLI does not carry it. The first Claude ACP view
-// installs the pinned adapter from npm into <shared home>/agents-cli/claude-agent-acp/<version>
+// installs the pinned adapter from npm into <our folder>/agents-cli/claude-agent-acp/<version>
 // with the binary's own Bun (BUN_BE_BUN=1 makes a compiled binary act as the bun command), and
 // later views run it from there with the same Bun. From dist/ or src/ (node), the adapter comes from
 // node_modules, which npm installed on this machine.

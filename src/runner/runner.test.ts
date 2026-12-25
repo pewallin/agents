@@ -13,7 +13,7 @@ import { dialled, privateWay } from "../hub/address.js";
 import { startHub, type Hub } from "../hub/server.js";
 import { addedLines, carried, placed, sentFile, withAdded, type Down, type Places } from "./carry.js";
 import { asking, proofOf, signer } from "./proof.js";
-import { Connection, KeyRefused, orEnded, pieces } from "./connection.js";
+import { Connection, fetchFile, KeyRefused, orEnded, pieces } from "./connection.js";
 import { WorkingCopy } from "./copy.js";
 import { answer, shown, waitingApprovals } from "../approvals/waiting.js";
 import { deliverToRecord } from "../app-control/record-send.js";
@@ -36,8 +36,8 @@ const until = async <T>(check: () => T | undefined | false, ms = 5000): Promise<
 };
 
 describe("what goes between two computers", () => {
-  const here: Places = { program: "/home/kim/.agents/projects/shop", folder: "/home/kim/shop", cli: "/home/kim/.agents/bin/agents" };
-  const there: Places = { program: "/Users/kim/.agents/runner/projects/shop", folder: "/Users/kim/code/shop", cli: "/Users/kim/.agents/bin/agents" };
+  const here: Places = { program: "/home/kim/.local/share/agents-next/projects/shop", folder: "/home/kim/shop", cli: "/home/kim/.agents/bin/agents" };
+  const there: Places = { program: "/Users/kim/.local/share/agents-next/runner/projects/shop", folder: "/Users/kim/code/shop", cli: "/Users/kim/.agents/bin/agents" };
 
   it("names the project's places, each computer's own where it arrives", () => {
     const said = { text: `See ${here.folder}/src/cart.ts:12, ${here.folder} and ${here.program}/tasks/a/files/x.png. Not ${here.folder}-old/a.ts.`, files: [`${here.program}/tasks/a/files/x.png`], run: "'/home/kim/.agents/bin/agents' send", at: 3 };
@@ -401,6 +401,17 @@ describe("a runner and its hub", () => {
     await until(() => acts.length === 3);
     expect(tries).toBe(3);
     expect(acts.map((act) => (act.entry as { text?: string })?.text)).toEqual([undefined, "Like this", "And round"]);
+  });
+
+  it("fetches a file of any size, as the user attaches them", async () => {
+    const dir = thread(program, "cart", runner.id);
+    const big = path.join(dir, "files", "a", "clip.mov");
+    fs.mkdirSync(path.dirname(big), { recursive: true });
+    fs.writeFileSync(big, Buffer.alloc(24 * 1024 * 1024, "clip"));
+    appendEntry(dir, { kind: "message", from: "user", text: "Like this", files: [big] });
+    const target = path.join(copyAt, "clip.mov");
+    await fetchFile({ at: `${hub.url}/p/shop`, key: runner.key }, "cart", carried(big, { program, folder: "", cli: "" }), target);
+    expect(fs.readFileSync(target).equals(fs.readFileSync(big))).toBe(true);
   });
 
   it("goes on with its threads when it is joined again under its name", async () => {

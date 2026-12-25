@@ -271,7 +271,7 @@ test("under Codex's shared daemon, the thread id finds the pane whose Codex runs
   makeWorker(client, "tokens");
   await sleep(500);
   const threadId = "01a1bdbf-0000-7000-8000-0000000000aa";
-  const stateDir = path.join(home, ".agents", "agents-mcp-test", "state");
+  const stateDir = path.join(home, ".local", "share", "agents-mcp-test", "state");
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, `codex-${client}.json`), JSON.stringify({ agent: "codex", session: client, state: "working", ts: Math.floor(Date.now() / 1000) + 1, externalSessionId: threadId }));
 

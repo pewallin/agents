@@ -1,5 +1,5 @@
 // The session log of an ACP session: what the pane's ACP view drew, in ACP terms, one JSON line
-// each, at ~/.agents/sessions/<harness>/<session-id>.jsonl. The pane's ACP host writes it as the
+// each, at ~/.local/share/agents-next/sessions/<harness>/<session-id>.jsonl. The pane's ACP host writes it as the
 // traffic between a view (or the host itself) and the agent passes through it; a pane opens from
 // it without starting its agent, and `agents session-log` reads it (over SSH too).
 //
@@ -25,7 +25,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { getSharedAgentsHome } from "./paths.js";
+import { getCommonHome } from "./paths.js";
 import { neverRan } from "./unrun-step.js";
 
 export const SESSION_LOG_VERSION = 1;
@@ -56,7 +56,7 @@ export interface SessionLogOrigin {
 }
 
 export function sessionLogsRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return env.AGENTS_SESSIONS_DIR || join(getSharedAgentsHome(env), "sessions");
+  return env.AGENTS_SESSIONS_DIR || join(getCommonHome(env), "sessions");
 }
 
 export function sessionLogPath(harness: string, sessionId: string, root = sessionLogsRoot()): string {

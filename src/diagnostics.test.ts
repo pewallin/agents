@@ -88,12 +88,12 @@ test("the file holds the whole feedback log, the active project's lines from the
   const { shared, home, env } = sharedHome();
   const range = { since: Date.parse("2026-12-10T10:00:00Z"), until: Date.parse("2026-12-10T11:00:00Z") };
   const inside = Date.parse("2026-12-10T10:30:00Z");
-  write(path.join(shared, "feedback", "feedback.jsonl"), [
+  write(path.join(shared, "agents-next", "feedback", "feedback.jsonl"), [
     { ts: "2026-11-01T10:00:00Z", command: "agents app open", happened: "old but unsent" },
     { ts: "2026-12-10T10:20:00Z", command: "agents send", happened: "sent twice" },
     { ts: "2026-12-10T11:30:00Z", command: "agents later", happened: "after the range" },
   ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
-  const beryl = path.join(shared, "projects", "beryl");
+  const beryl = path.join(shared, "agents-next", "projects", "beryl");
   write(path.join(beryl, "program.json"), JSON.stringify({ name: "Beryl", token: "s3cr3t-value" }), inside);
   write(path.join(beryl, "conversation.jsonl"), [
     { kind: "turn", at: "2026-12-10T09:00:00Z", phase: "start" },
@@ -106,7 +106,7 @@ test("the file holds the whole feedback log, the active project's lines from the
   write(path.join(beryl, "tasks", "fix-login", "conversation.jsonl"), JSON.stringify({ kind: "report", at: "2026-12-10T10:45:00Z", done: true }) + "\n", inside);
   write(path.join(beryl, "tasks", "fix-login", "brief.md"), "the brief", inside);
   // A project with nothing in the range stays out.
-  const sparkbot = path.join(shared, "projects", "sparkbot");
+  const sparkbot = path.join(shared, "agents-next", "projects", "sparkbot");
   write(path.join(sparkbot, "program.json"), JSON.stringify({ name: "Sparkbot" }), range.since - 86400e3);
   write(path.join(sparkbot, "conversation.jsonl"), JSON.stringify({ at: "2026-12-09T10:00:00Z" }) + "\n", range.since - 86400e3);
   write(path.join(shared, "agents-next", "runtime", "tmp", "acp-session", "pane-7.log"), "2026-12-10T10:31:00Z host http://127.0.0.1:1 for Copilot in %7\n", inside);
@@ -146,12 +146,12 @@ test("the file holds the whole feedback log, the active project's lines from the
 
 test("clearing drops the feedback an export included and keeps what came after it", async () => {
   const { shared, env } = sharedHome();
-  write(path.join(shared, "feedback", "feedback.jsonl"), [
+  write(path.join(shared, "agents-next", "feedback", "feedback.jsonl"), [
     JSON.stringify({ ts: "2026-12-01T10:00:00Z", happened: "a" }),
     JSON.stringify({ ts: "2026-12-10T10:20:00Z", happened: "b" }),
     JSON.stringify({ ts: "2026-12-10T11:30:00Z", happened: "c" }),
   ].join("\n") + "\n");
-  write(path.join(shared, "feedback", "failures.jsonl"), [
+  write(path.join(shared, "agents-next", "feedback", "failures.jsonl"), [
     JSON.stringify({ ts: "2026-12-02T10:00:00Z", command: "open a.md b.md", message: "old failure" }),
     JSON.stringify({ ts: "2026-12-10T11:40:00Z", command: "open c.md", message: "later failure" }),
   ].join("\n") + "\n");
@@ -163,7 +163,7 @@ test("clearing drops the feedback an export included and keeps what came after i
   // The failed calls go in whole up to the range's end, older than the range too, and are cleared with it.
   assert.match(text, /old failure/);
   assert.doesNotMatch(text, /later failure/);
-  assert.deepEqual(fs.readFileSync(path.join(shared, "feedback", "failures.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line).message), ["later failure"]);
+  assert.deepEqual(fs.readFileSync(path.join(shared, "agents-next", "feedback", "failures.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line).message), ["later failure"]);
   assert.deepEqual(fs.readFileSync(feedbackLogPath(env), "utf8").trim().split("\n").map(line => JSON.parse(line).happened), ["c"]);
   assert.equal(clearFeedback(Date.parse("2026-12-11T00:00:00Z"), env), 1);
   assert.equal(fs.readFileSync(feedbackLogPath(env), "utf8"), "");
@@ -171,9 +171,9 @@ test("clearing drops the feedback an export included and keeps what came after i
 
 test(`a new feedback entry drops entries older than ${FEEDBACK_KEPT_DAYS} days`, () => {
   const { shared, env } = sharedHome();
-  write(path.join(shared, "feedback", "enabled"), "");
+  write(path.join(shared, "agents-next", "feedback", "enabled"), "");
   const at = Date.parse("2026-12-10T10:00:00Z");
-  write(path.join(shared, "feedback", "feedback.jsonl"), [
+  write(path.join(shared, "agents-next", "feedback", "feedback.jsonl"), [
     JSON.stringify({ ts: new Date(at - (FEEDBACK_KEPT_DAYS + 1) * 86400e3).toISOString(), happened: "too old" }),
     JSON.stringify({ ts: new Date(at - 10 * 86400e3).toISOString(), happened: "recent" }),
   ].join("\n") + "\n");

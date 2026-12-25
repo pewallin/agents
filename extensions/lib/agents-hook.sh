@@ -15,7 +15,7 @@ agents_hook_home() {
   if [ -n "${AGENTS_HOME:-}" ]; then
     printf '%s\n' "$AGENTS_HOME"
   else
-    printf '%s/%s\n' "${AGENTS_SHARED_HOME:-$HOME/.agents}" "${AGENTS_PRODUCT_DIRNAME:-agents-next}"
+    printf '%s/%s\n' "${AGENTS_SHARED_HOME:-$HOME/.local/share}" "${AGENTS_PRODUCT_DIRNAME:-agents-next}"
   fi
 }
 

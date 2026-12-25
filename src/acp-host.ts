@@ -2703,7 +2703,8 @@ export function handlePeek(
   // A command's output, opened as a page of its own beside the pane.
   // A file pasted or dropped into the field: saved where the agent can read it, by its path.
   if (path === "/api/attachment" && request.method === "POST") {
-    readJson(request, 40 * 1024 * 1024).then((body) => {
+    // The 100 MB the page reads of a file at most (composer.tsx, LARGEST_READ), in base64.
+    readJson(request, 140 * 1024 * 1024).then((body) => {
       const { name, data } = (body ?? {}) as { name?: unknown; data?: unknown };
       if (typeof data !== "string") { sendJson(response, 400, { message: "data is needed" }); return; }
       sendJson(response, 200, { path: saveAttachment(typeof name === "string" ? name : "pasted", Buffer.from(data, "base64")) });

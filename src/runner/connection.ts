@@ -6,7 +6,6 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
-import { USER_ATTACHMENT_MAX_BYTES } from "../app-control/post.js";
 import { carried, CLOCK_HEADER, CLOCK_MS, HERE_MS, RUNNER_PROTOCOL, SILENT_MS, type Down, type Up } from "./carry.js";
 import type { WorkingCopy } from "./copy.js";
 import { asking, PROOF_HEADER } from "./proof.js";
@@ -21,7 +20,6 @@ const LARGEST_LINE = 64 * 1024 * 1024;
 export class KeyRefused extends Error {}
 
 /** A file bigger than any that is sent in a thread. */
-class TooBig extends Error {}
 
 /** Ends what makes no progress for `ms`, however long it may take in all: `moved` says it did. */
 function progress(ms: number, over?: AbortSignal): { signal: AbortSignal; moved: () => void; end: () => void } {
@@ -201,7 +199,8 @@ async function askHub({ at, key }: HubAddress, method: string, name: string, { b
 }
 
 /** Fetches a file sent in a thread from the hub into this computer's copy of the project. One the
- *  hub does not have, or that is bigger than any it may send, is passed over: the message names it, and its agent says that it is not there. */
+ *  hub does not have is passed over: the message names it, and its agent says that it is not there.
+ *  Whatever its size, as the user attaches it: it goes to the disk as it comes. */
 export async function fetchFile(hub: HubAddress, record: string, name: string, target: string, over?: AbortSignal, silent = SILENT_MS): Promise<void> {
   const going = progress(silent, over);
   try { await fetchInto(hub, record, name, target, going); } finally { going.end(); }
@@ -213,12 +212,9 @@ async function fetchInto(hub: HubAddress, record: string, name: string, target: 
   mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   const temporary = `${target}.${process.pid}.tmp`;
   try {
-    let size = 0;
-    const measured = new Transform({ transform(chunk: Buffer, _encoding, done) { moved(); size += chunk.length; done(size > USER_ATTACHMENT_MAX_BYTES ? new TooBig() : null, chunk); } });
+    const measured = new Transform({ transform(chunk: Buffer, _encoding, done) { moved(); done(null, chunk); } });
     await pipeline(pieces(response.body as ReadableStream<Uint8Array>, signal), measured, createWriteStream(temporary, { mode: 0o600 }), { signal });
     renameSync(temporary, target);
-  } catch (error) {
-    if (!(error instanceof TooBig)) throw error;
   } finally {
     rmSync(temporary, { force: true });
   }

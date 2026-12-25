@@ -49,8 +49,8 @@ for (const [name, value] of Object.entries(instances)) {
 }
 
 test("the ordinary instance registers its launcher, also with its own folder named", () => {
-  const launcher = path.join(home, ".agents/agents-next/bin/agents");
-  const result = agents(["setup", "--mcp"], { AGENTS_PRODUCT_DIRNAME: "agents-next", AGENTS_HOME: path.join(home, ".agents/agents-next") });
+  const launcher = path.join(home, ".local/share/agents-next/bin/agents");
+  const result = agents(["setup", "--mcp"], { AGENTS_PRODUCT_DIRNAME: "agents-next", AGENTS_HOME: path.join(home, ".local/share/agents-next") });
   assert.equal(result.status, 0, result.stderr);
   assert.match(fs.readFileSync(calls, "utf8"), new RegExp(`mcp add --scope user agents -- ${launcher} mcp`));
   assert.match(fs.readFileSync(settings[2], "utf8"), /mcp_servers\.agents/);

@@ -1,6 +1,6 @@
 // A runner end to end (docs/runner.md): a project kept on one computer, a thread of it that runs on
 // another, and a network between them that goes and comes back. The two computers are two homes, each
-// with its own ~/.agents, tmux server, checkout and stand-in agent; nothing is shared but the wire.
+// with its own folder of ours, tmux server, checkout and stand-in agent; nothing is shared but the wire.
 //
 //   npx tsc && node --test tests/runner.test.mjs
 //
@@ -53,7 +53,7 @@ function computer(name) {
   tmux("new-session", "-d", "-s", "work", "-x", "200", "-y", "50", "-c", folder, "cat");
   const own = {
     home, folder, env, tmux, socket,
-    agents: path.join(home, ".agents", "agents-runner-test"),
+    agents: path.join(home, ".local", "share", "agents-runner-test"),
     command: (...args) => spawnSync(cli, args, { encoding: "utf8", env, cwd: folder }),
     /** The same for one that uses the wire, which is this process's to carry. */
     dial: (...args) => new Promise((resolve) => {

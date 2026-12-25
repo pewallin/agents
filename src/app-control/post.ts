@@ -33,9 +33,6 @@ export function postText(value: unknown) {
 /** The most an attachment may be: a plan or report, not a build artifact. */
 export const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
 
-/** The most a file the user sends with a message may be: a screenshot of a 5K screen is ~5 MB. */
-export const USER_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
-
 const attachedNames = (files: unknown) => ([] as unknown[]).concat(files || []).filter((file) => file !== undefined && file !== true).map(String);
 
 /** What a post's or a question's entry keeps of the files its agent attached: the copies, and the
@@ -69,7 +66,8 @@ export function attachFiles(dir: string, files: unknown, { maxBytes = ATTACHMENT
     for (let n = 2; used.has(name); n += 1) name = `${path.parse(path.basename(source)).name}-${n}${path.extname(source)}`;
     used.add(name);
     const copy = path.join(folder, name);
-    fs.copyFileSync(source, copy);
+    // A clone where the disk can make one: a big file is copied at once and takes no more room.
+    fs.copyFileSync(source, copy, fs.constants.COPYFILE_FICLONE);
     return copy;
   });
 }

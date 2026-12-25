@@ -33,6 +33,18 @@ describe("a post's files", () => {
     fs.rmSync(work, { recursive: true, force: true });
   });
 
+  it("copies the user's own file whatever its size, while an agent's stays a plan or report", () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "attach-"));
+    const record = path.join(work, "record");
+    fs.mkdirSync(record);
+    fs.writeFileSync(path.join(work, "export.zip"), "");
+    fs.truncateSync(path.join(work, "export.zip"), 300 * 1024 * 1024);
+    const [copy] = attachFiles(record, [path.join(work, "export.zip")], { maxBytes: Infinity });
+    expect(fs.statSync(copy).size).toBe(300 * 1024 * 1024);
+    expect(() => attachFiles(record, [path.join(work, "export.zip")])).toThrow();
+    fs.rmSync(work, { recursive: true, force: true });
+  });
+
   it("keeps which file each copy was made from, the same each time and through a link", () => {
     const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "attach-")));
     const record = path.join(work, "record");

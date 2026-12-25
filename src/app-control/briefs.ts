@@ -13,7 +13,7 @@ import { changeJSON, programLanguage, readJSON, recordedCoordinatorProgram, setP
 import { readFileOr } from "./supervisor-control.js";
 import { getSharedCLIPath } from "../paths.js";
 
-// Every coordinator and worker runs the CLI by one path, ~/.agents/<suite>/bin/agents:
+// Every coordinator and worker runs the CLI by one path, ~/.local/share/<suite>/bin/agents:
 // the CLI finds the agent that runs it by its process tree (see resolveLocalSourcePane), so no
 // agent needs a script of its own. Each app instance (suite) has its own.
 export function sharedCLIPath() {
