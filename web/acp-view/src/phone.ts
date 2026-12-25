@@ -53,6 +53,12 @@ export function pressForHover(rules: CSSRuleList | CSSRule[]): void {
   }
 }
 
+/** What the phone's hand feels: a message that goes, the hold that offers Queue, an answer chosen.
+ *  The app leaves it to the system's settings, and one that does not know the ask does nothing. */
+export function feel(what: "send" | "hold" | "answer"): void {
+  if (PHONE) void askApp({ ask: "feel", what });
+}
+
 /** What a chip names, as far as the app opens it: a file, a picture or a web page, not a folder. */
 type Named = { kind: string; path?: string; rel?: string; line?: number; url?: string };
 

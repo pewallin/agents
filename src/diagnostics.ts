@@ -141,6 +141,9 @@ function redactValue(value: unknown, key = ""): unknown {
   return typeof value === "string" ? redactText(value) : value;
 }
 
+/** Whether a text holds what looks like a key or a password: to be looked at before it is kept. */
+export const hasSecret = (text: string) => redactText(text) !== text;
+
 function redactText(text: string): string {
   let out = text;
   for (const [pattern, replacement] of SECRET_TEXT) out = out.replace(pattern, replacement);

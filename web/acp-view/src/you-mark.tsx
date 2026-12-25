@@ -23,7 +23,7 @@ export function MarkIcon({ sign, title }: { sign: MarkSign; title?: string }) {
   return <span className={`mark-icon ${sign}`} title={words} aria-label={words} role="img"><SignGlyph sign={sign} /></span>;
 }
 
-type Way = "steer" | "queue";
+export type Way = "steer" | "queue";
 
 function KeyWay({ keys, way }: { keys: string; way: Way }) {
   return <><kbd>{keys}</kbd> <span className="mark-icon" aria-hidden="true"><SignGlyph sign={way === "steer" ? "steered" : "queued"} /></span> {way}</>;
@@ -33,4 +33,10 @@ function KeyWay({ keys, way }: { keys: string; way: Way }) {
  *  carries. Which key steers changes (a card waits, the agent takes no steering); the signs do not. */
 export function KeysHint({ enter, altEnter }: { enter: Way; altEnter?: Way }) {
   return <span><KeyWay keys="↵" way={enter} />{altEnter && <> · <KeyWay keys="⌥↵" way={altEnter} /></>} · <kbd>esc</kbd> stop</span>;
+}
+
+/** The same in words, for the tooltip of a field with no room for the line. */
+export function keysTitle({ enter, altEnter }: { enter: Way; altEnter?: Way }): string {
+  const word = (way: Way) => (way === "steer" ? "Steer" : "Queue");
+  return `${word(enter)} (↵)${altEnter ? ` · ${word(altEnter)} (⌥↵)` : ""}`;
 }

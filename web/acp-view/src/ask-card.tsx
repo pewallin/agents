@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { askWords } from "../../../src/permission-ask";
 import { PointerMoves } from "./ask-hold";
 import { commandKey, isMac, keyNames } from "./keys";
+import { feel } from "./phone";
 import type { PermissionRequest } from "./session-state";
 import { shortPath } from "./turns";
 
@@ -97,7 +98,7 @@ export function AskCard({ request, agentName, answer, focused, cwd, onClicked, g
   }, [focused, request, selected, answer, reject, always]);
 
   return (
-    <div className={`ask${isPlan ? " plan" : ""}${inline ? " inline" : ""}`} role="alertdialog" aria-label={question} ref={card}>
+    <div className={`ask${isPlan ? " plan" : ""}${inline ? " inline" : ""}`} role="alertdialog" aria-label={question} data-waits="" ref={card}>
       <span className="q">{question}</span>
       {detail && <span className={words.prose && !request.app ? "said" : "cmd"}>{detail}</span>}
       {command && title && title !== command && <span className="sub">{title}</span>}
@@ -108,6 +109,7 @@ export function AskCard({ request, agentName, answer, focused, cwd, onClicked, g
             onPointerMove={() => { if (pointerChose()) setSelected(index); }}
             onClick={(event) => {
               if (event.detail > 0 && !pointerChose()) return;
+              feel("answer");
               onClicked?.();
               answer(option.optionId);
             }}>

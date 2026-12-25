@@ -58,8 +58,12 @@ the name leads to an address of the tailnet, and asks nobody otherwise.
 - **Paths are each computer's own.** What crosses says `agents-project:`, `agents-folder:` and
   `agents-cli:` where one computer's folders stood (`src/runner/carry.ts`), so a link in a post to a
   file of the checkout opens the hub's copy of that file.
-- **`MEMORY.md` is one file.** Written on one side it replaces the other's; written on both, each
-  side's new lines are kept.
+- **The memory is one**: `MEMORY.md` and the files in `memory/`. Written on one side, a file replaces the
+  other's; written on both at once, each side's new lines are kept, and nobody has approved the two
+  together. That the user approved a memory is taken from a runner only with words of theirs that are in
+  the project's record. `src/runner/memory.ts`.
+- **The page says where**: "on Laptop" beside the title, and "Works in ~/code/shop on Laptop" where the
+  thread begins.
 
 ## When the network goes
 

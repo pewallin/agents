@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { recordStartFailure, restAfterTurn } from "../app-control/home.js";
 import { queueNames, readQueued } from "../app-control/messages.js";
+import { fileOf, locked } from "../app-control/memory.js";
 import { readJSON, taskPaths, writeFileAtomic } from "../app-control/program.js";
 import { addEntries, readRecord, readRuns, recordDir, type RecordEntry } from "../app-control/record.js";
 import { validValue } from "../app-control/agent-settings.js";
@@ -15,7 +16,8 @@ import { recordName } from "../record-host/contract.js";
 import { runAction, runSelf } from "../record-host/actions.js";
 import { vouchSocket } from "../record-host/vouch.js";
 import { mayAnswer } from "../approvals/rule.js";
-import { addedLines, carried, filesOf, ownID, placed, plainName, sentFile, shifted, THREAD_FILES, withAdded, type Down, type Places, type Up } from "./carry.js";
+import { addedLines, carried, filesOf, ownID, placed, plainName, saidHash, sentFile, shifted, THREAD_FILES, type Down, type Places, type Up } from "./carry.js";
+import { indexWith, memoriesOf, memoryName, mergedMemory } from "./memory.js";
 
 /** What the person at this computer said when it joined: how its agents run here is theirs to say. */
 export interface RunnerChoice { /** The command an agent of that name starts with here. */ agent?: string; approvals?: string }
@@ -30,6 +32,8 @@ interface Synced {
   files: Record<string, string>;
   /** The memory as the hub last had it. */
   memory: string;
+  /** What the hub has of each subject in memory/, by a hash. */
+  subjects: Record<string, string>;
 }
 
 /** What is to be sent, and what to note once it has been. */
@@ -87,7 +91,7 @@ export class WorkingCopy {
   constructor(readonly places: Places, private readonly parts: CopyParts) {
     this.syncedFile = path.join(places.program, ".run", "sync.json");
     this.notes = path.join(places.program, ".run", "notes");
-    this.synced = { have: {}, sent: {}, files: {}, memory: "", ...readJSON<Partial<Synced>>(this.syncedFile, {}) };
+    this.synced = { have: {}, sent: {}, files: {}, memory: "", subjects: {}, ...readJSON<Partial<Synced>>(this.syncedFile, {}) };
   }
 
   /** The last entry of each thread it has, for the hub to go on from. */
@@ -120,6 +124,7 @@ export class WorkingCopy {
       if (line.memory !== undefined) this.takeMemory(line.memory);
       return;
     }
+    if (line.type === "subject") return this.takeSubject(line.name, line.text);
     const task = recordName(line.record);
     if (!task || task === "coordinator") return;
     if (line.type === "thread") {
@@ -195,11 +200,26 @@ export class WorkingCopy {
 
   private takeMemory(text: string): void {
     const file = path.join(this.places.program, "MEMORY.md");
-    const own = read(file);
-    const added = own === undefined ? [] : addedLines(this.synced.memory, own);
-    const next = withAdded(text, added);
-    if (next !== own) writeFileAtomic(file, next);
+    locked(this.places.program, () => {
+      const own = read(file);
+      const added = own === undefined ? [] : addedLines(this.synced.memory, own);
+      const next = indexWith(text, added);
+      if (next !== own) writeFileAtomic(file, next);
+    });
     this.synced.memory = text;
+    this.keep();
+  }
+
+  private takeSubject(name: string, text: string): void {
+    if (!memoryName(name)) return;
+    const { program } = this.places;
+    const file = fileOf(program, name);
+    locked(program, () => {
+      const own = read(file);
+      const next = own === undefined || saidHash(own, this.places) === this.synced.subjects[name] ? text : mergedMemory(text, own);
+      if (next !== own) writeFileAtomic(file, next);
+    });
+    this.synced.subjects[name] = saidHash(text, this.places);
     this.keep();
   }
 
@@ -264,6 +284,14 @@ export class WorkingCopy {
       const was = this.synced.memory;
       lines.push({ type: "memory", record: "", was, text, added: addedLines(was, text) });
       after.push(() => { this.synced.memory = text; });
+    }
+    for (const { name, file } of memoriesOf(program)) {
+      const subject = this.fresh(file, after) ? read(file) : undefined;
+      const was = this.synced.subjects[name] ?? "";
+      const hash = subject === undefined ? was : saidHash(subject, this.places);
+      if (subject === undefined || hash === was) continue;
+      lines.push({ type: "subject", record: "", name, was, text: subject });
+      after.push(() => { this.synced.subjects[name] = hash; });
     }
     if (!lines.length) { if (after.length) { for (const each of after) each(); this.keep(); } return undefined; }
     return { uploads, lines: lines.map((line) => carried(line, this.places)), done: () => { for (const each of after) each(); this.keep(); } };

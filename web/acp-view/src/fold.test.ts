@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactAt, makePageSize, PAGE_HEIGHT, RESIZE_REST } from "./fold";
+import { FIELD_HEIGHT, lowAt, makePageSize, PAGE_HEIGHT, RESIZE_REST } from "./fold";
 
 function page(height: number) {
   let current = height;
@@ -32,8 +32,21 @@ describe("what a page shows by its pane's height", () => {
 
   it("keeps what it shows between the two heights", () => {
     const between = (PAGE_HEIGHT.low + PAGE_HEIGHT.tall) / 2;
-    expect(compactAt(between, true)).toBe(true);
-    expect(compactAt(between, false)).toBe(false);
+    expect(lowAt(between, true, PAGE_HEIGHT)).toBe(true);
+    expect(lowAt(between, false, PAGE_HEIGHT)).toBe(false);
+  });
+
+  it("makes the field one row well before the top line goes", () => {
+    expect(page(700).size.getState()).toEqual({ compact: false, slim: false });
+    expect(page(FIELD_HEIGHT.low - 1).size.getState()).toEqual({ compact: false, slim: true });
+    expect(page(PAGE_HEIGHT.low - 1).size.getState()).toEqual({ compact: true, slim: true });
+    const pane = page(500);
+    pane.resize(FIELD_HEIGHT.tall - 1);
+    pane.rest();
+    expect(pane.size.getState().slim).toBe(true);
+    pane.resize(FIELD_HEIGHT.tall);
+    pane.rest();
+    expect(pane.size.getState().slim).toBe(false);
   });
 
   it("changes nothing while the pane is dragged, and once when it rests", () => {

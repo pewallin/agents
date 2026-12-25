@@ -20,7 +20,7 @@ import { readJSON, writeFileAtomic } from "./program.js";
 /** That a thread runs on a runner, and what it takes to start it there. */
 export interface RunnerPin { runner: string; name: string; /** Its brief as the coordinator wrote it. */ prompt: string; language?: string }
 
-export interface RunnerState { id: string; name: string; connected: boolean; /** Since when it is, or is not. */ since?: string }
+export interface RunnerState { id: string; name: string; connected: boolean; /** Since when it is, or is not. */ since?: string; /** The folder its agents work in, as it is written there. */ folder?: string }
 
 /** How old the hub's word on its runners may be: a hub that stopped says nothing any more. */
 export const RUNNERS_FRESH_MS = 20_000;

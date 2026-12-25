@@ -89,7 +89,7 @@ export function freshPrompt(program: string, task: string | undefined) {
       ? `ROLE: worker. You work on thread "${task}" of the project in ${program}. Read ${workerGuidePath(program)} once: how workers work here. Run the CLI as ${sharedCLIPath()}.`
       : `ROLE: coordinator of the project in ${program}. Your protocol: ${protocolFile() || "the agents-coordinator skill's coordinator.md"}; read it first. Run the CLI as ${sharedCLIPath()}.`,
     brief && fs.existsSync(brief) ? `Your brief: ${brief}. Read it first.` : undefined,
-    fs.existsSync(memory) ? `The project's memory: ${memory}.` : undefined,
+    fs.existsSync(memory) ? `The project's memory: ${memory}. Its lines name files in memory/: open one when its line fits the work.` : undefined,
     task ? undefined : runnersLine(program),
     // A thread whose page has nothing of its own yet (one from before the threads rework, whose
     // worker only reported) first says where it stands, where the user reads it.

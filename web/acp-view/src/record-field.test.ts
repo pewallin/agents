@@ -12,7 +12,7 @@ describe("the keys line over a page's field", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
   const at = "2026-12-01T10:00:00.000Z";
   const field = (state: string, busy: boolean, card = false) => renderToStaticMarkup(createElement(Field, {
-    busy,
+    busy, scroller: { current: null },
     data: { task: "legend", state, runs: [], agents: [], entries: [
       { id: "t1", at, kind: "turn", run: "r1", phase: "start" },
       ...(card ? [{ id: "c1", at, kind: "card", card: "q1", ask: "question", text: "Which font?" }] : []),

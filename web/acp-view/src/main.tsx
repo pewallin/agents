@@ -37,10 +37,12 @@ import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
 import { quoted } from "./compose";
 import { attachedPaths, attachmentBlocks, type Attachment } from "./attachments";
-import { KeysHint, MarkIcon } from "./you-mark";
+import { KeysHint, keysTitle, MarkIcon } from "./you-mark";
 import { AgentEventLine, BriefRow, DeliveryRow, StartRow, threadHref, useUserWords } from "./coordination-view";
 import { besideContext, isTurnLine, parseAgentCommand, parseDelivery, isBeforeFirstMessage, parseWorkerPrompt, useCoordination, withoutContext, workerState } from "./coordination";
-import { makePageSize } from "./fold";
+import { usePageSize } from "./fold";
+import { fieldTurns } from "./field-form";
+import { ToEnd } from "./to-end";
 import { allCommands, choiceFor, filterChoices, filterCommands, needsInput, optionTarget, slashDraft, viewCommandPicks, viewCommands, type Choice, type SlashCommand, type ViewCommandId } from "./slash";
 import { filterConversations, openInLabel, pickConversation, relativeTime, type PaneConversation, type PaneHistory } from "./conversations";
 import { canExpand, DETAIL_TITLES, endingFailure, failedCalls, lastLines, useOpenedSteps, nextDetailLevel, setOpened as setOpenedStep, storeDetailLevel, storedDetailLevel, turnSummary, type DetailLevel } from "./detail";
@@ -291,6 +293,8 @@ function useOpeningSince(): number {
  */
 function Opening({ text = openingText() }: { text?: string }) {
   const elapsed = performance.now() - useOpeningSince();
+  // In the form the field then has (field-form.ts): nothing changes as it comes.
+  const low = usePageSize((state) => state.slim);
   return (
     <div className="view opening" data-acp-opening="true">
       <div className="main">
@@ -298,12 +302,12 @@ function Opening({ text = openingText() }: { text?: string }) {
         <div className="opening-state" role="status" style={{ animationDelay: `${OPENING_SHOWS_AFTER_MS - elapsed}ms` }}>
           <i className="opening-spin" aria-hidden="true" style={{ animationDelay: `${-(elapsed % SPIN_MS)}ms` }} /><span>{text}</span>
         </div>
-        <div className="dock"><div className="inner">
-          <div className="box">
+        <div className={low && !FINGER ? "dock slim" : "dock"}><div className="inner">
+          <div className={low || FINGER ? "box slim" : "box"}>
             <textarea className="input" rows={1} disabled tabIndex={-1}
               placeholder={AGENT_NAME ? `Ask ${AGENT_NAME}` : ""} />
             <div className="row">
-              <span className="icon" aria-hidden="true">
+              <span className="icon attach" aria-hidden="true">
                 <svg viewBox="0 0 14 14"><path d="M7 2.5v9M2.5 7h9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
               </span>
               <span className="sp" />
@@ -1233,8 +1237,10 @@ function useSteerWay(session: AcpSession): "acp" | "inbox" | "none" | undefined 
 }
 
 /** The session's context, a ring of how full it is and its tokens, and what it has cost so far. */
-function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, opening, placeholder }: {
+function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, onCycleLevel, opening, placeholder }: {
   session: AcpSession; info: HostInfo; now: number; onHeight: (height: number) => void; onSend: () => void; level: DetailLevel; onCycleLevel: () => void;
+  /** The conversation, and what to do once the arrow has brought it to its end. */
+  scroller: RefObject<HTMLDivElement | null>; onEnd: () => void;
   /** The agent still opens the session: what the row says meanwhile. */
   opening?: string;
   /** What the empty field asks while the agent rests, in place of its own words. */
@@ -1297,7 +1303,8 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
       return document.activeElement === input.current;
     };
     definePageEntry(PAGE_ENTRIES.focusField, focusField);
-    if (document.hasFocus()) focusField();
+    // A phone's field opens as it is tapped: focused as the page comes, it would stand open over it.
+    if (!FINGER && document.hasFocus()) focusField();
     return () => definePageEntry(PAGE_ENTRIES.focusField, undefined);
   }, []);
   const dictation = composer.dictation;
@@ -1578,19 +1585,17 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
   const allowAll = useAllowAll(session);
   const showModes = modes && modes.availableModes.length > 1 && !configOptions.some((option) => option.category === "mode");
   const busy = prompting || working;
-  // In a low pane a project's page has one row here: the way to its threads, the field, which grows
-  // with what is written, its settings under ⋯ and the send button (fold.ts).
-  const lowPane = usePageSize((state) => state.compact);
-  const compact = useHasPageLine() && lowPane;
-  useEffect(() => {
-    promptBusy.current = () => draft !== "" || attachments.length > 0 || editing !== null || mention !== null
-      || dictation.state !== "idle" || document.activeElement instanceof HTMLSelectElement
-      || document.querySelector(".dock .pop") !== null;
-  });
+  // One row (field-form.ts): the field, which grows with what is written, its settings under ⋯ and
+  // Send. In a lower pane yet a project's page has no top line, and its way to the threads is here.
+  const slim = composer.form.slim && !FINGER;
+  const lineless = usePageSize((state) => state.compact);
+  const linkFirst = useHasPageLine() && lineless && !FINGER;
+  const keys = steerWay === "none" ? { enter: "queue" as const } : { enter: "steer" as const, altEnter: "queue" as const };
 
   return (
-    <div className={`dock${compact ? " compact" : ""}`} ref={dock}>
+    <div className={slim ? "dock slim" : "dock"} ref={dock}>
       <div className="inner">
+        <ToEnd scroller={scroller} onEnd={onEnd} />
         <OutdatedHost agentName={info.agent.name} typed={draft.trim() !== "" || attachments.length > 0} />
         <PlanLine />
         {slashItems.length > 0 && (
@@ -1686,13 +1691,13 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
             {/* A thread page says it in its turn's work line (WorkLine). */}
             {!PAGE_OPTIONS.threadPresentation && <span>{turnStart !== undefined ? `Working ${duration(now - turnStart)}` : "Working"}</span>}
             <span className="sp" />
-            {steerWay === "none" ? <KeysHint enter="queue" /> : <KeysHint enter="steer" altEnter="queue" />}
+            <KeysHint {...keys} />
           </div>
         )}
-        <ComposerBox composer={composer} busy={busy} canStop={!asking}
+        <ComposerBox composer={composer} busy={busy} canStop={!asking} keys={busy ? keysTitle(keys) : undefined}
           sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"} altLabel={busy && steerWay !== "none" ? "Queue" : undefined}
-          placeholder={busy ? (steerWay === "none" ? `Queue a message for when ${agentName} is done` : `Steer ${agentName} while it works`) : placeholder ?? `Ask ${agentName}`}
-          leading={compact && <CompactPageLink />}
+          placeholder={busy ? (steerWay === "none" ? "Queue a message" : `Steer ${agentName}`) : placeholder ?? `Ask ${agentName}`}
+          leading={linkFirst && <CompactPageLink />}
           onSubmit={(alt) => submit(alt ? "queue" : "send")}
           onStop={() => void session.cancel()}
           onChange={(event) => {
@@ -1773,8 +1778,8 @@ function Dock({ session, info, now, onHeight, onSend, level, onCycleLevel, openi
                 <span className="v">{DETAIL_TITLES[level]}</span>
               </button>
             )}
-            <MoreOptions options={compact ? [...options, ...moreOptions] : moreOptions} session={session} agentId={info.agent.id}>
-              {compact && showModes && (
+            <MoreOptions options={slim ? [...options, ...moreOptions] : moreOptions} session={session} agentId={info.agent.id}>
+              {slim && showModes && (
                 <label className="it" title={modesLabel(info.agent.id)}>
                   <span>{modesLabel(info.agent.id)}</span>
                   <span className="mv">{modes!.availableModes.find((mode) => mode.id === modes!.currentModeId)?.name ?? modes!.currentModeId} <Down /></span>
@@ -2169,7 +2174,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   // A message of yours opened or folded: the end is followed only if it still shows.
   const youFolded = useCallback((shown: boolean) => { pinned.current = shown; }, []);
   // The line goes or comes with the pane's height: what is read higher up stays where it is.
-  const lowPane = usePageSize((state) => state.compact);
+  const pageSize = usePageSize();
   const scrollerTop = useRef<number | null>(null);
   // Noted when the size changes, before the page draws it.
   useEffect(() => usePageSize.subscribe(() => { scrollerTop.current = scroller.current?.getBoundingClientRect().top ?? null; }), []);
@@ -2180,7 +2185,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     if (!element || before === null) return;
     if (pinned.current) follow.current({ still: true });
     else element.scrollTop -= before - element.getBoundingClientRect().top;
-  }, [lowPane]);
+  }, [pageSize]);
   // An answered card's space is held under the pointer: the conversation does not scroll to its end.
   const asksHold = useRef(false);
   const lastTurn = turns.at(-1);
@@ -2220,8 +2225,12 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
   const main = useRef<HTMLDivElement>(null);
   const onDockHeight = useCallback((height: number) => {
     main.current?.style.setProperty("--dock-space", `${Math.round(height + 18)}px`);
-    follow.current({ still: true });
+    // As the field opens or closes the lines over it glide; as it grows under what is written they
+    // are at their place at once.
+    follow.current({ still: !fieldTurns() });
   }, []);
+  // Brought to its end by the arrow, the conversation follows it again.
+  const followsAgain = useCallback(() => { atEnd.current(); pinned.current = true; follow.current({ still: true }); }, []);
   // Sending brings the conversation to its end, where the message and the reply to it show,
   // however far up it was read.
   const atEnd = useRef(() => {});
@@ -2330,7 +2339,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           </div>
         </div>
         </div>
-        <Dock session={session} info={info} now={now} onHeight={onDockHeight} onSend={toEnd} level={level} onCycleLevel={cycleLevel} opening={opening}
+        <Dock session={session} info={info} now={now} onHeight={onDockHeight} onSend={toEnd} onEnd={followsAgain} scroller={scroller} level={level} onCycleLevel={cycleLevel} opening={opening}
           placeholder={beforeFirstMessage && !firstMessage ? "What do you want done?" : undefined} />
       </div>
       {review && (
@@ -2715,18 +2724,6 @@ function useHistoryCameIn(session: AcpSession | null, watching: boolean): boolea
   return session !== null && cameIn === session;
 }
 
-/** Whether something is being written or chosen in the prompt (the Dock keeps it), which its size
- *  waits for: what you type is never moved or hidden. */
-const promptBusy: { current: () => boolean } = { current: () => false };
-/** What the page shows follows its pane's height (fold.ts). */
-const usePageSize = makePageSize({
-  height: () => window.innerHeight,
-  onResize: (listener) => window.addEventListener("resize", listener),
-  busy: () => promptBusy.current(),
-  after: (ms, run) => setTimeout(run, ms),
-  cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-});
-
 /** Whether the page has a top line: a thread's page, a worker's or a
  *  coordinator's pane. */
 function useHasPageLine(): boolean {
@@ -2878,7 +2875,7 @@ function TerminalQuestionCard({ agentName }: { agentName: string }) {
 
 function TerminalQuestion({ agentName, lines, floating = false }: { agentName: string; lines: string[]; floating?: boolean }) {
   return (
-    <div className={floating ? "terminal-wait" : "close-card terminal-ask"} role="group" aria-label="Question in its terminal">
+    <div className={floating ? "terminal-wait" : "close-card terminal-ask"} role="group" aria-label="Question in its terminal" data-waits={floating ? undefined : ""}>
       <div className={floating ? "terminal-wait-title" : "close-why"}>{agentName} asks in its terminal</div>
       <pre className="terminal-wait-text">{lines.join("\n")}</pre>
       {inMacApp()
@@ -3529,7 +3526,7 @@ const SPECIMEN_IDLE: ReadonlyArray<readonly [title: string, line: string, agent:
 function SpecimenFrame({ frame }: { frame: string }) {
   const params = new URLSearchParams(location.search);
   useState(() => {
-    usePageSize.setState({ compact: params.get("compact") === "1" });
+    usePageSize.setState({ compact: params.get("compact") === "1", slim: params.get("compact") === "1" });
     const threads = SPECIMEN_THREADS.map(({ task, threadTitle, threadState, pane }) => ({ task, title: threadTitle, threadState, pane }));
     if (frame === "thread") {
       useCoordination.setState({ role: "worker", task: "ph-03", threadTitle: "Build PH-03 service skeleton", programName: "Product hub", coordinator: { pane: "%2", task: undefined, title: "Product hub", status: "idle" }, workers: [], threads }, true);

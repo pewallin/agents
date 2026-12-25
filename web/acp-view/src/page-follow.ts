@@ -73,3 +73,21 @@ export function followSent(follow: PageFollow, scroll: ScrollBox | null): void {
   follow.atEnd = true;
   keepAtEnd(follow, scroll);
 }
+
+/** The arrow over the field: whether it shows, and whether an open question is what it leads to. */
+export interface WayDown { shows: boolean; question: boolean }
+
+/** The arrow shows once the end is more than a third of a page away. `questionTop`: where the first
+ *  open question that begins below what shows stands in the scroll. Only a question is told of: new
+ *  text further down is no news. */
+export function wayDown(scroll: ScrollBox, questionTop: number | null): WayDown {
+  const shows = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop > scroll.clientHeight / 3;
+  return { shows, question: shows && questionTop !== null };
+}
+
+/** Where the arrow brings the page: a question's first line near the top, as a long post is held,
+ *  or the end. `over`: what of the page's top the app's bar covers. */
+export function wayDownTo(scroll: ScrollBox, questionTop: number | null, over = 0): number {
+  const end = scroll.scrollHeight - scroll.clientHeight;
+  return questionTop === null ? end : Math.min(end, Math.max(0, questionTop - POST_HOLD_MARGIN - over));
+}

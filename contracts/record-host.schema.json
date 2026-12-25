@@ -88,7 +88,7 @@
     "steps": { "type": "object", "required": ["steps", "done"], "additionalProperties": false, "properties": { "steps": { "type": "array", "items": { "type": "string" } }, "done": { "type": "integer" }, "at": { "type": "string" } } },
     "report": { "type": "object", "required": ["state", "line"], "additionalProperties": false, "properties": { "state": { "type": "string" }, "line": { "type": "string" }, "at": { "type": "string" } } },
     "now": { "type": "object", "required": ["step"], "additionalProperties": false, "properties": { "step": { "type": "string" }, "run": { "type": "string" }, "at": { "type": "string" } } },
-    "runner": { "type": "object", "required": ["name", "connected"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "connected": { "type": "boolean" }, "since": { "description": "Since when it is, or is not.", "type": "string" } } },
+    "runner": { "type": "object", "required": ["name", "connected"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "connected": { "type": "boolean" }, "since": { "description": "Since when it is, or is not.", "type": "string" }, "folder": { "description": "The folder its agent works in there, as a person would write it.", "type": "string" } } },
     "usage": {
       "type": ["object", "null"],
       "required": ["tokens"],

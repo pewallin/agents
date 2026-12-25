@@ -11,6 +11,7 @@
 // The record itself is what both sides keep and compare, so nothing needs a queue of its own: an
 // entry has an id, either side asks for what follows the last one it has, and what comes twice is
 // there once. The hub's record has the order; the runner's is a working copy.
+import { createHash } from "node:crypto";
 import path from "node:path";
 import type { RecordEntry, RunLine } from "../app-control/record.js";
 import type { QueuedMessage } from "../app-control/types.js";
@@ -33,6 +34,8 @@ export type Down =
   | { type: "project"; record: ""; name: string; language?: string; memory?: string }
   | { type: "thread"; record: string; title?: string; createdAt?: string; resolved?: string; prompt: string; language?: string; settings: { agent?: string; model?: string; effort?: string } }
   | { type: "entries"; record: string; entries: RecordEntry[] }
+  /** One subject of the memory (memory/<name>.md), whole. */
+  | { type: "subject"; record: ""; name: string; text: string }
   | { type: "ask"; record: string; id: string; request: Record<string, unknown> };
 
 export type Up =
@@ -45,6 +48,10 @@ export type Up =
   | { type: "note"; record: string; name: string; note: QueuedMessage }
   /** The memory as the runner's agents left it, and what they added to what the hub sent. */
   | { type: "memory"; record: ""; was: string; text: string; added: string[] }
+  /** One subject of it, whole; `was` is the hash of what the hub sent (saidHash), "" for a new one. */
+  | { type: "subject"; record: ""; name: string; was: string; text: string }
+  /** The folder its agents work in, as a person there would write it: never put in this side's words. */
+  | { type: "place"; record: ""; folder: string }
   | { type: "answer"; record: string; id: string; ok: boolean; result?: Record<string, unknown>; error?: { code: string; message: string } };
 
 /** What a page shows of a thread beside its entries and runs. */
@@ -62,8 +69,8 @@ const NAMES = { program: "agents-project:", folder: "agents-folder:", cli: "agen
 const PLACES = Object.keys(NAMES) as Array<keyof Places>;
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** A folder's path where it stands as one: followed by a path below it, or by nothing of a name. */
-const standing = (folder: string) => new RegExp(`${escaped(folder.replace(/\/+$/, ""))}(?![\\w.~-])`, "g");
+/** A folder's path where it stands as one: followed by a path below it, or by nothing of a name (a full stop that ends a sentence is none). */
+const standing = (folder: string) => new RegExp(`${escaped(folder.replace(/\/+$/, ""))}(?![\\w~-]|\\.[\\w.])`, "g");
 
 function mapped<T>(value: T, change: (text: string) => string): T {
   if (typeof value === "string") return change(value) as T;
@@ -83,6 +90,9 @@ export function carried<T>(value: T, places: Places): T {
 export function placed<T>(value: T, places: Places): T {
   return mapped(value, (text) => PLACES.reduce((said, place) => said.replaceAll(NAMES[place], places[place]), text));
 }
+
+/** What a text is, by a hash that is the same on both computers. */
+export const saidHash = (text: string, places: Places) => createHash("sha1").update(carried(text, places)).digest("hex");
 
 /** The lines of `text` that `was` had not. */
 export function addedLines(was: string, text: string): string[] {

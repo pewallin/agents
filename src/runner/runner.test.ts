@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addEntries, appendEntry, appendRun, readRecord, readRuns, recordDir, type RecordEntry } from "../app-control/record.js";
 import { pinToRunner, runnersOf, runnerState } from "../app-control/runner-threads.js";
+import { addMemory, checkMemory, dropMemory, memoryText, readMemory, replaceMemory } from "../app-control/memory.js";
 import { resumeTick } from "../app-control/resume.js";
 import { Clients } from "../hub/clients.js";
 import { FolderProject } from "../hub/project.js";
@@ -412,6 +413,60 @@ describe("a runner and its hub", () => {
     const target = path.join(copyAt, "clip.mov");
     await fetchFile({ at: `${hub.url}/p/shop`, key: runner.key }, "cart", carried(big, { program, folder: "", cli: "" }), target);
     expect(fs.readFileSync(target).equals(fs.readFileSync(big))).toBe(true);
+  });
+
+  it("has the project's memory whole, and brings back what was learned there, also when both wrote", async () => {
+    const thirty = addMemory(program, { title: "Cart keeps", type: "decision", summary: "When a cart is emptied", text: "Thirty days." });
+    thread(program, "cart", runner.id);
+    void dial();
+    const there = (name: string) => readMemory(copyAt).files.find((file) => file.slug === name);
+    const here = (name: string) => readMemory(program).files.find((file) => file.slug === name);
+    await until(() => there("cart-keeps") && fs.readFileSync(path.join(copyAt, "MEMORY.md"), "utf8").includes("memory/cart-keeps.md"));
+
+    // One side at a time: as it was written, its line in the index with it.
+    replaceMemory(copyAt, "cart-keeps", { text: "Sixty days.", summary: "When a cart goes" });
+    addMemory(copyAt, { title: "Test runner", type: "trap", summary: "When tests hang", text: `Run them in ${path.join(root, "laptop", "code")}.` });
+    await until(() => here("cart-keeps")?.body === "Sixty days." && here("test-runner"));
+    expect(here("cart-keeps")!.head).toMatchObject({ id: thirty.head.id, version: 2 });
+    expect(here("test-runner")!.body).toBe(`Run them in ${path.join(root, "work")}.`);
+    expect(checkMemory(program)).toEqual([]);
+
+    // Both while the network was gone: each side's words are kept, once.
+    connections.forEach((each) => each.stop());
+    await until(() => !runnersOf(program).some((each) => each.connected));
+    replaceMemory(copyAt, "cart-keeps", { text: "Sixty days.\n\nA gift stays a year." });
+    replaceMemory(program, "cart-keeps", { text: "Sixty days.\n\nNever in December." });
+    addMemory(program, { title: "Prices", type: "rule", summary: "When a price shows", text: "In euro." });
+    void dial();
+    await until(() => there("prices") && [here, there].every((side) => /gift/.test(side("cart-keeps")!.body) && /December/.test(side("cart-keeps")!.body)));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    for (const side of [program, copyAt]) {
+      expect(checkMemory(side)).toEqual([]);
+      expect(readMemory(side).files.find((file) => file.slug === "cart-keeps")!.body.match(/gift|December|Sixty/g)!.sort()).toEqual(["December", "Sixty", "gift"]);
+    }
+    expect(here("cart-keeps")).toEqual(there("cart-keeps"));
+
+    // One that no longer holds there is out of the index here.
+    dropMemory(copyAt, "prices", "Prices are in kronor now");
+    await until(() => here("prices")?.head.status === "dropped");
+    await until(() => !fs.readFileSync(path.join(program, "MEMORY.md"), "utf8").includes("memory/prices.md"));
+  });
+
+  it("takes from a runner that the user approved a memory only with the user's words, and writes nothing beside memory/", async () => {
+    const dir = thread(program, "cart", runner.id);
+    appendEntry(dir, { kind: "message", from: "user", text: "Keep it thirty days" });
+    const words = readRecord(dir).at(-1)!.id;
+    const head = (id: string) => ({ id: "k-abc-000001", title: "Cart", type: "decision", summary: "Carts", status: "active" as const, version: 1, created: "2026-12-25", updated: "2026-12-25", approved: "user" as const, sources: [{ kind: "message", id }] });
+    await up([{ type: "subject", record: "", name: "mine", was: "", text: memoryText(head(words), "Thirty.") }, { type: "subject", record: "", name: "forged", was: "", text: memoryText(head("m-abc-000009"), "Ninety.") }]);
+    await up([{ type: "subject", record: "", name: "../program", was: "", text: memoryText(head(words), "x") }, { type: "subject", record: "", name: "odd", was: "", text: "no head" }]);
+    expect(readMemory(program).files.map((file) => [file.slug, file.head.approved])).toEqual([["forged", "none"], ["mine", "user"]]);
+    expect(fs.existsSync(path.join(program, "program.md"))).toBe(false);
+  });
+
+  it("says which folder its agents work in, for the thread's page", async () => {
+    thread(program, "cart", runner.id);
+    void dial();
+    await until(() => runnerState(program, "cart")?.folder === "~/laptop/code");
   });
 
   it("goes on with its threads when it is joined again under its name", async () => {

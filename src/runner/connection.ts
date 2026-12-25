@@ -2,6 +2,7 @@
 // and needs no address, held for as long as it can be, and made again when it is lost. What happens
 // here meanwhile waits in the working copy and goes once it is back.
 import { createReadStream, createWriteStream, mkdirSync, renameSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -137,6 +138,7 @@ export class Connection {
 
   /** Sends what happens here, as it happens, while the connection holds. */
   private async send(stream: AbortController): Promise<void> {
+    await this.tell([{ type: "place", record: "", folder: homely(this.copy.places.folder) }], stream.signal);
     while (!stream.signal.aborted) {
       const bundle = this.copy.up();
       if (bundle) {
@@ -218,6 +220,12 @@ async function fetchInto(hub: HubAddress, record: string, name: string, target: 
   } finally {
     rmSync(temporary, { force: true });
   }
+}
+
+/** A folder as a person writes it: ~ for their home. */
+function homely(folder: string): string {
+  const below = path.relative(homedir(), folder);
+  return !below ? "~" : below.startsWith("..") || path.isAbsolute(below) ? folder : path.join("~", below);
 }
 
 /** Why a connection was lost, in a few words: fetch says it in its cause. */

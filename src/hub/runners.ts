@@ -7,13 +7,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { enqueueRider } from "../app-control/messages.js";
 import { effectiveSettings } from "../app-control/agent-settings.js";
+import { changeIndex, fileOf, indexLine, locked, memoryText, parseMemory } from "../app-control/memory.js";
 import { programLanguage, programName, readJSON, taskPaths, writeFileAtomic } from "../app-control/program.js";
 import { addEntries, appendRun, CONVERSATION_FILE, readRecord, readRuns, recordDir, type RecordEntry, type RunLine } from "../app-control/record.js";
-import { asksFolder, pinToRunner, runnerOf, runnersLine, writeRunners, type RunnerPin, type RunnerState } from "../app-control/runner-threads.js";
+import { asksFolder, pinToRunner, runnerOf, runnersLine, runnersOf, writeRunners, type RunnerPin, type RunnerState } from "../app-control/runner-threads.js";
 import type { TaskMeta } from "../app-control/types.js";
 import { recordName } from "../record-host/contract.js";
 import { readBody, streamLines } from "../record-host/http.js";
-import { carried, CLOCK_HEADER, filesOf, ownID, placed, RUNNER_PROTOCOL, sentFile, shifted, SILENT_MS, THREAD_FILES, withAdded, type Down, type Places, type Up } from "../runner/carry.js";
+import { carried, CLOCK_HEADER, filesOf, ownID, placed, plainName, RUNNER_PROTOCOL, saidHash, sentFile, shifted, SILENT_MS, THREAD_FILES, type Down, type Places, type Up } from "../runner/carry.js";
+import { indexWith, memoriesOf, memoryFrom, memoryName, mergedMemory } from "../runner/memory.js";
 import { sendJson } from "../acp-host.js";
 import type { Client, Clients } from "./clients.js";
 import { LARGEST_SENT } from "./lookups.js";
@@ -62,7 +64,11 @@ export class RunnerDesk {
   private saidAt = 0;
   private said = "";
 
+  /** The folder each runner's agents work in, as it said last. */
+  private readonly folders: Map<string, string>;
+
   constructor(private readonly places: Places, private readonly options: DeskOptions) {
+    this.folders = new Map(runnersOf(places.program).flatMap(({ id, folder }) => (folder ? [[id, folder] as const] : [])));
     this.timer = setInterval(() => { try { this.tick(); } catch { /* a file being written: the next look */ } }, options.tickMs ?? 300);
   }
 
@@ -168,7 +174,8 @@ export class RunnerDesk {
   private tellHere(): void {
     const runners = this.options.clients.list().filter((client) => client.runner === this.options.id).map((client): RunnerState => {
       const since = this.since.get(client.id);
-      return { id: client.id, name: client.name, connected: this.connections.has(client.id), ...(since ? { since } : {}) };
+      const folder = this.folders.get(client.id);
+      return { id: client.id, name: client.name, connected: this.connections.has(client.id), ...(since ? { since } : {}), ...(folder ? { folder } : {}) };
     });
     const said = JSON.stringify(runners);
     if (said === this.said && (!runners.length || Date.now() - this.saidAt < 5000)) return;
@@ -196,6 +203,12 @@ export class RunnerDesk {
     };
     let memory: string | undefined;
     try { memory = fs.readFileSync(path.join(this.program, "MEMORY.md"), "utf8"); } catch { /* none yet */ }
+    // The subjects before the index that names them.
+    for (const { name, file, stamp } of memoriesOf(this.program)) {
+      if (connection.told.get(`memory ${name}`) === stamp) continue;
+      connection.told.set(`memory ${name}`, stamp);
+      connection.send(carried({ type: "subject", record: "", name, text: fs.readFileSync(file, "utf8") }, this.places));
+    }
     const language = programLanguage(this.program);
     once("", { type: "project", record: "", name: programName(this.program), ...(language ? { language } : {}), ...(memory !== undefined ? { memory } : {}) });
     for (const { task, pin } of this.pinned(connection.client)) {
@@ -269,6 +282,8 @@ export class RunnerDesk {
     if (connection) connection.heard = Date.now();
     if (line.type === "here") return;
     if (line.type === "memory") { this.takeMemory(line); return; }
+    if (line.type === "subject") { this.takeSubject(line); return; }
+    if (line.type === "place") { if (typeof line.folder === "string") { this.folders.set(client.id, plainName(line.folder)); this.tellHere(); } return; }
     const task = this.own(client, line.record);
     // A thread deleted here meanwhile: what comes of it goes with it.
     if (!task) return;
@@ -335,10 +350,29 @@ export class RunnerDesk {
   private takeMemory(line: Extract<Up, { type: "memory" }>): void {
     if (typeof line.text !== "string" || typeof line.was !== "string" || !Array.isArray(line.added) || Buffer.byteLength(line.text) > LARGEST_MEMORY) return;
     const file = path.join(this.program, "MEMORY.md");
-    let text = "";
-    try { text = fs.readFileSync(file, "utf8"); } catch { /* none yet */ }
-    const next = text === line.was ? line.text : withAdded(text, line.added.filter((each) => typeof each === "string"));
-    if (next !== text) writeFileAtomic(file, next);
+    locked(this.program, () => {
+      let text = "";
+      try { text = fs.readFileSync(file, "utf8"); } catch { /* none yet */ }
+      const next = text === line.was ? line.text : indexWith(text, line.added.filter((each) => typeof each === "string"));
+      if (next !== text) writeFileAtomic(file, next);
+    });
+  }
+
+  /** One subject a runner's agent wrote, and its line in the index as the subject now says it. */
+  private takeSubject(line: Extract<Up, { type: "subject" }>): void {
+    if (!memoryName(line.name) || typeof line.text !== "string" || Buffer.byteLength(line.text) > LARGEST_MEMORY) return;
+    const came = memoryFrom(this.program, line.name, line.text);
+    if (!came) return;
+    const file = fileOf(this.program, line.name);
+    locked(this.program, () => {
+      let own: string | undefined;
+      try { own = fs.readFileSync(file, "utf8"); } catch { /* a new one */ }
+      const text = memoryText(came.head, came.body);
+      const next = own === undefined || saidHash(own, this.places) === line.was ? text : mergedMemory(own, text);
+      if (next !== own) writeFileAtomic(file, next);
+      const now = parseMemory(next);
+      if (now) changeIndex(this.program, line.name, now.head.status === "active" ? indexLine({ slug: line.name, head: now.head }) : undefined);
+    });
   }
 
   /** A file sent in a thread: what its page or its agent attached, one way or the other. */

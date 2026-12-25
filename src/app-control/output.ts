@@ -1,5 +1,6 @@
 // Usage text and the JSON result every command prints.
 
+import fs from "node:fs";
 import { recordFailure } from "./feedback.js";
 import type { CommandError, CommandResponse } from "./types.js";
 
@@ -72,6 +73,8 @@ const AGENT_USAGE = [
   "  agents title <task> <title> [--program <dir>] --json   (names a thread in the user's words: verb first, 3-6 words)",
   "  agents name <name> [--program <dir>] --json   (renames the project, when the user asks for it: its name is theirs)",
   "  agents language <name> --json   (coordinator: the language the user writes in, kept by the project)",
+  "  agents memory add <title> --type decision|rule|routine|trap|reference --summary <when it matters> --text <what holds>|--file <f> [--why <why>] [--how <how to apply it>] [--source message:<id>|message:last|thread:<task>|file:<path>]... [--approved user] [--replaces <name>] --json   (a lasting fact of the project: memory/<name>.md and its line in MEMORY.md)",
+  "  agents memory replace <name> [--text|--file|--summary|--title|--type ...] | drop <name> --why <why> | list [--all] | check  [--program <dir>] --json   (change what one says, take one out that no longer holds, see them, find dead links)",
   "  agents delivery <message-id> [--cancel | --deliver-now] --json   (--deliver-now types a held message in now, unless the user is writing there)",
   "  agents pane <%N> [--program <dir>] --json   (which thread a pane the user names is, or that it is none)",
   "  agents feedback <what happened> --command <command or tool> [--suggestion <text>] --json   (only while Agents Next's development setting collects feedback on its tools)",
@@ -116,8 +119,26 @@ export function fail(status: number, code: string, message: string, details?: Re
   process.stdout.write(`${JSON.stringify(payload)}\n`);
   process.exit(status);
 }
+
+/** Writes the whole text before going on. process.stdout may keep what a pipe has no room for, and
+ *  process.exit drops that: a long answer (every item of a source) was cut at 64 KB. */
+function writeAll(text: string) {
+  const bytes = Buffer.from(text);
+  for (let at = 0; at < bytes.length;) {
+    try {
+      at += fs.writeSync(1, bytes, at);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      // Its reader is gone.
+      if (code === "EPIPE") return;
+      if (code !== "EAGAIN") throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+}
+
 export function outputResponse(response: CommandResponse): never {
   if (response.ok === false && response.error) response = { ...response, error: withFeedbackInvitation(response.error) };
-  process.stdout.write(`${JSON.stringify(response)}\n`);
+  writeAll(`${JSON.stringify(response)}\n`);
   process.exit(response.ok === false ? 1 : 0);
 }

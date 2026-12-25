@@ -301,6 +301,26 @@ test("what cannot be reached says why, and nothing is sent", async () => {
   assert.equal(entries(hub, undefined, "message").length, before);
 });
 
+test("a thread writes the project's memory from its own pane, and the user's yes is their own words", async () => {
+  const pane = windowOf(shop, cart);
+  const add = (title, ...more) => run(pane, "memory", "add", title, "--type", "decision", "--summary", "Before the cart changes", "--text", "The cart keeps its rows.", ...more);
+  const first = await add("Cart rows");
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.match(fs.readFileSync(first.result.file, "utf8"), new RegExp(`"kind":"thread","id":"${cart}"`));
+  assert.equal((await add("Cart total", "--approved", "user", "--source", "message:m-none")).error.code, "noUserWords");
+  await sendAsUser(shop, cart, "Keep the total too");
+  const approved = await add("Cart total", "--approved", "user", "--source", "message:last");
+  assert.equal(approved.result?.approved, "user", JSON.stringify(approved));
+  const said = entries(shop, cart, "message").filter((entry) => entry.from === "user").at(-1);
+  assert.match(fs.readFileSync(approved.result.file, "utf8"), new RegExp(said.id));
+  // The coordinator sees the same memory.
+  const listed = await run(windowOf(shop), "memory", "list");
+  assert.deepEqual(listed.result.files.map((file) => file.name), ["cart-rows", "cart-total"]);
+  assert.deepEqual((await run(pane, "memory", "check")).result.problems, []);
+  assert.equal((await run(pane, "memory", "add")).status, 64);
+  assert.equal((await run(pane, "memory", "list", "--type", "rule")).status, 64);
+});
+
 test("an agent that cannot start is said on both pages, and leaves no window that stands for it", async () => {
   const broken = await newProject("Broken");
   // A tmux that makes the window and cannot start the agent in it.

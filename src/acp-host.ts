@@ -2899,9 +2899,10 @@ function handleHttp(
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     ...(isAsset ? {} : {
-      // Thumbnails come from Agents Next (QLThumbnailGenerator) through its own scheme.
+      // Thumbnails (QLThumbnailGenerator) and the faces of Settings › Fonts come from Agents Next
+      // through schemes of its own.
       // The specimen page shows its frames in frames of its own (C6); nothing else is framed.
-      "Content-Security-Policy": `default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data: agents-next-thumbnail:; frame-ancestors ${url.pathname === "/specimen" ? "'self'" : "'none'"}`,
+      "Content-Security-Policy": `default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data: agents-next-thumbnail:; font-src 'self' agents-font:; frame-ancestors ${url.pathname === "/specimen" ? "'self'" : "'none'"}`,
     }),
   });
   if (request.method === "HEAD") { response.end(); return; }
