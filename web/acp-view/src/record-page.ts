@@ -45,7 +45,7 @@ export interface RecordPageData {
   /** The host does not answer (a remote project): what was last read, and since when. */
   stale?: { host: string; since: string };
   /** The user's other computer this thread runs on (docs/runner.md), and whether it is connected. */
-  runner?: { name: string; connected: boolean; since?: string; /** The folder it works in there. */ folder?: string };
+  runner?: { name: string; connected: boolean; since?: string; /** The folder it works in there. */ folder?: string; /** What is asked there can only be refused. */ onlyNo?: boolean };
   /** The agent, model and effort this record runs (Project Agent Settings), from `agents watch`. */
   settings?: RecordSettings;
   /** The agents the user can choose, as their profiles in the app name them. */

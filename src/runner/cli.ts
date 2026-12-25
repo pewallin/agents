@@ -120,16 +120,16 @@ async function start(entries: Joined[]): Promise<void> {
     if (pid > 0 && pid !== process.pid && processIdentity(pid)?.command.includes("runner start")) stop(`This computer runs ${project}'s threads already (process ${pid}).`);
   }
   for (const { program } of entries) writeFileAtomic(running(program), String(process.pid));
+  const onlyNo = cannotProve();
   const connections = entries.map((entry) => {
     const { program, folder, project } = entry;
     fs.mkdirSync(path.join(program, "tasks"), { recursive: true, mode: 0o700 });
-    const copy = new WorkingCopy({ program, folder, cli: sharedCLIPath() }, { hub: entry.at, choice: { agent: entry.agent, approvals: entry.approvals }, fetchFile: (record, name, target, signal) => fetchFile(entry, record, name, target, signal) });
+    const copy = new WorkingCopy({ program, folder, cli: sharedCLIPath() }, { hub: entry.at, choice: { agent: entry.agent, approvals: entry.approvals }, onlyNo: onlyNo !== undefined, fetchFile: (record, name, target, signal) => fetchFile(entry, record, name, target, signal) });
     const connection = new Connection(entry, copy, (state, why) => console.log(state === "connected"
       ? `${project}: connected as ${entry.name}.`
       : `${project}: no connection (${why}). Its threads go on here; what they say is sent when it is back.`));
     return { entry, connection };
   });
-  const onlyNo = cannotProve();
   if (onlyNo) console.log(`What its agents ask leave to do can only be refused here. ${onlyNo}`);
   const said = new Set<string>();
   const sayWaiting = () => {

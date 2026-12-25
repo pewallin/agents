@@ -50,8 +50,9 @@ export type Up =
   | { type: "memory"; record: ""; was: string; text: string; added: string[] }
   /** One subject of it, whole; `was` is the hash of what the hub sent (saidHash), "" for a new one. */
   | { type: "subject"; record: ""; name: string; was: string; text: string }
-  /** The folder its agents work in, as a person there would write it: never put in this side's words. */
-  | { type: "place"; record: ""; folder: string }
+  /** The folder its agents work in, as a person there would write it: never put in this side's words. And
+   *  whether a request there can only be refused, as that computer cannot ask for a password (proof.ts). */
+  | { type: "place"; record: ""; folder: string; onlyNo?: boolean }
   | { type: "answer"; record: string; id: string; ok: boolean; result?: Record<string, unknown>; error?: { code: string; message: string } };
 
 /** What a page shows of a thread beside its entries and runs. */

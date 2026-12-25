@@ -335,7 +335,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
     }
     // The other computer it runs on, and whether that is connected (runner-threads.ts).
     if (on) {
-      const runner = JSON.stringify({ name: on.name, connected: on.connected, ...(on.since ? { since: on.since } : {}), ...(on.folder ? { folder: on.folder } : {}) });
+      const runner = JSON.stringify({ name: on.name, connected: on.connected, ...(on.since ? { since: on.since } : {}), ...(on.folder ? { folder: on.folder } : {}), ...(on.onlyNo ? { onlyNo: true } : {}) });
       if (runner !== watched.runner) {
         out.push({ type: "runner", record: name, runner: JSON.parse(runner) });
         watched.runner = runner;

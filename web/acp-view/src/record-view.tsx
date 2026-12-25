@@ -690,7 +690,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
             <AskCard inline focused={!refuseOnly} request={request} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
               answer={(optionId) => { if (optionId !== null) act({ action: "send", task: data.task, text: optionId, card: item.card }); }} />
-            {refuseOnly && <p className="record-approve-there">To allow it, {data.runner ? <>run <code>agents approve</code> on {data.runner.name}, there or over SSH.</> : <>open Agents Next on {hubName}, or run <code>agents approve</code> there or over SSH.</>}</p>}
+            {refuseOnly && <p className="record-approve-there">{data.runner?.onlyNo ? <>It can only be refused: {data.runner.name} can not ask for your password, so nothing there can tell that a yes is yours.</> : <>To allow it, {data.runner ? <>run <code>agents approve</code> on {data.runner.name}, there or over SSH.</> : <>open Agents Next on {hubName}, or run <code>agents approve</code> there or over SSH.</>}</>}</p>}
           </div>
         );
       }

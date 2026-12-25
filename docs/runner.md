@@ -101,7 +101,8 @@ before it, in the order it happened (`inTime`, `src/record-work.ts`).
   the runner's computer or signed in to it over SSH, so you can do it from a phone
   (`ssh -t <computer> agents approve`). Someone who only has the project can not. The runner takes no yes from
   the hub, however it is written, and the agent's own host takes none without the password's proof, also from
-  an agent there that opens a terminal. How, and what it does not stop: [approvals.md](approvals.md).
+  an agent there that opens a terminal. A computer that can not ask for a password (you are root there, or its
+  `sudo` asks for none) takes only a no, and the card says so. How, and what it does not stop: [approvals.md](approvals.md).
 - What the hub can not do is go around the agent. It names one by a known name (`claude`), never a
   command, its options or its environment; how it is started and what it may do without asking is
   said on the runner's computer (`--agent`, `--approvals`). It can write no file outside the copy of

@@ -467,6 +467,12 @@ describe("a runner and its hub", () => {
     thread(program, "cart", runner.id);
     void dial();
     await until(() => runnerState(program, "cart")?.folder === "~/laptop/code");
+    expect(runnerState(program, "cart")).not.toHaveProperty("onlyNo");
+    // And that a request there can only be refused, until it says otherwise.
+    await up([{ type: "place", record: "", folder: "~/shop", onlyNo: true }]);
+    expect(runnerState(program, "cart")).toMatchObject({ folder: "~/shop", onlyNo: true });
+    await up([{ type: "place", record: "", folder: "~/shop" }]);
+    expect(runnerState(program, "cart")).not.toHaveProperty("onlyNo");
   });
 
   it("goes on with its threads when it is joined again under its name", async () => {

@@ -74,6 +74,8 @@ export interface CopyParts {
   /** The hub's address, which marks the copy as one. */
   hub: string;
   choice?: RunnerChoice;
+  /** This computer cannot ask for a password, so a request here can only be refused. */
+  onlyNo?: boolean;
 }
 
 export class WorkingCopy {
@@ -87,6 +89,9 @@ export class WorkingCopy {
   /** How far this computer's clock is behind the hub's (ms, less than none when ahead), as the hub
    *  last said: each side's record has its own time. */
   behind = 0;
+
+  /** Whether a request here can only be refused. */
+  get onlyNo(): boolean { return this.parts.onlyNo === true; }
 
   constructor(readonly places: Places, private readonly parts: CopyParts) {
     this.syncedFile = path.join(places.program, ".run", "sync.json");

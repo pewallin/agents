@@ -64,11 +64,11 @@ export class RunnerDesk {
   private saidAt = 0;
   private said = "";
 
-  /** The folder each runner's agents work in, as it said last. */
-  private readonly folders: Map<string, string>;
+  /** What each runner said last of itself: the folder its agents work in, and whether it takes only a no. */
+  private readonly there: Map<string, Pick<RunnerState, "folder" | "onlyNo">>;
 
   constructor(private readonly places: Places, private readonly options: DeskOptions) {
-    this.folders = new Map(runnersOf(places.program).flatMap(({ id, folder }) => (folder ? [[id, folder] as const] : [])));
+    this.there = new Map(runnersOf(places.program).map(({ id, folder, onlyNo }) => [id, { ...(folder ? { folder } : {}), ...(onlyNo ? { onlyNo } : {}) }]));
     this.timer = setInterval(() => { try { this.tick(); } catch { /* a file being written: the next look */ } }, options.tickMs ?? 300);
   }
 
@@ -174,8 +174,7 @@ export class RunnerDesk {
   private tellHere(): void {
     const runners = this.options.clients.list().filter((client) => client.runner === this.options.id).map((client): RunnerState => {
       const since = this.since.get(client.id);
-      const folder = this.folders.get(client.id);
-      return { id: client.id, name: client.name, connected: this.connections.has(client.id), ...(since ? { since } : {}), ...(folder ? { folder } : {}) };
+      return { id: client.id, name: client.name, connected: this.connections.has(client.id), ...(since ? { since } : {}), ...this.there.get(client.id) };
     });
     const said = JSON.stringify(runners);
     if (said === this.said && (!runners.length || Date.now() - this.saidAt < 5000)) return;
@@ -283,7 +282,7 @@ export class RunnerDesk {
     if (line.type === "here") return;
     if (line.type === "memory") { this.takeMemory(line); return; }
     if (line.type === "subject") { this.takeSubject(line); return; }
-    if (line.type === "place") { if (typeof line.folder === "string") { this.folders.set(client.id, plainName(line.folder)); this.tellHere(); } return; }
+    if (line.type === "place") { if (typeof line.folder === "string") { this.there.set(client.id, { folder: plainName(line.folder), ...(line.onlyNo === true ? { onlyNo: true } : {}) }); this.tellHere(); } return; }
     const task = this.own(client, line.record);
     // A thread deleted here meanwhile: what comes of it goes with it.
     if (!task) return;

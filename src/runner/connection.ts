@@ -138,7 +138,7 @@ export class Connection {
 
   /** Sends what happens here, as it happens, while the connection holds. */
   private async send(stream: AbortController): Promise<void> {
-    await this.tell([{ type: "place", record: "", folder: homely(this.copy.places.folder) }], stream.signal);
+    await this.tell([{ type: "place", record: "", folder: homely(this.copy.places.folder), ...(this.copy.onlyNo ? { onlyNo: true } : {}) }], stream.signal);
     while (!stream.signal.aborted) {
       const bundle = this.copy.up();
       if (bundle) {
