@@ -59,5 +59,5 @@ export function claudeNotes(folder: string, env: NodeJS.ProcessEnv = process.env
       updatedAt: fs.statSync(file).mtime.toISOString(), bytes: text.length, sha256: crypto.createHash("sha256").update(text).digest("hex"),
     };
   }).sort((a, b) => a.id.localeCompare(b.id));
-  return items.length ? { kind: "claude-notes", ref: dir, title: "Claude's notes on this computer", mode: "follow", items } : undefined;
+  return items.length ? { kind: "claude-notes", ref: dir, title: "Claude's notes on this computer", mode: "follow", items, read: (id) => fs.readFileSync(path.join(dir, id), "utf8") } : undefined;
 }
