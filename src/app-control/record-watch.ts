@@ -25,7 +25,7 @@ import path from "node:path";
 import { findSessionLog, parseSessionLog, readSessionLogMeta, sessionLogMetaPath, sessionLogPath, sessionLogsRoot, sessionLogUpdates, turnTimes, type SessionLogLine } from "../session-log.js";
 import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, otherProjects, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
-import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
+import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, FOLDER_TRUSTED_MS, folderChangedAt, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 import { ensureStartMessage } from "./start-message.js";
 import { threadStateOf } from "./thread-state.js";
 import { hasRunners, runnerState } from "./runner-threads.js";
@@ -38,7 +38,7 @@ export interface WatchLine {
   [key: string]: unknown;
 }
 
-export interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; runner?: string; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number; short?: string }
+export interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; runner?: string; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number; short?: string; /** Of one told in short: its folder's time when it was last read, and when that was. */ folderAt?: number; readAt?: number }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -126,11 +126,14 @@ export function recordSettings(program: string, record: string, dir: string): Re
   };
 }
 
-function records(program: string): Array<{ name: string; dir: string }> {
-  const found = [{ name: "coordinator", dir: recordDir(program) }];
+/** The coordinator's record and every thread's. `still`: a thread known to be one, which has not changed. */
+function records(program: string, still: (name: string, dir: string) => boolean = () => false): Array<{ name: string; dir: string; still?: boolean }> {
+  const found: Array<{ name: string; dir: string; still?: boolean }> = [{ name: "coordinator", dir: recordDir(program) }];
   try {
     for (const task of fs.readdirSync(path.join(program, "tasks")).sort()) {
-      if (isThreadDir(recordDir(program, task))) found.push({ name: task, dir: recordDir(program, task) });
+      const dir = recordDir(program, task);
+      if (still(task, dir)) found.push({ name: task, dir, still: true });
+      else if (isThreadDir(dir)) found.push({ name: task, dir });
     }
   } catch { /* no threads yet */ }
   return found;
@@ -229,17 +232,30 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
   const out: WatchLine[] = [];
   // A new project's page opens on its coordinator's start message.
   if (!seen.has("coordinator")) ensureStartMessage(program);
-  const all = records(program);
+  const look = Date.now();
+  // A resolved thread told in short, not asked for since, in whose folder nothing was written.
+  const all = records(program, (name, dir) => {
+    const known = seen.get(name);
+    return known?.short !== undefined && options.asked !== undefined && !options.asked.has(name)
+      && look - (known.readAt ?? 0) < FOLDER_TRUSTED_MS && known.folderAt === folderChangedAt(dir);
+  });
   const elsewhere = hasRunners(program);
-  for (const { name, dir } of all) {
+  for (const { name, dir, still } of all) {
+    if (still) continue;
     if (options.asked && name !== "coordinator") {
       const known = seen.get(name);
       if (!options.asked.has(name) && (!known || known.short !== undefined || known.taskAt !== mtime(path.join(dir, "task.json")))) {
+        // Its time before its files are read: what is written meanwhile is read at the next look.
+        const folderAt = folderChangedAt(dir);
         const short = shortKey(dir);
-        if (known?.short === short) continue;
+        if (known?.short === short) {
+          known.folderAt = folderAt;
+          known.readAt = look;
+          continue;
+        }
         const resolvedAt = resolvedOf(dir);
         if (resolvedAt) {
-          seen.set(name, { dir, size: -1, stepsAt: -1, runsSize: -1, short });
+          seen.set(name, { dir, size: -1, stepsAt: -1, runsSize: -1, short, folderAt, readAt: look });
           out.push(...shortLines(name, dir, resolvedAt));
           continue;
         }
@@ -515,9 +531,19 @@ export function recordThreads(program: string, now = Date.now()): Array<{ task: 
   return recordThreadStates(program, now).map(({ until: _until, ...thread }) => thread);
 }
 
+interface ThreadStanding { task: string; title?: string; state: string; line?: string; at?: string; createdAt?: string; until?: number }
+/** Where resolved threads stand, by folder, so that a post in one thread reads no other's record again. */
+const resolvedStates = new Map<string, { folderAt: number; readAt: number; state: ThreadStanding }>();
+const RESOLVED_STATE_MS = 60_000;
+
 /** recordThreads, each with `until`: when its state changes with time alone (recordWork). */
-export function recordThreadStates(program: string, now = Date.now()): Array<{ task: string; title?: string; state: string; line?: string; at?: string; createdAt?: string; until?: number }> {
+export function recordThreadStates(program: string, now = Date.now()): ThreadStanding[] {
   return records(program).filter((record) => record.name !== "coordinator").map(({ name, dir }) => {
+    // A resolved thread stands as it did while nothing was written in its folder.
+    const folderAt = folderChangedAt(dir);
+    const known = resolvedStates.get(dir);
+    if (known && known.folderAt === folderAt && now - known.readAt < RESOLVED_STATE_MS) return known.state;
+    resolvedStates.delete(dir);
     const entries = liveEntries(readRecord(dir));
     const runs = readRuns(dir);
     const line = lineOf(dir, entries);
@@ -525,7 +551,9 @@ export function recordThreadStates(program: string, now = Date.now()): Array<{ t
     const at = entries.at(-1)?.at;
     const createdAt = createdOf(dir);
     const until = workUnderWay(entries, runs, now).until;
-    return { task: name, ...(title ? { title } : {}), state: threadStateOf(dir, entries, runs, now), ...(line ? { line } : {}), ...(at ? { at } : {}), ...(createdAt ? { createdAt } : {}), ...(until !== undefined ? { until } : {}) };
+    const state = { task: name, ...(title ? { title } : {}), state: threadStateOf(dir, entries, runs, now), ...(line ? { line } : {}), ...(at ? { at } : {}), ...(createdAt ? { createdAt } : {}), ...(until !== undefined ? { until } : {}) };
+    if (state.state === "resolved" && until === undefined) resolvedStates.set(dir, { folderAt, readAt: now, state });
+    return state;
   });
 }
 

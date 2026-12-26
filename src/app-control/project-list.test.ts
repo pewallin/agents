@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { NO_AGENT_MS } from "../record-work.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
+import { writeFileAtomic } from "./program.js";
 import { listProjects, runProjectList, setProjectIcon } from "./project-list.js";
 
 let dir: string;
@@ -72,8 +73,7 @@ describe("agents project list", () => {
     const first = listProjects(dir)[0].titles;
     expect(first).toMatch(/^[0-9a-f]{12}$/);
     expect(listProjects(dir)[0].titles).toBe(first);
-    fs.writeFileSync(path.join(at, "task.json"), JSON.stringify({ title: "Fix Safari export button" }));
-    fs.utimesSync(path.join(at, "task.json"), new Date(), new Date(Date.now() + 5000));
+    writeFileAtomic(path.join(at, "task.json"), JSON.stringify({ title: "Fix Safari export button" }));
     const renamed = listProjects(dir)[0];
     expect(renamed.titles).toMatch(/^[0-9a-f]{12}$/);
     expect(renamed.titles).not.toBe(first);

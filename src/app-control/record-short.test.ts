@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordSession } from "../record-host/session.js";
 import { RecordStore } from "../record-host/store.js";
 import { appendEntry, appendRun, liveEntries, readRecord, readRecordEnd, recordDir, rowLine } from "./record.js";
-import { wantRecord, watchStep, type Watched } from "./record-watch.js";
+import { writeFileAtomic } from "./program.js";
+import { recordThreadStates, wantRecord, watchStep, type Watched } from "./record-watch.js";
 
 let program: string;
 beforeEach(() => {
@@ -93,6 +94,50 @@ describe("a resolved thread told in short", () => {
     fs.rmSync(clock, { recursive: true });
     step();
     expect(told.at(-1)).toEqual({ type: "removed", record: "clock" });
+  });
+});
+
+describe("a resolved thread nothing is written in", () => {
+  it("is not read again, and what is written in it is seen at the next look", () => {
+    const dir = thread("lamp", RESOLVED);
+    const { step, store, types, told } = host();
+    step();
+    told.length = 0;
+    const read = vi.spyOn(fs, "readFileSync");
+    const looked = vi.spyOn(fs, "existsSync");
+    step();
+    const inThread = [...read.mock.calls, ...looked.mock.calls].filter(([file]) => String(file).startsWith(dir));
+    vi.restoreAllMocks();
+    expect(inThread).toEqual([]);
+    expect(told).toEqual([]);
+    appendEntry(dir, { kind: "post", text: "The bulb was changed too." });
+    step();
+    expect(types("lamp")).toContain("state");
+    writeFileAtomic(path.join(dir, "task.json"), JSON.stringify({ title: "Fix the lamp", createdAt: "2026-12-20T10:00:00.000Z" }));
+    appendEntry(dir, { kind: "reopened", who: "user" });
+    step();
+    expect(types("lamp")).toContain("entry");
+    expect(store.records.get("lamp")?.state).not.toBe("resolved");
+  });
+
+  it("is seen within ten seconds when a file was changed in place, by hand", () => {
+    const dir = thread("lamp", RESOLVED);
+    const { step, told } = host();
+    step();
+    told.length = 0;
+    fs.writeFileSync(path.join(dir, "task.json"), JSON.stringify({ title: "Lamp in the hall", resolved: RESOLVED }));
+    vi.useFakeTimers({ now: Date.now() + 11_000 });
+    try { step(); } finally { vi.useRealTimers(); }
+    expect(told.length).toBeGreaterThan(0);
+  });
+
+  it("keeps its place in the thread list until something is written", () => {
+    const dir = thread("lamp", RESOLVED);
+    expect(recordThreadStates(program)[0].state).toBe("resolved");
+    expect(recordThreadStates(program)[0].state).toBe("resolved");
+    writeFileAtomic(path.join(dir, "task.json"), JSON.stringify({ title: "Fix the lamp" }));
+    appendEntry(dir, { kind: "reopened", who: "user" });
+    expect(recordThreadStates(program)[0].state).not.toBe("resolved");
   });
 });
 

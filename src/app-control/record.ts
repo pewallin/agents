@@ -66,6 +66,16 @@ const PREFIX: Record<RecordEntry["kind"], string> = {
   deleted: "d", restored: "d", purged: "d",
 };
 
+/** How long a folder's time alone is trusted: a file changed in place, by hand, is seen after this. */
+export const FOLDER_TRUSTED_MS = 10_000;
+
+/** When anything was last written in a thread's folder: every write there takes a lock beside the
+ *  file or puts a new file in its place, and both change the folder's own time. One look at it says
+ *  that nothing happened in a thread, which is most of them once a project has hundreds. */
+export function folderChangedAt(dir: string): number {
+  try { return fs.statSync(dir).mtimeMs; } catch { return 0; }
+}
+
 /** Runs `work` holding <dir>/record.lock (or `name`), waiting for whoever holds it (file-lock.ts). */
 export function withRecordLock<T>(dir: string, work: () => T, { name = "record.lock", ...times }: { name?: string; waitMs?: number; staleMs?: number } = {}): T {
   return withLock(path.join(dir, name), work, times);

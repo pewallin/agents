@@ -21,7 +21,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getProgramsDir } from "../paths.js";
-import { CONVERSATION_FILE, isThreadDir, liveEntries, readRecord, readRuns, recordDir, recordState, RUNS_FILE, wellFormedJSON } from "./record.js";
+import { CONVERSATION_FILE, FOLDER_TRUSTED_MS, folderChangedAt, isThreadDir, liveEntries, readRecord, readRuns, recordDir, recordState, RUNS_FILE, wellFormedJSON } from "./record.js";
 import { recordThreads, recordThreadStates } from "./record-watch.js";
 import { workUnderWay } from "../record-work.js";
 
@@ -63,6 +63,18 @@ function stamp(file: string): string {
   }
 }
 
+/** Each thread's part of its project's signature, kept while nothing was written in its folder. */
+const threadParts = new Map<string, { folderAt: number; readAt: number; parts: string[] }>();
+
+function threadSignature(dir: string, task: string, now = Date.now()): string[] {
+  const folderAt = folderChangedAt(dir);
+  const known = threadParts.get(dir);
+  if (known && known.folderAt === folderAt && now - known.readAt < FOLDER_TRUSTED_MS) return known.parts;
+  const parts = isThreadDir(dir) ? [task, stamp(path.join(dir, CONVERSATION_FILE)), stamp(path.join(dir, "report.json")), stamp(path.join(dir, "task.json")), stamp(path.join(dir, RUNS_FILE))] : [];
+  threadParts.set(dir, { folderAt, readAt: now, parts });
+  return parts;
+}
+
 /** What a project's state is read from: its record files' sizes and times. Read again only when
  *  this changes, so a watch that looks every second reads no record that did not change. */
 function signature(program: string): string {
@@ -70,9 +82,7 @@ function signature(program: string): string {
   let tasks: string[] = [];
   try { tasks = fs.readdirSync(path.join(program, "tasks")).sort(); } catch { /* no threads yet */ }
   for (const task of tasks) {
-    const dir = recordDir(program, task);
-    if (!isThreadDir(dir)) continue;
-    parts.push(task, stamp(path.join(dir, CONVERSATION_FILE)), stamp(path.join(dir, "report.json")), stamp(path.join(dir, "task.json")), stamp(path.join(dir, RUNS_FILE)));
+    parts.push(...threadSignature(recordDir(program, task), task));
   }
   return parts.join("|");
 }

@@ -22,7 +22,7 @@ import { normalizeAgentName } from "../agent-registry.js";
 import type { TroubleKind } from "../agent-trouble.js";
 import { getProductHome } from "../paths.js";
 import { runnerOf } from "./runner-threads.js";
-import { appendEntry, isThreadDir, openCard, readRecord, readRuns, recordDir, withRecordLock, type RecordEntry, type RunLine } from "./record.js";
+import { appendEntry, FOLDER_TRUSTED_MS, folderChangedAt, isThreadDir, openCard, readRecord, readRuns, recordDir, withRecordLock, type RecordEntry, type RunLine } from "./record.js";
 
 /** One name per agent: what its account's limit and its place in the row go by. */
 const agentKind = (agent: string): string => normalizeAgentName(agent) ?? agent;
@@ -182,6 +182,22 @@ function look(dir: string) {
   return found;
 }
 
+/** Per thread folder: whether it is one of this computer's threads, kept while nothing was written there. */
+const quiet = new Map<string, { folderAt: number; readAt: number; ours: boolean }>();
+
+/** A thread here with what `look` found; undefined for a folder that is none, or runs elsewhere. */
+function lookAt(program: string, task: string, at = Date.now()) {
+  const dir = recordDir(program, task);
+  const folderAt = folderChangedAt(dir);
+  const known = quiet.get(dir);
+  const found = read.get(dir);
+  if (known && known.folderAt === folderAt && at - known.readAt < FOLDER_TRUSTED_MS && (!known.ours || found)) return known.ours ? { task, dir, ...found! } : undefined;
+  const ours = isThreadDir(dir) && !runnerOf(program, task);
+  const looked = ours ? look(dir) : undefined;
+  quiet.set(dir, { folderAt, readAt: at, ours });
+  return looked && { task, dir, ...looked };
+}
+
 /** The time a wait ends, with its day when that is another one. */
 export const resumeWhen = (ms: number, now = Date.now()): string => {
   const date = new Date(ms);
@@ -213,8 +229,8 @@ export function resumeTick(program: string, { agentOf, resume, now = Date.now(),
   log?: (text: string) => void;
 }): { waits: number; stay: boolean } {
   let tasks: string[] = [];
-  try { tasks = fs.readdirSync(path.join(program, "tasks")).filter((task) => isThreadDir(recordDir(program, task)) && !runnerOf(program, task)); } catch { /* no threads */ }
-  const found = [undefined, ...tasks].map((task) => ({ task, dir: recordDir(program, task), ...look(recordDir(program, task)) }));
+  try { tasks = fs.readdirSync(path.join(program, "tasks")); } catch { /* no threads */ }
+  const found = [{ task: undefined as string | undefined, dir: recordDir(program), ...look(recordDir(program)) }, ...tasks.flatMap((task) => lookAt(program, task) ?? [])];
   const waits = found.flatMap((record) => {
     if (!record.failed) return [];
     const agent = agentKind(agentOf(record.task) || record.failed.agent);
