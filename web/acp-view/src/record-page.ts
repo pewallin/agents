@@ -831,6 +831,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         // Reopened is known by what it reopened: the same row before the record has it (reopenedBySends).
         lastResolve = { kind: "event", id: entry.kind === "reopened" && lastResolve ? `${lastResolve.id}-reopened` : entry.id, at: entry.at, text: entry.kind === "resolved" ? "Resolved" : "Reopened" };
         current().content.push(lastResolve);
+        // What was written before it waits for no agent (record-work.ts).
+        if (entry.kind === "resolved") pending = undefined;
         break;
       // A thread the coordinator started (`started`) has no row of its own: the coordinator says so
       // in its own words (Peter, 2026-12-19: a "Started" row with a chip felt less like working
@@ -1122,12 +1124,15 @@ export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: num
   return item.text;
 }
 
-/** A time to come as the page says it: the clock, with its day when that is not today. */
-function whenOf(at: string, now: number): string {
+/** A time as the page says it: the clock, with its day when that is not today, and its year when
+ *  that is not this one. */
+export function whenOf(at: string, now = Date.now()): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "";
-  if (date.toDateString() === new Date(now).toDateString()) return clockOf(at);
-  return `${date.toLocaleDateString([], { month: "short", day: "numeric" })}, ${clockOf(at)}`;
+  const today = new Date(now);
+  if (date.toDateString() === today.toDateString()) return clockOf(at);
+  const year = date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" as const };
+  return `${date.toLocaleDateString([], { month: "short", day: "numeric", ...year })}, ${clockOf(at)}`;
 }
 
 /** What a failure says once it is past: that it was, and when the work went on; no full stop, for

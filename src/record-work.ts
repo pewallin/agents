@@ -110,7 +110,8 @@ export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkR
       if (running && !running.woke) pending.during ??= running;
       continue;
     }
-    if (entry.kind === "deleted" && !entry.only) {
+    // Resolved: nothing is left for anyone, so what was written before it waits for no agent.
+    if (entry.kind === "resolved" || (entry.kind === "deleted" && !entry.only)) {
       pending = undefined;
       continue;
     }

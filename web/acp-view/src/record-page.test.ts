@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, sentLine, workedForPosts, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
+import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, sentLine, workedForPosts, whenOf, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
 
 type Kind = RecordEntry["kind"];
 type Entry<K extends Kind> = Extract<RecordEntry, { kind: K }>;
@@ -533,6 +533,27 @@ describe("a resolved thread", () => {
     expect(pageItems([post, resolved]).map((item) => item.kind)).toEqual(["post"]);
     const reopened = e("reopened", { who: "user" }, "2026-12-04T10:02:00.000Z");
     expect(pageItems([post, resolved, reopened]).filter((item) => item.kind === "event").map((item) => (item as { text: string }).text)).toEqual(["Resolved", "Reopened"]);
+  });
+});
+
+describe("a thread resolved with the user's words last", () => {
+  const sent = "2026-12-04T10:00:00.000Z";
+  const entries = [e("message", { text: "Tack" }, sent), e("resolved", { who: "user" }, "2026-12-04T10:01:00.000Z")];
+  it("says nothing of an agent that was not started, and draws what is written after it last", () => {
+    const now = Date.parse("2026-12-05T10:00:00.000Z");
+    expect(pageItems(entries, [], now).map((item) => item.kind)).toEqual(["you"]);
+    const more = [...entries, e("reopened", { who: "user" }, "2026-12-05T09:59:58.000Z"), e("message", { text: "En sak till" }, "2026-12-05T09:59:59.000Z")];
+    expect(pageItems(more, [], now).map((item) => item.kind)).toEqual(["you", "event", "event", "you", "work"]);
+  });
+});
+
+describe("the time under a message", () => {
+  it("has its day when that is not today, and its year when that is not this one", () => {
+    const now = new Date(2026, 11, 27, 12).getTime(), at = (year: number, month: number, day: number) => whenOf(new Date(year, month, day, 9, 5).toISOString(), now);
+    expect(at(2026, 11, 27)).not.toMatch(/27/);
+    expect(at(2026, 10, 18)).toMatch(/18/);
+    expect(at(2026, 10, 18)).not.toMatch(/2026/);
+    expect(at(2025, 10, 18)).toMatch(/2025/);
   });
 });
 

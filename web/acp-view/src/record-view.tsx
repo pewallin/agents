@@ -36,7 +36,7 @@ import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight, sentRoom } from "./end-room";
 import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
-import { entryText, minutes, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, awayLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { entryText, minutes, whenOf, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, awayLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -277,7 +277,7 @@ function Relay({ item }: { item: Extract<PageItem, { kind: "relay" }> }) {
   const from = item.who === "Coordinator" ? "coordinator" : item.who;
   return (
     <div className={`record-relay${open ? " open" : ""}`}>
-      <button type="button" className="relay-line" aria-expanded={open} title={clock(item.at)} onClick={toggle}>
+      <button type="button" className="relay-line" aria-expanded={open} title={whenOf(item.at)} onClick={toggle}>
         <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
         {item.as === "question" ? "Question" : item.as === "answer" ? "Answer" : "Message"} from {from} {open ? "‹" : "›"}
       </button>
@@ -302,7 +302,7 @@ function Sent({ item }: { item: Extract<PageItem, { kind: "sent" }> }) {
           <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
           {sentLine(item)} {open ? "‹" : "›"}
         </button>
-        <span className="relay-time">{clock(item.at)}</span>
+        <span className="relay-time">{whenOf(item.at)}</span>
       </div>
       {open && (
         <div className="relay-whole say">
@@ -310,7 +310,7 @@ function Sent({ item }: { item: Extract<PageItem, { kind: "sent" }> }) {
           {item.text && <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
           {item.answers?.map((answer) => (
             <Fragment key={answer.at}>
-              <p className="relay-label">{item.to} answered at {clock(answer.at)}</p>
+              <p className="relay-label">{item.to} answered at {whenOf(answer.at)}</p>
               <Suspense fallback={<p className="plain">{answer.text}</p>}><Markdown text={answer.text} streaming={false} /></Suspense>
             </Fragment>
           ))}
@@ -334,7 +334,7 @@ function Forwarded({ item }: { item: Extract<PageItem, { kind: "forwarded" }> })
     <div className={`record-forwarded${open ? " open" : ""}`}>
       {item.messages.map((message) => (
         <YouBubble key={message.id} className="forwarded" text={message.text} attachments={message.attachments}
-          data-entry={item.id} title={`${clock(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
+          data-entry={item.id} title={`${whenOf(message.at)} · click for what the agent got`} role="button" tabIndex={0} aria-expanded={open}
           onClick={press} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); press(event); } }}
           head={(
             <span className="from">
@@ -431,7 +431,7 @@ function ShowAgentLabel({ data, run }: { data: RecordPageData; run?: string }) {
 function footTitle(at: string, worked?: string, edited?: string): string {
   const date = new Date(at);
   const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  return [when, worked, edited ? `edited ${clock(edited)}` : undefined].filter(Boolean).join(" · ");
+  return [when, worked, edited ? `edited ${whenOf(edited)}` : undefined].filter(Boolean).join(" · ");
 }
 
 function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData; worked?: Worked }) {
@@ -453,7 +453,7 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
   return (
     <>
       <div className={`post-foot post-time${open ? " open" : ""}`} title={footTitle(item.at, worked?.text, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
-        {clock(item.at)}{item.edited ? " · edited" : ""}
+        {whenOf(item.at)}{item.edited ? " · edited" : ""}
         {folds && <>{" · "}<button type="button" className="worked-fold" aria-expanded={live?.Ended ? open : undefined} onClick={() => (live?.Ended ? setOpen((value) => !value) : showAgent())}>{worked.text}<Chev /></button></>}
         {menu && run && (
           <div className="post-menu" role="menu">
@@ -629,7 +629,7 @@ function YouFoot({ item, mark }: { item: Extract<PageItem, { kind: "you" }>; mar
   return (
     // The time goes first, so the sign ends at the bubble's edge while the time is hidden.
     <div className="post-foot you-time you-mark" title={footTitle(item.at)}>
-      <span className="you-mark-time">{clock(item.at)} </span>
+      <span className="you-mark-time">{whenOf(item.at)} </span>
       <MarkIcon sign={mark.kind} />
     </div>
   );
@@ -648,7 +648,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
               bubble, shown on hover with its room kept, so nothing moves under the pointer. */}
           {item.mark
             ? <YouFoot item={item} mark={item.mark} />
-            : <div className="post-foot post-time you-time" title={footTitle(item.at)}>{clock(item.at)}</div>}
+            : <div className="post-foot post-time you-time" title={footTitle(item.at)}>{whenOf(item.at)}</div>}
         </>
       );
     case "post":

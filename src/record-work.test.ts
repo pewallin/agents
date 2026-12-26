@@ -67,6 +67,12 @@ describe("work under way on a record", () => {
     expect(workUnderWay([...entries, unbegun, { kind: "notice", notice: "n1", reason: "unbegun", ended: true, at: at(50) }], live, ms(51)).working).toBe(true);
   });
 
+  it("waits on nothing written before it was resolved, and on what is written after", () => {
+    const resolved: WorkEntry = { kind: "resolved", at: at(20) };
+    expect(workUnderWay([message(0), resolved], [], ms(3600))).toEqual({ working: false });
+    expect(workUnderWay([message(0), resolved, message(30)], live, ms(31))).toEqual({ working: true, waitsSince: at(30) });
+  });
+
   it("does not wait on a message whose start failed", () => {
     expect(workUnderWay([message(0), end(2, "r1", "failed")], live, ms(3)).working).toBe(false);
   });
