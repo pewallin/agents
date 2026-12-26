@@ -22,7 +22,7 @@ function source(files: Record<string, string>, problems: string[] = []): Source 
     kind: "claude-project", ref: "x", title: "Shop at Claude", mode: "follow", read: (id) => files[id],
     items: Object.entries(files).map(([id, text]) => {
       const head = noteHead(text);
-      return { id, kind: id === "MEMORY.md" ? "index" : "note", title: head.title ?? id.slice(0, -3), summary: head.summary, type: head.type, updatedAt: "", bytes: text.length, sha256: crypto.createHash("sha256").update(text).digest("hex"), ...(problems.includes(id) ? { problem: "differs" as const } : {}) };
+      return { id, kind: id === "MEMORY.md" ? "index" : "note", title: head.title ?? id.slice(0, -3), summary: head.summary, type: head.type, updatedAt: id === "deploys.md" ? "2026-11-06T15:36:34Z" : "", bytes: text.length, sha256: crypto.createHash("sha256").update(text).digest("hex"), ...(problems.includes(id) ? { problem: "differs" as const } : {}) };
     }),
   };
 }
@@ -38,6 +38,7 @@ it("takes the files as they are, with an index that leads to them", () => {
   expect(takeOver(program, from, {})).toEqual({ taken: 4, private: ["about-peter.md", "keys.md"], leftOut: [], unreadable: ["bad.md"], indexToWrite: false });
   const { files } = readMemory(program);
   expect(files.map((file) => [file.slug, file.head.type, file.head.approved, file.body])).toEqual([["deploys", "rule", "none", "Only Tuesdays. See [[old/prices]]."], ["extra", "reference", "none", "No head."], ["old-prices", "reference", "none", long]]);
+  expect(files.map((file) => file.head.updated)).toEqual(["2026-11-06", files[1].head.created, files[2].head.created]);
   expect(files[0].head.sources).toEqual([{ kind: "claude-project", id: expect.stringMatching(/^deploys\.md@[0-9a-f]{12}$/) }]);
   expect(index()).toContain("- [Deploys](memory/deploys.md): Tuesdays");
   expect(index()).toContain("- [old/prices](memory/old-prices.md)");

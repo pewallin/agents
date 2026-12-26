@@ -55,7 +55,8 @@ export function takeOver(program: string, source: Source, choice: { with?: strin
     slug: name, body,
     head: {
       id: memoryID(now), title: oneLine(title, 80), type: TYPES[item.type ?? ""] ?? "reference", summary: oneLine(summary, 200), status: "active", version: 1,
-      created: day, updated: day, approved: "none", sources: [{ kind: source.kind, id: `${item.id}@${item.sha256.slice(0, 12)}` }],
+      // How old the note is, not when it came here.
+      created: day, updated: item.updatedAt.slice(0, 10) || day, approved: "none", sources: [{ kind: source.kind, id: `${item.id}@${item.sha256.slice(0, 12)}` }],
     },
   });
   const notes = sorted.taken.filter((item) => item.kind !== "index").map((item) => {
