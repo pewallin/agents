@@ -36,8 +36,9 @@
  *  record's agent asked, told and answered another thread or project (`sent`), and its setting
  *  (otherProjects); 7 takes where the user wrote a send (sentFrom); 8 a yes with the computer's password
  *  (password, ask); 9 says of a thread that runs on another of the user's computers which one, and whether
- *  it is connected (5 was that, on its branch alone). */
-export const RECORD_CONTRACT = 9;
+ *  it is connected (5 was that, on its branch alone); 10 lists what the project's agents may always do
+ *  (settings' allowed) and takes one back (forget). */
+export const RECORD_CONTRACT = 10;
 
 /** What a client may ask. */
 export const RECORD_OPS = ["page", "threads", "read", "earlier", "action"] as const;

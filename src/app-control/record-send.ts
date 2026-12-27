@@ -20,7 +20,7 @@ import { answerUserQuestions } from "./questions.js";
 import { runTMux } from "./panes.js";
 import { givenPassword, requireUserAct } from "./user-act.js";
 import { mayAnswer, saysNo, takesPassword, thisComputer, whereToAllow, type GivenBy } from "../approvals/rule.js";
-import { allow, askOf, gone, passwordMissing, passwordRefused, type Refusal } from "../approvals/give.js";
+import { allow, askOf, gone, passwordMissing, passwordRefused, takeBack, type Refusal } from "../approvals/give.js";
 import { levelHash, prove } from "../approvals/proof.js";
 import { waitingApprovals } from "../approvals/waiting.js";
 import { ensureSharedCLI, sharedCLIPath, workerGuidePath, writeWorkerGuide } from "./briefs.js";
@@ -716,7 +716,7 @@ function threadTasks(program: string) {
 /**
  * `agents project set --program <dir> [--thread <task> | --workers] [--agent "<command>" | --follow]
  * [--model <id>|default] [--effort <level>|default] [--approvals <level>|default]` (Project Agent
- * Settings), or `--rest-compact on|off|follow` alone (Compact when resting, agent-settings.ts), or
+ * Settings), or `--rest-compact on|off|follow` alone (Compact when resting, agent-settings.ts), `--forget <id>` alone (something always allowed is asked about again, docs/approvals.md), or
  * `--notes screen|hold|always`, `--screener-agent`, `--screener-model` alone (how the coordinator
  * takes its threads' notes, note-screening.ts): the user's choice of the agent, model, effort and approval level the coordinator, the
  * workers or one thread runs. Saved at once; a new agent takes over at once: a subagent of the old
@@ -738,9 +738,10 @@ export async function runProjectSet(args: string[]) {
   const screenerAgent = flag("screener-agent");
   const screenerModel = flag("screener-model");
   const others = flag("other-projects");
+  const forgotten = flag("forget");
   const workers = words.includes("--workers");
   const follow = words.includes("--follow");
-  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow] | [--notes screen|hold|always] [--screener-agent claude|kiro|default] [--screener-model <id>|default] | [--other-projects allowed|off]";
+  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow] | [--notes screen|hold|always] [--screener-agent claude|kiro|default] [--screener-model <id>|default] | [--other-projects allowed|off] | [--forget <id>]";
   if (notes !== undefined || screenerAgent !== undefined || screenerModel !== undefined) {
     // How the coordinator takes its threads' notes (note-screening.ts): the project's own, given alone.
     if (!program || thread || workers || restCompact !== undefined || agent || model !== undefined || effort !== undefined || approvals !== undefined || follow) fail(64, "usage", usage);
@@ -754,6 +755,16 @@ export async function runProjectSet(args: string[]) {
       fail(2, "settingsRefused", error instanceof Error ? error.message : String(error));
     }
     return { id: requestID("cli"), ok: true, result: { program: dir, target: "coordinator", notes: settled } };
+  }
+  if (forgotten !== undefined) {
+    // Something the project's agents may always do is asked about again (approvals/always.ts): given alone.
+    if (!program || !/^[0-9a-f]{64}$/.test(forgotten) || workers || follow || [thread, agent, model, effort, approvals, restCompact, others].some((each) => each !== undefined)) fail(64, "usage", usage);
+    if (await requireUserAct() !== "computer") fail(2, "approveThere", whereToAllow(thisComputer()));
+    const dir = path.resolve(program);
+    if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
+    const refusal = takeBack(dir, forgotten, givenPassword());
+    if (refusal) refused(refusal);
+    return { id: requestID("cli"), ok: true, result: { program: dir, forgot: forgotten } };
   }
   if (others !== undefined) {
     // Whether other projects' agents reach this one, and its agents them (peers.ts): given alone.

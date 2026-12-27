@@ -30,7 +30,9 @@ import { ensureStartMessage } from "./start-message.js";
 import { threadStateOf } from "./thread-state.js";
 import { hasRunners, runnerState } from "./runner-threads.js";
 import { workUnderWay } from "../record-work.js";
-import type { AgentSetting, RecordSettings } from "../record-settings.js";
+import type { AgentSetting, AllowedRow, RecordSettings } from "../record-settings.js";
+import { allowedRows, listsChangedAt } from "../approvals/always.js";
+import { takesPassword } from "../approvals/rule.js";
 
 export interface WatchLine {
   type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "runner" | "removed" | "window" | "earlier";
@@ -90,6 +92,19 @@ function described(choice: { agent: string; model?: string; effort?: string; app
   };
 }
 
+/** What each project's agents may always do here, read again only when a list or the password's rule changed. */
+const allowedRead = new Map<string, { key: string; rows: AllowedRow[] }>();
+const allowedKey = (program: string) => `${takesPassword(program)} ${listsChangedAt()}`;
+
+function allowedOf(program: string): AllowedRow[] {
+  const key = allowedKey(program);
+  const known = allowedRead.get(program);
+  if (known?.key === key) return known.rows;
+  const rows = allowedRows(program, takesPassword(program));
+  allowedRead.set(program, { key, rows });
+  return rows;
+}
+
 /** What a record's page shows in the row under its field (Project Agent Settings): the agent,
  *  model and effort it runs and where they come from, the workers' (on the coordinator's page),
  *  the agent that runs now when it is another, and the models and efforts each agent offers. */
@@ -122,6 +137,7 @@ export function recordSettings(program: string, record: string, dir: string): Re
     ...(task ? { follows: !threadOwnChoice(program, task) } : { notes: noteSettings(program), otherProjects: otherProjects(program) }),
     workers: { ...described(workers), follows: !workersOwnChoice(program) },
     ...(running ? { running } : {}),
+    allowed: allowedOf(program),
     choices,
   };
 }
@@ -240,6 +256,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
       && look - (known.readAt ?? 0) < FOLDER_TRUSTED_MS && known.folderAt === folderChangedAt(dir);
   });
   const elsewhere = hasRunners(program);
+  const allowed = allowedKey(program);
   for (const { name, dir, still } of all) {
     if (still) continue;
     if (options.asked && name !== "coordinator") {
@@ -374,7 +391,7 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
     // Read again only when what they come from changed, or a minute went (an agent's offer).
     // And when the running session's level changes (its meta, written as it does).
     const running = readRunsCached(dir, watched);
-    const settingsKey = [mtime(path.join(program, "program.json")), mtime(path.join(dir, "task.json")), size(path.join(dir, RUNS_FILE)), running?.session ? mtime(sessionLogMetaPath(sessionLogPath(normalizeAgentName(running.agent) ?? running.agent, running.session))) : 0, Math.floor(Date.now() / 60_000)].join(":");
+    const settingsKey = [mtime(path.join(program, "program.json")), mtime(path.join(dir, "task.json")), size(path.join(dir, RUNS_FILE)), running?.session ? mtime(sessionLogMetaPath(sessionLogPath(normalizeAgentName(running.agent) ?? running.agent, running.session))) : 0, allowed, Math.floor(Date.now() / 60_000)].join(":");
     if (settingsKey !== watched.settingsKey) {
       watched.settingsKey = settingsKey;
       let settings: string | undefined;

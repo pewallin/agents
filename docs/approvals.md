@@ -77,7 +77,11 @@ ever tells the agent to allow once.
   `<agents home>/always-allowed/`.
 - The app's own commands (closing a pane an agent did not open, say) are on the same list, as `app` rules: the app asks and puts
   one there with `agents allowed add`, which it vouches for.
-- `agents allowed` shows the list, `agents allowed forget <number>` takes one back (an app adds `--password` and gives it on stdin).
+- The Approvals menu under the field of a project's pages lists what is always allowed in that project, and takes one back
+  (`allowed` in the record's settings, the `settings` action's `forget`): the password where root wrote it. An agent outside any
+  project has its folder's in its own view (`/api/allowed` in `acp-host.ts`). Neither lists the app's own commands, which the app shows,
+  and a hub's pages offer none of it.
+- `agents allowed` shows the whole list, `agents allowed forget <number>` takes one back (an app adds `--password` and gives it on stdin).
 - A computer that joins a project kept elsewhere can put exact commands on the list right then: `agents runner join …
   --allow "npm test"` ([runner.md](runner.md)). The link, which only the user has, says that it is them, also where
   `sudo` asks for no password and nothing can be allowed later.

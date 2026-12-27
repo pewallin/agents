@@ -304,6 +304,8 @@ function pressedControl(body: Record<string, unknown>): string {
   const task = typeof body.task === "string" ? body.task : "";
   if (body.action === "send") return JSON.stringify(["card", task, body.card]);
   if (body.action !== "settings") return JSON.stringify(["resolved", task]);
+  // Each rule has its own Remove.
+  if (typeof body.forget === "string") return JSON.stringify(["forget", body.forget]);
   const keys = Object.keys(body).filter((key) => !["action", "task", "target", "cid"].includes(key)).map((key) => (key === "follow" ? "agent" : key));
   return JSON.stringify(["settings", task, body.target, keys.sort()]);
 }
@@ -406,6 +408,8 @@ function chosenSettings(settings: RecordSettings, body: Record<string, unknown>,
     if (screenerModel) notes = { ...notes, model: screenerModel === "default" ? undefined : screenerModel };
     next = { ...next, notes };
   }
+  const forgotten = text("forget");
+  if (forgotten && next.allowed) next = { ...next, allowed: next.allowed.filter((row) => row.id !== forgotten) };
   const others = text("otherProjects");
   if (!thread && next.otherProjects && (others === "allowed" || others === "off")) next = { ...next, otherProjects: others };
   return next;

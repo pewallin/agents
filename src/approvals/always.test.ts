@@ -7,8 +7,8 @@ import { HostedSession } from "../acp-hosted-session.js";
 import { vouchSocket } from "../record-host/vouch.js";
 import { AlwaysLine, ALWAYS_OPTION, ruleOfOption, type AlwaysPlace } from "./always-line.js";
 import { optionName, ruleOf, ruleWords } from "./always-rule.js";
-import { allAllowed, allowedText, alwaysAllow, forget, isAllowed, ruleHash } from "./always.js";
-import { offered } from "./give.js";
+import { allAllowed, allowedRows, allowedText, alwaysAllow, forget, isAllowed, listsChangedAt, ruleHash } from "./always.js";
+import { offered, takeBack } from "./give.js";
 import type { Waiting } from "./waiting.js";
 
 let root: string;
@@ -63,6 +63,41 @@ describe("the list", () => {
     expect(allAllowed(lists)).toHaveLength(1);
     forget(allAllowed(lists)[0].id, lists);
     expect(isAllowed(shop, rule, false, lists)).toBe(false);
+  });
+
+  it("is shown where it holds, in words, without the app's own commands", () => {
+    const lists = { own: path.join(root, "own"), roots: path.join(root, "roots") };
+    const before = listsChangedAt(lists);
+    for (const each of [rule, { kind: "command", value: "ls\u202e", with: { cwd: "/etc" } }, { kind: "tool", value: "tracker/add_note" }, { kind: "tool", value: "WebSearch" }, { kind: "site", value: "example.com" }, { kind: "file", value: "/etc/hosts" }, { kind: "app", value: "pane.zoom" }] as const) alwaysAllow(root, each, lists);
+    alwaysAllow(os.tmpdir(), rule, lists);
+    expect(listsChangedAt(lists)).not.toBe(before);
+    const rows = allowedRows(root, false, lists);
+    expect(rows.map(({ title }) => title).sort()).toEqual(["Read /etc/hosts", "WebSearch", "add_note (tracker)", "example.com", expect.stringMatching(/^ls.+/), "npm test"]);
+    expect(rows.find(({ title }) => title === "npm test")).toEqual({ id: ruleHash(root, rule), title: "npm test", code: true });
+    // What would turn the text round is said, and what was asked beside the command is on its second line.
+    expect(rows.find(({ title }) => title.startsWith("ls"))).toMatchObject({ title: expect.not.stringContaining("\u202e"), detail: "cwd: /etc" });
+    // Where a yes takes the password, what was allowed without it holds again only once it does not.
+    expect(allowedRows(root, true, lists).find(({ title }) => title === "npm test")?.detail).toBe("Off while approving takes the password");
+    // The same rule in both lists is one.
+    fs.mkdirSync(lists.roots);
+    fs.writeFileSync(path.join(lists.roots, ruleHash(root, rule)), allowedText(root, rule));
+    expect(allowedRows(root, true, { ...lists, alone: (file) => fs.existsSync(file) }).filter(({ title }) => title === "npm test")).toEqual([{ id: ruleHash(root, rule), title: "npm test", code: true }]);
+  });
+
+  it("is taken back from where it holds alone", () => {
+    const home = process.env.AGENTS_HOME;
+    process.env.AGENTS_HOME = path.join(root, "home");
+    try {
+      const [shop, other] = ["shop", "other"].map((name) => { fs.mkdirSync(path.join(root, name)); return path.join(root, name); });
+      alwaysAllow(shop, rule);
+      alwaysAllow(shop, { kind: "app", value: "pane.zoom" });
+      expect(allowedRows(shop, false)).toHaveLength(1);
+      expect(takeBack(other, ruleHash(shop, rule))).toBeUndefined();
+      expect(takeBack(shop, ruleHash(shop, { kind: "app", value: "pane.zoom" }))).toBeUndefined();
+      expect(allAllowed()).toHaveLength(2);
+      expect(takeBack(shop, ruleHash(shop, rule))).toBeUndefined();
+      expect(allAllowed().map((each) => each.rule.kind)).toEqual(["app"]);
+    } finally { if (home === undefined) delete process.env.AGENTS_HOME; else process.env.AGENTS_HOME = home; }
   });
 
   it("holds the app's own commands too, also for an agent on a computer it reaches", () => {

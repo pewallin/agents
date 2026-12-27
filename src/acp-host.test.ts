@@ -1,10 +1,11 @@
 import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { AcpActivity, OPEN_ELSEWHERE_CODE, OPEN_ELSEWHERE_REASON, SessionTracker, TAKEN_OVER_CLOSE_CODE, TAKEN_OVER_METHOD, hostPage, keptCost, pickPaneHistory, rankFiles, withCurrentSession, readAcpHostMetadata, startAcpHost, withAgentName, type AcpHost, type PaneHistory, hookRefusal, shrankByCompaction } from "./acp-host.js";
 import { appendRun } from "./app-control/record.js";
+import { alwaysAllow, ruleHash } from "./approvals/always.js";
 
 // A stand-in agent: answers each JSON-RPC line with an echo of its method.
 const ECHO_AGENT = `
@@ -62,6 +63,26 @@ describe("acp-host", () => {
     expect(h.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     await h.close();
     expect(existsSync(h.metadataPath)).toBe(false);
+  });
+
+  it("lists what the agent may always do in its folder, and takes one back", async () => {
+    const home = process.env.AGENTS_HOME;
+    process.env.AGENTS_HOME = join(dir, "home");
+    try {
+      const rule = { kind: "command", value: "npm test" } as const;
+      alwaysAllow(dir, rule);
+      alwaysAllow(tmpdir(), rule);
+      const h = await start();
+      const ask = async (path: string, id?: string, token = h.token) => {
+        const response = await fetch(`${h.url}/api/allowed${path}`, { method: id ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(id ? { body: JSON.stringify({ id }) } : {}) });
+        return { status: response.status, body: await response.json().catch(() => undefined) };
+      };
+      const listed = { place: basename(dir), rows: [{ id: ruleHash(dir, rule), title: "npm test", code: true }] };
+      expect(await ask("")).toEqual({ status: 200, body: listed });
+      expect((await ask("", undefined, "other")).status).toBe(401);
+      expect((await ask("/forget", ruleHash(tmpdir(), rule))).status).toBe(404);
+      expect(await ask("/forget", ruleHash(dir, rule))).toEqual({ status: 200, body: { ...listed, rows: [] } });
+    } finally { if (home === undefined) delete process.env.AGENTS_HOME; else process.env.AGENTS_HOME = home; }
   });
 
   it("keeps the view's notices for itself: an agent gets no focus or wake lines", async () => {

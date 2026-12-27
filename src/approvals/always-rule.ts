@@ -1,6 +1,8 @@
 // What "always allow" would cover for one call of an agent's (docs/approvals.md): one exact command, one
 // tool, one website, one file to read or one command of the app's, whichever agent asks. Pure: no file is read here.
 import { commandOf, mcpTool } from "../permission-ask.js";
+import type { AllowedRow } from "../record-settings.js";
+import { line, shown } from "./shown.js";
 
 export interface Rule {
   kind: "command" | "tool" | "site" | "file" | "app";
@@ -57,4 +59,16 @@ export function ruleWords({ kind, value, with: others }: Rule): string {
   const more = others ? ` with ${JSON.stringify(others)}` : "";
   const does = { command: "Run", tool: "Use", site: "Open", file: "Read", app: "In Agents Next:" }[kind];
   return `${does} ${value}${more}`;
+}
+
+/** As much of a command as a menu's list is given: `agents allowed` has it whole. */
+const LISTED = 2_000;
+
+/** The rule as a row of the Approvals menu's list. `off`: allowed without the password, while a yes takes it. */
+export function ruleRow(id: string, { kind, value, with: others }: Rule, off: boolean): AllowedRow {
+  const [server, tool] = value.split("/");
+  const text = shown(value);
+  const title = kind === "file" ? `Read ${text}` : kind === "tool" && tool ? line(`${tool} (${server})`) : text.length > LISTED ? `${text.slice(0, LISTED)}…` : text;
+  const facts = [...Object.entries(others ?? {}).map(([key, each]) => line(`${key}: ${typeof each === "string" ? each : JSON.stringify(each)}`).slice(0, 200)), ...(off ? ["Off while approving takes the password"] : [])];
+  return { id, title, ...(kind === "command" ? { code: true } : {}), ...(facts.length ? { detail: facts.join(" · ") } : {}) };
 }

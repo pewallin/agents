@@ -35,6 +35,7 @@
     "screenerAgent": { "type": "string" },
     "screenerModel": { "type": "string" },
     "otherProjects": { "description": "settings: whether other projects' agents reach this one, and its agents them (target coordinator).", "enum": ["allowed", "off"] },
+    "forget": { "description": "settings: the id of a rule in the settings' allowed list, taken back so it is asked about again (target coordinator, or the thread whose page it was; alone). One the computer's password allowed takes that password: see password, ask.", "type": "string" },
     "entry": { "description": "delete: the user's message the cut starts at.", "type": "string" },
     "run": { "description": "open-agent: the subagent's run; it goes on in its session when it had ended, and the reply's result says where it runs (window, pane).", "type": "string" },
     "deleted": { "description": "undelete, purge: the cut's line.", "type": "string" }

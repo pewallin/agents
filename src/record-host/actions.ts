@@ -67,6 +67,7 @@ export function actionArguments(program: string, request: ActionRequest, savedIn
         if (screenerModel !== undefined) args.push("--screener-model", screenerModel);
         return [...args, "--json"];
       }
+      if (text("forget") !== undefined) return [...args, "--forget", text("forget")!, "--json"];
       if (text("otherProjects") !== undefined) {
         if (target !== "coordinator") throw new ActionError("usage", "Messages with other projects are the project's own setting.");
         return [...args, "--other-projects", text("otherProjects")!, "--json"];
