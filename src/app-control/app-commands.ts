@@ -371,7 +371,7 @@ const HELP: Record<string, string[]> = {
     "agents app web console --pane <ref> [--limit 100] --json          its recent console messages, uncaught errors, unhandled rejections, failed loads",
     "                                                                 and failed requests; console messages are caught from the first time you ask",
     "agents app web eval <script> --pane <ref> --json                  runs JavaScript in the page, apart from its own scripts: the body of an async",
-    "                                                                 function, `return` what you want back (only when the user turned it on in Settings › Web)",
+    "                                                                 function, `return` what you want back (only when the user turned it on in Settings › Agents)",
     "agents app web picked --pane <ref> --json                         the element the user last picked in the page (Pick Element, ⌥⌘C): url, selector,",
     "                                                                 text, html, picture, and component/source when its framework says them",
     "agents app web back|forward|reload --pane <ref> --json",
