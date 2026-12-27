@@ -27,10 +27,10 @@ describe("a hub's places", () => {
     expect(way).toEqual(["/p/shop|subagents|cart", "/p/shop|record|cart", "/p/shop|threads|", "/p/shop|record|", "|projects|"]);
   });
 
-  it("show the coordinator's page beside the rows where there is room for both", () => {
-    expect(shownRecord({ base: "/p/shop", page: "threads" }, false)).toBeUndefined();
-    expect(shownRecord({ base: "/p/shop", page: "threads" }, true)).toEqual({ base: "/p/shop" });
-    expect(shownRecord({ base: "", page: "projects" }, true)).toBeUndefined();
+  it("show a record, but for the lists", () => {
+    expect(shownRecord({ base: "/p/shop", page: "threads" })).toBeUndefined();
+    expect(shownRecord({ base: "", page: "projects" })).toBeUndefined();
+    expect(shownRecord({ base: "/p/shop", page: "subagents", task: "cart" })).toEqual({ base: "/p/shop", task: "cart" });
   });
 });
 
@@ -130,20 +130,28 @@ describe("going between a hub's pages", () => {
     expect(asked.at(-1)).toBe("/p/shop/api/record/events?record=cart&after=e-cart");
   });
 
-  it("reads the rows beside the page as the window gets room for them, and lets them be as the page changes", async () => {
+  it("reads the projects beside the page as the window gets room for them, and lets them be as the page changes", async () => {
     const hub = await opened();
     hub.goPlace({ base: "/p/shop", page: "record", task: "cart" });
     await vi.advanceTimersByTimeAsync(100);
     room.matches = true;
     widened();
     await vi.advanceTimersByTimeAsync(100);
-    expect(asked.slice(1)).toEqual(["/p/shop/api/record/events?record=cart", "/p/shop/api/record/events?rows=1"]);
+    expect(asked.slice(1)).toEqual(["/p/shop/api/record/events?record=cart", "/api/record/events"]);
     hub.goPlace({ base: "/p/shop", page: "threads" });
     await vi.advanceTimersByTimeAsync(100);
-    expect(asked.slice(3)).toEqual(["/p/shop/api/record/events?record=coordinator"]);
+    expect(asked.slice(3)).toEqual(["/p/shop/api/record/events?rows=1"]);
     expect(signals.map((signal) => signal.aborted)).toEqual([true, true, false, false]);
+    // On their own page they are the same reading, and what it last said of the hub is the page's.
     hub.goPlace({ base: "", page: "projects" });
-    expect(signals.map((signal) => signal.aborted).slice(0, 4)).toEqual([true, true, true, true]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked).toHaveLength(4);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true, false, true]);
+    expect((await import("./hub-client")).useHubState.getState().state).toBe("on");
+    room.matches = false;
+    widened();
+    hub.goPlace({ base: "/p/shop", page: "record" });
+    expect(signals[2].aborted).toBe(true);
   });
 
   it("goes a level up from a page opened by its address", async () => {

@@ -104,13 +104,12 @@ export function followHistory(): void {
   });
 }
 
-/** Whether the window has room for the Threads rows beside the page (hub-router.ts). */
+/** Whether the window has room for the projects beside the page (hub-router.ts). */
 export const useHubWide = create<{ wide: boolean }>(() => ({ wide: false }));
 
-/** The record the window shows at a place: beside the Threads rows, Threads itself has the
- *  coordinator's page. */
-export function shownRecord(place: Place, wide = useHubWide.getState().wide): { base: string; task?: string } | undefined {
-  if (place.page === "projects" || (place.page === "threads" && !wide)) return undefined;
+/** The record a place shows; the lists show none. */
+export function shownRecord(place: Place): { base: string; task?: string } | undefined {
+  if (place.page === "projects" || place.page === "threads") return undefined;
   return { base: place.base, ...(place.task ? { task: place.task } : {}) };
 }
 

@@ -11,13 +11,13 @@ describe("the bar over a hub's pages", () => {
   const drawn = (place: Place, props: Partial<Parameters<typeof HubBar>[0]> = {}, wide = false) => {
     useHubPlace.getInitialState().place = place;
     useHubWide.getInitialState().wide = wide;
-    return renderToStaticMarkup(createElement(HubBar, { title: "Fix the cart", under: "Shop", ...props }));
+    return renderToStaticMarkup(createElement(HubBar, { project: "Shop", thread: "Fix the cart", ...props }));
   };
   const thread: Place = { base: "/p/shop", page: "record", task: "cart" };
 
   it("has Back on every page but the first, and where the browser is not connected", () => {
     expect(drawn(thread)).toContain('aria-label="Back"');
-    expect(drawn({ base: "", page: "projects" })).not.toContain('aria-label="Back"');
+    expect(drawn({ base: "", page: "projects" }, { name: "Projects" })).not.toContain('aria-label="Back"');
     expect(drawn(thread, { alone: true })).not.toContain('aria-label="Back"');
   });
 
@@ -28,10 +28,18 @@ describe("the bar over a hub's pages", () => {
     expect(waits).toContain("hub-dot");
   });
 
-  it("leaves out Back and Threads where the rows stand beside, but not the way out of an agents list", () => {
-    const wide = drawn(thread, { threads: { open: 3, waiting: 1 } }, true);
-    expect(wide).not.toContain("Back");
-    expect(wide).not.toContain("Threads");
-    expect(drawn({ ...thread, page: "subagents" }, {}, true)).toContain('aria-label="Back"');
+  it("is the Mac's top line in a wide window, with a link to every page above", () => {
+    const line = (place: Place) => drawn(place, { threads: { open: 3, waiting: 1 }, runner: place.task && "Laptop" }, true).replace(/<svg.*?<\/svg>/g, "");
+    const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((found) => found[1]);
+    const base = "/p/shop";
+    expect(words(line({ base, page: "record" }))).toBe("Shop · Threads 3");
+    expect(links(line({ base, page: "record" }))).toEqual(["agents-thread:"]);
+    expect(words(line(thread))).toBe("Shop › Threads › Fix the cart on Laptop");
+    expect(links(line(thread))).toEqual(["agents-coordinator:", "agents-thread:"]);
+    expect(words(line({ base, page: "threads" }))).toBe("Shop › Threads");
+    expect(words(line({ base, page: "subagents" }))).toBe("Shop › Agents");
+    expect(links(line({ ...thread, page: "subagents" }))).toEqual(["agents-coordinator:", "agents-thread:", "agents-thread:cart"]);
+    expect(line(thread)).not.toContain("Back");
   });
 });

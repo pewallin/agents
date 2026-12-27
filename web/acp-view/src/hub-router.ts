@@ -1,9 +1,9 @@
 // What a hub's document reads and holds as the user goes between its pages (hub-place.ts): one
-// reading of the page's record and one of its project's Threads rows, whichever of them the place
-// shows, and for each record what was under way on its page. A page that was left draws nothing in
+// reading of what the page shows, a record or a project's Threads rows, and one of the projects,
+// on their own page or beside every other; and for each record what was under way on its page. A page that was left draws nothing in
 // the next one; a message on its way goes on, and what came of it is there when the user is back.
 import { hubKey, openHubProjects, openHubRecord, openHubThreads, useHubProjects, useHubState, type Connection, type HubProjectRow, type HubReading } from "./hub-client";
-import { addressOf, goPlace, followHistory, loadAnew, onPlace, placeAt, readingAt, recordKey, shownRecord, useHubPlace, useHubWide, type Place } from "./hub-place";
+import { addressOf, goPlace, followHistory, loadAnew, onPlace, placeAt, placeName, readingAt, recordKey, shownRecord, useHubPlace, useHubWide, type Place } from "./hub-place";
 import { keep, keptFor, readKept } from "./kept";
 import { keepPage, keptPage } from "./kept-pages";
 import { pageFollow } from "./page-follow";
@@ -19,6 +19,12 @@ export interface HubParts {
 let parts: HubParts;
 let page: ({ name: string } & HubReading & { earlier?: () => void }) | undefined;
 let rows: ({ base: string } & HubReading) | undefined;
+let projects: HubReading | undefined;
+/** What the reading of the projects last said of the hub: beside a page it is not the page's to say. */
+let saidOfProjects: { state: Connection | "opening"; why?: string } = { state: "opening" };
+/** The place that is followed, and the name of what it shows. */
+let at: Place | undefined;
+let showing: string | undefined;
 /** The Threads rows of each project the user has seen. */
 const lists = new Map<string, ThreadsList>();
 /** What was under way on each record's page as it was left. */
@@ -28,24 +34,22 @@ function follow(place: Place): void {
   // Nothing to ask with: the page says how to connect (useHubRefusal).
   if (!hubKey()) return;
   const shown = shownRecord(place);
-  const name = shown ? recordKey(shown) : place.page;
-  // The page's own reading says how the hub answers; the rows beside a page say nothing of it.
-  const tell = (own: boolean) => (state: Connection, why?: string) => {
+  const name = shown && recordKey(shown);
+  const tell = (state: Connection, why?: string) => {
     if (state === "refused") lists.clear();
     const now = useHubState.getState();
-    if ((own || state === "refused") && (now.state !== state || now.why !== why)) useHubState.setState({ state, why });
+    if (now.state !== state || now.why !== why) useHubState.setState({ state, why });
   };
   if (page && page.name !== name) { page.stop(); page = undefined; }
-  if (!page && place.page === "projects") page = { name, ...openHubProjects(tell(true)) };
-  if (!page && shown) {
+  if (!page && shown && name) {
     const { base, task } = shown;
     useRecordPage.setState({ data: null }, true);
     page = { name, ...openHubRecord(base, task ?? "coordinator", {
       draw: (data) => useRecordPage.setState({ data: parts.here(data, base) }, true),
-      request: (body) => parts.request(base, body), state: tell(true),
+      request: (body) => parts.request(base, body), state: tell,
     }) };
   }
-  const base = place.page === "threads" || (useHubWide.getState().wide && place.base) ? place.base : undefined;
+  const base = place.page === "threads" ? place.base : undefined;
   if (rows && rows.base !== base) { rows.stop(); rows = undefined; }
   if (!rows && base !== undefined) {
     const seen = lists.get(base);
@@ -53,15 +57,28 @@ function follow(place: Place): void {
     if (!seen) void keptPage<ThreadsList>(`${base}:rows`).then((list) => { if (list && rows?.base === base && !lists.has(base)) useThreadsList.setState({ list, fromApp: true }); });
     rows = { base, ...openHubThreads(base, {
       draw: (list) => { lists.set(base, list); useThreadsList.setState({ list, fromApp: true }); void keepPage(`${base}:rows`, list); },
-      request: (body) => parts.request(base, body), state: tell(!shown),
+      request: (body) => parts.request(base, body), state: tell,
     }) };
+  }
+  const listed = place.page === "projects" || useHubWide.getState().wide;
+  if (projects && !listed) { projects.stop(); projects = undefined; }
+  if (!projects && listed) {
+    saidOfProjects = { state: "opening" };
+    projects = openHubProjects((state, why) => {
+      saidOfProjects = { state, why };
+      // Beside a page they only tell that the browser's key is no longer good.
+      if (at?.page === "projects" || state === "refused") tell(state, why);
+    });
   }
 }
 
 function enter(place: Place): void {
   const shown = shownRecord(place);
   const is = shown && recordKey(shown);
-  if (page?.name !== (is ?? place.page)) useHubState.setState({ state: "opening", why: undefined });
+  at = place;
+  const shows = is ?? placeName(place);
+  if (shows !== showing) useHubState.setState(place.page === "projects" && projects ? { why: undefined, ...saidOfProjects } : { state: "opening", why: undefined });
+  showing = shows;
   if (is && is !== holds) {
     if (holds) left.set(holds, underWay());
     takeUnderWay(left.get(is) ?? { sends: readKept(keptFor(shown)).sends ?? [], acts: [], notice: null });
@@ -110,13 +127,14 @@ export function earlierOnHub(): void { page?.earlier?.(); }
 export function openHub(): void {
   page?.stop();
   rows?.stop();
-  page = rows = undefined;
+  projects?.stop();
+  page = rows = projects = undefined;
   useHubState.setState({ state: "opening", why: undefined });
   follow(useHubPlace.getState().place);
 }
 
-/** From this width the Threads rows stand beside the page. */
-const ROWS_BESIDE_PX = 900;
+/** From this width the projects stand beside the page. */
+const PROJECTS_BESIDE_PX = 900;
 
 /** Follows the user between the hub's pages from now on, beginning where the document was opened. */
 export function startHub(given: HubParts): void {
@@ -125,7 +143,7 @@ export function startHub(given: HubParts): void {
   followHistory();
   document.addEventListener("click", follows, true);
   document.addEventListener("auxclick", follows, true);
-  const room = matchMedia(`(min-width: ${ROWS_BESIDE_PX}px)`);
+  const room = matchMedia(`(min-width: ${PROJECTS_BESIDE_PX}px)`);
   useHubWide.setState({ wide: room.matches });
   room.addEventListener("change", () => {
     useHubWide.setState({ wide: room.matches });

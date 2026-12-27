@@ -1563,21 +1563,25 @@ samp,
 .hub-connect .pill { justify-content: center; height: 44px; margin: 0 -12px; font-size: 15px; border-radius: var(--radius-lg); }
 /* The page a hub's document shows (HubPages): a box to find it by, none to draw. */
 :is(.hub-frame, .hub-page) { display: contents; }
-/* From 900 px the Threads rows stand beside the page (hub-router.ts, ROWS_BESIDE_PX). */
-.hub-frame[data-rows] { display: flex; position: fixed; inset: 0; }
-.hub-frame[data-rows] > .hub-rows { flex: none; width: 260px; position: relative; border-right: 1px solid var(--edge); }
-.hub-frame[data-rows] > .hub-page { display: block; flex: 1; min-width: 0; position: relative; }
-.hub-frame[data-rows] .view { position: absolute; }
-.hub-rows .scroll > .col { max-width: none; padding: 8px 8px 24px; }
-.hub-rows .thread-section { padding-left: 10px; }
-.hub-coordinator { align-items: center; }
-.hub-up { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px 0 10px; border-radius: var(--radius-lg); color: var(--fg2); font-size: 13px; text-decoration: none; }
-.hub-up:hover { background: var(--tint); color: var(--fg); }
-.hub-up svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* From 900 px the projects stand beside the page (hub-router.ts, PROJECTS_BESIDE_PX), and the bar
+   is the Mac's top line. */
+.hub-frame[data-wide] { display: flex; position: fixed; inset: 0; }
+.hub-frame[data-wide] > .hub-page { display: block; flex: 1; min-width: 0; position: relative; }
+.hub-frame[data-wide] .view { position: absolute; }
+.hub-frame[data-wide] .hub-bar { height: 44px; padding: 0 8px 0 24px; }
+.hub-bar .crumb-here { margin: 0; font: inherit; }
+/* A thread's title gives way, never the ways up before it. */
+.hub-bar .crumb > a.crumb-link ~ a.crumb-link ~ a.crumb-link ~ .crumb-here { flex: none; }
+.hub-bar .crumb > a.crumb-link:first-child { flex: none; max-width: 40%; }
+.hub-bar .crumb > a.crumb-link ~ a.crumb-link ~ a.crumb-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hub-bar .crumb > .crumb-mark { display: inline-flex; align-self: center; }
+.hub-side { flex: none; width: 240px; box-sizing: border-box; padding: 0 8px 24px; overflow-y: auto; border-right: 1px solid var(--edge); }
+.hub-side .thread-section { height: 44px; margin: 0; padding: 0 10px; display: flex; align-items: center; }
+:root .hub-side .thread-row.selected { background: var(--tint2); }
 /* A hub's projects (hub-pages.tsx): the rows of Threads, each with its project's symbol. */
 .hub-projects .thread-list { gap: 4px; }
 .hub-projects .thread-row { align-items: center; }
-.hub-projects .thread-mark { margin-left: auto; }
+.hub-projects .thread-mark { margin: 0 0 0 auto; }
 .project-mark { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: var(--project, var(--tint2)); color: #fff; font-size: 14px; line-height: 1; font-weight: 700; font-family: ui-rounded, system-ui, sans-serif; }
 .project-mark.none { color: var(--fg2); box-shadow: inset 0 0 0 1px var(--edge); }
 /* docs/design-system/tokens.json of the app, project-*. */

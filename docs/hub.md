@@ -114,9 +114,10 @@ In the apps every page is a document of its own. A hub's pages change in place (
 `hub-router.ts`): the address is the same as ever, so a link, a reload and the browser's Back work, and a page
 seen before is drawn in the same frame, where it was read, with the words in its field. So on a hub's page:
 
-- The bar (`hub-bar.tsx`) is all the way there is on a Home Screen: Back goes to the page before, or, on one opened by its
-  address, to the page above. From 900 px the Threads rows stand beside the page (`useHubWide`), which takes
-  one more stream.
+- In a narrow window the bar (`hub-bar.tsx`) is the iPhone app's, and all the way there is on a Home Screen: Back goes to
+  the page before, or, on one opened by its address, to the page above. From 900 px (`useHubWide`) it is the Mac's top
+  line, "Shop › Threads › Fix the cart", and the projects stand beside the page, which takes one more stream. The side is
+  for going between projects, never for a project's threads: those have a page of their own at every width.
 - Ask where the page is when it matters (`useHubPlace`, `hubBase()`), never once as the code loads.
 - What a page has under way is its record's (`UnderWay`, record-page.ts). An answer that comes when the user has
   gone on is said on the page it was asked on.
