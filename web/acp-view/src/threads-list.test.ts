@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstRows, foldIdle, heldSections, placedSections, rowsFromListing, shortAge, splitRows, threadSections, timeGroups, type RowMark, type ThreadRow } from "./threads-list";
+import { firstRows, foldIdle, heldSections, pageOf, placedSections, rowsFromListing, shortAge, splitRows, threadSections, timeGroups, type RowMark, type ThreadRow } from "./threads-list";
 
 describe("the Threads tab's rows", () => {
   it("reads the host's listing in the rows' words when the app does not feed the page", () => {
@@ -176,6 +176,17 @@ describe("Resolved under when", () => {
     expect(timeGroups([], now)).toEqual([]);
     // A computer whose clock is ahead.
     expect(names(timeGroups([at("ahead", 2026, 11, 23)], now))).toEqual([["Today", ["ahead"]]]);
+  });
+
+  it("shows ten, then fifty more with each press, and never leaves one or two for a press", () => {
+    expect(pageOf(12, 10)).toEqual({ shown: 12, more: 0, next: Infinity, less: false });
+    expect(pageOf(18, 10)).toEqual({ shown: 10, more: 8, next: Infinity, less: false });
+    expect(pageOf(18, Infinity)).toEqual({ shown: 18, more: 0, next: Infinity, less: true });
+    expect(pageOf(390, 10)).toEqual({ shown: 10, more: 50, next: 60, less: false });
+    expect(pageOf(390, 60)).toEqual({ shown: 60, more: 50, next: 110, less: true });
+    expect(pageOf(62, 10)).toEqual({ shown: 10, more: 52, next: Infinity, less: false });
+    expect(pageOf(63, 10)).toEqual({ shown: 10, more: 50, next: 60, less: false });
+    expect(pageOf(0, 10)).toEqual({ shown: 0, more: 0, next: Infinity, less: false });
   });
 
   it("draws as far as the count, cutting the group it ends in", () => {

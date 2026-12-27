@@ -195,8 +195,23 @@ export function timeGroups(rows: ThreadRow[], now = new Date()): Array<{ name: s
   return groups;
 }
 
-/** The first `count` rows of the groups, each group cut where the count ends: a long list is drawn
- *  as far as it is scrolled. */
+/** How many resolved threads show when Resolved opens, and how many more with each press (Peter,
+ *  2026-12-27: also for overview, so a list of hundreds does not go on by itself as it is scrolled). */
+export const RESOLVED_SHOWN = 10;
+export const RESOLVED_STEP = 50;
+
+/** How much of a list of `total` shows when `asked` rows are asked for: the rows shown, how many the
+ *  next press adds (never leaving one or two for a press of their own), what to ask for then, and
+ *  whether it shows more than it opens with. Asked for all, it stays whole as new ones come. */
+export function pageOf(total: number, asked: number): { shown: number; more: number; next: number; less: boolean } {
+  const rest = total - asked;
+  const shown = rest < FOLD_LEAST ? total : asked;
+  const left = total - shown;
+  const more = left - RESOLVED_STEP < FOLD_LEAST ? left : RESOLVED_STEP;
+  return { shown, more, next: more === left ? Infinity : shown + more, less: asked > RESOLVED_SHOWN && total - RESOLVED_SHOWN >= FOLD_LEAST };
+}
+
+/** The first `count` rows of the groups, each group cut where the count ends. */
 export function firstRows(groups: Array<{ name: string; rows: ThreadRow[] }>, count: number): Array<{ name: string; rows: ThreadRow[] }> {
   let left = count;
   return groups.flatMap((group) => {
