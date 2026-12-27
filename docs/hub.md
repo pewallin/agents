@@ -48,9 +48,9 @@ behind `tailscale funnel` or a public proxy.
 
 On a phone, Share > Add to Home Screen makes an app of it, with no browser around it. Such an app has nothing
 of what Safari keeps, so it needs a key of its own: the connected page gets an invitation for it
-(`POST /api/home`) and names it in the app's manifest, so the app asks Connect once when it is first opened. It is the
-same device in the list, and goes with it. If that link has run out, make one more and paste it in the
-field the app shows.
+(`POST /api/home`) and names it in the app's manifest, so the app asks Connect once when it is first opened. That link is good for a day.
+The app is the same device in the list, and goes with it. If its link has run out, make one more and paste it in
+the field the app shows.
 
 In the browser: the projects, each project's coordinator, Threads and thread pages, with
 writing, answering questions, Resolve and the agent's settings. A file or a picture opens as a peek. The +

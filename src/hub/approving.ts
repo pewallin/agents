@@ -10,7 +10,7 @@ export interface Yes { project: string; record: string; card: string; option: st
 export type Approves = "set-up" | "ready";
 
 const NO = "This device can not approve. It is turned on in Agents Next, Settings › Access.";
-const NOT_TAKEN = "That did not show that it is you. Try again.";
+const NOT_TAKEN = "It was not signed by this device.";
 
 export class Approving {
   private readonly made = new Questions<true>();

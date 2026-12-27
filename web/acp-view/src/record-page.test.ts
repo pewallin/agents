@@ -492,7 +492,7 @@ describe("an answered permission", () => {
 
   it("stays as one quiet line saying what the user chose", () => {
     const items = pageItems([e("card", { card: "p1", ask: "permission", text: "May it: Read File?", options: ["Allow"] }), e("answer", { card: "p1", choice: "Always allow" })]);
-    expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Allowed Read File for the session" })]);
+    expect(items).toEqual([expect.objectContaining({ kind: "event", text: "Allowed Read File from now on" })]);
     expect(permissionLine("Yes", "git add …")).toBe("Allowed git add …");
     expect(permissionLine("No", "rm …")).toBe("Refused rm …");
     expect(permissionLine("Yes, allow all edits during this session", "Edit")).toBe("Allowed Edit for the session");

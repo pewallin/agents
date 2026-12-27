@@ -43,8 +43,11 @@ export const INVITED_MS = 10 * 60_000;
 const SEEN_MS = 60_000;
 /** How many runners' keys that were taken back are remembered, to tell those runners so. */
 const GONE_KEPT = 50;
-/** How many links for its Home Screen app a client has open at once. */
-const HOME_LINKS = 3;
+/** How long the link for a client's Home Screen app is good, which its page names once, as it opens: the
+ *  user may add the app any time after. Whoever has it had the client's own key. */
+const HOME_MS = 24 * 60 * 60_000;
+/** How many of them a client has at once, one for each page it opens. */
+const HOME_LINKS = 10;
 
 /** What a device calls itself, as a row can show it. */
 function deviceName(given: unknown): string {
@@ -133,7 +136,7 @@ export class Clients {
     this.change(() => {
       const open = this.invited(now);
       const kept = new Set(open.filter((other) => other.of === of).slice(1 - HOME_LINKS));
-      this.write("invited.json", [...open.filter((other) => other.of !== of || kept.has(other)), { id, name: client.name, of, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]);
+      this.write("invited.json", [...open.filter((other) => other.of !== of || kept.has(other)), { id, name: client.name, of, hash: hashOf(secret), until: new Date(now + HOME_MS).toISOString() }]);
     });
     return `${id}.${secret}`;
   }

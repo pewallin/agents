@@ -127,10 +127,10 @@ describe("a device's link", () => {
   it("lets its Home Screen app in as the same device, which goes with it", () => {
     const clients = made();
     const { client } = clients.accept(clients.invite("Phone", Date.now(), { projects: ["shop"] }))!;
-    const links = [1, 2, 3, 4].map(() => clients.inviteHome(client));
-    expect(clients.invited()).toHaveLength(3);
+    const links = Array.from({ length: 11 }, () => clients.inviteHome(client));
+    expect(clients.invited(Date.now() + 23 * 60 * 60_000)).toHaveLength(10);
     expect(clients.accept(links[0])).toBeUndefined();
-    const app = clients.accept(links[2])!;
+    const app = clients.accept(links[9])!;
     expect(app.client.of).toBe(client.id);
     expect([clients.opens(app.client, "shop"), clients.opens(app.client, "garden")]).toEqual([true, false]);
     clients.open(client.id, ["garden"]);
@@ -138,7 +138,7 @@ describe("a device's link", () => {
     clients.remove(client.id);
     expect(clients.find(app.key)).toBeUndefined();
     expect(clients.invited()).toEqual([]);
-    expect(clients.accept(links[3])).toBeUndefined();
+    expect(clients.accept(links[10])).toBeUndefined();
   });
 });
 

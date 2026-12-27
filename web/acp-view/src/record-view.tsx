@@ -3,6 +3,7 @@
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode, type RefObject } from "react";
+import { create } from "zustand";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { coveredTop, hostedAct, isHosted } from "./record-host-client";
 import { hubBase, hubName, isHub } from "./hub-client";
@@ -13,7 +14,6 @@ import { fieldTurns } from "./field-form";
 import { ToEnd } from "./to-end";
 import { KEEPS, keep, keptFor, readKept, useDraft } from "./kept";
 import { approveWithPasskey, passkeyFailure } from "./passkey";
-import { heldRecord, noticeOn } from "./hub-router";
 import { onLeaving, readingAt, recordKey, shownRecord, useHubPlace } from "./hub-place";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
@@ -78,10 +78,18 @@ function usePagePrepared(data: RecordPageData | null): boolean {
   return prepared;
 }
 
-/** A yes this device signs with its passkey; what it could not is said where the user is by then. */
+/** Why a yes by passkey was not given, by its card. */
+const useNotAllowed = create<Record<string, string>>(() => ({}));
+
+/** A yes this device signs with its passkey. */
 function allowHere(task: string | undefined, item: Extract<PageItem, { kind: "card" }>, option: string): void {
-  const from = heldRecord();
-  approveWithPasskey(hubBase() ?? "", task ?? "coordinator", item, option).catch((error: unknown) => noticeOn(from, `Not allowed: ${passkeyFailure(error)}`));
+  approveWithPasskey(hubBase() ?? "", task ?? "coordinator", item, option).catch((error: unknown) => useNotAllowed.setState({ [item.card]: `Not allowed: ${passkeyFailure(error)}` }));
+}
+
+/** Who asks; in the same place, so that nothing moves under the finger, why the yes was not given. */
+function AskedBy({ card, thread }: { card: string; thread: boolean }) {
+  const why = useNotAllowed((state) => state[card]);
+  return why ? <span role="alert">{why}</span> : <span>{thread ? "The thread asks you" : "The coordinator asks you"}</span>;
 }
 
 /** Asks the app to act for the user; a page with no app around it asks its record host. */
@@ -718,7 +726,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         if (refuseOnly) request.options = request.options.filter((option) => option.kind?.startsWith("reject"));
         return (
           <div className="record-question" role="group" aria-label="Waits for your answer" data-waits="">
-            <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
+            <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><AskedBy card={item.card} thread={Boolean(data.task)} /></div>
             <AskCard inline focused={!refuseOnly} request={request} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
               answer={(optionId) => {
                 if (optionId === null) return;

@@ -120,12 +120,12 @@ export function SetUpPasskey() {
   const setUp = () => {
     setTrying(true);
     setWhy(undefined);
-    makePasskey().then(() => { setMade(true); openHub(); }, (error: unknown) => setWhy(`Not set up: ${passkeyFailure(error)}`)).finally(() => setTrying(false));
+    makePasskey().then(() => { setMade(true); openHub(); }, (error: unknown) => { const text = passkeyFailure(error); setWhy(text[0].toUpperCase() + text.slice(1)); }).finally(() => setTrying(false));
   };
   return (
     <div className="hub-passkey">
-      <button type="button" className="pill" disabled={trying} onClick={setUp}>Set Up {passkeyName()} to Approve</button>
-      {why && <p role="alert">{why}</p>}
+      <button type="button" className="pill" disabled={trying} onClick={setUp}>Set Up {passkeyName()}</button>
+      {why && <span role="alert">{why}</span>}
     </div>
   );
 }

@@ -1103,10 +1103,10 @@ export function subagentSessions(runs: RecordRun[]): Array<{ run: RecordRun; run
  * arguments (coordinator test, 2026-12-04: the page read like a session log).
  */
 /** What the user picked on a permission, as its quiet line says it: "Allowed git add …",
- *  "Allowed Edit for the session", "Refused rm …"; another option by its own name. */
+ *  "Allowed Edit for the session", "Allowed npm test from now on", "Refused rm …"; another option by its own name. */
 export function permissionLine(choice: string, asked: string): string {
   if (/^(no|deny|reject|refuse)/i.test(choice)) return `Refused ${asked}`;
-  if (/^(yes|allow|always|ok)/i.test(choice)) return /\b(all|always|session)\b/i.test(choice) ? `Allowed ${asked} for the session` : `Allowed ${asked}`;
+  if (/^(yes|allow|always|ok)/i.test(choice)) return /\balways\b/i.test(choice) ? `Allowed ${asked} from now on` : /\b(all|session)\b/i.test(choice) ? `Allowed ${asked} for the session` : `Allowed ${asked}`;
   return `${choice}: ${asked}`;
 }
 

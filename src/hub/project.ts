@@ -169,14 +169,14 @@ export class FolderProject implements HubProject {
     if (takesPassword(this.program)) return { refused: `A yes takes the password of ${thisComputer()}.` };
     if (!waiting.options.includes(option) || saysNo(waiting.card, option)) return { refused: "It has no such answer." };
     const { text, tool, options } = waiting.card;
-    if (shown !== undefined && !isDeepStrictEqual(shown, JSON.parse(JSON.stringify({ text, tool, options })))) return { refused: "It is not what this page shows. Look at it again." };
+    if (shown !== undefined && !isDeepStrictEqual(shown, JSON.parse(JSON.stringify({ text, tool, options })))) return { refused: "It changed. Look at it again." };
     return { hash: requestHash(this.program, waiting.card, option) };
   }
 
   async approve({ record, card, option, hash }: Approval & { hash: string }): Promise<RecordReply> {
     const now = this.toApprove({ record, card, option });
     if ("refused" in now) return failed(undefined, "refused", now.refused);
-    if (now.hash !== hash) return failed(undefined, "refused", "It changed meanwhile. Look at it again.");
+    if (now.hash !== hash) return failed(undefined, "refused", "It changed. Look at it again.");
     return this.told(await this.act({ op: "action", action: "send", record, text: option, card }, this.approving)) as RecordReply;
   }
 

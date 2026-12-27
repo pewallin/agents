@@ -2,7 +2,7 @@
 // reading of what the page shows, a record or a project's Threads rows, and one of the projects,
 // on their own page or beside every other; and for each record what was under way on its page. A page that was left draws nothing in
 // the next one; a message on its way goes on, and what came of it is there when the user is back.
-import { followHomeApp, renewHomeApp } from "./hub-device";
+import { followHomeApp, nameHomeApp } from "./hub-device";
 import { hubKey, openHubProjects, openHubRecord, openHubThreads, useHubProjects, useHubState, type Connection, type HubProjectRow, type HubReading } from "./hub-client";
 import { addressOf, goPlace, followHistory, loadAnew, onPlace, placeAt, placeName, readingAt, recordKey, shownRecord, useHubPlace, useHubWide, type Place } from "./hub-place";
 import { keep, keptFor, readKept } from "./kept";
@@ -131,7 +131,7 @@ export function openHub(): void {
   projects?.stop();
   page = rows = projects = undefined;
   useHubState.setState({ state: "opening", why: undefined });
-  void renewHomeApp();
+  void nameHomeApp();
   follow(useHubPlace.getState().place);
 }
 
