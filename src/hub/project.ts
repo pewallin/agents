@@ -6,12 +6,17 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { sendJson } from "../acp-host.js";
+import { runnerOf } from "../app-control/runner-threads.js";
 import { sharedCLIPath } from "../app-control/briefs.js";
 import { listedProject } from "../app-control/project-list.js";
 import { wellFormedJSON } from "../app-control/record.js";
 import { superviseBesideApp } from "../app-control/supervisor-control.js";
 import { keepAgentsBesideApp, watchStep, wantRecord, type Watched } from "../app-control/record-watch.js";
+import { requestHash } from "../approvals/proof.js";
+import { saysNo, takesPassword, thisComputer, whereToAllow, type GivenBy } from "../approvals/rule.js";
+import { waitingApprovals } from "../approvals/waiting.js";
 import type { CommandRunner } from "../record-host/actions.js";
 import { failed, RECORD_OPS, type RecordReply, type RecordRequest } from "../record-host/contract.js";
 import { RecordSession } from "../record-host/session.js";
@@ -32,6 +37,9 @@ export interface HubListing {
   needsYou: number;
 }
 
+/** A yes to what an agent asks: its record, its card and the option, by name. */
+export interface Approval { record: string; card: string; option: string; /** What the page shows of it. */ shown?: unknown }
+
 export interface HubProject {
   /** Its name in addresses: the project's folder under the projects folder. */
   readonly id: string;
@@ -40,6 +48,10 @@ export interface HubProject {
   has(record: string): boolean;
   follow(which: Follow, send: (line: Line) => void): () => void;
   handle(request: RecordRequest): Promise<RecordReply>;
+  /** The name of exactly what a yes to a request would allow, for a device to sign; else why it takes none. */
+  toApprove(asked: Approval): { hash: string } | { refused: string };
+  /** Gives a yes a device signed, if what it allows is still what waits. */
+  approve(asked: Approval & { hash: string }): Promise<RecordReply>;
   /** Answers what a page asks beside its record: the project's files, commits and beads. */
   lookup(request: IncomingMessage, response: ServerResponse, url: URL): boolean;
   /** Answers one of the user's other computers that runs agents for the project (runners.ts). */
@@ -65,6 +77,8 @@ export class FolderProject implements HubProject {
   private readonly files: ProjectFiles;
   private readonly store: RecordStore;
   private readonly session: RecordSession;
+  /** What a device signed for goes through this one, as from this computer (docs/approvals.md). */
+  private readonly approving: RecordSession;
   private readonly desk?: RunnerDesk;
   private readonly streams: RecordStreams;
   private readonly seen = new Map<string, Watched>();
@@ -83,13 +97,10 @@ export class FolderProject implements HubProject {
     this.store = new RecordStore(program);
     const ask = wantRecord(this.seen, this.asked, () => this.step());
     const want = (record: string) => { if (hasRecord(program, record)) ask(record); };
-    this.session = new RecordSession(program, this.store, {
-      want,
-      ...(options.run ? { run: options.run } : {}),
-      // The act this project gave the request below, once: whoever sent it held a client's key.
-      vouch: async (act) => this.acts.delete(act),
-      by: "project",
-    });
+    // The act this project gave the request below, once: whoever sent it held a client's key.
+    const session = (by: GivenBy) => new RecordSession(program, this.store, { want, ...(options.run ? { run: options.run } : {}), vouch: async (act) => this.acts.delete(act), by });
+    this.session = session("project");
+    this.approving = session("computer");
     this.streams = new RecordStreams({
       program, project: () => this.session.project(), store: this.store, want,
       // The client reaches the lookups where it reached this, with the key it has.
@@ -149,16 +160,36 @@ export class FolderProject implements HubProject {
     return answer;
   }
 
+  toApprove({ record, card, option, shown }: Approval): { hash: string } | { refused: string } {
+    const task = record === "coordinator" ? undefined : record;
+    const waiting = waitingApprovals(this.program).find((each) => each.task === task && each.card.card === card);
+    if (!waiting) return { refused: "That question is no longer open." };
+    const runner = runnerOf(this.program, task);
+    if (runner) return { refused: whereToAllow(runner.name, true) };
+    if (takesPassword(this.program)) return { refused: `A yes takes the password of ${thisComputer()}.` };
+    if (!waiting.options.includes(option) || saysNo(waiting.card, option)) return { refused: "It has no such answer." };
+    const { text, tool, options } = waiting.card;
+    if (shown !== undefined && !isDeepStrictEqual(shown, JSON.parse(JSON.stringify({ text, tool, options })))) return { refused: "It is not what this page shows. Look at it again." };
+    return { hash: requestHash(this.program, waiting.card, option) };
+  }
+
+  async approve({ record, card, option, hash }: Approval & { hash: string }): Promise<RecordReply> {
+    const now = this.toApprove({ record, card, option });
+    if ("refused" in now) return failed(undefined, "refused", now.refused);
+    if (now.hash !== hash) return failed(undefined, "refused", "It changed meanwhile. Look at it again.");
+    return this.told(await this.act({ op: "action", action: "send", record, text: option, card }, this.approving)) as RecordReply;
+  }
+
   lookup(request: IncomingMessage, response: ServerResponse, url: URL): boolean {
     return answerLookup(request, response, url, this.files);
   }
 
   /** Runs what a client's user does, vouched for by an act of the hub's own, good for this once. */
-  private async act(request: RecordRequest): Promise<RecordReply> {
+  private async act(request: RecordRequest, session = this.session): Promise<RecordReply> {
     const act = randomBytes(24).toString("hex");
     this.acts.add(act);
     try {
-      return await this.session.handle({ ...request, act });
+      return await session.handle({ ...request, act });
     } finally {
       this.acts.delete(act);
       this.step();

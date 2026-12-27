@@ -9,6 +9,7 @@ import { listProjects } from "../app-control/project-list.js";
 import { programName } from "../app-control/program.js";
 import { fail } from "../app-control/output.js";
 import { firstLineOfStdin, requireUserAct } from "../app-control/user-act.js";
+import { Clients } from "../hub/clients.js";
 import { allAllowed, alwaysAllow, forget, rootsList } from "./always.js";
 import { ruleWords } from "./always-rule.js";
 import { allow, askOf, give, gone, offered, ruleGiven, type Refusal } from "./give.js";
@@ -48,6 +49,8 @@ async function askAlways(words: string[]): Promise<void> {
     if (onlyNo) refuse({ code: "onlyNo", message: onlyNo });
     if (json && !given) refuse({ code: "passwordNeeded", message: `It takes the password of ${thisComputer()}.` });
     if (!setAsksAlways(to === "on", { password: given ? await firstLineOfStdin() : undefined })) refuse({ code: "passwordRefused", message: `${thisComputer()} did not take that password. Nothing was changed.` });
+    // A device has no way to give the password: those that could approve only reply from now on.
+    if (to === "on") new Clients().onlyReply();
   }
   const on = asksAlways();
   if (json) { told({ askAlways: on, ...(on ? {} : ((why) => (why ? { cannot: why } : {}))(cannotProve())) }); return; }

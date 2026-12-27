@@ -62,8 +62,9 @@ in the field attaches files and, on a phone, photos (20 MB each); they can be pa
 and an agent can do on that computer whatever its approvals allow: with Allow all, anything you can. The
 limits below keep a client to what a page needs. They do not make a key safe to give away.
 
-**It gives no yes.** What an agent asks leave to do can be refused from a hub's page, and is allowed on the
-project's computer: in Agents Next, or with `agents approve` there or over SSH. Nor can the page let an agent do
+**It gives no yes, unless you let the device.** What an agent asks leave to do can be refused
+from a hub's page, and is allowed on the project's computer: in Agents Next, or with `agents approve` there or
+over SSH. A device you let approve in Settings › Access allows it too, each time with Face ID or the like. Nor can the page let an agent do
 more without asking. The rule and why: [approvals.md](approvals.md).
 
 Getting in:

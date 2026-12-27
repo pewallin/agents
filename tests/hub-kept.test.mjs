@@ -5,8 +5,9 @@
 //   npx tsc && node --test tests/hub-kept.test.mjs
 
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { agentsCLIUnderTest, skillFolder } from "./cli-under-test.mjs";
@@ -126,6 +127,40 @@ test("a hub that died, or of another version, is started again, and an address t
   fs.writeFileSync(path.join(root, "off"), "");
   assert.equal(hub("keep").result.problem.code, "tailscale-off");
   fs.rmSync(path.join(root, "off"));
+});
+
+test("a device approves only once the app has vouched that the user turned it on", async () => {
+  const [{ id }] = hub("clients").result.clients;
+  const refused = { ok: false, code: "userActRefused" };
+  const vouched = async (words, answer) => {
+    const socket = path.join(root, "act");
+    const app = net.createServer((connection) => connection.on("data", () => connection.end(`${JSON.stringify(answer)}\n`)));
+    await new Promise((resolve) => app.listen(socket, resolve));
+    const { stdout } = await new Promise((resolve) => {
+      const child = execFile(cli, ["hub", ...words, "--json"], { env: { ...env, AGENTS_USER_ACT_SOCKET: socket } }, (_error, stdout) => resolve({ stdout }));
+      child.stdin.end("act\n");
+    });
+    app.close();
+    const said = JSON.parse(stdout.trim().split("\n").pop());
+    return said.ok ? { ok: true, result: said.result } : { ok: false, code: said.error.code };
+  };
+  const may = async (to, answer) => { const { ok, code } = await vouched(["may", id, to], answer); return ok ? { ok } : { ok, code }; };
+  const approves = () => hub("clients").result.clients[0].approves;
+  assert.equal(hub("clients").result.mayApprove, true);
+  assert.equal(hub("may", id, "approve").error.code, "userActRefused");
+  assert.deepEqual(await may("approve", { verified: false }), refused);
+  assert.deepEqual(await may("approve", { verified: true, by: "project" }), refused);
+  assert.equal(approves(), undefined);
+  assert.deepEqual(await may("approve", { verified: true }), { ok: true });
+  assert.equal(approves(), true);
+  assert.deepEqual(await may("reply", { verified: true }), { ok: true });
+  assert.equal(approves(), undefined);
+  // Or as it is added.
+  assert.equal(hub("invite", "--approve").error.code, "userActRefused");
+  const { result } = await vouched(["invite", "--approve"], { verified: true });
+  const tablet = await pair(result.link, "Safari on iPad");
+  assert.equal(hub("clients").result.clients.find((client) => client.name === tablet.name).approves, true);
+  assert.equal(hub("unlink", tablet.name).ok, true);
 });
 
 test("with its last device gone the hub ends, and takes down the address it set up and no other", async () => {

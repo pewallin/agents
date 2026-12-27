@@ -10,6 +10,8 @@
 //                                       own; device is what it calls itself
 //   POST /api/home                      an invitation for the Home Screen app of the page that asks
 //   GET  /home.webmanifest?pair=…       the manifest of that app, which opens with it
+//   POST /api/passkey/ask, /api/passkey the passkey of a device the user let approve (approving.ts)
+//   POST /p/<project>/api/approve/ask, /p/<project>/api/approve   a yes, signed with it
 //   …    /p/<project>/api/runner/…       one of the user's other computers that runs agents for the
 //                                       project (runners.ts), with a key for that alone
 //   …    /p/<project>/api/…             what a record host answers (record-host/http.ts), its lookups
@@ -30,6 +32,8 @@ import { failed, RECORD_CONTRACT, recordName, type RecordRequest } from "../reco
 import { answerHostRequest, answerRecord, readBody, serveBundle, streamLines } from "../record-host/http.js";
 import { pageBundleRoot } from "../record-host/loopback.js";
 import type { Line } from "../record-host/streams.js";
+import { asksAlways } from "../approvals/proof.js";
+import { Approving, type Approves } from "./approving.js";
 import type { Client, Clients } from "./clients.js";
 import { urlOf } from "./address.js";
 import { PROOF_HEADER } from "../runner/proof.js";
@@ -48,6 +52,10 @@ export interface HubOptions {
   /** How often the list of projects is looked at while a client follows it. */
   listMs?: number;
   limits?: Limits;
+  /** Where clients reach it, when something stands in front of it. */
+  at?: () => string | undefined;
+  /** Whether a yes at a terminal of this computer (`agents approve`) can be proven. */
+  terminal?: boolean;
 }
 
 /** Connections at once, from everyone together. */
@@ -61,6 +69,8 @@ export function startHub(options: HubOptions): Promise<Hub> {
   const projects = () => (typeof options.projects === "function" ? options.projects() : options.projects);
   const list = new ProjectList(projects, options.listMs ?? 1000);
   const load = new Load(options.limits);
+  let ownURL: string | undefined;
+  const approving = new Approving(clients, () => options.at?.() ?? ownURL, () => asksAlways());
   const secret = randomBytes(32);
   /** What a client's pictures of a project are asked with. */
   const pictures = (client: Client, project: HubProject) => createHmac("sha256", secret).update(`${client.id}\n${project.id}`).digest("base64url");
@@ -117,9 +127,11 @@ export function startHub(options: HubOptions): Promise<Hub> {
       return;
     }
     if (!named) {
-      if (streams && request.method === "GET") { streamLines(request, response, (send) => list.follow(send, opens), still); return; }
+      if (streams && request.method === "GET") { streamLines(request, response, (send) => list.follow(send, opens, () => approving.state(client)), still); return; }
       if (inside === "/api/record" && request.method === "POST") { answerRecord(request, response, async (asked) => list.handle(asked, opens)); return; }
       if (inside === "/api/home" && request.method === "POST") { sendJson(response, 200, { invitation: clients.inviteHome(client) }); return; }
+      if (inside === "/api/passkey/ask" && request.method === "POST") { sendJson(response, 200, approving.askToMake(client)); return; }
+      if (inside === "/api/passkey" && request.method === "POST") { answerGiven(request, response, async (given) => approving.make(client, given)); return; }
       sendJson(response, 404, { message: "not served here" });
       return;
     }
@@ -127,11 +139,31 @@ export function startHub(options: HubOptions): Promise<Hub> {
     const own = project;
     const record = recordName(url.searchParams.get("record"));
     if (streams && record && !own.has(record)) { sendJson(response, 404, failed(undefined, "unknownRecord", "The project has no such thread. It may have been deleted.")); return; }
+    if (inside === "/api/approve/ask" && request.method === "POST") {
+      answerGiven(request, response, async ({ record: of, card, option, shown }) => {
+        if (typeof of !== "string" || typeof card !== "string" || typeof option !== "string") return { refused: "Not a request of an agent's." };
+        const asked = own.toApprove({ record: of, card, option, shown: shown ?? null });
+        return "refused" in asked ? asked : approving.ask(client, { project: own.id, record: of, card, option, hash: asked.hash });
+      });
+      return;
+    }
+    if (inside === "/api/approve" && request.method === "POST") {
+      answerGiven(request, response, async (given) => {
+        const yes = approving.take(client, given);
+        if ("refused" in yes) return yes;
+        if (yes.project !== own.id) return { refused: "It is of another project." };
+        const reply = await own.approve(yes);
+        return reply.ok ? {} : { refused: reply.error?.message ?? "It was not taken." };
+      });
+      return;
+    }
+    // A page that follows learns what it may do as the stream starts: it starts anew when that changes.
+    const approves = approving.state(client);
     url.pathname = inside;
     answerHostRequest(request, response, url, {
       handle: async (asked) => (asked.op === "action" && !load.act(client.id) ? failed(asked, "tooMany", "That is more than a hub takes from one client in a minute. Wait a moment.") : own.handle(asked)),
-      follow: (which, send) => own.follow(which, (line) => send(line.type === "host" ? { ...line, token: pictures(client, own) } : line)),
-      still: () => opens(own.id),
+      follow: (which, send) => own.follow(which, (line) => send(line.type === "host" ? { ...line, token: pictures(client, own), ...(approves ? { approves } : {}), ...(options.terminal ? { terminal: true } : {}) } : line)),
+      still: () => opens(own.id) && approving.state(client) === approves,
       lookup: (...asked) => own.lookup(...asked),
     });
   });
@@ -142,8 +174,9 @@ export function startHub(options: HubOptions): Promise<Hub> {
     server.once("error", reject);
     server.listen(options.port, options.address, () => {
       const at = server.address();
+      ownURL = urlOf(options.address, typeof at === "object" && at ? at.port : options.port);
       resolve({
-        url: urlOf(options.address, typeof at === "object" && at ? at.port : options.port),
+        url: ownURL,
         server,
         close: () => {
           list.close();
@@ -155,6 +188,15 @@ export function startHub(options: HubOptions): Promise<Hub> {
       });
     });
   });
+}
+
+/** Answers what a device made or signed: `refused` says why it was not taken. */
+function answerGiven(request: IncomingMessage, response: ServerResponse, answer: (given: Record<string, unknown>) => Promise<object>): void {
+  readBody(request).then(async (text) => {
+    const given: unknown = JSON.parse(text);
+    if (!given || typeof given !== "object") throw new Error("not a request");
+    sendJson(response, 200, await answer(given as Record<string, unknown>));
+  }).catch(() => { if (!response.headersSent) sendJson(response, 400, { message: "Not understood." }); });
 }
 
 /** Changes a link's invitation for a key: the only thing asked without one. */
@@ -180,7 +222,7 @@ function homeManifest(webRoot: string, invitation: string | null, response: Serv
 
 /** The hub's projects as lines, looked at only while a client follows them. */
 class ProjectList {
-  private readonly followers = new Map<(line: Line) => void, { opens: (id: string) => boolean; last: string }>();
+  private readonly followers = new Map<(line: Line) => void, { line: () => Line; last: string }>();
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly projects: () => HubProject[], private readonly everyMs: number) {}
@@ -190,18 +232,16 @@ class ProjectList {
     return this.projects().flatMap((project) => (opens(project.id) ? project.listing() ?? [] : []));
   }
 
-  private line(opens: (id: string) => boolean): Line {
-    return { type: "projects", record: "", projects: this.read(opens) };
-  }
-
-  follow(send: (line: Line) => void, opens: (id: string) => boolean): () => void {
+  follow(send: (line: Line) => void, opens: (id: string) => boolean, approves: () => Approves | undefined): () => void {
+    /** What a client is told: the projects, and how its device stands. */
+    const line = (): Line => { const state = approves(); return { type: "projects", record: "", projects: this.read(opens), ...(state ? { approves: state } : {}) }; };
     send({ type: "hello", record: "", contract: RECORD_CONTRACT, ops: ["projects"], actions: [] });
-    const now = this.line(opens);
+    const now = line();
     send(now);
-    this.followers.set(send, { opens, last: JSON.stringify(now) });
+    this.followers.set(send, { line, last: JSON.stringify(now) });
     this.timer ??= setInterval(() => {
       for (const [each, follower] of this.followers) {
-        const line = this.line(follower.opens);
+        const line = follower.line();
         const text = JSON.stringify(line);
         if (text === follower.last) continue;
         follower.last = text;

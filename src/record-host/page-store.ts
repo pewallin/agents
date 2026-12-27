@@ -43,7 +43,7 @@ export class PageStore {
   readonly records = new Map<string, StoredRecord>();
   readonly recordVersions = new Map<string, number>();
   listVersion = 0;
-  host?: { url: string; token: string; cwd: string };
+  host?: { url: string; token: string; cwd: string; approves?: string; terminal?: true };
 
   /** program: the project, as its host names it. epoch: names this store's counts. */
   constructor(readonly program: string, readonly epoch: string) {}
@@ -54,7 +54,7 @@ export class PageStore {
     const name = line.record;
     if (typeof type !== "string" || typeof name !== "string") return;
     if (type === "host") {
-      if (typeof line.url === "string" && typeof line.token === "string" && typeof line.cwd === "string") this.host = { url: line.url, token: line.token, cwd: line.cwd };
+      if (typeof line.url === "string" && typeof line.token === "string" && typeof line.cwd === "string") this.host = { url: line.url, token: line.token, cwd: line.cwd, ...(typeof line.approves === "string" ? { approves: line.approves } : {}), ...(line.terminal === true ? { terminal: true } : {}) };
       this.listVersion += 1;
       return;
     }

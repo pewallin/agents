@@ -13,6 +13,7 @@ import { appControlArgv, appControlVersion } from "../app-control/self.js";
 import { listProjects } from "../app-control/project-list.js";
 import { supervisorEnvironment } from "../app-control/supervisor-control.js";
 import { processIdentity } from "../app-control/watch.js";
+import { cannotProve } from "../approvals/proof.js";
 import { getProgramsDir } from "../paths.js";
 import { HUB_PORT } from "./address.js";
 import { Clients, hubFolder, INVITED_MS } from "./clients.js";
@@ -62,6 +63,9 @@ export function noteServing(url: string, more: Partial<Serving> = {}): () => voi
   return () => { if (read<Serving>(servingFile())?.pid === process.pid) fs.rmSync(servingFile(), { force: true }); };
 }
 
+/** Where devices reach the hub of this computer, whether it runs now or not. */
+export const reachedAt = (): string | undefined => serving()?.url ?? read<Kept>(keptFile())?.url;
+
 const isWanted = (clients: Clients) => clients.list().length > 0 || clients.invited().length > 0;
 
 /** What the hub runs for its clients is the user's, not that of the pane or command it was started in. */
@@ -94,7 +98,7 @@ export async function serveKept(): Promise<never> {
   forgetCaller();
   const clients = new Clients();
   const projects = new AllProjects(clients);
-  const hub = await startHub({ projects: projects.now, clients, address: "127.0.0.1", port: kept.port }).catch((error: NodeJS.ErrnoException) => {
+  const hub = await startHub({ projects: projects.now, clients, address: "127.0.0.1", port: kept.port, at: () => read<Kept>(keptFile())?.url, terminal: cannotProve() === undefined }).catch((error: NodeJS.ErrnoException) => {
     console.error(error.code === "EADDRINUSE" ? `Another program uses port ${kept.port} on this computer.` : error.message);
     process.exit(75);
   });
@@ -211,7 +215,7 @@ export type Invited = { id: string; link: string; until: string } | { problem: H
 /** A link for a device of the user's, on a hub that runs. The first one has this computer get an address
  *  on the tailnet, which the user is asked about before: `setUp` answers what, and `mayGetAddress` is
  *  their yes. */
-export async function inviteDevice({ projects, mayGetAddress, linkTo, ...options }: KeepOptions & { projects?: string[]; mayGetAddress: boolean; linkTo: (url: string, invitation: string) => string }): Promise<Invited> {
+export async function inviteDevice({ projects, approve, mayGetAddress, linkTo, ...options }: KeepOptions & { projects?: string[]; approve?: boolean; mayGetAddress: boolean; linkTo: (url: string, invitation: string) => string }): Promise<Invited> {
   const { tailscale = new Tailscale(), clients = new Clients() } = options;
   const runs = serving();
   if (runs && !runs.kept) return { problem: { code: "by-hand", message: "A project server started in a terminal runs on this computer. Stop it there to add devices here." } };
@@ -231,7 +235,7 @@ export async function inviteDevice({ projects, mayGetAddress, linkTo, ...options
     write(keptFile(), { port, name: found.name, https, url: addressOf(found.name, https), made: ours === undefined } satisfies Kept);
   }
   const now = Date.now();
-  const invitation = clients.invite("New device", now, { asks: true, ...(projects ? { projects } : {}) });
+  const invitation = clients.invite("New device", now, { asks: true, ...(projects ? { projects } : {}), ...(approve ? { approve } : {}) });
   const id = invitation.slice(0, invitation.indexOf("."));
   const { problem } = await keepHub({ ...options, tailscale, clients });
   if (problem) { clients.remove(id); return { problem }; }

@@ -1,7 +1,8 @@
 # Who may say yes
 
 What an agent asks leave to do it does as the user of the computer it runs on. So a yes counts only from someone
-who has shown access to **that computer**. Whoever is let in to the project alone can read, write and say no.
+who has shown access to **that computer**, or from a device they let approve there. Whoever is let in to the project
+alone can read, write and say no.
 
 "A yes" is three things: allowing once, allowing always, and giving an agent a looser approval level.
 
@@ -19,6 +20,7 @@ who has shown access to **that computer**. Whoever is let in to the project alon
 | The app on the computer, or over SSH to it (Mac, Windows, iPhone) | `computer`: the app vouches for each act (`requireUserAct`) |
 | `agents approve` at a terminal of the computer, also over SSH | `computer`, and takes its password: an agent can open a terminal too |
 | A hub's client (docs/hub.md) | `project`: the hub vouches for its acts with `by: "project"` |
+| The same, a device that may approve, for one yes it signed with its passkey | `computer`: [A device that approves](#a-device-that-approves) |
 
 Someone with the project alone who picks a yes gets `approveThere`, and a looser level is refused
 (`noLooser` in `agent-settings.ts`). Another agent chosen from there starts at its strictest level, or the one
@@ -59,6 +61,26 @@ the thread's page, the app's lists, a notification. It turns on and off with the
 - A looser approval level goes the same way. A stricter one takes no password.
 - Only the list that root writes counts. What was always allowed without the password is asked again until it is turned off.
 - The app's own commands (closing a pane, say) and an agent outside any project ask as before.
+
+## A device that approves
+
+A device added in Settings › Access replies: it reads, writes and says no. The user can let one approve too, in its
+menu there or as it is added (`agents hub may <id> approve`, `agents hub invite --approve`, which take the app's word
+that it is the user: an agent's command is refused). The device then makes one passkey, on the page it already has, and each yes from it is signed with that: Face ID,
+Touch ID or the device's code, every time (`src/approvals/passkey.ts` checks, `src/hub/approving.ts` asks).
+
+- What is signed is the hash of the exact request and its answer, with a number used once and good for three minutes.
+  The page sends what it shows of the request, and a yes to anything else is refused.
+- A passkey belongs to one host, so the hub must be reached at a name over https, as the one Agents Next keeps going is.
+  Where it is not, the choice is not offered.
+- One passkey for each time it is turned on. Turning it off, or taking the device's key back, ends it. Its Home Screen app is
+  the same device and uses the same one.
+- It allows once and always. It does not choose a looser level, and gives no yes to a thread that runs on another
+  computer.
+- While every yes takes the computer's password no device approves, since it can not give that: turning the password on
+  has each of them only reply, also after it is turned off again.
+- An agent that may write any file of yours could add a passkey of its own to `<agents home>/hub/clients.json`. It could
+  as well do the thing unasked (below).
 
 ## Always allow
 

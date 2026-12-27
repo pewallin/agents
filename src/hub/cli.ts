@@ -5,10 +5,14 @@ import path from "node:path";
 import { fail } from "../app-control/output.js";
 import { projectAgent } from "../app-control/project-agent.js";
 import { listProjects } from "../app-control/project-list.js";
+import { requireUserAct } from "../app-control/user-act.js";
+import { passkeyPlace } from "../approvals/passkey.js";
+import { asksAlways, cannotProve } from "../approvals/proof.js";
+import { thisComputer } from "../approvals/rule.js";
 import { getProgramsDir } from "../paths.js";
 import { HUB_PORT, listenAddress } from "./address.js";
 import { Clients } from "./clients.js";
-import { forgetCaller, inviteDevice, keepHub, noteServing, serveKept, serving } from "./kept.js";
+import { forgetCaller, inviteDevice, keepHub, noteServing, reachedAt, serveKept, serving } from "./kept.js";
 import { FolderProject } from "./project.js";
 import { startHub } from "./server.js";
 
@@ -27,11 +31,13 @@ const USAGE = `Usage: agents hub <command>   (experimental)
   agents hub open <id> --project <folder>…|--all --json   changes which projects a client opens
 
 What Agents Next's Settings › Access runs, for a hub it keeps going while a device has a key:
-  agents hub invite [--project <folder>]… [--get-address] --json   a link for a device that says its own name
+  agents hub invite [--project <folder>]… [--approve] [--get-address] --json   a link for a device that says its own name
+  agents hub may <id> approve|reply --json   whether a device approves what agents ask, with its passkey
   agents hub keep --json                 has that hub run, or not, as the devices have it
 
 A client can read and write in these projects as you do, and so steer what their agents do on this computer. It
-can refuse what an agent asks leave to do, never allow it (docs/approvals.md). Give no key to a device or a person you would not let sit at it.`;
+can refuse what an agent asks leave to do, and allow it only from a device you let approve in
+Agents Next (docs/approvals.md). Give no key to a device or a person you would not let sit at it.`;
 
 /** A time as the user's clock has it: 2026-12-23 08:15. */
 function localTime(at: string): string {
@@ -95,7 +101,7 @@ async function serve(words: string[]): Promise<never> {
   const clients = new Clients();
   const made = listProjects(getProgramsDir()).map((project) => project.program);
   const projects = chosen.programs.map((program) => new FolderProject(program, { position: made.indexOf(program), clients }));
-  const hub = await startHub({ projects, chosen: !all, clients, address: listen.address, port }).catch((error: NodeJS.ErrnoException) => {
+  const hub = await startHub({ projects, chosen: !all, clients, address: listen.address, port, at: () => given.address?.replace(/\/$/, ""), terminal: cannotProve() === undefined }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "EADDRINUSE") return stop(`Something already listens on port ${port} (another hub?). Stop it, or pass --port.`);
     if (error.code === "EADDRNOTAVAIL") return stop(`This computer has no address ${listen.address}.`);
     throw error;
@@ -113,6 +119,12 @@ async function serve(words: string[]): Promise<never> {
   process.on("SIGTERM", end);
   process.on("SIGHUP", end);
   return new Promise<never>(() => { /* until a signal */ });
+}
+
+/** Whoever says yes acts as this computer's user, so which device may is theirs to say, in the app. */
+async function usersToChange(approve: boolean): Promise<void> {
+  if (await requireUserAct() !== "computer") fail(2, "userActRefused", "Only the user lets a device approve. Ask them to do it in Settings › Access.");
+  if (approve && asksAlways()) fail(2, "password", `Every yes takes the password of ${thisComputer()}, which a device can not give.`);
 }
 
 export async function runHub(words: string[]): Promise<void> {
@@ -149,9 +161,11 @@ export async function runHub(words: string[]): Promise<void> {
     if (rest[0] === "--json") {
       const projects = listProjects(getProgramsDir()).filter((project) => !project.archived).map(({ program, name }) => ({ id: path.basename(program), name }));
       console.log(JSON.stringify({ ok: true, result: {
-        clients: own.map(({ id, name, createdAt, runner, projects }) => ({ id, name, createdAt, ...(runner ? { runner } : {}), ...(projects ? { projects } : {}), ...(seen[id] ? { seenAt: seen[id] } : {}) })),
+        clients: own.map(({ id, name, createdAt, runner, projects, approves }) => ({ id, name, createdAt, ...(runner ? { runner } : {}), ...(projects ? { projects } : {}), ...(approves && !asksAlways() ? { approves: true } : {}), ...(seen[id] ? { seenAt: seen[id] } : {}) })),
         invited: invited.map(({ id, name, until }) => ({ id, name, until })),
         projects,
+        // A device makes a passkey only for a page with a name of its own, over https.
+        mayApprove: passkeyPlace(reachedAt()) !== undefined,
       } }));
       return;
     }
@@ -174,6 +188,15 @@ export async function runHub(words: string[]): Promise<void> {
     console.log(`${[...new Set(gone.map((client) => client.name))].join(", ")} can no longer read or write here.`);
     return;
   }
+  if (command === "may") {
+    const [id, to] = rest;
+    if (!id || !["approve", "reply"].includes(to)) fail(64, "usage", "Name the device, and approve or reply.");
+    await usersToChange(to === "approve");
+    if (to === "approve" && !passkeyPlace(reachedAt())) fail(2, "address", "Devices approve only over https, at a name of this computer's.");
+    if (!new Clients().may(id, to === "approve")) fail(4, "gone", "That device is no longer let in.");
+    console.log(JSON.stringify({ ok: true, result: {} }));
+    return;
+  }
   if (command === "open" || command === "invite" || command === "keep") {
     if (projectAgent()) fail(2, "userActRefused", "Only the user lets a device in. Ask them to do it in Settings › Access.");
     if (command === "keep") { console.log(JSON.stringify({ ok: true, result: await keepHub() })); process.exit(0); }
@@ -187,7 +210,9 @@ export async function runHub(words: string[]): Promise<void> {
       console.log(JSON.stringify({ ok: true, result: {} }));
       return;
     }
-    const invited = await inviteDevice({ ...(projects.length ? { projects } : {}), mayGetAddress: rest.includes("--get-address"), linkTo });
+    const approve = rest.includes("--approve");
+    if (approve) await usersToChange(true);
+    const invited = await inviteDevice({ ...(projects.length ? { projects } : {}), approve, mayGetAddress: rest.includes("--get-address"), linkTo });
     console.log(JSON.stringify({ ok: true, result: invited }));
     // Nothing is waited for: the hub it started is a process of its own.
     process.exit(0);

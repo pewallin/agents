@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { StateMark } from "./chips";
 import { connectHub, forgetInvitation, hubInvitation, hubKey, hubName, isHub, pastedInvitation, useHubProjects, useHubState, type HubProjectRow } from "./hub-client";
 import { HubBar } from "./hub-bar";
+import { makePasskey, passkeyFailure, passkeyName } from "./passkey";
 import { onLeaving, placeName, useHubPlace, useHubWide, type Place } from "./hub-place";
 import { openHub } from "./hub-router";
 import { useThreadsList } from "./threads-list";
@@ -89,7 +90,7 @@ function HubSide() {
 }
 
 export function HubProjectsPage() {
-  const projects = useHubProjects((state) => state.projects);
+  const { projects, approves } = useHubProjects();
   const wide = useHubWide((state) => state.wide);
   useEffect(() => { document.title = "Projects"; }, []);
   if (!projects) return <HubOpening />;
@@ -98,6 +99,7 @@ export function HubProjectsPage() {
       <HubBar name="Projects" />
       <div className="scroll"><div className="col">
         {wide ? <p className="threads-empty">Choose a project.</p> : <ProjectRows projects={projects} />}
+        {approves === "set-up" && <SetUpPasskey />}
       </div></div>
     </div></div>
   );
@@ -107,6 +109,25 @@ export function HubProjectsPage() {
 export function HubSymbol() {
   const project = useProject();
   return project ? <ProjectMark project={project} /> : null;
+}
+
+/** Has this device make its passkey, once the user has let it approve at the computer. */
+export function SetUpPasskey() {
+  const [why, setWhy] = useState<string>();
+  const [trying, setTrying] = useState(false);
+  const [made, setMade] = useState(false);
+  if (made) return null;
+  const setUp = () => {
+    setTrying(true);
+    setWhy(undefined);
+    makePasskey().then(() => { setMade(true); openHub(); }, (error: unknown) => setWhy(`Not set up: ${passkeyFailure(error)}`)).finally(() => setTrying(false));
+  };
+  return (
+    <div className="hub-passkey">
+      <button type="button" className="pill" disabled={trying} onClick={setUp}>Set Up {passkeyName()} to Approve</button>
+      {why && <p role="alert">{why}</p>}
+    </div>
+  );
 }
 
 const programOf = (base: string): string => decodeURIComponent(base.replace(/^\/p\//, ""));

@@ -1359,6 +1359,9 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-question { gap: 8px; }
 .record-question-head { position: relative; font-size: calc(var(--fs) - 1.5px); color: var(--fg2); font-weight: 500; }
 .record-approve-there { margin: 6px 0 0; color: var(--fg2); font-size: calc(var(--fs) - 1.5px); }
+.hub-passkey { margin: 10px 0 0; }
+.hub-passkey p { margin: 6px 0 0; color: var(--fg2); font-size: calc(var(--fs) - 1.5px); }
+.hub-projects .hub-passkey { margin: 24px 10px 0; }
 .record-question-dot { position: absolute; left: -14px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--orange); }
 .record-page .box.answering { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--orange) 70%, transparent), var(--shadow); }
 /* A project's page: the plan sits on the field as a tab of it, on the field's own ground and

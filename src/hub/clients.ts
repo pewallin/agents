@@ -17,6 +17,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { withRecordLock } from "../app-control/record.js";
+import type { Passkey } from "../approvals/passkey.js";
 import { getAgentsHome } from "../paths.js";
 import { askedBy, hashOf, proofOf, sameProof } from "../runner/proof.js";
 
@@ -28,9 +29,13 @@ interface Kind {
   /** The client whose Home Screen app this is: it opens what that one opens, and goes with it. */
   of?: string;
 }
-export interface Client extends Kind { id: string; name: string; hash: string; createdAt: string }
+export interface Client extends Kind {
+  id: string; name: string; hash: string; createdAt: string;
+  /** The user let it approve, at this computer: with the one passkey it then made (approving.ts). */
+  approves?: { since: string; passkey?: Passkey };
+}
 /** A link not opened yet. With `asks` the device that opens it says its own name. */
-export interface Invitation extends Kind { id: string; name: string; hash: string; until: string; asks?: boolean }
+export interface Invitation extends Kind { id: string; name: string; hash: string; until: string; asks?: boolean; /** The device may approve, once it has made its passkey. */ approve?: boolean }
 
 /** How long a link can be opened. */
 export const INVITED_MS = 10 * 60_000;
@@ -114,7 +119,7 @@ export class Clients {
   }
 
   /** Invites a client: what its link carries, said here and nowhere else. A name has one link at a time. */
-  invite(name: string, now = Date.now(), kind: Kind & { asks?: boolean } = {}): string {
+  invite(name: string, now = Date.now(), kind: Kind & { asks?: boolean; approve?: boolean } = {}): string {
     const { id, secret } = fresh();
     this.change(() => this.write("invited.json", [...this.invited(now).filter((other) => other.of !== undefined || other.name !== name), { id, name, ...kind, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]));
     return `${id}.${secret}`;
@@ -148,20 +153,60 @@ export class Clients {
     });
   }
 
+  /** The device a client is of, as it stands now: itself, or the one whose Home Screen app it is. */
+  device(client: Client): Client | undefined {
+    return this.list().find((each) => each.id === (client.of ?? client.id));
+  }
+
+  /** Lets a device approve, or only reply; false when there is no such one. Turned on again it makes a new passkey. */
+  may(id: string, approve: boolean, now = Date.now()): boolean {
+    return this.changeOne(id, (own) => {
+      if (!approve) delete own.approves;
+      else own.approves ??= { since: new Date(now).toISOString() };
+      return true;
+    });
+  }
+
+  /** Keeps the passkey a device made, the first since the user let it approve. */
+  keepPasskey(id: string, passkey: Passkey): boolean {
+    return this.changeOne(id, (own) => {
+      if (!own.approves || own.approves.passkey) return false;
+      own.approves.passkey = passkey;
+      return true;
+    });
+  }
+
+  /** No device approves any longer, nor one that has a link. */
+  onlyReply(): void {
+    if (!this.list().some((client) => client.approves) && !this.invited().some((link) => link.approve)) return;
+    this.change(() => {
+      this.write("invited.json", this.invited().map(({ approve: _approve, ...link }) => link));
+      this.write("clients.json", this.read<Client>("clients.json").map(({ approves: _approves, ...client }) => client));
+      this.readAt = "";
+    });
+  }
+
   /** Whether a client that has a key now opens a project. */
   opens(client: Client, project: string): boolean {
-    const own = this.list().find((each) => each.id === (client.of ?? client.id));
+    const own = this.device(client);
     return own !== undefined && own.runner === undefined && (own.projects === undefined || own.projects.includes(project));
   }
 
   /** Changes what a client opens (every project without any named); false when there is no such one. */
   open(id: string, projects: string[] | undefined): boolean {
+    return this.changeOne(id, (own) => {
+      delete own.projects;
+      if (projects) own.projects = projects;
+      return true;
+    });
+  }
+
+  /** Changes what is kept of one device; nothing when `work` answers false. */
+  private changeOne(id: string, work: (own: Client) => boolean): boolean {
     return this.change(() => {
       const clients = this.read<Client>("clients.json");
       const own = clients.find((client) => client.id === id && client.runner === undefined && client.of === undefined);
-      if (!own) return false;
-      delete own.projects;
-      if (projects) own.projects = projects;
+      if (!own || !work(own)) return false;
       this.write("clients.json", clients);
       this.readAt = "";
       return true;
@@ -183,8 +228,8 @@ export class Clients {
 
   private take(taken: Invitation, open: Invitation[], now: number): { client: Client; key: string } {
     this.write("invited.json", open.filter((other) => other.id !== taken.id));
-    const { runner, projects, of } = taken;
-    return this.make(taken.name, now, { ...(runner !== undefined ? { runner } : {}), ...(projects && of === undefined ? { projects } : {}), ...(of !== undefined ? { of } : {}) });
+    const { runner, projects, of, approve } = taken;
+    return this.make(taken.name, now, { ...(approve ? { approves: { since: new Date(now).toISOString() } } : {}), ...(runner !== undefined ? { runner } : {}), ...(projects && of === undefined ? { projects } : {}), ...(of !== undefined ? { of } : {}) });
   }
 
   /** Makes a client; its key is answered here and nowhere else. */
@@ -226,7 +271,7 @@ export class Clients {
     return authorization?.startsWith("Agents ") ? askedBy(this.read<Client>("gone.json"), authorization, method, target)?.proof : undefined;
   }
 
-  private make(name: string, now = Date.now(), kind: Kind = {}): { client: Client; key: string } {
+  private make(name: string, now = Date.now(), kind: Kind & Pick<Client, "approves"> = {}): { client: Client; key: string } {
     const { id, secret } = fresh();
     const client = { id, name, ...kind, hash: hashOf(secret), createdAt: new Date(now).toISOString() };
     this.write("clients.json", [...this.read<Client>("clients.json"), client]);

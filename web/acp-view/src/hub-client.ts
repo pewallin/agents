@@ -398,14 +398,15 @@ export function openHubThreads(base: string, { draw, request, state }: { draw: (
 }
 
 export interface HubProjectRow { program: string; name: string; color?: string; icon?: { letter?: string; nerd?: string }; state: "needs-you" | "working" | "idle"; needsYou: number }
-export const useHubProjects = create<{ projects: HubProjectRow[] | null }>(() => ({ projects: null }));
+/** The projects, and whether this device is to make its passkey (`approves`, passkey.ts). */
+export const useHubProjects = create<{ projects: HubProjectRow[] | null; approves?: "set-up" | "ready" }>(() => ({ projects: null }));
 
 /** The hub's own page: its projects. */
 export function openHubProjects(state: (state: Connection, why?: string) => void): HubReading {
   return followHub({
     address: () => "/api/record/events",
     key: hubKey,
-    take: (line) => { if (line.type === "projects") useHubProjects.setState({ projects: line.projects as HubProjectRow[] }); },
+    take: (line) => { if (line.type === "projects") useHubProjects.setState({ projects: line.projects as HubProjectRow[], approves: line.approves as "set-up" | "ready" | undefined }); },
     state,
   });
 }

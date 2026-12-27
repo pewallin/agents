@@ -5,13 +5,15 @@
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { APP_HANDLERS, appHandler } from "./bridge";
 import { coveredTop, hostedAct, isHosted } from "./record-host-client";
-import { hubName, isHub } from "./hub-client";
+import { hubBase, hubName, isHub } from "./hub-client";
 import { HubBar } from "./hub-bar";
-import { HubOpening, HubSymbol } from "./hub-pages";
+import { HubOpening, HubSymbol, SetUpPasskey } from "./hub-pages";
 import { FINGER, PHONE, feel, pageBar, usePageBar } from "./phone";
 import { fieldTurns } from "./field-form";
 import { ToEnd } from "./to-end";
 import { KEEPS, keep, keptFor, readKept, useDraft } from "./kept";
+import { approveWithPasskey, passkeyFailure } from "./passkey";
+import { heldRecord, noticeOn } from "./hub-router";
 import { onLeaving, readingAt, recordKey, shownRecord, useHubPlace } from "./hub-place";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
@@ -74,6 +76,12 @@ function usePagePrepared(data: RecordPageData | null): boolean {
     ]).then(() => setPrepared(true));
   }, [prepared, data, host]);
   return prepared;
+}
+
+/** A yes this device signs with its passkey; what it could not is said where the user is by then. */
+function allowHere(task: string | undefined, item: Extract<PageItem, { kind: "card" }>, option: string): void {
+  const from = heldRecord();
+  approveWithPasskey(hubBase() ?? "", task ?? "coordinator", item, option).catch((error: unknown) => noticeOn(from, `Not allowed: ${passkeyFailure(error)}`));
 }
 
 /** Asks the app to act for the user; a page with no app around it asks its record host. */
@@ -702,16 +710,22 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       // would do in plain words, and its options on one column (Peter, 2026-12-16: "May it:
       // post?" with buttons out of line).
       if (!item.terminal && item.ask === "permission" && item.options && item.options.length > 0) {
-        // Whoever has only the project says no; a yes takes the computer it runs on (docs/approvals.md).
-        const refuseOnly = isHub || data.runner !== undefined;
+        // Whoever has only the project says no; a yes takes the computer it runs on, or a device the
+        // user let approve, with its passkey (docs/approvals.md).
+        const approves = isHub && !data.runner ? data.host?.approves : undefined;
+        const refuseOnly = (isHub && approves !== "ready") || data.runner !== undefined;
         const request = permissionRequest(item);
         if (refuseOnly) request.options = request.options.filter((option) => option.kind?.startsWith("reject"));
         return (
           <div className="record-question" role="group" aria-label="Waits for your answer" data-waits="">
             <div className="record-question-head"><span className="record-question-dot" aria-hidden="true" /><span>{data.task ? "The thread asks you" : "The coordinator asks you"}</span></div>
             <AskCard inline focused={!refuseOnly} request={request} agentName={item.agent ? agentLabel(item.agent) : "it"} cwd={data.host?.cwd ?? ""}
-              answer={(optionId) => { if (optionId !== null) act({ action: "send", task: data.task, text: optionId, card: item.card }); }} />
-            {refuseOnly && <p className="record-approve-there">{data.runner?.onlyNo ? <>It can only be refused: {data.runner.name} can not ask for your password, so nothing there can tell that a yes is yours.</> : <>To allow it, {data.runner ? <>run <code>agents approve</code> on {data.runner.name}, there or over SSH.</> : <>open Agents Next on {whereItRuns(data)}, or run <code>agents approve</code> there or over SSH.</>}</>}</p>}
+              answer={(optionId) => {
+                if (optionId === null) return;
+                if (approves === "ready" && !request.options.find((option) => option.optionId === optionId)?.kind?.startsWith("reject")) allowHere(data.task, item, optionId);
+                else act({ action: "send", task: data.task, text: optionId, card: item.card });
+              }} />
+            {approves === "set-up" ? <SetUpPasskey /> : refuseOnly && <p className="record-approve-there">{data.runner?.onlyNo ? <>It can only be refused: {data.runner.name} can not ask for your password, so nothing there can tell that a yes is yours.</> : <>To allow it, {data.runner ? <>run <code>agents approve</code> on {data.runner.name}, there or over SSH.</> : <>open Agents Next on {whereItRuns(data)}{data.host?.terminal && <>, or run <code>agents approve</code> there or over SSH</>}.</>}</>}</p>}
           </div>
         );
       }
