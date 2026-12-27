@@ -25,6 +25,7 @@ const session = await host.open({
   },
 });
 session.unmet;                                     // what this agent could not do of what was asked
+session.webAddresses;                              // whether a web search tells the app what it found
 await session.ask("Hello", (event) => { ... });    // text, thought, tool, other; each with the raw message
 session.cancel(); await session.steer("Shorter"); await session.set("model", "...");
 ```
@@ -70,7 +71,7 @@ pretend model that records what each agent sends its model. The pretend owner ha
 | Killed, then resumed | Yes, still locked | Yes, still locked |
 | Instructions of a resumed session | Those given now | Those it began with. New ones have no effect |
 | Input of a tool while it is written | Field by field | Whole |
-| Results of a web search | In `output`, with addresses | Not told, only what it searched for (gpt-6.2-sol's own `web__run` not tried) |
+| Results of a web search | In `output`, with addresses (`webAddresses` is true) | Not told (`webAddresses` is false), only what it searched for (gpt-6.2-sol's own `web__run` not tried) |
 | Time for one tool call (`toolLimits.seconds`) | Kept | Kept. 5 min without it |
 | Longest tool result (`toolLimits.tokens`) | See below | gpt-5.5: kept, 10,000 tokens without it, then cut in the middle. gpt-6.2-sol: always about 10,000 |
 | Picture in a tool result | The model gets it | The model gets it |

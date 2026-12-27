@@ -24,6 +24,7 @@ interface SessionParts {
   kind: Pick<AgentKind, "id" | "toolsSaid" | "failure" | "explain">;
   peer: AcpPeer;
   unmet: Unmet[];
+  webAddresses: boolean;
   options: any[];
   limits: Limits;
   /** What a locked session may have. */
@@ -58,6 +59,8 @@ export class Session {
   readonly agent: string;
   /** What was asked for and is not so. */
   readonly unmet: Unmet[];
+  /** Whether a web search tells the app which addresses it found (`Recipe.webAddresses`). */
+  readonly webAddresses: boolean;
   /** The agent's own choices (model, effort, mode), as ACP gives them. */
   options: any[];
   private readonly parts: SessionParts;
@@ -70,6 +73,7 @@ export class Session {
     this.id = parts.id;
     this.agent = parts.kind.id;
     this.unmet = parts.unmet;
+    this.webAddresses = parts.webAddresses;
     this.options = parts.options;
   }
 

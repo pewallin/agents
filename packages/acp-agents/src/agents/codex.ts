@@ -162,6 +162,7 @@ export const codex: AgentKind = {
         ...(servers.length && { _meta: { mcpStartupAwaitTimeoutMs: 10_000 } }),
       },
       processKey: `codex ${env.CODEX_CONFIG ?? ""}`,
+      webAddresses: false,
       ...(setup.lock && {
         allowed: {
           tools: [...LOCKED_TOOLS, ...(setup.lock.web ? ["web_search", "web__run"] : [])],

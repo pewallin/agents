@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { type AgentKind, Problem } from "../src/types.ts";
 
 /** Give it to an AgentHost as `kinds: { fake: fakeAgent() }`: the app's own tests then run on it. */
-export function fakeAgent({ sessions = "", signedIn = true }: { sessions?: string; signedIn?: boolean } = {}): AgentKind {
+export function fakeAgent({ sessions = "", signedIn = true, webAddresses = true }: { sessions?: string; signedIn?: boolean; webAddresses?: boolean } = {}): AgentKind {
   const file = join(fileURLToPath(import.meta.url), "..", "fake-agent.ts");
   return {
     id: "fake",
@@ -21,6 +21,7 @@ export function fakeAgent({ sessions = "", signedIn = true }: { sessions?: strin
       needs: [],
       session: { cwd: place.cwd, mcpServers: (setup.tools ?? []).map(({ name, url, headers }) => ({ type: "http", name, url, headers: Object.entries(headers ?? {}).map(([key, value]) => ({ name: key, value })) })), configOptions: setup.model ? [{ configId: "model", value: setup.model }] : [] },
       processKey: "fake",
+      webAddresses,
       ...(setup.lock && { allowed: { tools: setup.lock.web ? ["WebSearch"] : [], toolPrefixes: (setup.tools ?? []).map(({ name }) => `mcp__${name}__`) } }),
     }),
     toolsSaid: (message) => message.method === "_fake/tools" ? message.params.tools : undefined,

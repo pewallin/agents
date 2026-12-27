@@ -208,6 +208,7 @@ test("claude passes on what a web search found", { skip: !program("claude") && "
   let output = "";
   await session.ask("search", (event) => { if (event.type === "tool") output += event.output ?? ""; });
   assert.match(output, /https:\/\/example\.org\/birka/);
+  assert.equal(session.webAddresses, true);
 });
 
 test("codex tells only what it searched the web for", { skip: !program("codex") && "not installed", timeout: 60_000 }, async () => {
@@ -217,7 +218,8 @@ test("codex tells only what it searched the web for", { skip: !program("codex") 
   const raw: unknown[] = [];
   await session.ask("search", (event) => { if (event.type === "tool") raw.push(event.raw); });
   assert.match(JSON.stringify(raw), /Web search/);
-  assert.doesNotMatch(JSON.stringify(raw), /example\.org/, "it tells the results now: say so in the README");
+  assert.doesNotMatch(JSON.stringify(raw), /example\.org/, "it tells the results now: webAddresses can be true");
+  assert.equal(session.webAddresses, false);
 });
 
 test("codex is tried before it runs locked, and refused when it does not keep the lock", { skip: !program("codex") && "not installed", timeout: 90_000 }, async (t) => {

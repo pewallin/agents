@@ -74,6 +74,7 @@ export const claude: AgentKind = {
         _meta: { claudeCode: { emitRawSDKMessages: SAID, options } },
       },
       processKey: "claude",
+      webAddresses: true,
       ...(setup.lock && { allowed: { tools: options.tools as string[], toolPrefixes: servers.map(({ name }) => `mcp__${name}__`) } }),
     };
   },

@@ -186,6 +186,7 @@ export class AgentHost {
       kind,
       peer: running.peer,
       unmet: [...recipe.unmet, ...choicesNotTaken(recipe.session, answer)],
+      webAddresses: recipe.webAddresses,
       options: answer.configOptions ?? [],
       limits: this.limits,
       ...(recipe.allowed && { allowed: recipe.allowed }),

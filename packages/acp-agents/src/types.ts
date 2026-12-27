@@ -77,6 +77,8 @@ export interface Recipe {
   session: JsonObject;
   /** Sessions with the same key can share one process. */
   processKey: string;
+  /** Whether the `output` of a web search has the addresses it found. Without, an app only learns what was searched for. */
+  webAddresses: boolean;
   /** What a locked session may show of itself, for the guard that watches it. */
   allowed?: { tools: string[]; toolPrefixes: string[] };
 }
