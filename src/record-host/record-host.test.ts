@@ -156,6 +156,7 @@ describe("what the user does on a page, as the app's commands", () => {
       .toEqual(["project", "set", "--program", program, "--notes", "hold", "--screener-model", "haiku", "--json"]);
     expect(actionArguments(program, { action: "settings", record: "coordinator", target: "coordinator", otherProjects: "off" }))
       .toEqual(["project", "set", "--program", program, "--other-projects", "off", "--json"]);
+    expect(actionArguments(program, request("settings", { target: "thread", forget: "3f".repeat(32) }))).toEqual(["project", "set", "--program", program, "--forget", "3f".repeat(32), "--json"]);
     expect(actionArguments(program, request("stop"))).toEqual(["project", "stop", "--program", program, "--thread", "a", "--json"]);
     // A new agent takes over when it is chosen: no Switch Now to send.
     expect(() => actionArguments(program, { action: "switch" as never, record: "coordinator" })).toThrow(/No action 'switch'/);

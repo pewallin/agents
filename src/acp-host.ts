@@ -12,7 +12,7 @@ import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_pro
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { basename, extname, join, normalize, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { getBuildInfo, getSelfArgv, getSharedCLIPath, getStateDir } from "./paths.js";
 import { windowsSpawnOfArgv } from "./windows-spawn.js";
@@ -36,6 +36,7 @@ import { ENVELOPE_CLOSE, envelopeLine, envelopeOpening, parseEnvelopeLine } from
 import { PACKED_HEADERS, packedAsset } from "./packed-asset.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import type { Rule } from "./approvals/always-rule.js";
+import { allowedRows, forget } from "./approvals/always.js";
 import { AlwaysLine, ruleOfOption, type AlwaysPlace } from "./approvals/always-line.js";
 import { proven, requestHash } from "./approvals/proof.js";
 import { keptElsewhere, saysNo, takesPassword } from "./approvals/rule.js";
@@ -1543,6 +1544,25 @@ ${ENVELOPE_CLOSE}`);
         const offered = await queue.steer(text);
         if (offered.ok) { sendJson(response, 200, { sessionId: session.sessionId, state: offered.state }); return; }
         prompt("queued");
+      }, () => sendJson(response, 400, { message: "The body is not JSON." }));
+      return;
+    }
+    // What this agent may always do in its folder, in the Approvals menu of its own view. In a project
+    // its pages have the list, and a rule the password gave is taken back with it there.
+    if (request.url === "/api/allowed" || request.url === "/api/allowed/forget") {
+      if (!tokensMatch(token, request.headers.authorization?.replace(/^Bearer\s+/i, ""))) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+      const { scope, project, password } = alwaysPlace();
+      if (project) { sendJson(response, 404, { message: "The project's pages have what is always allowed in it." }); return; }
+      const listed = () => ({ place: basename(scope) || scope, rows: allowedRows(scope, password) });
+      if (request.method === "GET" && request.url === "/api/allowed") { sendJson(response, 200, listed()); return; }
+      if (request.method !== "POST" || request.url === "/api/allowed") { sendJson(response, 405, { message: "Not that way." }); return; }
+      readJson(request).then((body) => {
+        const id = (body as { id?: unknown } | undefined)?.id;
+        // Only what the list shows: another folder's is not this view's to take back.
+        if (typeof id !== "string" || !allowedRows(scope, password).some((row) => row.id === id)) { sendJson(response, 404, { message: "Not in the list any more." }); return; }
+        forget(id);
+        log(`always allowed: ${id} taken back`);
+        sendJson(response, 200, listed());
       }, () => sendJson(response, 400, { message: "The body is not JSON." }));
       return;
     }

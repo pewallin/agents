@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendEntry, recordDir } from "../app-control/record.js";
+import { alwaysAllow, ruleHash } from "../approvals/always.js";
 
 // `agents project request`, as the app runs it for what the user does on a page: the request on
 // stdin, the act in it, checked over the socket the app forwards (a remote host's way, which needs
@@ -30,7 +31,7 @@ async function request(body: unknown, verified = true): Promise<{ status: number
   }));
   await new Promise<void>((resolve) => server.listen(socket, resolve));
   try {
-    const env = { ...process.env, HOME: program, AGENTS_USER_ACT_SOCKET: socket };
+    const env = { ...process.env, HOME: program, AGENTS_HOME: path.join(program, "home"), AGENTS_USER_ACT_SOCKET: socket };
     delete env.TMUX;
     delete env.AGENTS_USER_ACT;
     const child = spawn(process.execPath, ["./node_modules/.bin/vite-node", "--script", "src/cli.ts", "project", "request", "--program", program], { cwd: process.cwd(), env });
@@ -53,6 +54,18 @@ describe("agents project request", () => {
     expect(done.acts).toEqual(["act-1"]);
     expect(JSON.parse(fs.readFileSync(path.join(recordDir(program, "c"), "task.json"), "utf8"))).toMatchObject({ effort: "high" });
   }, 30_000);
+
+  it("takes back what is always allowed, for the user at the computer alone", async () => {
+    const own = path.join(program, "home", "always-allowed");
+    const rule = { kind: "command", value: "npm test" } as const;
+    alwaysAllow(program, rule, { own, roots: path.join(program, "none") });
+    const forget = (id: string, verified?: boolean) => request({ op: "action", action: "settings", record: "c", target: "thread", forget: id, act: "act-3" }, verified);
+    expect((await forget(ruleHash(program, rule), false)).answer).toMatchObject({ ok: false, error: { code: "userActRefused" } });
+    expect((await forget("npm test")).answer).toMatchObject({ ok: false, error: { code: "usage" } });
+    expect(fs.readdirSync(own)).toHaveLength(1);
+    expect((await forget(ruleHash(program, rule))).answer).toMatchObject({ ok: true, result: { forgot: ruleHash(program, rule) } });
+    expect(fs.readdirSync(own)).toHaveLength(0);
+  }, 60_000);
 
   it("refuses what only the user may do when the app does not vouch for the act", async () => {
     const refused = await request({ op: "action", action: "settings", record: "c", target: "thread", effort: "low", act: "act-2" }, false);

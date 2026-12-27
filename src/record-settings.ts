@@ -5,6 +5,10 @@
 /** One of what a setting offers: what the CLI takes, and what the page calls it. */
 export interface Choice { value: string; name: string }
 
+/** Something always allowed, as the Approvals menu lists it: `code` when it is a command, and a fact
+ *  about it on a second line. `id` is what takes it back. */
+export interface AllowedRow { id: string; title: string; code?: boolean; detail?: string }
+
 /** An agent and how it runs. */
 export interface AgentSetting {
   /** The command its TUI runs, as its profile has it; empty while the project has no agent. */
@@ -40,6 +44,9 @@ export interface RecordSettings extends AgentSetting {
   notes?: NoteSettings;
   /** The coordinator's page: whether other projects' agents reach this one, and its agents them. */
   otherProjects?: "allowed" | "off";
+  /** What the project's agents may always do on this computer, the newest first (docs/approvals.md).
+   *  Not the app's own commands: those are asked, and taken back, in the app. */
+  allowed?: AllowedRow[];
 }
 
 /** How the coordinator takes its threads' notes (note-screening.ts, Peter 2026-12-20): screened by

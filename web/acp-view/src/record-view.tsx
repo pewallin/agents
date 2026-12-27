@@ -27,6 +27,7 @@ import { threadMark, useCoordination } from "./coordination";
 import { threadHref } from "./coordination-view";
 import { Usage } from "./usage-ring";
 import { AskCard } from "./ask-card";
+import { AllowedList, ApprovalsMenu, usePlacedWhole, type AlwaysAllowed } from "./approvals-menu";
 import { answerAppAsk, useAppAsks } from "./app-asks";
 import type { PermissionRequest } from "./session-state";
 import type { PermissionOption } from "@agentclientprotocol/sdk";
@@ -858,6 +859,14 @@ function Off({ label, why, value, card, slot }: { label: string; why: string; va
     : <span ref={slot?.ref} className={`opt off${slot?.folded ? " folded-chip" : ""}`} title={why} aria-disabled="true" aria-hidden={slot?.folded || undefined}><span className="v">{label}</span></span>;
 }
 
+/** What the project's agents may always do on this computer, and Remove. Not on a page read from
+ *  another computer, nor for a thread that runs on one: the list is the one there. */
+function allowedOf(data: RecordPageData, settings: RecordSettings): AlwaysAllowed | undefined {
+  if (!settings.allowed || isHub || data.runner) return undefined;
+  const target: Target = data.task ? "thread" : "coordinator";
+  return { place: data.project, rows: settings.allowed, forget: (id) => act({ action: "settings", target, ...(data.task ? { task: data.task } : {}), forget: id }) };
+}
+
 /** The model, effort and approvals of one agent setting, as chips or as rows of the settings card. */
 function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting: AgentSetting, target: Target, Row: typeof Chip, inherit = false, slotOf: SlotOf = () => undefined) {
   const offered = settings.choices[agentKey(setting.agent)] ?? {};
@@ -884,6 +893,10 @@ function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting:
         const name = choiceName(levels, value);
         // The level that asks about nothing is marked, as the ACP view marks Allow all.
         const loosest = levels.length > 1 && value === levels[levels.length - 1].value;
+        const slot = slotOf("approvals");
+        // In the row it is a menu of its own, with what is always allowed under the levels; the card
+        // has that as a row (AllowedCardRow).
+        if (!card) return <ApprovalsMenu value={value} levels={levels} loosest={loosest} allowed={allowedOf(data, settings)} title={`Approvals: ${name}`} chip={slot?.ref} folded={slot?.folded} onLevel={(next) => choose(data, target, { approvals: next })} />;
         return (
           <Row label="Approvals" inherit={inherit} allow on={loosest} slot={slotOf("approvals")} value={name} current={value}
             title={`Approvals: ${name}`} onChange={(next) => choose(data, target, { approvals: next })}>
@@ -891,7 +904,9 @@ function modelAndEffort(data: RecordPageData, settings: RecordSettings, setting:
           </Row>
         );
       })()}
-      {!setting.approvals && setting.approvalsWhy && <Off label="Approvals" why={setting.approvalsWhy} value="None" card={card} slot={slotOf("approvals")} />}
+      {!setting.approvals && setting.approvalsWhy && !card && !isHub && !data.runner && settings.allowed && settings.allowed.length > 0
+        ? <ApprovalsMenu levels={[]} why={setting.approvalsWhy} allowed={allowedOf(data, settings)} title="Approvals" chip={slotOf("approvals")?.ref} folded={slotOf("approvals")?.folded} onLevel={() => {}} />
+        : !setting.approvals && setting.approvalsWhy && <Off label="Approvals" why={setting.approvalsWhy} value="None" card={card} slot={slotOf("approvals")} />}
     </>
   );
 }
@@ -907,12 +922,18 @@ function CardRow({ label, value, title, current, inherit, children, onChange }: 
   );
 }
 
+/** The card's way to what is always allowed. */
+function AllowedCardRow({ allowed, open }: { allowed?: AlwaysAllowed; open: () => void }) {
+  if (!allowed?.rows) return null;
+  return allowed.rows.length
+    ? <button type="button" className="it" onClick={open}><span>Always allowed</span><span className="mv">{allowed.rows.length} <Chev /></span></button>
+    : <div className="it off" aria-disabled="true"><span>Always allowed</span><span className="mv">None</span></div>;
+}
+
 /** The order a narrow row keeps its chips in: the agent longest, then approvals (what it may do
  *  without asking), the model, and the effort first to go under ⋯. */
 const KEEP = ["agent", "approvals", "model", "effort"];
 const GAP = 4;
-/** The least room between the settings card and the page's edges. */
-const EDGE = 8;
 
 /** The field's figures keep the widest room they have had on this page: figures that shrink (a
  *  turn's before its cost comes, none yet at a new run's start) would hand their room to the
@@ -1008,9 +1029,11 @@ function useRowFold(keys: string[], hasWorkers: boolean) {
  *  thread's page this thread's, from ⋯ only when a chip does not fit. Both buttons are measured. */
 function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData; settings: RecordSettings; compact: boolean; refOf: (key: string) => (element: HTMLElement | null) => void }) {
   const [open, setOpen] = useState(false);
+  // What is always allowed, in the card's place; the card is itself again as it opens anew.
+  const [listing, setListing] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setListing(false); return; }
     const close = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", close);
@@ -1019,20 +1042,9 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
   }, [open]);
   const card = useRef<HTMLDivElement>(null);
   // The card stands at its button's end, which in a narrow pane is far to the left, and above the
-  // field, where a low pane has little room: it is moved in whole, and scrolls what does not fit.
-  useLayoutEffect(() => {
-    if (!open || !card.current || document.documentElement.hasAttribute("data-phone")) return;
-    const element = card.current;
-    const place = () => {
-      element.style.right = element.style.maxHeight = "";
-      const { left, bottom } = element.getBoundingClientRect();
-      element.style.right = left < EDGE ? `${left - EDGE}px` : "";
-      element.style.maxHeight = `${bottom - EDGE}px`;
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [open, compact]);
+  // field, where a low pane has little room.
+  usePlacedWhole(card, open && `${compact} ${listing}`);
+  const allowed = allowedOf(data, settings);
   const workers = settings.workers;
   const thread = Boolean(data.task);
   // Workers that follow run as the coordinator: their row says what that is, dimmed.
@@ -1058,7 +1070,12 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
           ? <><span className="v">{[title, settings.takes.model && settings.model ? choiceName(settings.choices[agentKey(settings.agent)]?.model, settings.model) : ""].filter(Boolean).join(" · ")}</span> <Down /></>
           : <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="2.5" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="9.5" cy="6" r="1.1" fill="currentColor" /></svg>}
       </button>
-      {open && (thread ? (
+      {open && (listing && allowed ? (
+        <div ref={card} className="pop more-pop settings-card" role="group" aria-label={`Always allowed in ${allowed.place}`}>
+          <button type="button" className="it back" onClick={() => setListing(false)}><Chev /><span>Always allowed in {allowed.place}</span></button>
+          <AllowedList allowed={allowed} />
+        </div>
+      ) : thread ? (
         <div ref={card} className="pop more-pop settings-card" role="group" aria-label="Thread settings">
           <CardRow value={title} current={follows ? FOLLOW : agentValue(data.agents, settings)} title={follows ? `Agent: ${title}, as the workers` : `Agent: ${title}`}
             onChange={(value) => choose(data, "thread", value === FOLLOW ? { follow: true } : { agent: value })}>
@@ -1066,6 +1083,7 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
             {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
           </CardRow>
           {modelAndEffort(data, settings, settings, target, CardRow)}
+          <AllowedCardRow allowed={allowed} open={() => setListing(true)} />
         </div>
       ) : (
         <div ref={card} className="pop more-pop settings-card" role="group" aria-label="Project settings">
@@ -1075,6 +1093,7 @@ function SettingsCard({ data, settings, compact, refOf }: { data: RecordPageData
             {agentOptions(data.agents, settings).map((entry) => <option key={entry.command} value={entry.command}>{entry.title}</option>)}
           </CardRow>
           {modelAndEffort(data, settings, settings, "coordinator", CardRow)}
+          <AllowedCardRow allowed={allowed} open={() => setListing(true)} />
           <div className="gh">Workers{workers.follows && <span className="gh-note">As the coordinator</span>}</div>
           <CardRow value={workersTitle} inherit={workers.follows} current={workers.follows ? FOLLOW : agentValue(data.agents, workers)} title="The agent new threads start with"
             onChange={(value) => choose(data, "workers", value === FOLLOW ? { follow: true } : { agent: value })}>

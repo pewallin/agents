@@ -14,7 +14,8 @@ import { ruleWords } from "./always-rule.js";
 import { allow, askOf, give, gone, offered, ruleGiven, type Refusal } from "./give.js";
 import { asksAlways, cannotProve, forgetAsRoot, setAsksAlways } from "./proof.js";
 import { copiesFolder, keptElsewhere, saysNo, takesPassword, thisComputer, whereToAllow } from "./rule.js";
-import { line, shown, waitingApprovals, type Waiting } from "./waiting.js";
+import { line, shown } from "./shown.js";
+import { waitingApprovals, type Waiting } from "./waiting.js";
 
 const USAGE = `Usage: agents approve [<project>]
        agents approve --json      what waits, for an app
@@ -128,9 +129,11 @@ async function answerGiven(waits: Array<{ program: string; waiting: Waiting }>):
   told();
 }
 
-/** Whether what the list has counts now: where a yes takes the password only what root wrote does. The app's
- *  own commands are not an agent's to run: the app asks about those itself. */
-const counts = ({ rule, scope, roots }: { rule: { kind: string }; scope: string; roots: boolean }) => roots || rule.kind === "app" || !takesPassword(scope);
+const inProject = (scope: string): boolean => fs.existsSync(path.join(scope, "program.json"));
+
+/** Whether what the list has counts now: where a yes takes the password only what root wrote does, which is
+ *  in a project alone. The app's own commands are not an agent's to run: the app asks about those itself. */
+const counts = ({ rule, scope, roots }: { rule: { kind: string }; scope: string; roots: boolean }) => roots || rule.kind === "app" || !inProject(scope) || !takesPassword(scope);
 
 const ALLOWED = `Usage: agents allowed [--json]
        agents allowed forget <number or id>... [--json] [--password]   (an app's: the password on stdin)
@@ -140,7 +143,7 @@ What you always allow agents to do on this computer, one list for all of them, a
 
 export async function runAllowed(words: string[]): Promise<void> {
   // With the project's name as it is now.
-  const list = allAllowed().map((each) => ({ ...each, ...(counts(each) ? {} : { counts: false }), words: ruleWords(each.rule), ...(fs.existsSync(path.join(each.scope, "program.json")) ? { name: programName(each.scope) } : {}) }));
+  const list = allAllowed().map((each) => ({ ...each, ...(counts(each) ? {} : { counts: false }), words: ruleWords(each.rule), ...(inProject(each.scope) ? { name: programName(each.scope) } : {}) }));
   if (words[0] === "add") {
     const [, app, command, within, scope] = words;
     if (words.length !== 5 || app !== "--app" || !/^[\w.-]+$/.test(command) || within !== "--in" || !scope) stop(ALLOWED);

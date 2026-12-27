@@ -441,13 +441,15 @@ th, td { overflow-wrap: break-word; }
 .box .row > .opt.model { flex-shrink: 100000; }
 .box .row .sp { flex: 1 1 0; min-width: 2px; }
 .opt .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.more.fold-only, .pop.more-pop .it.folded { display: none; }
+.more.fold-only, .pop.more-pop .it.folded, .pop.more-pop .allowed-fold { display: none; }
 @container field (max-width: 600px) {
   .box .row .opt .lb { display: none; }
 }
 @container field (max-width: 520px) {
   .box .row .opt.level .v { display: none; }
   .box .row .opt.level { padding: 2px 5px; }
+  .box .row .approvals-menu:not(.fold) .opt.level { padding: 2px 7px; }
+  .box .row .approvals-menu:not(.fold) .opt.level .v { display: inline; }
 }
 @container field (max-width: 440px) {
   .box .row .ring:has(svg) .rt { display: none; }
@@ -457,6 +459,7 @@ th, td { overflow-wrap: break-word; }
   .box .row .fold { display: none; }
   .more.fold-only { display: inline-flex; }
   .pop.more-pop .it.folded { display: flex; }
+  .pop.more-pop .allowed-fold { display: block; }
 }
 .opt { position: relative; display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
 .opt:hover, .opt:focus-within { background: var(--tint); color: var(--fg); }
@@ -769,7 +772,7 @@ th, td { overflow-wrap: break-word; }
 .opt.allow.on > svg:first-child { width: 11px; height: 11px; }
 .more { position: relative; display: inline-flex; }
 .opt.level.open { background: var(--tint); color: var(--fg); }
-.pop.more-pop { left: auto; right: 0; width: max-content; min-width: 220px; max-width: min(340px, 90vw); }
+.pop.more-pop { left: auto; right: 0; width: max-content; min-width: 220px; max-width: min(340px, 90vw); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; }
 .pop.more-pop .it { position: relative; justify-content: space-between; gap: 18px; white-space: nowrap; }
 .pop.more-pop .it:hover, .pop.more-pop .it:focus-within { background: var(--tint2); color: var(--fg); }
 .pop.more-pop .mv { display: inline-flex; align-items: center; gap: 3px; color: var(--dim); }
@@ -1045,6 +1048,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .dock.slim { padding-bottom: 8px; }
 .dock.slim .more.fold-only { display: inline-flex; }
 .dock.slim .pop.more-pop .it.folded { display: flex; }
+.dock.slim .pop.more-pop .allowed-fold { display: block; }
 .dock.slim .box > .row .opt.level { height: 26px; box-sizing: border-box; padding: 0 6px; }
 .dock.slim .box > .row > .figures { height: 26px; }
 /* No line for the keys: Send says them. That it still works after a question stands over the field. */
@@ -1316,6 +1320,25 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .post-menu .check-row:disabled { color: var(--faint); cursor: default; }
 .post-menu .check-row:disabled:hover { background: none; }
 .post-menu .menu-why { max-width: 230px; padding: 2px 10px 4px 24px; color: var(--dim); font-size: calc(var(--fs) - 2.5px); line-height: 1.4; white-space: normal; }
+/* What the agent may do unasked (approvals-menu.tsx): its chip's menu stands over it, and so does
+   the card of what is always allowed, each rule whole however long. */
+.approvals-menu { position: relative; display: inline-flex; flex: none; min-width: 0; }
+.approvals-menu .opt.level svg.down { width: 9px; height: 9px; }
+.approvals-menu .post-menu.context-menu { left: 0; right: auto; min-width: 180px; overflow-y: auto; }
+.approvals-menu .pop.settings-card { left: 0; right: auto; }
+.approvals-menu :is(.post-menu, .pop):focus { outline: none; }
+.approvals-menu .post-menu button:focus-visible { outline: none; background: var(--tint); }
+.pop.settings-card .gh, .pop.settings-card button.it.back { white-space: normal; overflow-wrap: anywhere; }
+.pop.settings-card button.it.back { justify-content: flex-start; gap: 6px; color: var(--dim); }
+.pop.settings-card button.it.back svg { transform: rotate(180deg); }
+.allowed-row { display: flex; align-items: baseline; gap: 14px; padding: 5px 9px; color: var(--fg); }
+.allowed-what { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.allowed-what code { font: var(--fs-mono) var(--mono); }
+.allowed-what small { display: block; color: var(--dim); font-size: calc(var(--fs) - 2.5px); }
+.allowed-row .crumb-link { flex: none; }
+.allowed-fold > summary { list-style: none; }
+.allowed-fold > summary::-webkit-details-marker { display: none; }
+.allowed-none { padding: 5px 9px; color: var(--dim); }
 /* A project page's settings chips (record-view.tsx useRowFold): never cut short. A chip the field
    has no room for goes under ⋯, measured where it stands but out of the layout, so the row changes
    only at the width where a whole chip no longer fits. */

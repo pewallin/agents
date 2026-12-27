@@ -1,10 +1,12 @@
 // Giving an answer that takes the computer's password (docs/approvals.md): from `agents approve` at a
 // terminal, from an app (cli.ts), and from a project's page where a yes takes it (record-send.ts).
-import { allowedText, rootsList, ruleHash } from "./always.js";
+import fs from "node:fs";
+import { allAllowed, allowedText, forget, rootsList, ruleHash } from "./always.js";
 import { ruleWords } from "./always-rule.js";
-import { cannotProve, prove, requestHash } from "./proof.js";
+import { cannotProve, forgetAsRoot, prove, requestHash } from "./proof.js";
 import { saysNo, takesPassword, thisComputer } from "./rule.js";
-import { answer, shown, stillWaits, type Waiting } from "./waiting.js";
+import { shown } from "./shown.js";
+import { answer, stillWaits, type Waiting } from "./waiting.js";
 
 const isAlways = ({ card, options }: Waiting, option: string): boolean => card.kinds?.[options.indexOf(option)] === "allow_always";
 
@@ -33,7 +35,7 @@ export function give(program: string, waiting: Waiting, option: string, password
 }
 
 /** What an app shows beside its password field: what the yes allows, whole. `ask` names it, and comes back with the password. */
-export interface Asks { ask: string; computer: string; title: string; question: string; detail: string; always?: string }
+export interface Asks { /** What the password is for, where it is not a yes. */ about?: "forget"; ask: string; computer: string; title: string; question: string; detail: string; always?: string }
 export interface Refusal { code: "gone" | "onlyNo" | "passwordNeeded" | "passwordRefused"; message: string; asks?: Asks }
 
 /** Whether a yes can be proven with what came with it; what is wrong otherwise. */
@@ -52,4 +54,20 @@ export function allow(program: string, waiting: Waiting, option: string, passwor
   if (missing) return missing;
   const came = give(program, waiting, option, password, cid);
   return came === "gone" ? gone() : came === "unproven" ? passwordRefused() : undefined;
+}
+
+/** Takes back something always allowed in `scope`, from its Approvals menu: the password where root wrote it. */
+export function takeBack(scope: string, id: string, { password, ask }: { password?: string; ask?: string } = {}): Refusal | undefined {
+  const place = fs.realpathSync(scope);
+  const kept = allAllowed().filter((each) => each.id === id && each.rule.kind !== "app" && each.scope === place);
+  const found = kept.find((each) => each.roots) ?? kept[0];
+  // Gone already is what was asked for.
+  if (!found) return undefined;
+  if (!found.roots) { forget(id); return undefined; }
+  if (password !== undefined && ask !== id) return gone();
+  const words = shown(ruleWords(found.rule));
+  const missing = passwordMissing(password, { about: "forget", ask: id, title: "Ask again before this?", question: words, detail: "" });
+  if (missing) return missing;
+  if (forgetAsRoot(id, rootsList(), { password })) { if (kept.length > 1) forget(id); return undefined; }
+  return { code: "passwordRefused", message: `${thisComputer()} did not take that password. Still allowed: ${words}` };
 }

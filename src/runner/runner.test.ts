@@ -17,7 +17,8 @@ import { addedLines, carried, placed, sentFile, withAdded, type Down, type Place
 import { asking, proofOf, signer } from "./proof.js";
 import { Connection, fetchFile, KeyRefused, orEnded, pieces } from "./connection.js";
 import { WorkingCopy } from "./copy.js";
-import { answer, shown, waitingApprovals } from "../approvals/waiting.js";
+import { shown } from "../approvals/shown.js";
+import { answer, waitingApprovals } from "../approvals/waiting.js";
 import { deliverToRecord } from "../app-control/record-send.js";
 
 let root: string;

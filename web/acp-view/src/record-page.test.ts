@@ -1242,6 +1242,16 @@ describe("a press that shows at once", () => {
     expect(withPress(withPress([], resolve("c-4", "resolve")), resolve("c-5", "reopen")).map((pending) => pending.id)).toEqual(["c-5"]);
   });
 
+  it("takes each rule that is taken back out of the list at once", () => {
+    const allowed = ["a", "b", "c"].map((id) => ({ id, title: id }));
+    const record = page([], { settings: { ...settings, allowed } });
+    const forget = (id: string): PendingAct => ({ id: `p-${id}`, at, body: { action: "settings", target: "coordinator", forget: id } });
+    const acts = withPress(withPress([], forget("a")), forget("c"));
+    expect(withPendingActs(record, acts).settings!.allowed).toEqual([{ id: "b", title: "b" }]);
+    // The record has the first: only the other waits.
+    expect(settledActs(acts, page([], { settings: { ...settings, allowed: allowed.slice(1) } }), Date.parse(at) + 100).map(({ id }) => id)).toEqual(["p-c"]);
+  });
+
   it("goes back when it has waited too long for the record", () => {
     const yes = pressed({ action: "send", text: "Yes", card: "p1" });
     expect(settledActs([yes], page([permission]), Date.parse(at) + PENDING_ACT_MS)).toEqual([]);

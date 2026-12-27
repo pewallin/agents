@@ -16,6 +16,7 @@ import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
 import { filledHeight, sentRoom } from "./end-room";
 import { glide, isSending, placeTop, placesLost, placesMoved, sendsFrom } from "./glide";
 import { followsAfterScroll, isPastEnd, toPageEnd } from "./page-follow";
+import { AllowedList, ApprovalsMenu, usePlacedWhole, type AlwaysAllowed } from "./approvals-menu";
 import { act as recordAct, agentGesture, followEnd, LiveContext, PageBoundary, RecordApp, SubagentsApp, type LiveParts } from "./record-view";
 import { agentLabel, useRecordPage, useTranscript } from "./record-page";
 import { AgentMark, agentMarkName } from "./agent-marks";
@@ -1586,6 +1587,11 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
   const { row: options, more: moreOptions } = splitOptions(configOptions);
   const allowAll = useAllowAll(session);
   const showModes = modes && modes.availableModes.length > 1 && !configOptions.some((option) => option.category === "mode");
+  const allowed = useAlwaysAllowed();
+  // The agent's own levels: the modes its session has, or Ask and Allow all where the host allows
+  // for it. What is always allowed stands in the same menu, or in a chip of its own when it has neither.
+  const agentsModes = modesLabel(info.agent.id) === "Agent";
+  const listed = allowAll.offered ? "allow-all" : agentsModes ? "own" : options.some((option) => option.category === "mode") ? "option" : showModes ? "modes" : "own";
   const busy = prompting || working;
   // One row (field-form.ts): the field, which grows with what is written, its settings under ⋯ and
   // Send. In a lower pane yet a project's page has no top line, and its way to the threads is here.
@@ -1747,7 +1753,11 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
           {/* While the agent still opens the session its history shows above, and the row says
               so where the session's choices come once it is open. */}
           {opening ? <span className="opening-line" role="status"><i className="pulse" />{opening}</span> : <>
-            {showModes && (
+            {showModes && listed === "modes" && allowed.rows && (
+              <ApprovalsMenu label="Mode" value={modes!.currentModeId} levels={modes!.availableModes.map((mode) => ({ value: mode.id, name: mode.name }))}
+                allowed={allowed} onOpen={allowed.read} title={modesLabel(info.agent.id)} onLevel={(value) => void session.setMode(value)} />
+            )}
+            {showModes && !(listed === "modes" && allowed.rows) && (
               <label className="opt" title={modesLabel(info.agent.id)}>
                 <span className="lb">{modesLabel(info.agent.id)}</span>
                 <span className="v">{modes!.availableModes.find((mode) => mode.id === modes!.currentModeId)?.name ?? modes!.currentModeId}</span> <Down />
@@ -1756,7 +1766,10 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
                 </select>
               </label>
             )}
-            {options.map((option) => (
+            {options.map((option) => listed === "option" && option.category === "mode" && allowed.rows ? (
+              <ApprovalsMenu key={option.id} label={settingLabel(option, info.agent.id)} value={String(option.currentValue)} levels={choicesOf(option)}
+                allowed={allowed} onOpen={allowed.read} title={`${settingTitle(option, info.agent.id)}: ${currentName(option)}`} onLevel={(value) => void session.setConfigOption(option.id, value)} />
+            ) : (
               <label className={`opt${option.category === "model" ? " model" : ""}`} key={option.id} title={`${settingTitle(option, info.agent.id)}: ${currentName(option)}`}>
                 <span className="lb">{settingLabel(option, info.agent.id)}</span> <span className="v">{currentName(option)}</span> <Down />
                 <select value={String(option.currentValue)} aria-label={settingLabel(option, info.agent.id)}
@@ -1766,12 +1779,11 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
               </label>
             ))}
             {allowAll.offered && (
-              <button className={`opt level allow fold${allowAll.on ? " on" : ""}`} type="button" aria-pressed={allowAll.on}
-                aria-label={`Approvals: ${allowAll.on ? "Allow all" : "Ask"}`} title={allowAllTitle(allowAll.on)}
-                onClick={() => void allowAll.set(!allowAll.on)}>
-                <ApprovalsIcon on={allowAll.on} />
-                <span className="lb">Approvals</span> <span className="v">{allowAll.on ? "Allow all" : "Ask"}</span>
-              </button>
+              <ApprovalsMenu className=" fold" value={allowAll.on ? "all" : "ask"} levels={ALLOW_ALL_LEVELS} loosest={allowAll.on} icon title={allowAllTitle(allowAll.on)}
+                allowed={allowed} onOpen={allowed.read} onLevel={(value) => void allowAll.set(value === "all")} />
+            )}
+            {listed === "own" && allowed.rows && allowed.rows.length > 0 && (
+              <ApprovalsMenu className=" fold" levels={[]} icon title="Approvals" allowed={allowed} onOpen={allowed.read} onLevel={() => {}} />
             )}
             {/* A thread page has no Steps or Results (P9): every step is in its session (Show Agent). */}
             {!PAGE_OPTIONS.threadPresentation && (
@@ -1796,6 +1808,9 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
                   <span>Approvals</span><span className={`mv${allowAll.on ? " on" : ""}`}>{allowAll.on ? "Allow all" : "Ask"}</span>
                 </button>
               )}
+              {(slim || listed === "allow-all" || listed === "own") && allowed.rows && allowed.rows.length > 0 && (
+                <details className="allowed-fold"><summary className="it"><span>Always allowed</span><span className="mv">{allowed.rows.length} <Down /></span></summary><AllowedList allowed={allowed} /></details>
+              )}
               {!PAGE_OPTIONS.threadPresentation && (
                 <button className="it folded" type="button" title="How much of the work shows (⌃O)" onClick={onCycleLevel}>
                   <span>Detail</span><span className="mv"><LevelIcon level={level} /> {DETAIL_TITLES[level]}</span>
@@ -1808,6 +1823,24 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
       </div>
     </div>
   );
+}
+
+const ALLOW_ALL_LEVELS = [{ value: "ask", name: "Ask" }, { value: "all", name: "Allow all" }];
+
+/** What this agent may always do where it works, in its own view outside a project (acp-host.ts
+ *  /api/allowed): read as the view opens, and again as the menu does. In a project it is the
+ *  project's page that has it, and none is said here. */
+function useAlwaysAllowed(): AlwaysAllowed & { read: () => void } {
+  const [found, setFound] = useState<{ place: string; rows: AlwaysAllowed["rows"] }>();
+  const take = (response: Response) => (response.ok ? response.json().then(setFound) : undefined);
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const read = () => { if (token && !isHub) void fetch("/api/allowed", { headers }).then(take).catch(() => {}); };
+  useEffect(read, []);
+  const forget = (id: string) => {
+    setFound((now) => now && { ...now, rows: now.rows?.filter((row) => row.id !== id) });
+    void fetch("/api/allowed/forget", { method: "POST", headers, body: JSON.stringify({ id }) }).then(take, read);
+  };
+  return { place: found?.place ?? "", rows: found?.rows, forget, read };
 }
 
 /** The agent's other settings, under ⋯: each with what it sets and its choice. */
@@ -1824,6 +1857,8 @@ function MoreOptions({ options, session, agentId, children }: {
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
   }, [open]);
+  const card = useRef<HTMLDivElement>(null);
+  usePlacedWhole(card, open);
   return (
     // With no settings of its own it shows only when the row folds into it.
     <div className={`more${options.length === 0 ? " fold-only" : ""}`} ref={box}>
@@ -1833,7 +1868,7 @@ function MoreOptions({ options, session, agentId, children }: {
         <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="2.5" cy="6" r="1.1" fill="currentColor" /><circle cx="6" cy="6" r="1.1" fill="currentColor" /><circle cx="9.5" cy="6" r="1.1" fill="currentColor" /></svg>
       </button>
       {open && (
-        <div className="pop more-pop" role="group" aria-label="More settings">
+        <div ref={card} className="pop more-pop" role="group" aria-label="More settings">
           {options.map((option) => (
             <label className="it" key={option.id} title={settingTitle(option, agentId)}>
               <span>{settingLabel(option, agentId)}</span>
@@ -1853,8 +1888,8 @@ function MoreOptions({ options, session, agentId, children }: {
 
 function allowAllTitle(on: boolean): string {
   return on
-    ? "Approvals: Allow all. Tool calls run without asking, as the agent's command says. Click to be asked again."
-    : "Approvals: Ask. The agent asks before each tool call. Click to allow them all.";
+    ? "Approvals: Allow all. Tool calls run without asking, as the agent's command says."
+    : "Approvals: Ask. The agent asks before each tool call.";
 }
 
 /** A shield, with a check while every tool call is allowed. */

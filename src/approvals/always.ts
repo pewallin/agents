@@ -9,7 +9,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getAgentsHome } from "../paths.js";
-import type { Rule } from "./always-rule.js";
+import type { AllowedRow } from "../record-settings.js";
+import { ruleRow, type Rule } from "./always-rule.js";
 import { rootFolder, rootsAlone } from "./proof.js";
 
 /** A rule as the list has it. */
@@ -60,3 +61,18 @@ export function allAllowed({ own = ownList(), roots = rootsList(), alone = (file
 
 /** Takes a rule off the user's own list. */
 export const forget = (id: string, { own = ownList() }: Lists = {}): void => { if (/^[0-9a-f]{64}$/.test(id)) fs.rmSync(path.join(own, id), { force: true }); };
+
+/** What an agent may always do in one place, as the Approvals menu there lists it. The app's own
+ *  commands are not among them: the app asks about those, and takes them back. `password`: a yes there
+ *  takes the computer's password, so what was allowed without it is asked about again. */
+export function allowedRows(scope: string, password: boolean, lists: Lists = {}): AllowedRow[] {
+  const place = real(scope);
+  const here = allAllowed(lists).filter((each) => each.scope === place && each.rule.kind !== "app");
+  // Allowed both without the password and with it is one row, which root's list has.
+  return here.filter((each) => each.roots || !here.some((other) => other.roots && other.id === each.id)).map(({ id, rule, roots }) => ruleRow(id, rule, password && !roots));
+}
+
+/** Changes whenever something is allowed or taken back: when either list was last written. */
+export function listsChangedAt({ own = ownList(), roots = rootsList() }: Lists = {}): string {
+  return [own, roots].map((folder) => { try { return fs.statSync(folder).mtimeMs; } catch { return 0; } }).join(" ");
+}

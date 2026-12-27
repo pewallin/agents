@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { alwaysAllow, forget, ruleHash } from "../approvals/always.js";
 import { appendEntry, appendRun, recordDir, updateRun, writeSteps } from "./record.js";
 import { NO_AGENT_MS } from "../record-work.js";
 import { recordThreads, runWatch, watchSessionStep, watchStep } from "./record-watch.js";
@@ -102,6 +103,23 @@ describe("agents watch", () => {
     // Every record says its approval level, even one nobody chose.
     expect(next.coordinator.approvals).toEqual({ value: "ask", levels: [{ value: "ask", name: "Ask" }, { value: "all", name: "Allow all" }] });
     expect(next.a.approvals.value).toBe("agent");
+  });
+
+  it("says what the project's agents may always do, and again when that changes", () => {
+    const home = process.env.AGENTS_HOME;
+    process.env.AGENTS_HOME = path.join(program, "home");
+    try {
+      fs.writeFileSync(path.join(program, "program.json"), JSON.stringify({ name: "Shop", folder: "/w", agent: "claude" }));
+      const seen = new Map();
+      const allowed = () => watchStep(program, seen).flatMap((line) => (line.type === "settings" && line.record === "coordinator" ? [(line.settings as { allowed: Array<{ title: string }> }).allowed.map(({ title }) => title)] : []));
+      expect(allowed()).toEqual([[]]);
+      const rule = { kind: "command", value: "npm test" } as const;
+      alwaysAllow(program, rule);
+      expect(allowed()).toEqual([["npm test"]]);
+      expect(allowed()).toEqual([]);
+      forget(ruleHash(program, rule));
+      expect(allowed()).toEqual([[]]);
+    } finally { if (home === undefined) delete process.env.AGENTS_HOME; else process.env.AGENTS_HOME = home; }
   });
 
   it("lists the levels its agent's sessions offer, and says the one its running session has unless chosen since", () => {
