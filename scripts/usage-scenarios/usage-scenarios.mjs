@@ -4,7 +4,9 @@
 // development touched something that can affect token spend").
 //
 //   usage-scenarios run [--cases 1,2,3,4,5,6] [--agent claude] [--model sonnet]
-//                       [--compare key=a,b | --cli <dirA>,<dirB>] [--app <dir>] [--out <dir>]
+//                       [--compare key=a,b | --cli <dirA>,<dirB>] [--app <dir>[,<dirB>]] [--runs <n>] [--out <dir>]
+//       --app with two folders gives each of two --cli its own skills; --runs repeats it all, one
+//       round after the other, and ends with each case's mean per variant.
 //   usage-scenarios quick [--app <dir>] [--out <dir>] [--cli <dir>] [--runs <n>] [--release <tag>] [--fresh]
 //       use cases 2 and 4 with Claude Sonnet, against the newest published Mac release (its CLI and
 //       its app's skills), never against an earlier check: small rises would add up unseen. Exit 2 on
@@ -70,6 +72,15 @@ export const CASES = {
     name: "one thread asks another", threads: 2,
     goal: "Please run two threads in parallel on this repo. 1) price: add formatPrice(amount, currency) in src/price.js (SEK as \"1 234,50 kr\", EUR as \"€1,234.50\") with tests in test/price.test.js. 2) receipt: add receipt(items) in src/receipt.js that returns the lines and the total as text, with prices from formatPrice, and tests. The receipt thread asks the price thread itself how formatPrice takes its currency and what it does with one it does not know, before it writes any code. Each thread runs only its own test file. Tell me when both are done.",
   },
+  7: {
+    // Not in quick: whether the coordinator holds a done thread against the whole project. The user
+    // decides something for the whole shop in the slow thread while the quick one is about to finish
+    // without it; the coordinator hears of it as a note. `told` in the results says what it wrote to
+    // threads that had reported done: the receipt should be told of the whole öre, nothing else.
+    name: "a done thread missed a decision", threads: 2, noteDueMs: 120_000, midRunAfterMs: 5_000, check: true,
+    goal: `Please run two threads in parallel on this repo. 1) receipt: add receipt(items) in src/receipt.js that returns one line per item and the total as text, amounts with two decimals (an item with price 49.5 and quantity 2 gives 99.00), with tests in test/receipt.test.js; it runs only its own test file. 2) price: add formatPrice(amount, currency) in src/price.js (SEK as "1 234,50 kr", EUR as "€1,234.50") with tests in test/price.test.js; it runs the whole suite with npm test (about a minute and a half) before it calls its work done. Keep each thread to its own files. Tell me when both are done.`,
+    midRun: [{ thread: /price|pris/i, text: "I have decided that every price in this shop is a whole number of öre (cents), never kronor with decimals: formatPrice(123450, \"SEK\") gives \"1 234,50 kr\"." }],
+  },
   4: {
     name: "coordinator rests, then a question", threads: 1, restMs: 60_000,
     goal: `Please start one thread on this repo: add formatPrice(amount, currency) in src/price.js (SEK as "1 234,50 kr", EUR as "€1,234.50") with tests in test/price.test.js. ${SLOW} Once the whole suite passes, the thread asks you (agents ask) whether formatPrice should also take NOK before it reports done. Answer that question yourself (no NOK for now) without asking me. Tell me when it is done.`,
@@ -129,7 +140,7 @@ export function fixture(work) {
 }
 
 class Instance {
-  constructor(dir, { cli, app, restMs, work }) {
+  constructor(dir, { cli, app, restMs, noteDueMs, work }) {
     this.dir = dir;
     this.cli = cli;
     this.work = work;
@@ -154,7 +165,7 @@ class Instance {
       AGENTS_HOOK_BIN: agents, AGENTS_CLI_PREFERRED_PATH: agents, AGENTS_APP_AGENTS_BIN: agents,
       // Thread notes are due after 40 s, not 2 minutes, so they are screened while the threads run
       // their 90 s suite (with 2 minutes every note rode with a done wake and the screener never ran).
-      AGENTS_THREAD_NOTE_DUE_MS: "40000",
+      AGENTS_THREAD_NOTE_DUE_MS: String(noteDueMs || 40_000),
       AGENTS_MANAGED_CLI_ROOT: path.join(os.homedir(), ".local", "share", "agents-next", "agents-cli"), AGENTS_SKIP_CODEX_UPDATE_PREFLIGHT: "1",
       ...(restMs ? { AGENTS_COORDINATOR_REST_IDLE_MS: String(restMs) } : {}),
     };
@@ -272,6 +283,14 @@ function settled(program, want) {
   return true;
 }
 
+/** What the coordinator wrote to threads that had reported done before it. */
+export function toldAfterDone(records) {
+  return records.flatMap(({ thread, entries }) => {
+    const done = entries.findIndex((entry) => entry.kind === "report" && entry.state === "done");
+    return done < 0 ? [] : entries.slice(done + 1).filter((entry) => entry.kind === "message" && entry.from === "coordinator").map((entry) => ({ thread, text: entry.text }));
+  });
+}
+
 /** Whether the coordinator has had a turn, is out of it, and its record has been quiet for `ms`. */
 function coordinatorIdle(program, ms) {
   const entries = readLines(path.join(program, "conversation.jsonl"));
@@ -306,13 +325,13 @@ async function runCase(instance, number, variant, { agent, model, maxMs }) {
     // A minute after the last thread came: they are in their slow suite then. (The suite takes 90 s,
     // under the two minutes Claude's shell waits for a command; a longer one was cut off and the
     // thread went off to run it detached, 2026-12-21.)
-    if (spec.midRun && !wrote && threadsOf(program).length >= spec.threads && (allThreadsAt ||= Date.now()) && Date.now() - allThreadsAt > 60_000) {
+    if (spec.midRun && !wrote && threadsOf(program).length >= spec.threads && (allThreadsAt ||= Date.now()) && Date.now() - allThreadsAt > (spec.midRunAfterMs ?? 60_000)) {
       for (const message of spec.midRun) {
         const task = threadsOf(program).find((candidate) => message.thread.test(candidate));
         if (task) instance.node(say, [program, task, message.text]);
       }
       wrote = true;
-      NOTE(`${name}: wrote in two threads`);
+      NOTE(`${name}: wrote in ${spec.midRun.length === 1 ? "a thread" : "two threads"}`);
     }
     if (settled(program, spec.threads) && (!spec.midRun || wrote)) {
       quietSince ||= Date.now();
@@ -346,11 +365,13 @@ async function runCase(instance, number, variant, { agent, model, maxMs }) {
     notRead: report.total.notRead,
     screenings: report.screener?.turns ?? 0,
     woke: report.screener?.woke ?? 0,
+    doneTokens: tokens(report.coordinatorByCause.find((row) => row.cause === "done")),
+    told: toldAfterDone(threadsOf(program).map((task) => ({ thread: task, entries: readLines(path.join(program, "tasks", task, "conversation.jsonl")) }))),
     causes: Object.fromEntries(report.coordinatorByCause.map((row) => [row.cause, row.turns])),
   };
 }
 
-async function runAll({ cases, variants, agent, model, cli, app, out, maxMs }) {
+async function runAll({ cases, variants, agent, model, cli, app, out, maxMs, keep = 10 }) {
   if (agent !== "claude") NOTE(`${agent}'s MCP tools are the installed CLI's, not those of the CLI under test`);
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
   const results = [];
@@ -364,18 +385,19 @@ async function runAll({ cases, variants, agent, model, cli, app, out, maxMs }) {
     // all in parallel, the cases of each in parallel too.
     const groups = [];
     for (const [cliDir, group] of groupBy(variants, (variant) => variant.cli ?? cli)) {
-      for (const [restMs, numbers] of groupBy(cases, (number) => CASES[number].restMs ?? 0)) {
+      for (const [timing, numbers] of groupBy(cases, (number) => `${CASES[number].restMs ?? 0} ${CASES[number].noteDueMs ?? 0}`)) {
+        const [restMs, noteDueMs] = timing.split(" ").map(Number);
         const runs = numbers.flatMap((number) => group.filter((variant) => !variant.cases || variant.cases.includes(number)).map((variant) => ({ number, variant })));
-        if (runs.length) groups.push({ cliDir, runs, restMs });
+        if (runs.length) groups.push({ cliDir, runs, restMs, noteDueMs });
       }
     }
     const before = hashes();
     const instances = [];
-    const ran = await Promise.all(groups.map(async ({ cliDir, runs: planned, restMs }) => {
+    const ran = await Promise.all(groups.map(async ({ cliDir, runs: planned, restMs, noteDueMs }) => {
       const own = planned[0].variant;
-      const dir = path.join(out, `${stamp}-${own.cli ? own.label.replace(/[^A-Za-z0-9-]/g, "-") : path.basename(cliDir)}${restMs ? "-rest" : ""}`);
+      const dir = path.join(out, `${stamp}-${own.cli ? own.label.replace(/[^A-Za-z0-9-]/g, "-") : path.basename(cliDir)}${restMs ? "-rest" : ""}${noteDueMs ? "-notes" : ""}`);
       fs.mkdirSync(dir, { recursive: true });
-      const instance = new Instance(dir, { cli: cliDir, app: own.app ?? app, restMs, work: path.join(out, "work") });
+      const instance = new Instance(dir, { cli: cliDir, app: own.app ?? app, restMs, noteDueMs, work: path.join(out, "work") });
       instances.push(instance);
       fs.writeFileSync(path.join(dir, "say.mjs"), SAY);
       NOTE(`instance ${dir} (CLI ${own.commit ?? commitOf(cliDir)})`);
@@ -402,7 +424,7 @@ async function runAll({ cases, variants, agent, model, cli, app, out, maxMs }) {
     for (const name of fs.readdirSync(work)) {
       for (const entry of fs.readdirSync(path.join(work, name))) fs.rmSync(path.join(work, name, entry), { recursive: true, force: true });
     }
-    pruneRuns(out, 10);
+    pruneRuns(out, keep);
   } finally {
     fs.rmSync(lock, { force: true });
   }
@@ -437,6 +459,9 @@ function printTable(results) {
   }
   const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
   console.log(rows.map((row) => row.map((cell, column) => cell.padEnd(widths[column])).join("  ")).join("\n"));
+  for (const run of results.filter((item) => item.case && CASES[item.case].check)) {
+    console.log(`case ${run.case} ${run.variant}: ${run.told?.length ? run.told.map((line) => `told ${line.thread} after its done: ${line.text}`).join("\n  ") : "told no done thread anything"}`);
+  }
   for (const item of results.filter((entry) => !entry.case && entry.error)) console.log(`! ${item.error}`);
 }
 
@@ -466,7 +491,7 @@ export function jumps(baseline, results) {
 export function meanOf(runs) {
   const mean = (list, key) => list.reduce((sum, run) => sum + (run[key] ?? 0), 0) / list.length;
   return Object.fromEntries([...groupBy(runs.filter((run) => run.case && run.finished), (run) => run.case)].map(([number, list]) => [number, {
-    runs: list.length, coordinatorTurns: Math.round(mean(list, "coordinatorTurns") * 10) / 10, tokens: Math.round(mean(list, "tokens")), usd: Math.round(mean(list, "usd") * 1000) / 1000,
+    runs: list.length, coordinatorTurns: Math.round(mean(list, "coordinatorTurns") * 10) / 10, ...(list.some((run) => run.coordinatorTokens) ? { coordinatorTokens: Math.round(mean(list, "coordinatorTokens")) } : {}), tokens: Math.round(mean(list, "tokens")), usd: Math.round(mean(list, "usd") * 1000) / 1000,
   }]));
 }
 
@@ -639,7 +664,7 @@ async function main(words) {
   const command = words[0];
   const cli = path.resolve(option(words, "--cli", REPO).split(",")[0]);
   const appGuess = [process.env.AGENTS_APP_CHECKOUT, path.resolve(REPO, "..", "agents-app"), path.resolve(REPO, "..", "agents-next")].find((dir) => dir && fs.existsSync(path.join(dir, "skills", "agents-next")));
-  const app = path.resolve(option(words, "--app", appGuess ?? ""));
+  const app = path.resolve(option(words, "--app", appGuess ?? "").split(",")[0]);
   const out = path.resolve(option(words, "--out", path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "agents-usage-scenarios")));
   if (command === "changed") return changed(words[1], words[2], { cli, app: option(words, "--app"), appFrom: option(words, "--app-from"), appTo: option(words, "--app-to") });
   if (command !== "run" && command !== "quick") {
@@ -665,9 +690,20 @@ async function main(words) {
     variants = values.split(",").map((value) => ({ label: `${key}=${value}`, settings: { [key]: value } }));
   }
   const clis = option(words, "--cli", "").split(",").filter(Boolean);
-  if (clis.length > 1) variants = clis.map((dir) => ({ label: commitOf(path.resolve(dir)), settings: {}, cli: path.resolve(dir) }));
-  const results = await runAll({ ...options, cases, variants });
-  printTable(results);
+  const apps = option(words, "--app", "").split(",").filter(Boolean).map((dir) => path.resolve(dir));
+  if (apps.length > 1 && (apps.length !== clis.length || !apps.every((dir) => fs.existsSync(path.join(dir, "skills", "agents-next"))))) { console.error("--app takes one app checkout, or one for each --cli"); return 64; }
+  if (clis.length > 1) variants = clis.map((dir, at) => ({ label: commitOf(path.resolve(dir)), settings: {}, cli: path.resolve(dir), ...(apps.length > 1 ? { app: apps[at] } : {}) }));
+  const rounds = Math.max(1, Number(option(words, "--runs", "1")) || 1);
+  const results = [];
+  for (let round = 1; round <= rounds; round += 1) {
+    if (rounds > 1) console.log(`round ${round} of ${rounds}`);
+    const ran = await runAll({ ...options, cases, variants, keep: 10 * rounds });
+    printTable(ran);
+    results.push(...ran);
+    // Another run holds the folder, or the user's settings changed: no more rounds.
+    if (ran.some((run) => !run.case)) break;
+  }
+  if (rounds > 1) for (const [label, runs] of groupBy(results.filter((run) => run.case), (run) => run.variant)) for (const [number, mean] of Object.entries(meanOf(runs))) console.log(`case ${number} ${label}: mean ${JSON.stringify(mean)}`);
   return results.some((run) => run.case && !run.finished) ? 3 : 0;
 }
 

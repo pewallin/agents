@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fixture, globMatches, hits, jumps, mcpStartsIn, meanOf, missingRuns, newestMacRelease, watchedPaths } from "./usage-scenarios.mjs";
+import { fixture, globMatches, hits, jumps, mcpStartsIn, meanOf, missingRuns, newestMacRelease, toldAfterDone, watchedPaths } from "./usage-scenarios.mjs";
 
 test("a watched glob matches within a folder with * and across with **", () => {
   assert.ok(globMatches("src/acp-host*.ts", "src/acp-host-cli.ts"));
@@ -82,4 +82,13 @@ test("MCP servers count for the case whose folder they started in", () => {
   const log = "/w/case2-a\n/w/case2-a/.worktrees/price\n/w/case2-ab\n/w/case4-a\n";
   assert.equal(mcpStartsIn(log, "/w/case2-a"), 2);
   assert.equal(mcpStartsIn("", "/w/case2-a"), 0);
+});
+
+test("what a coordinator tells a thread counts only after the thread's done", () => {
+  const sent = (text, from = "coordinator") => ({ kind: "message", from, text });
+  const done = { kind: "report", state: "done" };
+  assert.deepEqual(toldAfterDone([
+    { thread: "receipt", entries: [sent("early"), { kind: "report" }, done, sent("the user's", "user"), sent("Prices are whole öre"), done] },
+    { thread: "price", entries: [sent("early")] },
+  ]), [{ thread: "receipt", text: "Prices are whole öre" }]);
 });
