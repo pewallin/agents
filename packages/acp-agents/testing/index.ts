@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentKind } from "../src/types.ts";
+import { type AgentKind, Problem } from "../src/types.ts";
 
 /** Give it to an AgentHost as `kinds: { fake: fakeAgent() }`: the app's own tests then run on it. */
 export function fakeAgent({ sessions = "", signedIn = true }: { sessions?: string; signedIn?: boolean } = {}): AgentKind {
@@ -19,11 +19,14 @@ export function fakeAgent({ sessions = "", signedIn = true }: { sessions?: strin
       command: [process.execPath, file],
       env: { FAKE_AGENT_SESSIONS: sessions },
       needs: [],
-      session: { cwd: place.cwd, mcpServers: [], configOptions: setup.model ? [{ configId: "model", value: setup.model }] : [] },
+      session: { cwd: place.cwd, mcpServers: (setup.tools ?? []).map(({ name, url, headers }) => ({ type: "http", name, url, headers: Object.entries(headers ?? {}).map(([key, value]) => ({ name: key, value })) })), configOptions: setup.model ? [{ configId: "model", value: setup.model }] : [] },
       processKey: "fake",
+      ...(setup.lock && { allowed: { tools: setup.lock.web ? ["WebSearch"] : [], toolPrefixes: (setup.tools ?? []).map(({ name }) => `mcp__${name}__`) } }),
     }),
+    toolsSaid: (message) => message.method === "_fake/tools" ? message.params.tools : undefined,
+    failure: (message) => message.method === "_fake/failed" ? new Problem("failed", message.params.why, message) : undefined,
   };
 }
 
-export { pretendModel, type PretendModel, type Step } from "./pretend-model.ts";
-export { toolServer } from "./tool-server.ts";
+export { pretendModel, type PretendModel } from "../src/pretend/model.ts";
+export { toolServer } from "../src/pretend/tool-server.ts";

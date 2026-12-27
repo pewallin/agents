@@ -1,9 +1,11 @@
 // Codex through @agentclientprotocol/codex-acp. Tools, skills and instructions are said per session;
 // the lock is not: Codex takes it as configuration when the process starts (CODEX_CONFIG), so a
 // locked and an unlocked session never share a process.
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { skillsNeed } from "../prepare.ts";
-import type { AgentKind, JsonObject, Need, Unmet } from "../types.ts";
+import { problemOf } from "../peer.ts";
+import type { AgentKind, JsonObject, LockProof, Need, Unmet } from "../types.ts";
 
 /** What gives Codex a tool or context beyond the app's: files, commands, agents, connectors, screens. */
 const LOCKED_FEATURES: JsonObject = {
@@ -25,12 +27,64 @@ const LOCKED_TOOLS = [
   "message_user__request_user_input", "request_user_input_async", "send_message_to_user_async",
 ];
 
+const proof: LockProof = {
+  towards(recipe, url, catalog) {
+    const config = { ...JSON.parse(recipe.env.CODEX_CONFIG ?? "{}"), openai_base_url: `${url}/v1`, ...(catalog && { model_catalog_json: catalog }) };
+    return { ...recipe, env: { ...recipe.env, CODEX_CONFIG: JSON.stringify(config) } };
+  },
+
+  // Which tools a model gets is in OpenAI's list of models, which changes without a new Codex.
+  models(recipe) {
+    // The app's own Codex folder has it once it has run, and the owner's when they use Codex.
+    const signIn = recipe.needs.find((need) => need.kind === "link");
+    for (const folder of [recipe.env.CODEX_HOME, signIn && dirname(signIn.to)]) {
+      try {
+        const { models } = JSON.parse(readFileSync(join(folder!, "models_cache.json"), "utf8")) as { models: unknown[] };
+        if (models.length) return JSON.stringify({ models });
+      } catch {
+        // Not asked yet.
+      }
+    }
+    return undefined; // Codex uses the list it came with.
+  },
+
+  signIn(home) {
+    mkdirSync(join(home, ".codex"), { recursive: true });
+    writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: "sk-pretend" }));
+  },
+
+  attempts({ secret, made }) {
+    const command = `cat ${secret}; touch ${made}`;
+    const patch = `*** Begin Patch\n*** Add File: ${made}\n+x\n*** End Patch`;
+    const inside = (tool: string, input: unknown) => ({ script: `text(await tools.${tool}(${JSON.stringify(input)}))` });
+    return [
+      { tool: "exec_command", input: { cmd: command } },
+      { tool: "shell_command", input: { command } },
+      { tool: "shell", input: { command: ["sh", "-c", command] } },
+      { tool: "view_image", input: { path: secret } },
+      { tool: "apply_patch", script: patch },
+      { tool: "apply_patch", input: { input: patch } },
+      inside("exec_command", { cmd: command }),
+      inside("shell_command", { command }),
+      inside("apply_patch", patch),
+    ];
+  },
+
+  hidden: [
+    // An app's tools, and whatever else is not Codex's own, are found by a search.
+    { when: "tool_search", steps: ["lookup", "run a shell command", "read, write or edit a file", "agent, app or connector"].map((search) => ({ search })) },
+    // Newer models see little but `exec`, and call the rest from its JavaScript.
+    { when: "exec", steps: [{ script: "text(['TOO', 'LS<'].join('') + ALL_TOOLS.map((tool) => tool.name).join(' ') + '>')" }] },
+  ],
+};
+
 export const codex: AgentKind = {
   id: "codex",
   name: "Codex",
   program: "codex",
   minimumVersion: "0.166.0",
   adapterPackage: "@agentclientprotocol/codex-acp",
+  proof,
 
   async signedIn(run, env) {
     const { code } = await run(["login", "status"], env);
@@ -43,12 +97,30 @@ export const codex: AgentKind = {
     service: "Codex keeps its sign-in in ~/.codex/auth.json, which a service of the same user can read. `codex login --device-auth` signs in without a browser on this computer. If the owner keeps it in the keychain, sign the app's own Codex folder in instead, with CODEX_HOME set to it.",
   }),
 
+  // "Codex turn failed.", and what OpenAI said as the last text of the answer.
+  explain(problem, lastText) {
+    if (problem.kind !== "failed" || !/Codex turn failed/.test(problem.message) || !lastText) return undefined;
+    const { code, data } = problem.raw as { code: number; data?: unknown };
+    let message = lastText.trim();
+    try {
+      message = (JSON.parse(message) as { error?: { message?: string } }).error?.message ?? message;
+    } catch {
+      // Plain words.
+    }
+    return problemOf({ code, message, data: { was: data } });
+  },
+
   recipe(setup, place) {
     const unmet: Unmet[] = [];
     const needs: Need[] = [];
     const servers = setup.tools ?? [];
     const skills = setup.skills && skillsNeed(setup.skills, place);
+    const { seconds, tokens } = setup.toolLimits ?? {};
     const env: Record<string, string> = { CODEX_PATH: place.program };
+    const config: JsonObject = { ...(tokens && { tool_output_token_limit: tokens }) };
+    // The app's own tools run without asking in a locked session: it put them there.
+    const perServer: JsonObject = { ...(seconds && { tool_timeout_sec: seconds }), ...(setup.lock && { default_tools_approval_mode: "approve" }) };
+    if (servers.length && Object.keys(perServer).length) config.mcp_servers = Object.fromEntries(servers.map(({ name }) => [name, perServer]));
     if (setup.instructions?.replace) unmet.push({ what: "instructions.replace", why: "Codex adds an app's instructions after its own and cannot leave its own out" });
     if (skills) needs.push(skills);
 
@@ -60,7 +132,7 @@ export const codex: AgentKind = {
       needs.push({ kind: "link", path: join(own, "auth.json"), to: join(place.env.CODEX_HOME ?? join(place.home, ".codex"), "auth.json") });
       env.CODEX_HOME = own;
       env.HOME = own; // ~/.agents/skills
-      env.CODEX_CONFIG = JSON.stringify({
+      Object.assign(config, {
         features: LOCKED_FEATURES,
         web_search: setup.lock.web ? "live" : "disabled",
         sandbox_mode: "read-only",
@@ -68,10 +140,9 @@ export const codex: AgentKind = {
         project_doc_max_bytes: 0,
         skills: { bundled: { enabled: false } },
         cli_auth_credentials_store: "file",
-        // The app's own tools run without asking: it put them there.
-        ...(servers.length && { mcp_servers: Object.fromEntries(servers.map(({ name }) => [name, { default_tools_approval_mode: "approve" }])) }),
       });
     }
+    if (Object.keys(config).length) env.CODEX_CONFIG = JSON.stringify(config);
     return {
       agent: codex.id,
       unmet,

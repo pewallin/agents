@@ -3,6 +3,10 @@
 //   wait         works until cancelled/steered  sign-out     fails as an agent that is signed out
 //   used-up      fails as one out of quota      crash        ends the process
 //   recall       says what the session was told before
+//   tool <server> <tool> <json>   calls a tool of the app's own over MCP, and says what it answered
+//   fail         fails with a bare "Internal error" and the cause in its data
+//   fail-quietly ends as if all were well, after saying it failed
+//   stuck        never ends, cancelled or not    silent-tools <text>   answers without saying its tools first
 // FAKE_AGENT_SESSIONS (a folder) keeps sessions over a restart, as a real agent does.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -10,7 +14,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const folder = process.env.FAKE_AGENT_SESSIONS || "/nonexistent";
-const sessions = new Map<string, { told: string[]; model: string; stop?: (why: string) => void; steered?: string }>();
+const sessions = new Map<string, { told: string[]; model: string; servers: any[]; stop?: (why: string) => void; steered?: string }>();
 const waiting = new Map<number, (result: any) => void>();
 let nextId = 1;
 
@@ -22,7 +26,22 @@ const say = (sessionId: string, text: string) => {
 const options = (model: string) => [{ id: "model", category: "model", type: "select", currentValue: model, options: [{ value: "small" }, { value: "large" }] }];
 class Failure extends Error {
   readonly code: number;
-  constructor(code: number, message: string) { super(message); this.code = code; }
+  readonly data: unknown;
+  constructor(code: number, message: string, data?: unknown) { super(message); this.code = code; this.data = data; }
+}
+
+/** One call to an MCP server over HTTP. */
+async function mcp(server: any, method: string, params: object): Promise<any> {
+  const response = await fetch(server.url, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...Object.fromEntries(server.headers.map((each: any) => [each.name, each.value])) },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Failure(-32603, `The tool server answered ${response.status}`);
+  const { result, error } = JSON.parse(text.startsWith("{") ? text : /^data: (.*)$/m.exec(text)![1]!);
+  if (error) throw new Failure(-32603, error.message);
+  return result;
 }
 
 async function prompt(sessionId: string, text: string): Promise<object> {
@@ -32,6 +51,23 @@ async function prompt(sessionId: string, text: string): Promise<object> {
   const before = [...session.told];
   session.told.push(text);
   if (existsSync(folder)) writeFileSync(join(folder, sessionId), JSON.stringify(session.told));
+  if (word !== "silent-tools") {
+    const servers = await Promise.all(session.servers.map(async (server) => (await mcp(server, "tools/list", {})).tools.map((tool: any) => `mcp__${server.name}__${tool.name}`)));
+    send({ method: "_fake/tools", params: { sessionId, tools: servers.flat() } });
+  }
+  if (word === "tool") {
+    const [server, name, ...json] = rest;
+    const input = JSON.parse(json.join(" ") || "{}");
+    const toolCallId = randomUUID();
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId, title: `mcp__${server}__${name}`, status: "in_progress", rawInput: input });
+    const { content } = await mcp(session.servers.find((each) => each.name === server), "tools/call", { name, arguments: input });
+    update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed", rawOutput: content });
+    say(sessionId, content.map((each: any) => each.text ?? "").join(""));
+  }
+  if (word === "fail") throw new Failure(-32603, "Internal error", { details: rest.join(" ") });
+  if (word === "fail-quietly") send({ method: "_fake/failed", params: { sessionId, why: rest.join(" ") } });
+  if (word === "stuck") await new Promise(() => {});
+  if (word === "silent-tools") say(sessionId, rest.join(" "));
   if (word === "sign-out") throw new Failure(-32000, "Authentication required");
   if (word === "used-up") throw new Failure(-32003, "You have hit your usage limit.");
   if (word === "crash") process.exit(3);
@@ -63,7 +99,7 @@ async function handle(method: string, params: any): Promise<unknown> {
       if (params.sessionId && !existsSync(file)) throw new Failure(-32002, `Session ${id} not found`);
       const asked = params.configOptions?.find((entry: any) => entry.configId === "model")?.value;
       const model = ["small", "large"].includes(asked) ? asked : "small";
-      sessions.set(id, { told: params.sessionId ? JSON.parse(readFileSync(file, "utf8")) : [], model });
+      sessions.set(id, { told: params.sessionId ? JSON.parse(readFileSync(file, "utf8")) : [], model, servers: params.mcpServers ?? [] });
       return { sessionId: id, configOptions: options(model) };
     }
     case "session/prompt": return prompt(params.sessionId, params.prompt.map((block: any) => block.text ?? "").join(""));
@@ -89,7 +125,7 @@ if (process.argv[2] === "--version") {
     try {
       send({ id: message.id, result: await handle(message.method, message.params) });
     } catch (error) {
-      send({ id: message.id, error: { code: error instanceof Failure ? error.code : -32603, message: (error as Error).message } });
+      send({ id: message.id, error: { code: error instanceof Failure ? error.code : -32603, message: (error as Error).message, ...(error instanceof Failure && error.data !== undefined && { data: error.data }) } });
     }
   }).on("close", () => process.exit(0));
 }

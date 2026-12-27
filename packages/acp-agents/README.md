@@ -30,7 +30,14 @@ session.cancel(); await session.steer("Shorter"); await session.set("model", "..
 ```
 
 A failure is a `Problem` with one of the same kinds for every agent: `missing`, `signed-out`, `used-up`, `gone` (no
-such session), `in-use`, `broke-lock`, `stopped`, `failed`.
+such session), `in-use`, `broke-lock`, `stopped`, `failed`. An answer that failed is always thrown as one, also when the
+agent ends it as if all were well. Both agents first say their error as text, so the last text before a `Problem` can be it.
+
+**An agent that hangs.** `limits` says how long to wait: to open (60 s), for an answer to end after `cancel()` (15 s), and,
+if the app wants it, how long an answer may go without a word. After that the process is killed with all it started, so
+`ask()` always ends. `session.kill()` does it at once. Sessions that share the process get `stopped` and can be resumed.
+A process with no open session ends after 10 minutes. An agent's `env` can be a function, read for each new
+session: a sign-in key made later is used without a restart.
 
 ## Two layers
 
@@ -42,7 +49,8 @@ such session), `in-use`, `broke-lock`, `stopped`, `failed`.
 Permission questions go to the app (`onPermission`). Without an answer they are refused, and in a locked session
 always. Saved sessions belong to the agent: the app keeps the id and nothing else.
 
-`fakeAgent()` in `acp-agents/testing` is a scripted ACP agent for an app's own tests.
+`fakeAgent()` in `acp-agents/testing` is a scripted ACP agent for an app's own tests. It calls tools on the app's real MCP
+server, asks for permission, fails in each way, hangs and dies when told to (`testing/fake-agent.ts` lists the words).
 
 ## What the trial showed
 
@@ -52,23 +60,36 @@ pretend model that records what each agent sends its model. The pretend owner ha
 
 | | Claude | Codex (gpt-5.5, gpt-6.2-sol) |
 |---|---|---|
-| Own tools over HTTP with a key | Yes, no question asked | Yes, no question asked |
+| Own tools over HTTP with a key | Yes, no question asked, there from the first answer | Yes, no question asked. gpt-5.5 has to find them with its `tool_search` first |
 | Own instructions | Added, or in place of its own | Added only: `replace` is reported as unmet |
 | Own skills | Yes, named `app:skill` | Yes, named `skill`, fixed when the session is created |
 | Model and effort | Yes; a value it does not have is reported | Same |
 | Owner's settings, skills, hook, instructions, MCP servers | None came in | None came in |
 | Files and commands | The tools do not exist | No shell. `apply_patch` comes with the model and is refused by the read-only sandbox |
-| Seen while it runs | It lists its tools before the model acts: one too many stops the answer (`broke-lock`) | It does not say. The lock rests on this test |
-| Restart and resume | Yes, still locked | Yes, still locked |
+| How the lock is checked | It lists its tools before each answer. One too many, or no list, stops it before a word is passed on, and the session is not used again | It does not say. It is tried once per version, see below |
+| Killed, then resumed | Yes, still locked | Yes, still locked |
+| Instructions of a resumed session | Those given now | Those it began with. New ones have no effect |
+| Input of a tool while it is written | Field by field | Whole |
+| Results of a web search | In `output`, with addresses | Not told, only what it searched for (gpt-6.2-sol's own `web__run` not tried) |
+| Time for one tool call (`toolLimits.seconds`) | Kept | Kept. 5 min without it |
+| Longest tool result (`toolLimits.tokens`) | See below | gpt-5.5: kept, 10,000 tokens without it, then cut in the middle. gpt-6.2-sol: always about 10,000 |
+| Picture in a tool result | The model gets it | The model gets it |
 | Out of quota | Not shown: the plan's limit cannot be pretended with a key | `used-up` |
 | Processes | One for all sessions | One per lock: Codex takes the lock when it starts |
 
-Cancel, steer, several sessions at once, a crash and `signed-out` during an answer are tested on the fake agent.
+Cancel, steer, several sessions at once, a hang, a crash and `signed-out` during an answer are tested on the fake agent.
 
 **The difference that matters is the lock.** Claude is given a list of what may exist. Codex has no such list: what
-it should not have is turned off by name (`src/agents/codex.ts`), so a later Codex can bring something new. As
-people's agents update themselves, `test/lock.test.ts` must run on each new Codex version, and `check` should say when the
-installed one is newer than the last one tested. That is not built.
+it should not have is turned off by name (`src/agents/codex.ts`), so a later Codex can bring something new, and people's
+agents update themselves. So `AgentHost` tries it by itself (`src/proof.ts`): the first time it meets a version of Codex or its
+adapter, a model or a list of models from OpenAI, it runs that Codex for a pretend owner against a pretend model, which
+lists every tool it can find and tries to read and write a file. It takes about 5 s and no quota, and the outcome is kept in
+`lock-trials.json`. A Codex that fails, or that cannot be tried, is not started, and the app is told why. An app can do it
+when it starts, with `host.proveLock()`. Tried with a Codex loosened on purpose: refused.
+
+What that does not cover: a list of models that OpenAI changes between the trial and the session, something only a real
+account brings, and a way to read files that the pretend model does not know of. Good enough for a person's own app; not
+for one whose users should not be trusted with the computer.
 
 Things found that an app would otherwise trip on:
 
@@ -78,6 +99,10 @@ Things found that an app would otherwise trip on:
 - Both agents skip an unknown model or effort without a word. The answer has to be compared.
 - A Codex killed by a signal leaves its server behind, holding the session. Its input is closed first; ending
   took up to 7 s when it had only just started.
+- Claude Code replaces a tool result of more than about 50,000 characters with its first 2 KB and a file name, and a
+  locked session cannot open the file. A tool that answers more must say so in its `tools/list` entry
+  (`_meta: {"anthropic/maxResultSizeChars": 400000}`), and `toolLimits.tokens` must be raised too: its own limit is 25,000.
+- Claude Code tries an answer again for a long time when the model's server fails, and says so only in `other` events.
 - Several of the ACP fields used are newer than the adapters `agents` pins today (0.100.0 and 2.5.0).
 
 ## Sign-in for an app that runs as a service
@@ -97,12 +122,11 @@ effort, and has no way to lock Codex. Its table of agents is worth looking at wh
 
 ## Not tried
 
-Real sign-ins and models, connectors that come with an account, macOS (service, keychain, its sandbox), Windows, ssh,
-renewal of the Codex sign-in through the link, other agents (Copilot, Kiro, OpenCode), managed settings from an
+Real sign-ins and models, connectors that come with an account, macOS (service, keychain, its sandbox), a Codex
+sign-in read or renewed through the link by a background service, Windows, ssh, other agents (Copilot, Kiro, OpenCode), managed settings from an
 employer, and use from the `agents` ACP host.
 
-Not built: ending a process that has been idle, a time limit on an answer, and a choice in `Setup` for Claude's raw
-SDK messages (tool input while it is written). An app can wrap `KINDS.claude` for that, as the tests wrap Codex.
+Killing on Windows uses `taskkill` and has not been run.
 
 ## To decide
 
@@ -111,9 +135,10 @@ SDK messages (tool input while it is written). An app can wrap `KINDS.claude` fo
 2. **Codex sign-in.** Proposed: link to the owner's, so that having Codex signed in is enough. The other choice, a
    sign-in of the app's own, has no risk of a clash but is one more step for the person.
 3. **How an app gets it.** Node runs these TypeScript files as they are from a checkout, but refuses to inside
-   `node_modules`. Proposed: a git submodule or copy for the pilot, and a built npm package when a second app wants it.
+   `node_modules`. Proposed: a git submodule for the pilot, pinned to a commit and inside the app's folder, so that the
+   adapters are found in the app's `node_modules`; and a built npm package when a second app wants it.
 
-Then, in order: the first app runs on it with real sign-ins on a Mac; what that teaches goes in here; the `agents` ACP
+Then, in order: the first app runs on it with real sign-ins on a Mac, Claude first and then Codex; what that teaches goes in here; the `agents` ACP
 host moves to the recipes and `AcpPeer`.
 
 ## Run the tests

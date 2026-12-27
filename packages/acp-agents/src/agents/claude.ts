@@ -1,7 +1,11 @@
 // Claude Code through @agentclientprotocol/claude-agent-acp. Everything is said per session, so one
 // process serves sessions with different setups.
 import { skillsNeed } from "../prepare.ts";
-import type { AgentKind, JsonObject, Unmet } from "../types.ts";
+import { problemOf } from "../peer.ts";
+import type { AgentKind, Json, JsonObject, Message, Unmet } from "../types.ts";
+
+/** What the adapter passes on as Claude Code said it: its tools, that it waits to try again, and how an answer ended. */
+const SAID: Json = [{ type: "system", subtype: "init" }, { type: "system", subtype: "api_retry" }, { type: "result" }];
 
 export const claude: AgentKind = {
   id: "claude",
@@ -30,14 +34,26 @@ export const claude: AgentKind = {
     const unmet: Unmet[] = [];
     const servers = setup.tools ?? [];
     const skills = setup.skills && skillsNeed(setup.skills, place);
-    const options: JsonObject = {};
+    const { seconds, tokens } = setup.toolLimits ?? {};
+    const env: JsonObject = { ...(tokens && { MAX_MCP_OUTPUT_TOKENS: String(tokens) }) };
+    // A resumed session gets the instructions of now: by itself Claude Code keeps those it began with.
+    const extraArgs: JsonObject = { "system-prompt-snapshot": "off" };
+    const options: JsonObject = {
+      env,
+      extraArgs,
+      // Here and not in ACP's own `mcpServers`, which has no room for the last two. `alwaysLoad` has the
+      // tools there from the first answer.
+      mcpServers: Object.fromEntries(servers.map(({ name, url, headers }) =>
+        [name, { type: "http", url, headers: headers ?? {}, alwaysLoad: true, ...(seconds && { timeout: seconds * 1_000 }) }])),
+    };
     if (skills) options.plugins = [{ type: "local", path: skills.path }];
     if (setup.lock) {
       // Only what is listed exists in the session, whatever the owner has set up.
       options.settingSources = [];
       options.tools = [...(setup.skills ? ["Skill"] : []), ...(setup.lock.web ? ["WebSearch"] : [])];
       options.allowedTools = [...servers.map(({ name }) => `mcp__${name}`), ...options.tools];
-      options.extraArgs = { "strict-mcp-config": null };
+      extraArgs["strict-mcp-config"] = null;
+      env.ENABLE_TOOL_SEARCH = "false"; // It is a tool of its own, for finding others.
       // Claude Code brings skills of its own: only those named here can be used.
       options.skills = (setup.skills?.names ?? []).map((name) => `${place.app}:${name}`);
     }
@@ -49,13 +65,13 @@ export const claude: AgentKind = {
       needs: skills ? [skills] : [],
       session: {
         cwd: place.cwd,
-        mcpServers: servers.map(({ name, url, headers }) => ({ type: "http", name, url, headers: Object.entries(headers ?? {}).map(([key, value]) => ({ name: key, value })) })),
+        mcpServers: [],
         ...(setup.instructions && { systemPrompt: { mode: setup.instructions.replace ? "override" : "append", content: [{ type: "text", text: setup.instructions.text }] } }),
         configOptions: [
           ...(setup.model ? [{ configId: "model", value: setup.model }] : []),
           ...(setup.effort ? [{ configId: "effort", value: setup.effort }] : []),
         ],
-        _meta: { claudeCode: { emitRawSDKMessages: [{ type: "system", subtype: "init" }], options } },
+        _meta: { claudeCode: { emitRawSDKMessages: SAID, options } },
       },
       processKey: "claude",
       ...(setup.lock && { allowed: { tools: options.tools as string[], toolPrefixes: servers.map(({ name }) => `mcp__${name}__`) } }),
@@ -64,8 +80,18 @@ export const claude: AgentKind = {
 
   // Claude Code lists the session's tools before the model gets the first message.
   toolsSaid(message) {
-    if (message.method !== "_claude/sdkMessage") return undefined;
-    const said = message.params?.message ?? message.params;
+    const said = sdkMessage(message);
     return said?.type === "system" && said.subtype === "init" && Array.isArray(said.tools) ? said.tools : undefined;
   },
+
+  // The adapter makes an error of these itself. This holds if one that does not is used.
+  failure(message) {
+    const said = sdkMessage(message);
+    if (said?.type !== "result" || !said.is_error) return undefined;
+    // Work that ran to its end, with something refused on the way.
+    if (said.subtype === "success" && said.terminal_reason === "completed") return undefined;
+    return problemOf({ code: -32603, message: said.result || said.errors?.join(", ") || said.subtype, data: said });
+  },
 };
+
+const sdkMessage = (message: Message): any => message.method === "_claude/sdkMessage" ? message.params?.message : undefined;

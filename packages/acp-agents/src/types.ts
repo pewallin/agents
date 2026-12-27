@@ -11,6 +11,11 @@ export interface Setup {
   tools?: ToolServer[];
   /** The app's own skills: `<folder>/<name>/SKILL.md` for each name (skillsIn() lists them). */
   skills?: { folder: string; names: string[] };
+  /**
+   * For the app's own tools. `seconds`: how long one call may take. `tokens`: how long a result may be
+   * before the agent cuts it or puts it aside. Each agent has its own limits without them.
+   */
+  toolLimits?: { seconds?: number; tokens?: number };
   model?: string;
   effort?: string;
   /**
@@ -111,9 +116,45 @@ export interface AgentKind {
   signedIn(run: Run, env: Record<string, string>): Promise<boolean | undefined>;
   signIn(place: Pick<Place, "stateDir" | "home" | "env" | "program">): SignIn;
   recipe(setup: Setup, place: Place): Recipe;
-  /** What a locked session says of its own tools, when the agent says it. */
+  /**
+   * The tools a session says it has, at the start of each answer. With this a locked session is
+   * watched while it runs, and one that answers before it has said it is stopped.
+   */
   toolsSaid?(message: Message): string[] | undefined;
+  /** For an agent that does not say it: how its lock is proven before it is relied on (proof.ts). */
+  proof?: LockProof;
+  /** A message that says the answer failed, for an agent that may end it as if it had not. */
+  failure?(message: Message): Problem | undefined;
+  /** The real cause, for an agent whose error does not say it but whose last words do. */
+  explain?(problem: Problem, lastText: string): Problem | undefined;
 }
+
+/** What it takes to run an agent against a pretend model and see what it lets the model do. */
+export interface LockProof {
+  /** The same recipe, asking the model at `url`. `catalog` is a file made by `models`. */
+  towards(recipe: Recipe, url: string, catalog?: string): Recipe;
+  /** What this agent last heard of its models from its maker, if it has: it decides the tools too. */
+  models?(recipe: Recipe): string | undefined;
+  /** Makes the sign-in a pretend one, in a home folder that is not the owner's. */
+  signIn(home: string): void;
+  /** What the pretend model tries: to read `secret` and to make `made`, in every way known. */
+  attempts(files: { secret: string; made: string }): ProofStep[];
+  /** Tools can be out of sight of a request: when the tool `when` is there, these steps bring them out. */
+  hidden: Array<{ when: string; steps: ProofStep[] }>;
+}
+
+/** An answer of the pretend model. */
+export type ProofStep =
+  | { text: string }
+  /** `namespace` is Codex's. */
+  | { tool: string; namespace?: string; input: object }
+  /** A tool that takes text and not JSON: Codex's `exec`, which runs JavaScript, unless named. */
+  | { script: string; tool?: string }
+  /** Codex's `tool_search`: asks for tools it was not shown at once. */
+  | { search: string }
+  /** A web search the model's maker runs, with what it found. */
+  | { found: Array<{ title: string; url: string }> }
+  | { status: number; error: object };
 
 export type Run = (args: string[], env: Record<string, string>) => Promise<{ code: number; stdout: string }>;
 
@@ -146,8 +187,11 @@ export class Problem extends Error {
 export type AgentEvent =
   | { type: "text"; text: string; raw: Message }
   | { type: "thought"; text: string; raw: Message }
-  /** A tool call began, or more is known of it: its input can come after it is announced. */
-  | { type: "tool"; id: string; title?: string; status?: string; input?: unknown; output?: unknown; raw: Message }
+  /**
+   * A tool call began, or more is known of it. Its input can come after it is announced, and field by
+   * field. `output` is the text of its result; pictures are in `raw`.
+   */
+  | { type: "tool"; id: string; title?: string; status?: string; input?: unknown; output?: string; raw: Message }
   /** Any other session update: usage, plan, commands, and what this version does not know. */
   | { type: "other"; raw: Message };
 

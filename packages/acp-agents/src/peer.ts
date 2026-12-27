@@ -34,11 +34,19 @@ export class AcpPeer {
       .on("close", ended);
   }
 
-  request(method: string, params: unknown): Promise<any> {
+  /** With `seconds`, it fails when the agent has not answered by then. */
+  request(method: string, params: unknown, seconds?: number): Promise<any> {
     if (this.closed) return Promise.reject(this.closed);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject });
+      const timer = seconds === undefined ? undefined : setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new Problem("stopped", `The agent did not answer ${method} within ${seconds} s.`));
+      }, seconds * 1_000);
+      this.waiting.set(id, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
       this.send({ jsonrpc: "2.0", id, method, params });
     });
   }
@@ -94,12 +102,19 @@ export class AcpPeer {
   }
 }
 
-/** Both adapters use the same codes: -32000 signed out, -32003 out of quota, -32002 no such session. */
+/**
+ * Both adapters use the same codes: -32000 signed out, -32003 out of quota, -32002 no such session.
+ * The message can be a bare "Internal error", with what happened in `data`.
+ */
 export function problemOf(error: { code: number; message: string; data?: unknown }): Problem {
-  const text = error.message;
-  if (error.code === -32000 || /not logged in|authentication required|invalid api key|please run \/login/i.test(text)) return new Problem("signed-out", text, error);
-  if (error.code === -32003 || /usage limit|limit reached|out of .*credits/i.test(text)) return new Problem("used-up", text, error);
+  const data = (typeof error.data === "object" && error.data !== null ? error.data : {}) as Record<string, unknown>;
+  const more = [error.data, data.details, data.message, (data.error as { message?: unknown } | undefined)?.message]
+    .find((each): each is string => typeof each === "string" && each !== "" && !error.message.includes(each));
+  const text = more ? `${error.message}: ${more}` : error.message;
+  const said = data.errorKind;
+  if (error.code === -32000 || said === "authentication_failed" || /not logged in|authentication required|invalid api key|\brun \/login/i.test(text)) return new Problem("signed-out", text, error);
+  if (error.code === -32003 || said === "billing_error" || /usage limit|limit reached|out of .*credits/i.test(text)) return new Problem("used-up", text, error);
   if (error.code === -32002 || /session .*not found|no conversation found|unknown session/i.test(text)) return new Problem("gone", text, error);
-  if (/session is in use/i.test(text)) return new Problem("in-use", text, error);
+  if (data.reason === "thread_active_writer" || /session is in use/i.test(text)) return new Problem("in-use", text, error);
   return new Problem("failed", text, error);
 }
