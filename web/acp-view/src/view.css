@@ -978,8 +978,9 @@ button:disabled, select:disabled { cursor: default; }
 .thread-detail { font-size: var(--prose-caption); line-height: 17px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-fold { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; padding: 0 0 0 10px; border: 0; background: transparent; font: inherit; font-size: var(--prose-caption); font-weight: 600; color: var(--dim); cursor: default; }
 /* The chevron stands in the marks' column and the words under the titles. */
-.thread-fold.in-section { align-self: flex-start; margin: 0; padding: 4px 10px; border-radius: 6px; font-weight: 400; line-height: 20px; }
+.thread-fold.in-section { margin: 0; padding: 4px 10px; border-radius: 6px; font-weight: 400; line-height: 20px; }
 .thread-fold.in-section:hover { background: var(--tint); }
+.thread-more { display: flex; }
 /* When the resolved threads under it were resolved: quieter than a section, over the titles. */
 .thread-time { margin: 12px 0 2px 30px; font-size: var(--prose-caption); font-weight: 400; line-height: 17px; color: var(--dim); }
 .thread-fold + .thread-time { margin-top: 4px; }

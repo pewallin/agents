@@ -6,7 +6,7 @@
 //
 // The look: a reading column, the agent's text straight on the page, its work as quiet gray lines
 // that open on demand, one floating field to write in.
-import { Fragment, StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, StrictMode, createContext, lazy, memo, Suspense, useCallback, type ComponentProps, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ComposerBox, useComposer } from "./composer";
 import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
@@ -63,7 +63,7 @@ import { Usage } from "./usage-ring";
 import { planShown, planSummary, shownPlan, storedPlanOpen, storePlanOpen } from "./plan";
 import type { PlanEntry } from "@agentclientprotocol/sdk";
 import { hostOutdated, outdatedHostAction, triedKey, viewBuild } from "./host-build";
-import { type DrawnFold, firstRows, foldIdle, heldSections, placedSections, type PlacedSection, type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, timeGroups, useThreadsList } from "./threads-list";
+import { type DrawnFold, firstRows, foldIdle, heldSections, pageOf, placedSections, type PlacedSection, RESOLVED_SHOWN, type RowMark, type ThreadRow, rowsFromListing, shortAge, splitRows, threadSections, timeGroups, useThreadsList } from "./threads-list";
 import { useSoftMoves } from "./soft-moves";
 import { followOwnThread, PAGE_OPTIONS, useOwnThread, workLine, type OwnThread } from "./thread-page";
 import "./view.css";
@@ -3214,20 +3214,16 @@ function ThreadAgent({ thread }: { thread: ThreadRow }) {
   );
 }
 
-/** How many resolved threads are drawn at first, and with each step further down. */
-const RESOLVED_STEP = 50;
-
-/** The end of what is drawn of a long list: asks for more well before it comes into sight. */
-function DrawsMore({ onReach }: { onReach: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const watch = new IntersectionObserver((seen) => { if (seen.some((entry) => entry.isIntersecting)) onReach(); }, { root: element.closest(".scroll"), rootMargin: "0px 0px 1200px 0px" });
-    watch.observe(element);
-    return () => watch.disconnect();
-  }, [onReach]);
-  return <div ref={ref} aria-hidden="true" />;
+/** The foot of a list that shows a part of its rows: "N more" lets the next ones go on where it
+ *  stands, and "Less" folds them again. */
+function MoreLess({ name, more, less, onMore, onLess, ref }: { name: string; more: number; less: boolean; onMore: () => void; onLess: () => void; ref: Ref<HTMLDivElement> }) {
+  const chevron = (d: string) => <svg viewBox="0 0 10 10" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>;
+  return (
+    <div ref={ref} className="thread-more" data-move={name}>
+      {more > 0 && <button type="button" className="thread-fold in-section" aria-expanded={less} onClick={onMore}>{chevron("M2 3.5l3 3 3-3")}{more} more</button>}
+      {less && <button type="button" className="thread-fold in-section" aria-expanded={true} onClick={onLess}>{chevron("M2 6.5l3-3 3 3")}Less</button>}
+    </div>
+  );
 }
 
 function FoldChevron({ open }: { open: boolean }) {
@@ -3236,7 +3232,7 @@ function FoldChevron({ open }: { open: boolean }) {
 
 /** The project's Threads list (P3, C3): its threads in sections, a row each with its mark, title,
  *  one line, age and where its own tab is; all but the newest idle ones, and the resolved ones,
- *  folded. A row is a link to its
+ *  folded, those a page at a time. A row is a link to its
  *  thread like any other: the app's one link rule takes its clicks and their modifiers, and Return
  *  on the selected row is a click with the same ones. A row that changes section glides there, and
  *  while the pointer is over the list every row keeps its place (useSoftMoves, heldSections). */
@@ -3279,41 +3275,43 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
   useLayoutEffect(() => {
     if (list && showsEarlier === null) setShowsEarlier(idle.rest.some((row) => row.task === selected));
   }, [list, showsEarlier, idle, selected]);
+  // Resolved shows its latest, and a page more with each press: a project gathers hundreds.
+  const [resolvedAsked, setResolvedAsked] = useKeptState(`${named}:asked`, RESOLVED_SHOWN);
+  const resolvedPage = useMemo(() => pageOf(resolved.length, resolvedAsked), [resolved, resolvedAsked]);
   // "N more" lets the rest go on where it stood, and "Less" comes after them. Less puts "N more"
   // where the pointer pressed, by scrolling as far as the rows took, so the place in the list is kept.
-  const foldButton = useRef<HTMLButtonElement>(null);
-  const pressed = useRef<{ top: number; focused: boolean } | null>(null);
+  const idleFoot = useRef<HTMLDivElement>(null);
+  const resolvedFoot = useRef<HTMLDivElement>(null);
+  const pressed = useRef<{ foot: RefObject<HTMLDivElement | null>; top: number; focused: boolean; less: boolean } | null>(null);
   // The rows that come under the pointer take no click for a moment: a double click on "N more"
-  // opened a thread.
-  const [settling, setSettling] = useState(false);
+  // opened a thread. These are the tasks that were drawn before them.
+  const [settling, setSettling] = useState<ReadonlySet<string> | null>(null);
   const drawsStill = useRef(false);
-  const toggleEarlier = () => {
-    const button = foldButton.current;
-    if (button) pressed.current = { top: button.getBoundingClientRect().top, focused: document.activeElement === button };
-    drawsStill.current = showsEarlier === true;
-    setSettling(!showsEarlier);
-    setShowsEarlier(!showsEarlier);
+  const pressFoot = (foot: RefObject<HTMLDivElement | null>, less: boolean, change: () => void) => {
+    const box = foot.current;
+    if (box) pressed.current = { foot, top: box.getBoundingClientRect().top, focused: box.contains(document.activeElement), less };
+    drawsStill.current = less;
+    setSettling(less ? null : new Set(ordered.map((thread) => thread.task)));
+    change();
   };
   useLayoutEffect(() => {
-    const [from, button] = [pressed.current, foldButton.current];
+    const from = pressed.current;
     pressed.current = null;
-    if (!from || !button) return;
-    if (from.focused) button.focus({ preventScroll: true });
-    const scroll = button.closest<HTMLElement>(".scroll");
-    if (!showsEarlier && scroll) scroll.scrollTop += button.getBoundingClientRect().top - from.top;
-  }, [showsEarlier]);
+    const box = from?.foot.current;
+    if (!from || !box) return;
+    if (from.focused) box.querySelector("button")?.focus({ preventScroll: true });
+    const scroll = box.closest<HTMLElement>(".scroll");
+    if (from.less && scroll) scroll.scrollTop += box.getBoundingClientRect().top - from.top;
+  }, [showsEarlier, resolvedAsked]);
   useEffect(() => {
     if (!settling) return;
-    const timer = setTimeout(() => setSettling(false), 400);
+    const timer = setTimeout(() => setSettling(null), 400);
     return () => clearTimeout(timer);
   }, [settling]);
   const listBox = useRef<HTMLDivElement>(null);
   useSoftMoves(listBox, drawsStill);
-  // Resolved is drawn as far as it is scrolled: a project gathers hundreds.
-  const [resolvedDrawn, setResolvedDrawn] = useKeptState(`${named}:drawn`, RESOLVED_STEP);
   const resolvedGroups = useMemo(() => (showsResolved ? timeGroups(resolved) : []), [resolved, showsResolved]);
-  const drawnGroups = useMemo(() => firstRows(resolvedGroups, resolvedDrawn), [resolvedGroups, resolvedDrawn]);
-  const drawMoreResolved = useCallback(() => setResolvedDrawn(resolvedDrawn + RESOLVED_STEP), [resolvedDrawn]);
+  const drawnGroups = useMemo(() => firstRows(resolvedGroups, resolvedPage.shown), [resolvedGroups, resolvedPage]);
   const ordered = useMemo(() => [
     ...sections.flatMap((section) => (section.name === "Idle" ? [...idle.shown, ...(showsEarlier ? idle.rest : [])] : section.rows)),
     ...drawnGroups.flatMap((group) => group.rows),
@@ -3326,7 +3324,6 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
         event.preventDefault();
         const next = event.key === "ArrowDown" ? Math.min(ordered.length - 1, at + 1) : Math.max(0, at < 0 ? 0 : at - 1);
         setSelected(ordered[next].task);
-        if (next > ordered.length - 10 && ordered[next].mark === "resolved") drawMoreResolved();
       } else if (event.key === "Enter" && at >= 0) {
         event.preventDefault();
         document.querySelector<HTMLElement>(".thread-row.selected")?.dispatchEvent(
@@ -3336,11 +3333,11 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ordered, selected, program, drawMoreResolved]);
+  }, [ordered, selected, program]);
   if (!list && isHub) return <HubOpening />;
   if (!list) return failed && !fromApp ? <Notice>The threads could not be read.</Notice> : <Notice>Opening the threads…</Notice>;
-  const row = (thread: ThreadRow, isNew = false) => (
-    <a key={thread.task} style={isNew ? { pointerEvents: "none" } : undefined} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
+  const row = (thread: ThreadRow) => (
+    <a key={thread.task} style={settling && !settling.has(thread.task) ? { pointerEvents: "none" } : undefined} href={`agents-thread:${encodeURIComponent(thread.task)}`} draggable={false} className={`thread-row ${thread.mark}${thread.task === selected ? " selected" : ""}`}
       data-move={`row:${thread.task}`} data-mark={thread.mark}
       // The Threads page is a place: a row opens its thread here, as the page goes (link rule,
       // 2026-12-05); the tooltip said "beside".
@@ -3383,18 +3380,16 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
           {(section.name === "Idle" ? idle.shown : section.rows).map((thread) => row(thread))}
           {section.name === "Idle" && idle.rest.length > 0 && (
             <>
-              {showsEarlier && idle.rest.map((thread) => row(thread, settling))}
-              <button ref={foldButton} type="button" className="thread-fold in-section" data-move={showsEarlier ? "less" : "more"} aria-expanded={showsEarlier === true} onClick={toggleEarlier}>
-                <svg viewBox="0 0 10 10" aria-hidden="true"><path d={showsEarlier ? "M2 6.5l3-3 3 3" : "M2 3.5l3 3 3-3"} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
-                {showsEarlier ? "Less" : `${idle.rest.length} more`}
-              </button>
+              {showsEarlier && idle.rest.map((thread) => row(thread))}
+              <MoreLess ref={idleFoot} name={showsEarlier ? "less" : "more"} more={showsEarlier ? 0 : idle.rest.length} less={showsEarlier === true}
+                onMore={() => pressFoot(idleFoot, false, () => setShowsEarlier(true))} onLess={() => pressFoot(idleFoot, true, () => setShowsEarlier(false))} />
             </>
           )}
         </section>
       ))}
       {resolved.length > 0 && (
         <section className="thread-group">
-          <button type="button" className="thread-fold" data-move="fold" aria-expanded={showsResolved} onClick={() => { setShowsResolved(!showsResolved); setResolvedDrawn(RESOLVED_STEP); }}>
+          <button type="button" className="thread-fold" data-move="fold" aria-expanded={showsResolved} onClick={() => { setShowsResolved(!showsResolved); setResolvedAsked(RESOLVED_SHOWN); }}>
             <FoldChevron open={showsResolved} />
             Resolved · {resolved.length}
           </button>
@@ -3404,7 +3399,10 @@ function ThreadsPage({ program: named, folder }: { program: string; folder: stri
               {group.rows.map((thread) => row(thread))}
             </Fragment>
           ))}
-          {showsResolved && resolvedDrawn < resolved.length && <DrawsMore key={resolvedDrawn} onReach={drawMoreResolved} />}
+          {showsResolved && (resolvedPage.more > 0 || resolvedPage.less) && (
+            <MoreLess ref={resolvedFoot} name={`resolved-foot:${resolvedPage.shown}`} more={resolvedPage.more} less={resolvedPage.less}
+              onMore={() => pressFoot(resolvedFoot, false, () => setResolvedAsked(resolvedPage.next))} onLess={() => pressFoot(resolvedFoot, true, () => setResolvedAsked(RESOLVED_SHOWN))} />
+          )}
         </section>
       )}
       </div>

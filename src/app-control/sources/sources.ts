@@ -11,6 +11,8 @@
 //   agents project sources instructions [<repository>]               how that copy is made, by hand or with an agent's help
 //   agents project sources take <source> [--with <item>]... [--leave <item>]...   a new project's memory, whole, after
 //                                                                    the user's yes; private-looking ones only by --with
+//   agents project sources update [--with <item>]... [--leave <item>]... [--tell]
+//                                                                    its newest copy, and what changed there into memory
 //   agents project sources fetch | unfollow                          its newest copy | no longer
 //
 // <program>/sources.json keeps what became of each item, by its hash, so the next look says what is
@@ -28,6 +30,7 @@ import { claudeNotes } from "./claude-notes.js";
 import { fetchClaudeProject, followClaudeProject, followedClaudeProject, forgetClaudeProject, lookAtClaudeProject, SourceError, type Follow } from "./claude-project.js";
 import { claudeProjectInstructions } from "./instructions.js";
 import { privateReason, takeOver } from "./take-over.js";
+import { tellOfConflicts, updateMemory } from "./update.js";
 
 export interface SourceItem { id: string; kind: "note" | "index"; title: string; summary?: string; type?: string; updatedAt: string; bytes: number; sha256: string;
   /** A copy that is not what its list says: not to be read. */
@@ -39,14 +42,18 @@ export interface Source { kind: string; ref: string; title: string; mode: "follo
 
 export const OUTCOMES = ["kept", "partly", "declined", "leftOut", "private"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
-interface Kept { sha256: string; outcome: Outcome; at: string; memory?: string[] }
-interface Ledger { sources: Record<string, { ref: string; items: Record<string, Kept> }>; follow?: Follow }
+export interface Kept { sha256: string; outcome: Outcome; at: string; memory?: string[];
+  /** The hash of the file here as it was written from the source: another one since is a change made here. */
+  here?: string;
+  /** The version changed on both sides that the coordinator has been told of. */
+  told?: string }
+export interface Ledger { sources: Record<string, { ref: string; items: Record<string, Kept> }>; follow?: Follow }
 
 /** new: never read; changed: read, and different since; known: as it was read; gone: read, and no longer there. */
 export type ItemState = "new" | "changed" | "known" | "gone";
 
 const ledgerFile = (program: string) => path.join(program, "sources.json");
-const ledgerOf = (program: string) => readJSON<Ledger>(ledgerFile(program), { sources: {} });
+export const ledgerOf = (program: string) => readJSON<Ledger>(ledgerFile(program), { sources: {} });
 
 /** A source by its kind. Read from another place than before (the project's folder moved), its items
  *  still count as read when their text is the same. */
@@ -71,13 +78,20 @@ export function sourcesOfProject(program: string, env: NodeJS.ProcessEnv = proce
   return was ? [{ kind: "claude-notes", ref: was.ref, title: "Claude's notes on this computer", mode: "follow", items: [], read: () => "" }, ...followed] : followed;
 }
 
-/** Writes what became of items as they are now. */
-export function markItems(program: string, source: Source, ids: string[], outcome: Outcome, memory: string[], now = new Date()) {
+/** Writes what became of items as they are now. `here`: the hash of the file just written from one. */
+export function markItems(program: string, source: Source, ids: string[], outcome: Outcome, memory: string[], now = new Date(), here?: string) {
   const items = ids.map((id) => source.items.find((item) => item.id === id)!);
+  keepItems(program, source, (was) => Object.fromEntries(items.map((item) => {
+    const files = memory.length ? memory : was[item.id]?.memory ?? [];
+    return [item.id, { sha256: item.sha256, outcome, at: now.toISOString(), ...(files.length ? { memory: files } : {}), ...(here ? { here } : {}) }];
+  })));
+}
+
+export function keepItems(program: string, source: Source, change: (was: Record<string, Kept>) => Record<string, Kept>) {
   changeJSON<Ledger>(ledgerFile(program), (ledger) => {
     const sources = { ...ledger?.sources };
-    const was = sources[source.kind];
-    sources[source.kind] = { ref: source.ref, items: { ...was?.items, ...Object.fromEntries(items.map((item) => [item.id, { sha256: item.sha256, outcome, at: now.toISOString(), ...(memory.length ? { memory } : {}) }])) } };
+    const was = sources[source.kind]?.items ?? {};
+    sources[source.kind] = { ref: source.ref, items: { ...was, ...change(was) } };
     return { ...ledger, sources };
   });
 }
@@ -146,11 +160,11 @@ function changeFollowed(program: string, action: "follow" | "fetch" | "unfollow"
   return { followed: true, ...next, changed: next.commit !== was?.commit };
 }
 
-const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow | look <repository> [--folder <name>] [--code <folder>] [--private] | instructions [<repository>] | take <source> [--with <item>]... [--leave <item>]... --json";
+const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | update [--with <item>]... [--leave <item>]... [--tell] | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow | look <repository> [--folder <name>] [--code <folder>] [--private] | instructions [<repository>] | take <source> [--with <item>]... [--leave <item>]... --json";
 
 export function runProjectSources(args: string[]) {
-  const { positional, params } = parseOptions(args, new Set(["items", "private"]), new Set(["memory", "with", "leave"]));
-  const action = ["read", "mark", "follow", "fetch", "unfollow", "take", "look", "instructions"].includes(positional[0]) ? positional.shift()! : "list";
+  const { positional, params } = parseOptions(args, new Set(["items", "private", "tell"]), new Set(["memory", "with", "leave"]));
+  const action = ["read", "mark", "follow", "fetch", "update", "unfollow", "take", "look", "instructions"].includes(positional[0]) ? positional.shift()! : "list";
   if (action === "look") return lookAt(positional, params);
   if (action === "instructions") return instructionsFor(positional);
   const program = programFor(action === "list" ? positional.join(" ") : "", params);
@@ -161,8 +175,16 @@ export function runProjectSources(args: string[]) {
       if (positional.length !== (action === "follow" ? 1 : 0)) fail(64, "usage", USAGE);
       return answer(changeFollowed(program, action, positional[0], params));
     }
+    if (action === "update") {
+      if (positional.length) fail(64, "usage", USAGE);
+      changeFollowed(program, "fetch", "", params);
+      const source = followedClaudeProject(program, ledgerOf(program).follow!);
+      const updated = updateMemory(program, source, { with: params.with, leave: params.leave });
+      return tellOfConflicts(program, source, updated, Boolean(params.tell)).then((told) => answer({ ...updated, ...told, copiedAt: source.copiedAt }));
+    }
     sources = sourcesOfProject(program);
   } catch (error) {
+    if (error instanceof MemoryError) return fail(2, error.code, error.message);
     if (error instanceof SourceError) return fail(2, error.code, error.message, error.details);
     return fail(2, "sourceUnreadable", `Claude's notes could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -189,7 +189,7 @@ if (firstArg === "project" && args[1] === "look") {
 // Where knowledge about a project's work already is, and what of it has been read (sources/sources.ts).
 if (firstArg === "project" && args[1] === "sources") {
   const { outputResponse } = await import("./app-control/output.js");
-  outputResponse((await import("./app-control/sources/sources.js")).runProjectSources(args.slice(2)));
+  outputResponse(await (await import("./app-control/sources/sources.js")).runProjectSources(args.slice(2)));
 }
 if (firstArg === "project" && (args[1] === "list" || args[1] === "icon")) {
   const words = args.slice(2);

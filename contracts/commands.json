@@ -1640,6 +1640,24 @@
       "handler": "menu"
     },
     {
+      "id": "project.update-from-claude",
+      "title": "Update from Claude",
+      "summary": "Brings a project that came from a Claude Project up to date with its newest copy.",
+      "subject": "project",
+      "args": [],
+      "consent": {
+        "agent": "asks",
+        "alwaysAllow": false
+      },
+      "places": {
+        "palette": true
+      },
+      "platforms": [
+        "mac"
+      ],
+      "handler": "menu"
+    },
+    {
       "id": "project.archive",
       "title": "Archive Project…",
       "summary": "Moves the project to Archived, after asking.",
