@@ -181,7 +181,7 @@ function HubConnect({ given, refused }: { given?: string; refused: boolean }) {
       <HubBar name="Agents Next" alone />
       <form className="hub-connect" onSubmit={(event) => { event.preventDefault(); connect(); }}>
         <strong>Connect {invitation ? "this browser " : ""}to {hub}{invitation ? "?" : ""}</strong>
-        {!invitation && <p>On its computer, <code>agents hub link</code> makes a link. It works once, for ten minutes.</p>}
+        {!invitation && <p>Make a link on its computer: in Agents Next, Settings › Access, or with <code>agents hub link</code>.</p>}
         {why && <p className="hub-connect-failed" role="alert">{why.text}</p>}
         {!invitation && <input type="text" value={text} placeholder="Paste the link" aria-label="The link" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} inputMode="url"
           onChange={(event) => { setText(event.target.value); setWhy(undefined); }} />}

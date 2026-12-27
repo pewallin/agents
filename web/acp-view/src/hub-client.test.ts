@@ -219,12 +219,12 @@ describe("a link opened in a browser", () => {
     const fetcher = answering(200, { key: "id.secret", name: "Phone" });
     expect(hubInvitation()).toBe("a.b");
     expect(await connectHub(hubInvitation()!, fetcher)).toBeUndefined();
-    expect(vi.mocked(fetcher).mock.calls[0]).toMatchObject(["/api/pair", { body: '{"invitation":"a.b"}' }]);
+    expect(vi.mocked(fetcher).mock.calls[0]).toMatchObject(["/api/pair", { body: expect.stringMatching(/^\{"invitation":"a\.b","device":"[^"]+"\}$/) }]);
     expect(hubKey()).toBe("id.secret");
   });
 
   it("says why it does not work, and offers another try only when one can help", async () => {
-    expect(await connectHub("a.b", answering(403, { message: "This link has been used." }))).toEqual({ text: "This link has been used. Make a new one on the hub's computer: agents hub link", again: false });
+    expect(await connectHub("a.b", answering(403, { message: "This link has been used." }))).toEqual({ text: "This link has been used. Make a new one on that computer.", again: false });
     expect(await connectHub("a.b", vi.fn(async () => { throw new TypeError("Load failed"); }) as unknown as typeof fetch)).toEqual({ text: "mini does not answer.", again: true });
     expect(hubKey()).toBeNull();
   });
@@ -235,7 +235,7 @@ describe("a link pasted in an app on a Home Screen", () => {
     const host = "mini.example.ts.net:7717";
     for (const text of ["http://mini.example.ts.net:7717/?page=projects#pair=a1.b-2_c", "  #pair=a1.b-2_c\n", "pair=a1.b-2_c", "a1.b-2_c"]) expect(pastedInvitation(text, host)).toEqual({ invitation: "a1.b-2_c" });
     expect(pastedInvitation("https://laptop.example.ts.net/?page=projects#pair=a.b", host)).toEqual({ wrong: "This link is for laptop.example.ts.net, and this is mini.example.ts.net:7717." });
-    for (const text of ["http://mini.example.ts.net:7717/?page=projects", "hello there", "http://"]) expect(pastedInvitation(text, host)).toEqual({ wrong: "This is not a link from agents hub link." });
+    for (const text of ["http://mini.example.ts.net:7717/?page=projects", "hello there", "http://"]) expect(pastedInvitation(text, host)).toEqual({ wrong: "This is not a link to connect a device with." });
   });
 });
 

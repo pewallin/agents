@@ -11,6 +11,7 @@ import { PageStore } from "../../../src/record-host/page-store";
 import type { RecordPageData } from "./record-page";
 import type { ThreadsList } from "./threads-list";
 import { forgetKeptPages, keepPage, keptPage } from "./kept-pages";
+import { deviceName } from "./hub-device";
 import { create } from "zustand";
 
 export type Line = Record<string, unknown> & { type?: unknown; record?: unknown };
@@ -50,10 +51,10 @@ export function pastedInvitation(text: string, host: string): { invitation: stri
       const invitation = hubInvitation(url.hash);
       if (invitation) return { invitation };
     } catch { /* no address */ }
-    return { wrong: "This is not a link from agents hub link." };
+    return { wrong: "This is not a link to connect a device with." };
   }
   const invitation = pasted.replace(/^#?pair=/, "");
-  return /^[\w-]+\.[\w-]+$/.test(invitation) ? { invitation } : { wrong: "This is not a link from agents hub link." };
+  return /^[\w-]+\.[\w-]+$/.test(invitation) ? { invitation } : { wrong: "This is not a link to connect a device with." };
 }
 
 /** Takes the invitation out of the address: it is used, or this browser is connected already. */
@@ -65,10 +66,10 @@ export function forgetInvitation(): void {
 export async function connectHub(invitation: string, fetcher: typeof fetch = fetch): Promise<{ text: string; again: boolean } | undefined> {
   let answer: { key?: unknown; message?: unknown };
   try {
-    const response = await fetcher("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invitation }) });
+    const response = await fetcher("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ invitation, device: deviceName() }) });
     answer = await response.json() as typeof answer;
   } catch { return { text: `${hubName(location.hostname)} does not answer.`, again: true }; }
-  if (typeof answer.key !== "string") return { text: `${typeof answer.message === "string" ? answer.message : "The link does not work."} Make a new one on the hub's computer: agents hub link`, again: false };
+  if (typeof answer.key !== "string") return { text: `${typeof answer.message === "string" ? answer.message : "The link does not work."} Make a new one on that computer.`, again: false };
   try { localStorage.setItem(KEY, answer.key); } catch { return { text: "This browser keeps nothing for a page (private browsing?), so it cannot be connected.", again: false }; }
   return undefined;
 }

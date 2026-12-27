@@ -6,7 +6,10 @@
 //   GET  /assets/…                      the bundle's files
 //   GET  /api/record/events             the list of projects as lines: {type: "projects"} at once and
 //                                       whenever it changes
-//   POST /api/pair                      {invitation}: a link's invitation, for a key of the client's own
+//   POST /api/pair                      {invitation, device?}: a link's invitation, for a key of the client's
+//                                       own; device is what it calls itself
+//   POST /api/home                      an invitation for the Home Screen app of the page that asks
+//   GET  /home.webmanifest?pair=…       the manifest of that app, which opens with it
 //   …    /p/<project>/api/runner/…       one of the user's other computers that runs agents for the
 //                                       project (runners.ts), with a key for that alone
 //   …    /p/<project>/api/…             what a record host answers (record-host/http.ts), its lookups
@@ -20,6 +23,7 @@
 // client and nothing else, until the hub stops.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { sendJson, tokensMatch } from "../acp-host.js";
 import { failed, RECORD_CONTRACT, recordName, type RecordRequest } from "../record-host/contract.js";
@@ -33,7 +37,10 @@ import { Load, type Limits } from "./load.js";
 import type { HubListing, HubProject } from "./project.js";
 
 export interface HubOptions {
-  projects: HubProject[];
+  /** What it serves; a function where that changes while it runs. Whoever made them closes them then. */
+  projects: HubProject[] | (() => HubProject[]);
+  /** Started for some projects alone: a client let in here opens those, on any hub of this computer. */
+  chosen?: boolean;
   clients: Clients;
   address: string;
   port: number;
@@ -50,8 +57,9 @@ export interface Hub { url: string; server: Server; close: () => void }
 
 export function startHub(options: HubOptions): Promise<Hub> {
   const webRoot = path.resolve(options.webRoot ?? pageBundleRoot());
-  const projects = new Map(options.projects.map((project) => [project.id, project]));
-  const list = new ProjectList(options.projects, options.listMs ?? 1000);
+  const { clients } = options;
+  const projects = () => (typeof options.projects === "function" ? options.projects() : options.projects);
+  const list = new ProjectList(projects, options.listMs ?? 1000);
   const load = new Load(options.limits);
   const secret = randomBytes(32);
   /** What a client's pictures of a project are asked with. */
@@ -66,36 +74,39 @@ export function startHub(options: HubOptions): Promise<Hub> {
       if (request.method !== "GET" && request.method !== "HEAD") { response.writeHead(405).end(); return; }
       if (inside === "/" && !url.search) { response.writeHead(302, { Location: named ? "?page=record" : "/?page=projects", "Cache-Control": "no-store" }).end(); return; }
       url.pathname = inside;
+      if (inside === "/home.webmanifest") { homeManifest(webRoot, url.searchParams.get("pair"), response); return; }
       serveBundle(webRoot, url, request, response, true);
       return;
     }
-    if (!named && inside === "/api/pair" && request.method === "POST") { pair(options.clients, projects, request, response); return; }
+    if (!named && inside === "/api/pair" && request.method === "POST") { pair(clients, projects(), options.chosen === true, request, response); return; }
     let project: HubProject | undefined;
-    try { project = named ? projects.get(decodeURIComponent(named[1])) : undefined; } catch { /* no name of ours */ }
+    try { const id = named && decodeURIComponent(named[1]); project = named ? projects().find((each) => each.id === id) : undefined; } catch { /* no name of ours */ }
     const token = url.searchParams.get("token");
     if (token && project && inside === "/api/raw" && request.method === "GET") {
       const own = project;
-      if (!options.clients.list().some((client) => client.runner === undefined && tokensMatch(pictures(client, own), token))) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+      if (!clients.list().some((client) => clients.opens(client, own.id) && tokensMatch(pictures(client, own), token))) { response.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
       url.pathname = inside;
       own.lookup(request, response, url);
       return;
     }
     const key = request.headers.authorization?.replace(/^Bearer\s+/i, "");
-    const signed = options.clients.signed(request.headers.authorization, request.method ?? "", request.url ?? "");
-    const client = signed?.client ?? options.clients.find(key);
+    const signed = clients.signed(request.headers.authorization, request.method ?? "", request.url ?? "");
+    const client = signed?.client ?? clients.find(key);
     if (signed) response.setHeader(PROOF_HEADER, signed.proof);
     if (!client) {
-      const refusal = options.clients.refusal(request.headers.authorization, request.method ?? "", request.url ?? "");
+      const refusal = clients.refusal(request.headers.authorization, request.method ?? "", request.url ?? "");
       response.writeHead(401, { "Cache-Control": "no-store", ...(refusal ? { [PROOF_HEADER]: refusal } : {}) }).end();
       return;
     }
-    options.clients.saw(client);
+    clients.saw(client);
     const streams = inside === "/api/record/events" || inside === "/api/runner/work";
     const done = load.take(client.id, streams ? "streams" : "requests");
     if (!done) { response.setHeader("Retry-After", "2"); sendJson(response, 429, failed(undefined, "tooMany", "This client asks too much at once. Try again in a moment.")); return; }
     open.add(response);
     response.on("close", () => { open.delete(response); done(); });
-    const still = () => options.clients.list().some((each) => each.id === client.id && each.hash === client.hash);
+    const still = () => clients.list().some((each) => each.id === client.id && each.hash === client.hash);
+    /** Whether the client opens a project now, as its key stands. */
+    const opens = (id: string) => still() && clients.opens(client, id);
     // A runner's key opens its project's work and nothing else, and no other key opens that. It signs
     // and is never sent: one that came by itself is not from a runner.
     if (client.runner !== undefined || inside.startsWith("/api/runner/")) {
@@ -106,12 +117,13 @@ export function startHub(options: HubOptions): Promise<Hub> {
       return;
     }
     if (!named) {
-      if (streams && request.method === "GET") { streamLines(request, response, (send) => list.follow(send), still); return; }
-      if (inside === "/api/record" && request.method === "POST") { answerRecord(request, response, async (asked) => list.handle(asked)); return; }
+      if (streams && request.method === "GET") { streamLines(request, response, (send) => list.follow(send, opens), still); return; }
+      if (inside === "/api/record" && request.method === "POST") { answerRecord(request, response, async (asked) => list.handle(asked, opens)); return; }
+      if (inside === "/api/home" && request.method === "POST") { sendJson(response, 200, { invitation: clients.inviteHome(client) }); return; }
       sendJson(response, 404, { message: "not served here" });
       return;
     }
-    if (!project) { sendJson(response, 404, failed(undefined, "unknownProgram", "The hub does not serve this project.")); return; }
+    if (!project || !opens(project.id)) { sendJson(response, 404, failed(undefined, "unknownProgram", "The hub does not serve this project.")); return; }
     const own = project;
     const record = recordName(url.searchParams.get("record"));
     if (streams && record && !own.has(record)) { sendJson(response, 404, failed(undefined, "unknownRecord", "The project has no such thread. It may have been deleted.")); return; }
@@ -119,7 +131,7 @@ export function startHub(options: HubOptions): Promise<Hub> {
     answerHostRequest(request, response, url, {
       handle: async (asked) => (asked.op === "action" && !load.act(client.id) ? failed(asked, "tooMany", "That is more than a hub takes from one client in a minute. Wait a moment.") : own.handle(asked)),
       follow: (which, send) => own.follow(which, (line) => send(line.type === "host" ? { ...line, token: pictures(client, own) } : line)),
-      still,
+      still: () => opens(own.id),
       lookup: (...asked) => own.lookup(...asked),
     });
   });
@@ -135,7 +147,7 @@ export function startHub(options: HubOptions): Promise<Hub> {
         server,
         close: () => {
           list.close();
-          for (const project of options.projects) project.close();
+          for (const project of projects()) project.close();
           for (const response of open) response.end();
           server.close();
           server.closeAllConnections();
@@ -146,45 +158,55 @@ export function startHub(options: HubOptions): Promise<Hub> {
 }
 
 /** Changes a link's invitation for a key: the only thing asked without one. */
-function pair(clients: Clients, projects: Map<string, HubProject>, request: IncomingMessage, response: ServerResponse): void {
+function pair(clients: Clients, projects: HubProject[], chosen: boolean, request: IncomingMessage, response: ServerResponse): void {
   readBody(request, 1024).then((text) => {
-    const given = (JSON.parse(text) ?? {}) as { invitation?: unknown; invited?: unknown; word?: unknown; proof?: unknown };
+    const given = (JSON.parse(text) ?? {}) as { invitation?: unknown; device?: unknown; invited?: unknown; word?: unknown; proof?: unknown };
     const runner = given.invited !== undefined ? clients.acceptRunner(given) : undefined;
-    const accepted = runner ?? clients.accept(given.invitation);
-    if (accepted) sendJson(response, 200, { key: accepted.key, name: accepted.client.name, ...(runner?.client.runner !== undefined ? { proof: runner.proof, runner: runner.client.runner, project: projects.get(runner.client.runner)?.listing()?.name } : {}) });
+    const accepted = runner ?? clients.accept(given.invitation, Date.now(), { device: given.device, ...(chosen ? { served: projects.map((project) => project.id) } : {}) });
+    if (accepted) sendJson(response, 200, { key: accepted.key, name: accepted.client.name, ...(runner?.client.runner !== undefined ? { proof: runner.proof, runner: runner.client.runner, project: projects.find((project) => project.id === runner.client.runner)?.listing()?.name } : {}) });
     else sendJson(response, 403, { message: "This link has been used, or is more than ten minutes old." });
   }).catch(() => { if (!response.headersSent) sendJson(response, 400, { message: "Not an invitation." }); });
 }
 
+/** The pages' web app manifest, whose app opens with an invitation of its own: an app added to a Home
+ *  Screen has nothing of what the browser it was added from keeps. */
+function homeManifest(webRoot: string, invitation: string | null, response: ServerResponse): void {
+  if (!invitation || !/^[\w-]{1,20}\.[\w-]{1,100}$/.test(invitation)) { response.writeHead(404).end(); return; }
+  let manifest: Record<string, unknown>;
+  try { manifest = JSON.parse(fs.readFileSync(path.join(webRoot, "site.webmanifest"), "utf8")) as Record<string, unknown>; } catch { response.writeHead(404).end(); return; }
+  response.writeHead(200, { "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(JSON.stringify({ ...manifest, start_url: `/?page=projects#pair=${invitation}` }));
+}
+
 /** The hub's projects as lines, looked at only while a client follows them. */
 class ProjectList {
-  private readonly followers = new Set<(line: Line) => void>();
+  private readonly followers = new Map<(line: Line) => void, { opens: (id: string) => boolean; last: string }>();
   private timer: ReturnType<typeof setInterval> | undefined;
-  private last = "";
 
-  constructor(private readonly projects: HubProject[], private readonly everyMs: number) {}
+  constructor(private readonly projects: () => HubProject[], private readonly everyMs: number) {}
 
-  private read(): HubListing[] {
-    return this.projects.flatMap((project) => project.listing() ?? []);
+  /** The projects a client opens. */
+  private read(opens: (id: string) => boolean): HubListing[] {
+    return this.projects().flatMap((project) => (opens(project.id) ? project.listing() ?? [] : []));
   }
 
-  private line(): Line {
-    return { type: "projects", record: "", projects: this.read() };
+  private line(opens: (id: string) => boolean): Line {
+    return { type: "projects", record: "", projects: this.read(opens) };
   }
 
-  follow(send: (line: Line) => void): () => void {
+  follow(send: (line: Line) => void, opens: (id: string) => boolean): () => void {
     send({ type: "hello", record: "", contract: RECORD_CONTRACT, ops: ["projects"], actions: [] });
-    const now = this.line();
+    const now = this.line(opens);
     send(now);
-    // Those who follow already are told of a change at the next look, whoever came meanwhile.
-    if (!this.followers.size) this.last = JSON.stringify(now);
-    this.followers.add(send);
+    this.followers.set(send, { opens, last: JSON.stringify(now) });
     this.timer ??= setInterval(() => {
-      const line = this.line();
-      const text = JSON.stringify(line);
-      if (text === this.last) return;
-      this.last = text;
-      for (const follower of this.followers) follower(line);
+      for (const [each, follower] of this.followers) {
+        const line = this.line(follower.opens);
+        const text = JSON.stringify(line);
+        if (text === follower.last) continue;
+        follower.last = text;
+        each(line);
+      }
     }, this.everyMs);
     return () => {
       this.followers.delete(send);
@@ -192,8 +214,8 @@ class ProjectList {
     };
   }
 
-  handle(request: RecordRequest) {
-    if (request.op === "projects") return { type: "reply" as const, record: "" as const, ...(request.id ? { id: request.id } : {}), ok: true, projects: this.read() };
+  handle(request: RecordRequest, opens: (id: string) => boolean) {
+    if (request.op === "projects") return { type: "reply" as const, record: "" as const, ...(request.id ? { id: request.id } : {}), ok: true, projects: this.read(opens) };
     return failed(request, "usage", "The hub itself lists its projects (op \"projects\"); a project's records are under /p/<project>/.");
   }
 

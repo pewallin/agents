@@ -21,10 +21,16 @@ import { getAgentsHome } from "../paths.js";
 import { askedBy, hashOf, proofOf, sameProof } from "../runner/proof.js";
 
 /** What a key is for: a client's pages, or (`runner`) one project's work on another computer. */
-interface Kind { runner?: string }
+interface Kind {
+  runner?: string;
+  /** The projects it opens, by their ids; every one the hub serves when it says none. */
+  projects?: string[];
+  /** The client whose Home Screen app this is: it opens what that one opens, and goes with it. */
+  of?: string;
+}
 export interface Client extends Kind { id: string; name: string; hash: string; createdAt: string }
-/** A link not opened yet. */
-export interface Invitation extends Kind { id: string; name: string; hash: string; until: string }
+/** A link not opened yet. With `asks` the device that opens it says its own name. */
+export interface Invitation extends Kind { id: string; name: string; hash: string; until: string; asks?: boolean }
 
 /** How long a link can be opened. */
 export const INVITED_MS = 10 * 60_000;
@@ -32,6 +38,22 @@ export const INVITED_MS = 10 * 60_000;
 const SEEN_MS = 60_000;
 /** How many runners' keys that were taken back are remembered, to tell those runners so. */
 const GONE_KEPT = 50;
+/** How many links for its Home Screen app a client has open at once. */
+const HOME_LINKS = 3;
+
+/** What a device calls itself, as a row can show it. */
+function deviceName(given: unknown): string {
+  const name = typeof given === "string" ? given.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 40).trim() : "";
+  return name || "Browser";
+}
+
+/** The name with a number when another has it: "Safari on iPhone 2". */
+function unlike(name: string, taken: string[]): string {
+  for (let number = 1; ; number += 1) {
+    const each = number === 1 ? name : `${name} ${number}`;
+    if (!taken.includes(each)) return each;
+  }
+}
 
 export function hubFolder(): string {
   return path.join(getAgentsHome(), "hub");
@@ -92,19 +114,57 @@ export class Clients {
   }
 
   /** Invites a client: what its link carries, said here and nowhere else. A name has one link at a time. */
-  invite(name: string, now = Date.now(), kind: Kind = {}): string {
+  invite(name: string, now = Date.now(), kind: Kind & { asks?: boolean } = {}): string {
     const { id, secret } = fresh();
-    this.change(() => this.write("invited.json", [...this.invited(now).filter((other) => other.name !== name), { id, name, ...kind, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]));
+    this.change(() => this.write("invited.json", [...this.invited(now).filter((other) => other.of !== undefined || other.name !== name), { id, name, ...kind, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]));
     return `${id}.${secret}`;
   }
 
-  /** Lets in the client an invitation is of, once; undefined when it is used, too old or none. */
-  accept(invitation: unknown, now = Date.now()): { client: Client; key: string } | undefined {
+  /** Invites the Home Screen app of a client's page: an app there has nothing of what the browser
+   *  keeps, and is no device of its own. */
+  inviteHome(client: Client, now = Date.now()): string {
+    const of = client.of ?? client.id;
+    const { id, secret } = fresh();
+    this.change(() => {
+      const open = this.invited(now);
+      const kept = new Set(open.filter((other) => other.of === of).slice(1 - HOME_LINKS));
+      this.write("invited.json", [...open.filter((other) => other.of !== of || kept.has(other)), { id, name: client.name, of, hash: hashOf(secret), until: new Date(now + INVITED_MS).toISOString() }]);
+    });
+    return `${id}.${secret}`;
+  }
+
+  /** Lets in the client an invitation is of, once; undefined when it is used, too old or none.
+   *  `device` is what it calls itself; `served` the projects of a hub started for those alone. */
+  accept(invitation: unknown, now = Date.now(), { device, served }: { device?: unknown; served?: string[] } = {}): { client: Client; key: string } | undefined {
     if (typeof invitation !== "string" || invitation.length > 200 || !named(this.invited(now), invitation)) return undefined;
     return this.change(() => {
       const open = this.invited(now);
       const taken = named(open, invitation);
-      return taken && taken.runner === undefined ? this.take(taken, open, now) : undefined;
+      if (!taken || taken.runner !== undefined) return undefined;
+      const clients = this.read<Client>("clients.json");
+      if (taken.of !== undefined && !clients.some((client) => client.id === taken.of)) return undefined;
+      const name = taken.asks ? unlike(deviceName(device), clients.map((client) => client.name)) : taken.name;
+      return this.take({ ...taken, name, ...(taken.projects ?? served ? { projects: taken.projects ?? served } : {}) }, open, now);
+    });
+  }
+
+  /** Whether a client that has a key now opens a project. */
+  opens(client: Client, project: string): boolean {
+    const own = this.list().find((each) => each.id === (client.of ?? client.id));
+    return own !== undefined && own.runner === undefined && (own.projects === undefined || own.projects.includes(project));
+  }
+
+  /** Changes what a client opens (every project without any named); false when there is no such one. */
+  open(id: string, projects: string[] | undefined): boolean {
+    return this.change(() => {
+      const clients = this.read<Client>("clients.json");
+      const own = clients.find((client) => client.id === id && client.runner === undefined && client.of === undefined);
+      if (!own) return false;
+      delete own.projects;
+      if (projects) own.projects = projects;
+      this.write("clients.json", clients);
+      this.readAt = "";
+      return true;
     });
   }
 
@@ -122,8 +182,9 @@ export class Clients {
   }
 
   private take(taken: Invitation, open: Invitation[], now: number): { client: Client; key: string } {
-    this.write("invited.json", open.filter((other) => other !== taken));
-    return this.make(taken.name, now, taken.runner !== undefined ? { runner: taken.runner } : {});
+    this.write("invited.json", open.filter((other) => other.id !== taken.id));
+    const { runner, projects, of } = taken;
+    return this.make(taken.name, now, { ...(runner !== undefined ? { runner } : {}), ...(projects && of === undefined ? { projects } : {}), ...(of !== undefined ? { of } : {}) });
   }
 
   /** Makes a client; its key is answered here and nowhere else. */
@@ -131,12 +192,15 @@ export class Clients {
     return this.change(() => this.make(name, Date.now(), kind));
   }
 
-  /** Takes back the keys (and the unopened links) a name or an id names; answers whose. */
+  /** Takes back the keys (and the unopened links) a name or an id names, their Home Screen apps' too;
+   *  answers whose. */
   remove(nameOrID: string): Array<Client | Invitation> {
-    const is = (each: { id: string; name: string }) => each.id === nameOrID || each.name === nameOrID;
     return this.change(() => {
       const clients = this.read<Client>("clients.json");
       const links = this.invited();
+      const named = (each: { id: string; name: string }) => each.id === nameOrID || each.name === nameOrID;
+      const own = new Set(clients.filter(named).map((client) => client.id));
+      const is = (each: { id: string; name: string; of?: string }) => named(each) || (each.of !== undefined && own.has(each.of));
       const gone = [...clients.filter(is), ...links.filter(is)];
       const runners = clients.filter((client) => is(client) && client.runner !== undefined);
       if (runners.length) this.write("gone.json", [...this.read<Client>("gone.json"), ...runners].slice(-GONE_KEPT));

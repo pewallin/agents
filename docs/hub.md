@@ -4,10 +4,22 @@ Experimental. Off unless you start it.
 
 One computer keeps the projects and runs their agents, as today. `agents hub serve` on that computer
 lets another device of yours (a phone's browser, a laptop) read the projects' pages and write in
-their threads, over your tailnet. There is no server to install and no daemon: the hub is a command
-that runs until you stop it, over the same project files Agents Next uses, which can run beside it.
+their threads, over your tailnet. There is no server to install: the hub runs over the same project
+files Agents Next uses, and beside it.
 
-## Try it
+## From Agents Next
+
+Settings › Access › Add Device shows a code to scan. The first time it asks before this computer gets an
+HTTPS address on your tailnet (`tailscale serve`), which leads to the hub and nothing else. From then on Agents
+Next keeps a hub going (`src/hub/kept.ts`) while a device has a key or a code waits to be scanned. It listens
+on loopback, serves every project that is not archived, and lives on when the app quits. With the last device
+removed it ends within a minute, and takes down the address it set up. A hub you started in a terminal is left
+alone, and the app adds no device while one runs.
+
+A device opens every project, or those you choose, and says its own name ("Safari on iPhone"). Choosing fewer counts at
+once, for pages that are open too.
+
+## In a terminal
 
 On the computer with the projects:
 
@@ -35,8 +47,10 @@ stops the hub (`tailscale serve --https=443 off` takes down the first form's add
 behind `tailscale funnel` or a public proxy.
 
 On a phone, Share > Add to Home Screen makes an app of it, with no browser around it. Such an app has nothing
-of what Safari keeps, so it is a client of its own: make one more link and paste it in the field the app
-shows. (Open the link in the browser instead and it is the browser that connects.)
+of what Safari keeps, so it needs a key of its own: the connected page gets an invitation for it
+(`POST /api/home`) and names it in the app's manifest, so the app asks Connect once when it is first opened. It is the
+same device in the list, and goes with it. If that link has run out, make one more and paste it in the
+field the app shows.
 
 In the browser: the projects, each project's coordinator, Threads and thread pages, with
 writing, answering questions, Resolve and the agent's settings. A file or a picture opens as a peek. The +
@@ -74,12 +88,13 @@ Other web pages:
 - The browser keeps the pages it last showed (IndexedDB, `kept-pages.ts`: the newest 30), so they show before the hub
   has answered. They are erased when the hub refuses the key, so a device whose key you took back holds them
   until it next reaches the hub. What you wrote and have not sent stays.
-- It is in no address either. A picture's address, which can send no header, carries a token that shows
+- It is in no address either; only an invitation for the Home Screen app is, asked of the hub itself. A picture's address, which can send no header, carries a token that shows
   pictures of that project to that client, until the hub stops.
 
 What a client reaches:
 
-- The projects named to `serve`. Others are not listed and not reached.
+- The projects its key is for: those chosen for it, or those named to the `serve` that let it in. Others
+  are not listed and not reached.
 - Of a project: its records, its commits and beads, and the files in its working folder and its record's folder
   (links followed first), and files sent from a page. Not another project's, not the rest of the computer's,
   and a name of one is answered as unknown. A project whose working folder is your home folder has all of that in it.

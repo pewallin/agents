@@ -14,6 +14,7 @@ import { ProjectFiles } from "./lookups.js";
 import { FolderProject } from "./project.js";
 import { LIMITS, Load } from "./load.js";
 import { startHub, type Hub } from "./server.js";
+import { Tailscale } from "./tailscale.js";
 
 let root: string;
 const realHome = process.env.HOME;
@@ -88,6 +89,91 @@ describe("a hub's clients", () => {
     clients.saw(client, 60_000);
     clients.saw(client, 61_000);
     expect(clients.seen()).toEqual({ [client.id]: new Date(60_000).toISOString() });
+  });
+});
+
+describe("a device's link", () => {
+  const made = () => new Clients(path.join(root, "hub", "clients.json"));
+
+  it("is for a device that says its own name, unlike any other's", () => {
+    const clients = made();
+    const enter = (device: unknown) => clients.accept(clients.invite("New device", Date.now(), { asks: true }), Date.now(), { device })?.client.name;
+    expect(enter("Safari on iPhone")).toBe("Safari on iPhone");
+    expect(enter("Safari on iPhone")).toBe("Safari on iPhone 2");
+    expect(enter("  a\n\u0007b\u202e " + "x".repeat(99))).toBe(`a b ${"x".repeat(36)}`);
+    expect(enter(undefined)).toBe("Browser");
+    // A link made with a name keeps it, whatever the device says.
+    expect(clients.accept(clients.invite("Phone"), Date.now(), { device: "Else" })?.client.name).toBe("Phone");
+  });
+
+  it("opens the projects it was made for, until that is changed", () => {
+    const clients = made();
+    const { client } = clients.accept(clients.invite("Phone", Date.now(), { projects: ["shop"] }))!;
+    const opens = (id: string) => clients.opens(client, id);
+    expect([opens("shop"), opens("garden")]).toEqual([true, false]);
+    expect(clients.open(client.id, undefined)).toBe(true);
+    expect(opens("garden")).toBe(true);
+    expect(clients.open(client.id, ["garden"])).toBe(true);
+    expect([opens("shop"), opens("garden")]).toEqual([false, true]);
+    expect(clients.open("none", ["garden"])).toBe(false);
+  });
+
+  it("from a hub for some projects opens those on any other", () => {
+    const clients = made();
+    const { client } = clients.accept(clients.invite("Phone"), Date.now(), { served: ["shop"] })!;
+    expect([clients.opens(client, "shop"), clients.opens(client, "garden")]).toEqual([true, false]);
+  });
+
+  it("lets its Home Screen app in as the same device, which goes with it", () => {
+    const clients = made();
+    const { client } = clients.accept(clients.invite("Phone", Date.now(), { projects: ["shop"] }))!;
+    const links = [1, 2, 3, 4].map(() => clients.inviteHome(client));
+    expect(clients.invited()).toHaveLength(3);
+    expect(clients.accept(links[0])).toBeUndefined();
+    const app = clients.accept(links[2])!;
+    expect(app.client.of).toBe(client.id);
+    expect([clients.opens(app.client, "shop"), clients.opens(app.client, "garden")]).toEqual([true, false]);
+    clients.open(client.id, ["garden"]);
+    expect(clients.opens(app.client, "shop")).toBe(false);
+    clients.remove(client.id);
+    expect(clients.find(app.key)).toBeUndefined();
+    expect(clients.invited()).toEqual([]);
+    expect(clients.accept(links[3])).toBeUndefined();
+  });
+});
+
+describe("Tailscale's address for a hub", () => {
+  const up = { BackendState: "Running", Self: { DNSName: "mini.tail1.ts.net." }, CertDomains: ["mini.tail1.ts.net"] };
+  const with_ = (status: unknown, served: unknown = {}, ran: string[][] = []) => new Tailscale(async (args) => {
+    ran.push(args);
+    if (args[0] === "status") return { status: status === undefined ? 127 : 0, stdout: JSON.stringify(status ?? ""), stderr: "" };
+    return { status: 0, stdout: args[1] === "status" ? JSON.stringify(served) : "", stderr: "" };
+  });
+
+  it("says what stands in its way", async () => {
+    expect(await with_(up).name()).toEqual({ name: "mini.tail1.ts.net" });
+    expect(await with_(undefined).name()).toMatchObject({ problem: { code: "tailscale-missing" } });
+    expect(await with_({ ...up, BackendState: "Stopped" }).name()).toMatchObject({ problem: { code: "tailscale-off" } });
+    expect(await with_({ ...up, CertDomains: null }).name()).toMatchObject({ problem: { code: "https-off" } });
+    const refusing = new Tailscale(async () => ({ status: 124, stdout: "Serve is not enabled.\nTo enable, visit:\n\n https://login.tailscale.com/f/serve?node=n1\n", stderr: "" }));
+    expect(await refusing.serve(443, 7717)).toMatchObject({ code: "https-off", url: "https://login.tailscale.com/f/serve?node=n1" });
+  });
+
+  it("is never one that leads elsewhere too, or that the internet reaches", async () => {
+    const at = (https: number, handlers: Record<string, unknown>, more = {}) => ({ TCP: { [https]: { HTTPS: true } }, Web: { [`mini.tail1.ts.net:${https}`]: { Handlers: handlers } }, ...more });
+    const hub = { Proxy: "http://127.0.0.1:7717" };
+    const ports = (served: unknown) => with_(up, served).ports("mini.tail1.ts.net", 7717);
+    expect(await ports({})).toEqual({ ours: undefined, free: 443 });
+    expect(await ports(at(443, { "/": hub }))).toEqual({ ours: 443, free: 8443 });
+    expect(await ports(at(443, { "/": hub, "/else": { Path: "/tmp" } }))).toEqual({ ours: undefined, free: 8443 });
+    expect(await ports(at(443, { "/": { Proxy: "http://127.0.0.1:3000" } }))).toEqual({ ours: undefined, free: 8443 });
+    expect(await ports(at(443, { "/": hub }, { AllowFunnel: { "mini.tail1.ts.net:443": true } }))).toEqual({ ours: undefined, free: 8443 });
+  });
+
+  it("is taken down only while it is the hub's", async () => {
+    const ran: string[][] = [];
+    await with_(up, {}, ran).end("mini.tail1.ts.net", 443, 7717);
+    expect(ran.some((args) => args.includes("off"))).toBe(false);
   });
 });
 
@@ -177,6 +263,7 @@ describe("a hub", () => {
     const web = path.join(root, "web");
     fs.mkdirSync(path.join(web, "assets"), { recursive: true });
     fs.writeFileSync(path.join(web, "index.html"), "<!doctype html><title>page</title>");
+    fs.writeFileSync(path.join(web, "site.webmanifest"), JSON.stringify({ name: "Agents Next", start_url: "/" }));
     fs.writeFileSync(path.join(web, "assets", "page.js"), "console.log(1)");
     clients = new Clients(path.join(root, "hub", "clients.json"));
     key = clients.add("Phone").key;
@@ -440,6 +527,43 @@ describe("a hub", () => {
     appendEntry(recordDir(shop, "checkout"), { kind: "post", run: "r", text: "Not for that phone" });
     await page.reading;
     expect(entries(page.lines)).not.toContain("Not for that phone");
+  });
+
+  it("opens for a client the projects its key is for, at every way in", async () => {
+    const id = clients.list()[0].id;
+    clients.open(id, ["shop"]);
+    const list = await follow("/api/record/events");
+    expect((await list.until((line) => line.type === "projects")).projects).toMatchObject([{ program: "shop" }]);
+    expect(await (await post("/api/record", { op: "projects" })).json()).toMatchObject({ projects: [{ program: "shop" }] });
+    for (const at of ["/p/garden/api/record", "/p/garden/api/record/events", "/p/garden/api/raw?path=program.json"]) {
+      const answer = at.endsWith("record") ? await post(at, { op: "page" }) : await fetch(`${hub.url}${at}`, { headers: { Authorization: `Bearer ${key}` } });
+      expect(answer.status).toBe(404);
+    }
+    // Narrowed while its pages are open: they end, the pictures' address with them, and the list says it.
+    const open = await follow("/p/shop/api/record/events?record=coordinator");
+    const { token } = await open.until((line) => line.type === "host") as { token?: string };
+    const picture = () => fetch(`${hub.url}/p/shop/api/raw?token=${token}&path=${encodeURIComponent(path.join(shop, "a.png"))}`);
+    fs.writeFileSync(path.join(shop, "a.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+    expect((await picture()).status).toBe(200);
+    clients.open(id, ["garden"]);
+    await list.until((line) => line.type === "projects" && JSON.stringify(line.projects).includes("garden"));
+    expect((await picture()).status).toBe(401);
+    appendEntry(recordDir(shop), { kind: "message", from: "user", text: "Not for that phone" });
+    await open.reading;
+    expect(entries(open.lines)).not.toContain("Not for that phone");
+  });
+
+  it("gives a page's Home Screen app a way in of its own", async () => {
+    const { invitation } = await (await post("/api/home", {})).json() as { invitation: string };
+    const manifest = await (await fetch(`${hub.url}/home.webmanifest?pair=${invitation}`)).json() as { start_url: string };
+    expect(manifest.start_url).toBe(`/?page=projects#pair=${invitation}`);
+    expect((await fetch(`${hub.url}/home.webmanifest?pair=${encodeURIComponent('x"y')}`)).status).toBe(404);
+    const paired = await (await fetch(`${hub.url}/api/pair`, { method: "POST", body: JSON.stringify({ invitation, device: "Else" }) })).json() as { key: string; name: string };
+    expect(paired.name).toBe("Phone");
+    expect((await post("/api/record", { op: "projects" }, paired.key)).status).toBe(200);
+    clients.remove("Phone");
+    expect((await post("/api/record", { op: "projects" }, paired.key)).status).toBe(401);
+    expect((await post("/api/home", {}, "none")).status).toBe(401);
   });
 
   it("lets nobody in with a key that was taken back", async () => {
