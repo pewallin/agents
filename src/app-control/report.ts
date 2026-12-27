@@ -22,7 +22,7 @@ import { quietMinutes } from "./stalled.js";
 import { deadState, trackedWorker } from "./alive.js";
 import { agentStatuses, ensureSupervisor, readFileOr, reportStateFromParams, writeOwnReport } from "./supervisor-control.js";
 import { doneAt as lastDoneAt, lastWorkerReport, reopenedAfterDone, reportStateOf } from "./thread-state.js";
-import { markResolved, reopenedThread, resolvesOnClose, restingThreadsLine, settledThreadsLine } from "./threads.js";
+import { markResolved, reopenedThread, resolvesOnClose, restingThreadsLine, settledThreadsLine, wholeCheckLine } from "./threads.js";
 import type { CommandOf, PaneRecord, TaskMeta, TaskReport, TaskRow } from "./types.js";
 
 export async function runAgentReport(command: CommandOf<"agent-report">) {
@@ -69,7 +69,7 @@ export async function runAgentReport(command: CommandOf<"agent-report">) {
       questionId = recordQuestion(record.program, record, whole, false);
       queuedFor = "parent";
     } else {
-      const others = state === "done" ? [restingThreadsLine(record.program, record.task), settledThreadsLine(record.program, record.task)].filter(Boolean) : [];
+      const others = state === "done" ? [wholeCheckLine(record.program, record.task), restingThreadsLine(record.program, record.task), settledThreadsLine(record.program, record.task)].filter(Boolean) : [];
       const wake = wakeLine(record.program, record.task, state, line, record.parent, { cut });
       enqueueMessage(record.program, record.parent, [wake, ...others].join("\n\n"), wakeSummary(record.task, state), undefined, { ...(others.length ? { lines: true } : {}), event: { kind: "wake", thread: record.task } });
       queuedFor = "parent";
