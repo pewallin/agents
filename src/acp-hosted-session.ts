@@ -18,6 +18,7 @@ import { AcpLaunchSettingsApplier, settingRequest, type AcpLaunchSettings } from
 import { AcpUsageFill } from "./acp-usage-fill.js";
 import { KiroSteering } from "./kiro-steering.js";
 import { AcpCompaction, type CompactionWay } from "./acp-compaction.js";
+import type { ClaudeBackground } from "./background-work.js";
 import type { StateUsage } from "./scanner-state-runtime.js";
 import { AlwaysLine, type AlwaysPlace } from "./approvals/always-line.js";
 
@@ -60,6 +61,8 @@ export interface HostedSessionTaps {
   kiroSteering?: boolean;
   /** The agent's /compact is the host's (acp-compaction.ts). */
   compaction?: CompactionWay;
+  /** What Claude says of its background commands and the turns they start (background-work.ts). */
+  background?: ClaudeBackground;
   /** A question of the agent's for permission that waits on an answer (answerAsk answers it). */
   onAsk?: (id: string, params: Record<string, unknown>) => void;
   /** That question no longer waits: answered in a view, cancelled with its turn, or gone with
@@ -128,6 +131,7 @@ export class HostedSession {
   private opening: Promise<void> | undefined;
   private readonly exited: Promise<void>;
   private readonly launchSettings: AcpLaunchSettingsApplier | undefined;
+  private readonly background: ClaudeBackground | undefined;
   private readonly always: AlwaysLine | undefined;
   private readonly usage: AcpUsageFill | undefined;
   private readonly steering: KiroSteering | undefined;
@@ -138,6 +142,7 @@ export class HostedSession {
     this.always = taps.always && new AlwaysLine({ place: taps.always, toAgent: (line) => this.toAgent(line), log: taps.log });
     this.usage = taps.sessionUsage && new AcpUsageFill(taps.sessionUsage, (line) => this.fromAgent(line));
     this.steering = taps.kiroSteering ? new KiroSteering((line) => this.writeToAgent(line), (line) => this.fromAgent(line), taps.log) : undefined;
+    this.background = taps.background;
     this.compaction = taps.compaction && new AcpCompaction(taps.compaction, (line) => this.writeToAgent(line), (line) => this.fromAgent(line), taps.log);
     createInterface({ input: child.stdout! }).on("line", (line) => { if (line.trim()) this.fromAgent(line); });
     this.exited = new Promise((resolve) => child.once("exit", () => {
@@ -480,6 +485,8 @@ export class HostedSession {
   }
 
   private writeToAgent(line: string): void {
+    // First: a turn the agent began by itself ends where a prompt's begins.
+    line = this.background?.clientLine(line) ?? line;
     this.taps.onClientLine?.(line);
     this.child.stdin?.write(`${this.always ? this.always.clientLine(line) : line}\n`);
   }
@@ -501,6 +508,7 @@ export class HostedSession {
   }
 
   private fromAgent(raw: string): void {
+    if (this.background && this.background.agentLine(raw) === undefined) return;
     const steered = this.steering ? this.steering.agentLine(raw) : raw;
     const said = steered !== undefined && this.compaction ? this.compaction.agentLine(steered) : steered;
     if (said === undefined || this.launchSettings?.agentLine(said)) return;

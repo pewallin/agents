@@ -23,6 +23,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   const m = JSON.parse(line);
   if (m.method) fs.appendFileSync(notes, m.method + (m.params && m.params.value ? " " + m.params.value : "") + "\\n");
   const sessions = read();
+  const claude = (message) => send({ jsonrpc: "2.0", method: "_claude/sdkMessage", params: { sessionId: m.params.sessionId, message } });
+  if (m.params && m.params._meta && m.params._meta.claudeCode && m.params._meta.claudeCode.emitRawSDKMessages) fs.appendFileSync(notes, "raw messages asked for\\n");
   if (m.method === "initialize") send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
   else if (m.method === "session/new") {
     const id = "fake-" + fs.readFileSync(notes, "utf8").split("\\n").filter((note) => note === "session/new").length;
@@ -42,7 +44,13 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     (sessions[m.params.sessionId] = sessions[m.params.sessionId] || []).push([text, "Hello"]);
     fs.writeFileSync(store, JSON.stringify(sessions));
     update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
+    if (text === "Build") claude({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "b1", description: "npm test" }] });
     send({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
+    if (text === "Goes on") setTimeout(() => {
+      claude({ type: "system", subtype: "session_state_changed", state: "running" });
+      update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "It ended" } });
+      setTimeout(() => claude({ type: "system", subtype: "session_state_changed", state: "idle" }), 400);
+    }, 100);
   } else if (m.id !== undefined) send({ jsonrpc: "2.0", id: m.id, result: {} });
 });
 `;
@@ -69,9 +77,9 @@ describe("an ACP host whose agent rests", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const start = (rested: string[] = [], sessionReplaced?: (lost: string, replacement: string) => Promise<string | undefined>, more: { permissions?: boolean; recordSettings?: () => { approvals?: string } | undefined; launchSettings?: { options?: Record<string, string> } } = {}) => startAcpHost({
+  const start = (rested: string[] = [], sessionReplaced?: (lost: string, replacement: string) => Promise<string | undefined>, more: { permissions?: boolean; recordSettings?: () => { approvals?: string } | undefined; launchSettings?: { options?: Record<string, string> }; agentId?: string } = {}) => startAcpHost({
     paneId: "%9",
-    agent: { id: "test-acp", name: "Test" },
+    agent: { id: more.agentId ?? "test-acp", name: "Test" },
     runtimeTempDir: join(dir, "rt"),
     webRoot: join(dir, "web"),
     cwd: dir,
@@ -154,6 +162,40 @@ describe("an ACP host whose agent rests", () => {
     const log = parseSessionLog(readFileSync(sessionLogPath("test", "fake-1", join(dir, "sessions")), "utf8"));
     expect(log.filter((line) => line.kind === "user").map((line) => line.text)).toEqual(["First", "Second"]);
     second.ws.close();
+  }, 20_000);
+
+  it("does not rest while a command of the agent runs, nor when the app quits, and after the limit tells it with its next line", async () => {
+    const before = process.env.AGENTS_BACKGROUND_WAIT_MS;
+    process.env.AGENTS_BACKGROUND_WAIT_MS = "5000";
+    try {
+      host = await start([], undefined, { agentId: "claude-acp" });
+      const h = host;
+      await h.startHostedSession();
+      expect(notes()).toContain("raw messages asked for");
+      await h.hostedPrompt("Build");
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      expect((await state(h)).resting).toBeUndefined();
+      const rest = await (await fetch(`${h.url}/api/rest`, { method: "POST", headers: { Authorization: `Bearer ${h.token}` } })).json() as { rested: boolean };
+      expect(rest.rested).toBe(false);
+      await until(async () => (await state(h)).resting === true, 6_000);
+      await h.hostedPrompt("Next");
+      const lines = (JSON.parse(readFileSync(join(dir, "store.json"), "utf8")) as Record<string, string[][]>)["fake-1"].map(([said]) => said);
+      expect(lines.at(-1)).toMatch(/^Your background command "npm test" was stopped[\s\S]*\n\nNext$/);
+    } finally {
+      if (before === undefined) delete process.env.AGENTS_BACKGROUND_WAIT_MS; else process.env.AGENTS_BACKGROUND_WAIT_MS = before;
+    }
+  }, 20_000);
+
+  it("writes the turn a command's end starts to the session's log, and works meanwhile", async () => {
+    host = await start([], undefined, { agentId: "claude-acp" });
+    const h = host;
+    await h.startHostedSession();
+    await h.hostedPrompt("Goes on");
+    await until(async () => (await state(h)).state === "working");
+    await until(async () => (await state(h)).state === "idle");
+    const log = parseSessionLog(readFileSync(sessionLogPath("test", "fake-1", join(dir, "sessions")), "utf8"));
+    expect(log.map((line) => line.kind).filter((kind) => kind !== "start")).toEqual(["user", "agent", "turnEnd", "agent", "turnEnd"]);
+    expect(log.at(-1)).toMatchObject({ stopReason: "end_turn" });
   }, 20_000);
 
   it("a prompt sent while it rests waits for the agent and goes to it", async () => {

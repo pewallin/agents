@@ -11,6 +11,7 @@ import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
 import { fail } from "./output.js";
 import { runTMux, runTMuxStart, tmuxArgs } from "./panes.js";
+import { backgroundWaitMs, commandsUnder, endCommands, readBackground, stoppedForCoordinator, stoppedLine, stoppedWords, waitWords, type BackgroundTask } from "../background-work.js";
 import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
 import { paneRetry, retryText, type AgentRetry } from "./rate-limit.js";
@@ -364,9 +365,49 @@ export function runSubagentWindow(args: string[]) {
 export function restSubagent(program: string, task: string | undefined, why = "rested") {
   const running = runningSubagent(program, task);
   if (!running) return false;
-  runTMux(["kill-window", "-t", running.window]);
-  updateRun(recordDir(program, task || undefined), running.run, { endedAt: new Date().toISOString(), closed: true, why });
+  const [hosted, panePid] = (runTMux(["display-message", "-p", "-t", running.pane, "#{@agents_acp_hosted}\t#{pane_pid}"]) || "").split("\t");
+  endWindow(recordDir(program, task || undefined), { ...running, hosted, panePid }, { closed: true, why });
   return true;
+}
+
+/** What a subagent has running in the background: as its host says, or as its pane's processes show. */
+function backgroundOf(dir: string, run: string, hosted: string, panePid: string): BackgroundTask[] {
+  const said = hosted === "1" ? readBackground(dir, run) : undefined;
+  if (said) return said.tasks;
+  try { return Number(panePid) ? commandsUnder(Number(panePid)) : []; } catch { return []; }
+}
+
+/** The last look at an idle subagent's processes: a tick comes every two seconds, and `ps` lists the
+ *  whole computer. */
+const backgroundSeen = new Map<string, { at: number; ran: number }>();
+const BACKGROUND_LOOK_MS = 30_000;
+/** Until when a subagent had something running in the background (ms), `now` while it has, 0 for none
+ *  known. The agent has a moment between its command's end and the turn that starts: idle counts from
+ *  here too, or its rest came in just there (tried with a real Claude, 2026-12-27: its compaction
+ *  before the rest took that turn's place). */
+function backgroundUntil(dir: string, run: string, hosted: string, panePid: string, now: number): number {
+  const said = hosted === "1" ? readBackground(dir, run) : undefined;
+  if (said) return said.tasks.length ? now : said.at;
+  const seen = backgroundSeen.get(run);
+  if (seen && Math.abs(now - seen.at) < BACKGROUND_LOOK_MS) return seen.ran;
+  const ran = backgroundOf(dir, run, hosted, panePid).length ? now : seen?.ran ?? 0;
+  backgroundSeen.set(run, { at: now, ran });
+  return ran;
+}
+
+/** Ends a subagent: its window goes, and with it what it left running in the background, which its
+ *  record says in a quiet line. Answers what was stopped. */
+function endWindow(dir: string, { window, run, hosted, panePid }: { window: string; run: string; hosted: string; panePid: string }, how: Partial<RunLine>, now = Date.now()): BackgroundTask[] {
+  const stopped = backgroundOf(dir, run, hosted, panePid);
+  backgroundSeen.delete(run);
+  runTMux(["kill-window", "-t", window]);
+  if (stopped.length) {
+    endCommands(stopped);
+    const words = stoppedWords(stopped);
+    appendEntry(dir, { kind: "notice", notice: `stopped-${run}-${now}`, reason: "stopped", run, ended: true, text: `${words.charAt(0).toUpperCase()}${words.slice(1)}: ${how.why ?? "its agent was put to rest"}` }, new Date(now));
+  }
+  updateRun(dir, run, { endedAt: new Date(now).toISOString(), ...how });
+  return stopped;
 }
 
 /**
@@ -922,7 +963,7 @@ function retryOf(panePid: string | number, now: number) {
   try { return paneRetry(panePid, { now }); } catch { return undefined; }
 }
 
-export function homeTick(program: string, remind: (uuid: string, text: string) => unknown, now = Date.now(), statuses: Map<string, AgentStatus> | undefined = undefined, wake: Wake | undefined = undefined, compact = (pane: string) => promptHosted(pane, "/compact", false), takeOver: ((task: string | undefined, line: string) => unknown) | undefined = undefined) {
+export function homeTick(program: string, remind: (uuid: string, text: string) => unknown, now = Date.now(), statuses: Map<string, AgentStatus> | undefined = undefined, wake: Wake | undefined = undefined, compact = (pane: string) => promptHosted(pane, "/compact", false), takeOver: ((task: string | undefined, line: string) => unknown) | undefined = undefined, wakeStopped: ((task: string | undefined, line: string) => unknown) | undefined = undefined) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`);
   if (!listing) {
     try { endGoneRuns(program, liveRuns(), new Date(now)); } catch { /* tmux could not say */ }
@@ -1024,8 +1065,7 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
       last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === run).at(-1);
     }
     if (last?.phase !== "start" && (afterTurn?.switchAfterTurn || afterTurn?.restAfterTurn)) {
-      runTMux(["kill-window", "-t", window]);
-      updateRun(dir, run, { endedAt: new Date(now).toISOString(), ...(afterTurn.switchAfterTurn ? { why: "switched to another agent" } : { closed: true, why: afterTurn.restAfterTurn }) });
+      endWindow(dir, { window, run, hosted, panePid }, afterTurn.switchAfterTurn ? { why: "switched to another agent" } : { closed: true, why: afterTurn.restAfterTurn }, now);
       running -= 1;
       // The turn it was cut off in had words it never answered (the user's question to a Codex
       // whose provider hung): the agent chosen takes them over now, not at the next wake that may
@@ -1053,7 +1093,15 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
     // compacts too, and stays (2026-12-22: threads that waited an hour or two for an answer read
     // 190-400k of context cold when it came). The answer carries the question it answers.
     const asks = Boolean(openCard(entries));
-    if (restsResolved || (!inTurn && now - lastAt >= (task ? REST_IDLE_MS : COORDINATOR_REST_IDLE_MS))) {
+    const restIdle = task ? REST_IDLE_MS : COORDINATOR_REST_IDLE_MS;
+    // One whose command still runs (a build, a test run) waits for it, as for an answer: its rest
+    // would end the command, and the turn its end starts never came (bd-dovn, 2026-12-27). Not for
+    // ever: a server or a hung test never ends.
+    const idle = !inTurn && now - lastAt >= restIdle;
+    const ranUntil = idle && !restsResolved ? backgroundUntil(dir, run, hosted, panePid, now) : 0;
+    const waits = ranUntil === now;
+    const waited = waits && now - lastAt >= backgroundWaitMs();
+    if (restsResolved || (idle && (waits || now - ranUntil >= restIdle))) {
       // It compacts first, while its cache is warm; it rests once that turn has ended and it has
       // been idle again (its next wake then resumes the summary, not it all).
       const mark = path.join(dir, COMPACTING_FILE);
@@ -1069,11 +1117,17 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
         compactRefused.set(run, now);
         fs.rmSync(mark, { force: true });
       }
-      if (restsResolved || !asks) {
+      if (restsResolved || (!asks && (waited || !waits))) {
         if (inTurn) appendEntry(dir, { kind: "turn", run, phase: "end", outcome: "stopped", why: "its thread was resolved" });
-        runTMux(["kill-window", "-t", window]);
-        updateRun(dir, run, { endedAt: new Date(now).toISOString(), why: restsResolved ? "its thread was resolved" : "rested after 30 minutes idle" });
+        const parent = task ? runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"]) || COORDINATOR_ADDRESS : undefined;
+        const stopped = endWindow(dir, { window, run, hosted, panePid }, { why: restsResolved ? "its thread was resolved" : `rested after ${waited ? waitWords() : "30 minutes"} idle` }, now);
         running -= 1;
+        // Its work stopped with it: it hears so at once, in its session, and so does its coordinator.
+        // A resolved thread's work is over: its record says it.
+        if (stopped.length && !restsResolved) {
+          if (task && parent) wake?.(parent, stoppedForCoordinator(task, stopped), `Thread ${task} was put to rest with a command running`, task);
+          wakeStopped?.(task, stoppedLine(stopped));
+        }
         continue;
       }
     }

@@ -687,6 +687,9 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     };
     if (entry.kind === "notice" && entry.resumed) resumed = true;
     switch (entry.kind) {
+      case "notice":
+        if (entry.reason === "stopped") current().content.push({ kind: "event", id: entry.id, at: entry.at, text: entry.text });
+        break;
       case "message":
         // Another agent's words (its coordinator's, or the goal of the agent that made the project)
         // fold to one quiet row the user opens to debug; never the user's bubble.

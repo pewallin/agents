@@ -11,6 +11,7 @@ import { fail } from "./output.js";
 import { oneLine } from "./processes.js";
 import { changeJSON, programLanguage, readJSON, recordedCoordinatorProgram, setProgramLanguage, taskPaths, writeFileAtomic } from "./program.js";
 import { readFileOr } from "./supervisor-control.js";
+import { waitWords } from "../background-work.js";
 import { getSharedCLIPath } from "../paths.js";
 
 // Every coordinator and worker runs the CLI by one path, ~/.local/share/<suite>/bin/agents:
@@ -291,6 +292,9 @@ export function workerGuideLines(program: string, cli: string) {
     "If you must check within your turn, keep the checks under 4 minutes apart. Why: the model's",
     "prompt cache lasts 5 minutes, and a call after a longer gap pays about ten times as much to",
     "read your whole context again.",
+    "",
+    `A command you left running in your harness's background keeps you from being put to rest for ${waitWords()}`,
+    "after your last turn. One that has not ended by then is stopped with you, and you are told.",
     "",
     "## Pictures",
     "",

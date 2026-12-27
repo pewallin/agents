@@ -27,7 +27,7 @@ import { homeTick } from "./home.js";
 import { subagentFor } from "./record-send.js";
 import { resumeTick } from "./resume.js";
 import { effectiveSettings } from "./agent-settings.js";
-import { RESUME_SUMMARY } from "../turn-usage.js";
+import { BACKGROUND_SUMMARY, RESUME_SUMMARY } from "../turn-usage.js";
 import { savedWorkerField } from "./stalled.js";
 import { pendingTurnNotify } from "./conversation.js";
 import { giveGoalAgain, keptGoal, sentLines } from "./taken.js";
@@ -272,6 +272,10 @@ function tendHome({ program, now, statuses }: SupervisorTick) {
     (task: string | undefined, line: string) => {
       const uuid = subagentFor(program, task, { start: true, why: "it took over a turn the agent before it did not finish" });
       if (uuid) enqueueMessage(program, uuid, line, "A turn to take over", undefined, { event: { kind: "message", from: "user", thread: task || undefined } });
+    },
+    (task: string | undefined, line: string) => {
+      const uuid = subagentFor(program, task, { start: true, why: "its background command was stopped" });
+      if (uuid) enqueueMessage(program, uuid, line, `${BACKGROUND_SUMMARY} was stopped`, undefined, { event: { kind: "note", own: true } });
     });
 }
 

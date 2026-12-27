@@ -54,10 +54,13 @@ export interface TurnUsage {
 /** The summary of the CLI's line that lets an agent go on by itself (app-control/resume.ts). */
 export const RESUME_SUMMARY = "Goes on after it was cut off";
 
+/** How the summary of a line about an agent's own background command begins (background-work.ts). */
+export const BACKGROUND_SUMMARY = "A background command";
+
 /** Why a turn began (D3 of the proposal). */
 export type TurnCause =
   | "user" | "start" | "done" | "blocked" | "question" | "answer" | "message" | "note" | "note-woke"
-  | "failure" | "stall" | "resume" | "compact" | "rest-compact" | "agents";
+  | "failure" | "stall" | "resume" | "compact" | "rest-compact" | "background" | "agents";
 
 export const emptyTokens = (): TurnTokens => ({ input: 0, cachedRead: 0, cacheWrite: 0, output: 0, reasoning: 0 });
 
@@ -314,6 +317,8 @@ export function turnCause(prompt: string, options: { compacting?: { by?: string 
       }
     }
   }
+  // Its own background command ended, or was stopped as it rested (background-work.ts).
+  if (events.some((event) => event.from === "agents" && event.summary?.startsWith(BACKGROUND_SUMMARY))) return "background";
   const has = (test: (event: Event) => boolean) => events.some(test);
   if (has((event) => event.from === "user" || event.words === "verbatim")) return "user";
   if (has((event) => event.kind === "start")) return "start";
@@ -351,6 +356,7 @@ export const CAUSE_NAMES: Record<TurnCause, string> = {
   resume: "went on after its limit",
   compact: "compaction asked for",
   "rest-compact": "rest compaction",
+  background: "background command",
   agents: "the CLI's own line",
 };
 

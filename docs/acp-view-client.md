@@ -481,6 +481,26 @@ worker) needs no agent process to be shown:
   The agent's hooks may report that it ended (Claude's SessionEnd); the host reports the pane's
   state and session again as they were, so the app keeps the pane as it was. `/api/state` says
   `resting: true` meanwhile.
+- **Background commands.** A rest ends the agent's process, and with it a build or test run it left
+  running. An idle agent with one therefore stays up until the command ends, at most 3 hours after
+  its last turn (`AGENTS_BACKGROUND_WAIT_MS`), also when the app quits; idle then counts from the
+  command's end, since the turn that end starts comes a moment later. It still compacts at 30
+  minutes, which leaves the command running and its notice coming (tried with Claude, 2026-12-27).
+  At the limit it rests, the command is stopped, and it is told: a thread by a line that wakes it in
+  its session, its coordinator by a wake, and the record by a notice with reason `stopped`, a quiet
+  line on the page. One resolved, closed or switched to another agent has only that line. For the
+  agents' home home.ts decides, for any other pane its host. What is seen (src/background-work.ts):
+
+  | Agent | How its commands are seen | When one ends |
+  | --- | --- | --- |
+  | Claude in Chat | It says them itself (`_claude/sdkMessage`), background subagents and monitors too | Claude begins a turn by itself, which is in the record with cause `background` |
+  | Claude in its terminal | The shells under its process | The same, seen by its hooks |
+  | Codex | The shells under its app-server; not when it runs on Codex's shared daemon, whose commands go on when the pane rests | Nothing starts: it rests 30 minutes later |
+  | Kiro, OpenCode, Pi, Copilot | The shells under their process, by the same rule; not tried with any of them | As the agent does |
+  | Any agent on Windows, but Claude in Chat | Not seen: it rests after 30 minutes and the command ends with it | – |
+
+  A command that left its agent (`nohup … &`) is not seen, and is not ended by the rest either. A
+  wake-up an agent set for itself (Claude's ScheduleWakeup) is not a command: it goes with the rest.
 - **A session the TUI had.** When the view gives the session back to the pane's TUI, the meta is
   marked (`tui`): the TUI's turns are not in the log, so the next view opens the session through its
   harness again, whose replay fills the log in, and the mark goes.

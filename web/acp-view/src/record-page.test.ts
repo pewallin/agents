@@ -193,6 +193,9 @@ describe("a page from the record", () => {
       e("notice", { notice: "n1", reason: "resume", text: "", until: T("16:21:00") }, T("14:00:22")),
     ];
     const line = (entries: RecordEntry[]) => failureText(pageItems(entries, runs, now).find((item) => item.kind === "failure") as never, now);
+    // A command its rest stopped is a quiet line where it happened, never a standing notice.
+    const halted = [e("message", { from: "user", text: "Bygg" }, T("10:00:00")), e("notice", { notice: "s1", reason: "stopped", run: "r1", ended: true, text: "Background command \"npm test\" was stopped: rested after 3 hours idle" }, T("13:00:00"))];
+    expect(pageItems(halted, runs, now).filter((item) => item.kind === "event" || item.kind === "notice")).toEqual([expect.objectContaining({ kind: "event", text: "Background command \"npm test\" was stopped: rested after 3 hours idle" })]);
     const went = [...stopped, e("notice", { notice: "n1", reason: "resume", ended: true, resumed: true }, T("16:21:00")), e("turn", { run: "r1", phase: "start", woke: true, cause: "resume" }, T("16:21:01"))];
     expect(line(went)).toBe(`Claude stopped at its usage limit and went on at ${at("16:21:01")}`);
     // It works on what it stopped at, under the line, and not since the message hours ago.

@@ -1,4 +1,5 @@
 // The agents' home on a private tmux server (never the user's): TMUX unset, its own socket.
+import { backgroundWaitMs, writeBackground } from "../background-work.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { runTMux } from "./panes.js";
 import fs from "node:fs";
@@ -1582,6 +1583,55 @@ exec '${real}' "$@"
     expect(asked).toHaveLength(1);
     expect(runningSubagent(program, "wi-asks")?.pane).toBe(started.pane);
     expect(openCard(readRecord(dir))?.card).toBe("q1");
+  });
+
+  it("does not rest a thread whose background command runs, until it has waited for hours; it and its coordinator are then told", () => {
+    const dir = recordDir(program, "wi-builds");
+    fs.mkdirSync(dir, { recursive: true });
+    const started = startSubagent(program, "wi-builds", { command: "cat", agent: "claude" });
+    tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+    const ended = Date.now();
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "start" }, new Date(ended));
+    appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" }, new Date(ended));
+    writeBackground(dir, started.run, [{ id: "b1", what: "npm test", since: ended }]);
+    const wakes: Array<[string, string]> = [];
+    const again: Array<[string | undefined, string]> = [];
+    const tick = (now: number) => homeTick(program, () => undefined, now, undefined, (_uuid, text, _summary, task) => wakes.push([task, text]), undefined, undefined, (task, line) => again.push([task, line]));
+    expect(tick(ended + REST_IDLE_MS + 1000)).toBe(1);
+    expect(tick(ended + backgroundWaitMs() - 60_000)).toBe(1);
+    expect(runningSubagent(program, "wi-builds")?.pane).toBe(started.pane);
+    expect([wakes, again]).toEqual([[], []]);
+    expect(tick(ended + backgroundWaitMs() + 1000)).toBe(0);
+    expect(readRuns(dir)[0].why).toBe("rested after 3 hours idle");
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "notice", reason: "stopped", text: 'Background command "npm test" was stopped: rested after 3 hours idle' });
+    expect(wakes).toEqual([["wi-builds", expect.stringContaining('"npm test"')]]);
+    expect(again).toEqual([["wi-builds", expect.stringContaining('Your background command "npm test" was stopped')]]);
+  });
+
+  it("rests a thread once its background command has ended, and one resolved at once, its record saying what stopped", () => {
+    for (const resolved of [false, true]) {
+      const task = resolved ? "wi-over" : "wi-built";
+      const dir = recordDir(program, task);
+      fs.mkdirSync(dir, { recursive: true });
+      const started = startSubagent(program, task, { command: "cat", agent: "claude" });
+      tmux("set-option", "-p", "-t", started.pane, "@agents_acp_hosted", "1");
+      appendEntry(dir, { kind: "turn", run: started.run, phase: "start" });
+      appendEntry(dir, { kind: "turn", run: started.run, phase: "end", outcome: "ok" });
+      if (resolved) appendEntry(dir, { kind: "resolved", who: "user" }, new Date(Date.now() + 10));
+      writeBackground(dir, started.run, resolved ? [{ id: "b1", what: "npm run dev", since: 1 }] : []);
+      const told: string[] = [];
+      // Its command ended just now, long after its turn: the turn that end starts is on its way.
+      if (!resolved) {
+        const file = path.join(dir, "background.json");
+        const later = Date.now() + 2 * REST_IDLE_MS;
+        fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), at: new Date(later).toISOString() }));
+        expect(homeTick(program, () => undefined, later + 1000)).toBe(1);
+        writeBackground(dir, started.run, []);
+      }
+      expect(homeTick(program, () => undefined, Date.now() + (resolved ? 1000 : REST_IDLE_MS + 1000), undefined, (_uuid, text) => told.push(text), undefined, undefined, (_task, line) => told.push(line))).toBe(0);
+      expect(told).toEqual([]);
+      expect(readRecord(dir).filter((entry) => entry.kind === "notice").map((entry) => entry.text)).toEqual(resolved ? ['Background command "npm run dev" was stopped: its thread was resolved'] : []);
+    }
   });
 
   it("does not compact one whose cache is long cold (the computer slept): it rests as it is, or waits on", () => {

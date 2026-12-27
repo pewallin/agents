@@ -31,7 +31,8 @@ import { TerminalReader, type TerminalQuestion } from "./terminal-question.js";
 import { replayTimed } from "./replay-times.js";
 import { answeredInWords, appendEntry, appendRun, COMPACTING_FILE, readRecord, readRuns, recordDir, saysToUser, updateRun } from "./app-control/record.js";
 import { appendThreadMessage, appendThreadTurn, endsOnQuietMark, notifyOptionValue, QUIET_MARK, readThread, seedMarker, seedThread, showsAtLeast, takeTurnNotify, takeTurnQuiet, threadUpdates } from "./app-control/conversation.js";
-import { ENVELOPE_CLOSE, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
+import { ClaudeBackground, backgroundWaitMs, commandsUnder, endCommands, stoppedForCoordinator, stoppedLine, writeBackground, type BackgroundTask } from "./background-work.js";
+import { ENVELOPE_CLOSE, envelopeLine, envelopeOpening, parseEnvelopeLine } from "./agent-envelope.js";
 import { PACKED_HEADERS, packedAsset } from "./packed-asset.js";
 import { isPlumbingAsk, skillFolders } from "./plumbing-asks.js";
 import type { Rule } from "./approvals/always-rule.js";
@@ -267,6 +268,8 @@ export class AcpActivity {
   private readonly prompts = new Set<string>();
   /** The permission requests waiting, each with what it asks for (its tool call's title). */
   private readonly asks = new Map<string, string>();
+  /** The agent works on a turn it began by itself (background-work.ts). */
+  ownTurn = false;
 
   clientLine(client: number, line: string): void {
     const message = parseMessage(line);
@@ -290,7 +293,7 @@ export class AcpActivity {
 
   get state(): "needs-you" | "working" | "idle" {
     if (this.asks.size > 0) return "needs-you";
-    return this.prompts.size > 0 ? "working" : "idle";
+    return this.prompts.size > 0 || this.ownTurn ? "working" : "idle";
   }
 
   /** What the latest permission request waiting asks for ("git push origin main"), if any. */
@@ -1232,6 +1235,9 @@ ${ENVELOPE_CLOSE}`);
   /** The host's own session while its agent rests: no process, the log has it. */
   let resting: { sessionId: string } | undefined;
   let waking: Promise<HostedSession> | undefined;
+  /** What the session's agent has running in the background, where it says so itself. */
+  let backgroundTasks: BackgroundTask[] | undefined;
+  let hostedPid: number | undefined;
   /** When the host's own session last did anything or was asked anything (rest counts from it). */
   let lastBusyAt = Date.now();
   const attachWaiters = new Set<() => void>();
@@ -1782,15 +1788,41 @@ ${ENVELOPE_CLOSE}`);
     return waking;
   };
 
+  /** What the agent of the host's session has running in the background: as it says itself, or as
+   *  its processes show. */
+  const backgroundNow = (): BackgroundTask[] => {
+    if (backgroundTasks) return backgroundTasks;
+    try { return hostedPid ? commandsUnder(hostedPid) : []; } catch { return []; }
+  };
+  /** The commands a rest stopped: the agent hears it before its next line, its coordinator now. */
+  const tellStopped = (tasks: BackgroundTask[]) => {
+    seedNext = [seedNext, stoppedLine(tasks)].filter(Boolean).join("\n\n");
+    log(`resting stopped ${tasks.length} background command(s): ${tasks.map((task) => task.what).join("; ").slice(0, 300)}`);
+    const own = options.ownThread?.();
+    if (!own) return;
+    let parent = "";
+    try { parent = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_parent"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { parent = ""; }
+    void Promise.all([import("./app-control/messages.js"), import("./app-control/supervisor-control.js")]).then(([messages, supervisor]) => {
+      messages.enqueueMessage(own.program, parent || "coordinator", stoppedForCoordinator(own.task, tasks), `Thread ${own.task} was put to rest with a command running`, undefined, { event: { kind: "wake", thread: own.task } });
+      supervisor.ensureSupervisor(own.program);
+    }).catch((error) => log(`telling the coordinator what the rest stopped: ${error instanceof Error ? error.message : String(error)}`));
+  };
+
   /** Stops the agent of the host's own session; the view keeps it, from the log, and the next
-   *  thing asked of it wakes the agent. `now` rests whenever it can (the app quits). */
-  const rest = async (now: boolean): Promise<boolean> => {
+   *  thing asked of it wakes the agent. `now` rests whenever it can (the app quits), `anyway` also
+   *  over a command it left running (it must start again for its new login). */
+  const rest = async (now: boolean, { anyway = false } = {}): Promise<boolean> => {
     const session = hosted;
     if (!options.rest || !session?.alive || !session.sessionId || waking) return false;
     if (activity.state !== "idle" || queue.list().some((item) => item.state !== "queued")) return false;
     if (!now && (hostedView?.focused || Date.now() - lastBusyAt < options.rest.idleMs)) return false;
     if (!opensFromLog(session.sessionId)) return false;
     const sessionId = session.sessionId;
+    // A command it waits for would end with it: it stays up for that, also when the app quits, but
+    // not for ever. The agents' home decides for its own subagents, and tells who is to know (home.ts).
+    const left = backgroundNow();
+    runOf(sessionId);
+    if (left.length && !anyway && (homeRun || now || Date.now() - lastBusyAt < backgroundWaitMs())) return false;
     sessionLog?.flush();
     log(`resting: the agent of session ${sessionId} stops${now ? " (asked)" : " (idle)"}`);
     hostedView?.live?.detach();
@@ -1800,6 +1832,7 @@ ${ENVELOPE_CLOSE}`);
     if (spare) { children.delete(spare); spare.stdin?.end(); spare.kill("SIGTERM"); spare = undefined; }
     const stopped = options.rest.onRest?.(sessionId);
     await session.stop();
+    if (left.length) { endCommands(left); tellStopped(left); }
     stopped?.();
     return true;
   };
@@ -2006,8 +2039,36 @@ ${ENVELOPE_CLOSE}`);
     // Each of the host's own sessions is a stream of its own: ids start again with its process.
     const hostedStream = `host-${child.pid ?? nextClient++}`;
     log(`the host starts a session of its own, agent ${child.pid}${child === warm ? " (started ahead)" : ""}`);
+    hostedPid = child.pid;
+    backgroundTasks = options.agent.id === "claude-acp" ? [] : undefined;
+    const noteBackground = (tasks: BackgroundTask[] | undefined) => {
+      const sessionId = session.sessionId;
+      const dir = sessionId && ownRecord();
+      if (!dir) return;
+      try { writeBackground(dir, runOf(sessionId), tasks); } catch (error) { log(`its background commands: ${error instanceof Error ? error.message : String(error)}`); }
+    };
     const session = new HostedSession(child, {
       launchSettings,
+      background: options.agent.id === "claude-acp" ? new ClaudeBackground({
+        onTasks: (sessionId, tasks) => {
+          if (sessionId !== session.sessionId) return;
+          backgroundTasks = tasks;
+          // One that ended starts a turn in a moment: idle counts from here.
+          lastBusyAt = Date.now();
+          noteBackground(tasks);
+        },
+        onTurnStart: (sessionId, why) => {
+          log(`the agent began a turn by itself: ${why}`);
+          sessionLog?.ownTurnStart(sessionId, envelopeLine({ kind: "note", from: "agents" }, why));
+          activity.ownTurn = true;
+          activityChanged();
+        },
+        onTurnEnd: (sessionId, stopReason) => {
+          sessionLog?.ownTurnEnd(sessionId, stopReason);
+          activity.ownTurn = false;
+          activityChanged();
+        },
+      }) : undefined,
       onAsk: (askId, params) => { try { permissionCard(askId, params); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       onAskSettled: (askId) => { try { permissionSettled(askId); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
       onlyRefuses: wantsPassword,
@@ -2042,6 +2103,10 @@ ${ENVELOPE_CLOSE}`);
       // host keeps its session, as at rest, and the next thing asked of it starts it again.
       const inTurn = activity.state !== "idle";
       activity.clientGone(0);
+      if (hosted === undefined || hosted === session) {
+        activity.ownTurn = false;
+        if (backgroundTasks) { backgroundTasks = []; noteBackground(undefined); }
+      }
       if (hosted !== session || closed) return;
       const sessionId = session.sessionId;
       if (inTurn) { try { recordAgentGone(sessionId, `${code ?? signal}`); } catch (error) { log(`the thread record: ${error instanceof Error ? error.message : String(error)}`); } }
@@ -2057,6 +2122,7 @@ ${ENVELOPE_CLOSE}`);
     hosted = session;
     const id = await session.start(options.cwd, existing, resume);
     setEnded(false);
+    noteBackground(backgroundTasks);
     // A coordinator's pane shows its conversation once it has one, not the session's own replay.
     // A coordinator's pane: its conversation once seeded (and never less than its sessions);
     // until then a run that started fresh shows the runs before it above its own.
@@ -2087,7 +2153,7 @@ ${ENVELOPE_CLOSE}`);
       loginRetry = undefined;
       log(`${options.agent.name} is logged in${text ? ": its refused turn goes again" : ""}`);
       // A fresh agent process reads the new login (one that refused may keep what it read).
-      await rest(true).catch(() => false);
+      await rest(true, { anyway: true }).catch(() => false);
       if (text) await hostedPrompt(text).catch((error: unknown) => log(`the refused turn did not go again: ${error instanceof Error ? error.message : String(error)}`));
     },
     viewAttached(timeoutMs) {

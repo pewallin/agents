@@ -71,9 +71,10 @@ export interface ForwardedMessage { id: string; at: string; text: string; name?:
 
 /** Why the page says something about a subagent: it has said nothing for long (silent), a
  *  message for it waits because nothing tells whether it is at its prompt (held), its provider
- *  makes it wait (limited), it has not begun on a message for a while (unbegun), or its last turn
- *  failed on something that passes and it goes on by itself then (resume). */
-export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "resume";
+ *  makes it wait (limited), it has not begun on a message for a while (unbegun), its last turn
+ *  failed on something that passes and it goes on by itself then (resume), or a background command
+ *  of its was stopped with it (stopped: something that happened, written ended, a quiet line). */
+export type NoticeReason = "silent" | "held" | "limited" | "unbegun" | "resume" | "stopped";
 
 export type RecordEntryInput = RecordEntry extends infer E ? E extends RecordEntry ? Omit<E, "id" | "at"> & { at?: string } : never : never;
 

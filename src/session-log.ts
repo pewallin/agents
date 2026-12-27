@@ -512,6 +512,21 @@ export class SessionLogTap {
     try { this.fromAgent(stream, message); } catch (error) { this.fail(error); }
   }
 
+  /** A turn the agent began by itself (a background command of its ended, background-work.ts): no
+   *  prompt opens it, so `why` stands in its place, as the line that would have. */
+  ownTurnStart(sessionId: string, why: string): void {
+    const open = this.logs.get(sessionId);
+    if (!open || open.turn) return;
+    open.turn = { startedAt: Date.now(), tools: 0, edits: 0, failed: 0, prompt: why, steps: [], reply: "" };
+    try { this.options.onTurnStart?.(sessionId, why); } catch (error) { this.fail(error); }
+  }
+
+  ownTurnEnd(sessionId: string, stopReason: string): void {
+    const open = this.logs.get(sessionId);
+    if (!open?.turn) return;
+    this.endTurn(open, sessionId, stopReason);
+  }
+
   /** A stream ended (its view closed, its agent exited): what it streamed is written. */
   streamGone(stream: string): void {
     for (const key of [...this.requests.keys()]) if (key.startsWith(`${stream}\u0000`)) this.requests.delete(key);
@@ -716,33 +731,36 @@ export class SessionLogTap {
     } else if (asked.method === "session/prompt" && asked.sessionId) {
       const open = this.logs.get(asked.sessionId);
       if (!open) return;
-      this.flushAll(open, true);
-      const turn = open.turn;
-      open.turn = undefined;
       const stopReason = message.result?.stopReason;
-      open.writer.append("turnEnd", {
-        stopReason: typeof stopReason === "string" ? stopReason : message.error ? "error" : null,
-        ...(message.error ? { error: errorText(message.error) } : {}),
-        ...(turn ? { ms: Date.now() - turn.startedAt, tools: turn.tools, edits: turn.edits, failed: turn.failed } : {}),
-        ...(Object.keys(open.config).length > 0 ? { config: { ...open.config } } : {}),
-        ...(open.how ? { how: open.how } : {}),
-        // The agent's usage as it last said it (ACP usage_update: tokens in context, the cost so
-        // far), so what each turn cost, a wake's against the user's, can be read back later.
-        ...(open.meta.usage ? { usage: open.meta.usage } : {}),
+      this.endTurn(open, asked.sessionId, typeof stopReason === "string" ? stopReason : undefined, message.error);
+    }
+  }
+
+  private endTurn(open: OpenLog, sessionId: string, stopReason: string | undefined, error?: unknown): void {
+    this.flushAll(open, true);
+    const turn = open.turn;
+    open.turn = undefined;
+    open.writer.append("turnEnd", {
+      stopReason: stopReason ?? (error ? "error" : null),
+      ...(error ? { error: errorText(error) } : {}),
+      ...(turn ? { ms: Date.now() - turn.startedAt, tools: turn.tools, edits: turn.edits, failed: turn.failed } : {}),
+      ...(Object.keys(open.config).length > 0 ? { config: { ...open.config } } : {}),
+      ...(open.how ? { how: open.how } : {}),
+      // The agent's usage as it last said it (ACP usage_update: tokens in context, the cost so
+      // far), so what each turn cost, a wake's against the user's, can be read back later.
+      ...(open.meta.usage ? { usage: open.meta.usage } : {}),
+    });
+    open.how = undefined;
+    this.saveMeta(open);
+    if (!turn) return;
+    try {
+      this.options.onTurn?.({
+        sessionId, prompt: turn.prompt, startedAt: new Date(turn.startedAt), ms: Date.now() - turn.startedAt,
+        steps: turn.steps, reply: turn.reply, stopReason,
+        ...(error ? { error: errorText(error), ...(errorCode(error) !== undefined ? { errorCode: errorCode(error) } : {}) } : {}), config: { ...open.config },
       });
-      open.how = undefined;
-      this.saveMeta(open);
-      if (turn) {
-        try {
-          this.options.onTurn?.({
-            sessionId: asked.sessionId, prompt: turn.prompt, startedAt: new Date(turn.startedAt), ms: Date.now() - turn.startedAt,
-            steps: turn.steps, reply: turn.reply, stopReason: typeof stopReason === "string" ? stopReason : undefined,
-            ...(message.error ? { error: errorText(message.error), ...(errorCode(message.error) !== undefined ? { errorCode: errorCode(message.error) } : {}) } : {}), config: { ...open.config },
-          });
-        } catch (error) {
-          this.fail(error);
-        }
-      }
+    } catch (failure) {
+      this.fail(failure);
     }
   }
 

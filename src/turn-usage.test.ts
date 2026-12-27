@@ -122,6 +122,7 @@ describe("Why a turn began", () => {
 
   it("says a compaction by who asked for it", () => {
     expect(turnCause("/compact", { compacting: { by: "rest" } })).toBe("rest-compact");
+    expect(turnCause('<agents-event kind="note" from="agents">A background command ended: "npm test" completed</agents-event>')).toBe("background");
     expect(turnCause("/compact", { compacting: {} })).toBe("compact");
   });
 

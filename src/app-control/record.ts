@@ -23,7 +23,8 @@
 //   notice    {notice, reason: silent|held, text, run?, since?, ended?}   something about its subagent
 //             the user should know while it lasts (no output for long, a message that cannot reach
 //             it); the same notice with ended closes it. reason resume: it goes on by itself at
-//             `until`; closed with `resumed` when it did (resume.ts)
+//             `until`; closed with `resumed` when it did (resume.ts). reason stopped: a background command of
+//             its was stopped with it; written ended, a line of what happened (background-work.ts)
 //   deleted   {from, run?, how, said, session?, fork?, why?}   Delete From Here: the entries from `from`
 //             up to this one are gone from the page and from its agent's context (record-delete.ts)
 //   restored  {deleted}                                     its Undo: that cut is taken back
