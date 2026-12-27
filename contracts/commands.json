@@ -2799,7 +2799,7 @@
     {
       "id": "web.eval",
       "title": "Run Script in Page",
-      "summary": "Runs JavaScript in the web pane's page, apart from the page's own scripts, and answers what it returns. Off unless the user turns it on in Settings › Web.",
+      "summary": "Runs JavaScript in the web pane's page, apart from the page's own scripts, and answers what it returns. Off unless the user turns it on in Settings › Agents.",
       "subject": "web",
       "args": [
         {
@@ -3689,12 +3689,7 @@
       "args": [
         {
           "name": "value",
-          "kind": "choice",
-          "values": [
-            "off",
-            "pages",
-            "all"
-          ]
+          "kind": "bool"
         }
       ],
       "consent": {
