@@ -80,6 +80,9 @@ export interface TaskReport extends ThreadReport {
   pane?: string;
   /** The sha1 of the rendering last written to report.md (briefs.ts, writeTaskReport). */
   renderedHash?: string;
+  /** Its done came while words still waited for it, and its coordinator holds it until it hears more
+   *  (stillWaitsLine): a done that then stands without another report is told to it. */
+  held?: boolean;
   session?: { agent: string; sessionId: string; file: string };
 }
 

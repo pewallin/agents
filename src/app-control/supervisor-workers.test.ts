@@ -6,6 +6,7 @@ import { deliveryFile } from "./delivery.js";
 import { queueNames, readQueued } from "./messages.js";
 import { COORDINATOR_ANSWER_PATIENCE_MS } from "./processes.js";
 import { readJSON, taskPaths } from "./program.js";
+import { appendEntry, recordDir } from "./record.js";
 import { stalledMs } from "./stalled.js";
 import type { SupervisorTick } from "./supervisor-tick.js";
 import { followWorkers, TURN_END_TICKS } from "./supervisor-workers.js";
@@ -84,6 +85,26 @@ describe("what the supervisor does with a worker, a tick at a time", () => {
     const set = fs.readFileSync(path.join(program, "tmux.log"), "utf8").match(/@agents_report_state \S+/g);
     expect(set).toEqual(["@agents_report_state progress", "@agents_report_state done"]);
     expect(told()).toEqual([]);
+  });
+
+  it("tells the coordinator that holds a done, once, when it stands without another report", async () => {
+    writeReport([{ at: ago(60_000), state: "done", line: "The till works" }], "done");
+    const file = taskPaths(program, "till").reportJSON;
+    fs.writeFileSync(file, JSON.stringify({ ...report(), held: true }));
+    const dir = recordDir(program, "till");
+    // The turn that reported, over before the words that waited begin theirs.
+    appendEntry(dir, { kind: "turn", run: "r", phase: "start" }, new Date(START - 90_000));
+    appendEntry(dir, { kind: "turn", run: "r", phase: "end", outcome: "ok" }, new Date(START - 50_000));
+    await tick("working");
+    for (let n = 0; n < TURN_END_TICKS; n += 1) await tick("idle");
+    expect(told()).toEqual([]);
+    appendEntry(dir, { kind: "turn", run: "r", phase: "start" }, new Date(START - 40_000));
+    await tick("working");
+    appendEntry(dir, { kind: "turn", run: "r", phase: "end", outcome: "ok" }, new Date(START - 10_000));
+    for (let n = 0; n < TURN_END_TICKS + 2; n += 1) await tick("idle");
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toContain("Worker till is done: it took the words that still waited for it");
+    expect(report().held).toBeUndefined();
   });
 
   it("leaves a done alone when the agent only works on after it", async () => {

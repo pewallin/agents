@@ -203,6 +203,25 @@ test("a thread's done in a turn the user's message began wakes the coordinator a
   await eventually(() => received(coordinator.pane).includes("priserna i katalogen"), 20000);
 });
 
+test("a done while the user's words still wait for the thread says so, and the coordinator hears when it stands", async () => {
+  const coordinator = homeWindows("Shop").find(window => window.task === "coordinator");
+  const thread = homeWindows("Shop").find(window => window.task && window.task !== "coordinator");
+  setRuntime([{ session: coordinator.pane, status: "idle" }, { session: thread.pane, status: "working" }]);
+  const sent = await sendAsUser(thread.task, "Priserna är hela ören.");
+  assert.equal(sent.ok, true, JSON.stringify(sent));
+  assert.equal(run(thread.pane, "report", "Kassan tar kort.", "--done").ok, true);
+  await eventually(() => received(coordinator.pane).includes('Not finished yet: the user\'s "Priserna är hela ören."'), 20000);
+  assert.equal(received(thread.pane).includes("Priserna är hela ören."), false);
+  // Its turn ends, the words go in, and it ends that turn without a report.
+  const idle = [{ session: coordinator.pane, status: "idle" }, { session: thread.pane, status: "idle" }];
+  setRuntime(idle);
+  await eventually(() => received(thread.pane).includes("Priserna är hela ören."), 20000);
+  setRuntime([idle[0], { session: thread.pane, status: "working" }]);
+  await new Promise(resolve => setTimeout(resolve, 5000));
+  setRuntime(idle);
+  await eventually(() => received(coordinator.pane).includes("it took the words that still waited for it"), 30000);
+});
+
 test("a coordinator's respawn rests the thread's subagent and starts another in the home, replaced", async () => {
   const coordinator = homeWindows("Shop").find(window => window.task === "coordinator");
   const task = homeWindows("Shop").find(window => window.task && window.task !== "coordinator").task;

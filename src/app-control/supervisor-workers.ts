@@ -1,6 +1,7 @@
 // What the supervisor does with each thread's running subagent, once a tick (supervisor.ts): its
 // sessions, the user's answers, work that begins, silences, choices and the end of a turn.
 
+import { changeTaskReport } from "./briefs.js";
 import { screenChoiceText, screenState } from "./delivery.js";
 import { dropQueued, enqueueMessage, queueNames, turnDriver, waitsLine, wakeSummary } from "./messages.js";
 import { localPaneRef, setPaneOptionIfThere } from "./panes.js";
@@ -235,6 +236,12 @@ async function watchChoice({ program, now, panes }: SupervisorTick, { record, tr
   tracked.waitsOnChoice = waitsOnChoice;
 }
 
+/** Whether a turn of the thread's began after `at`, and none runs now. */
+function turnRanSince(program: string, task: string, at: string) {
+  const turns = readRecord(recordDir(program, task)).filter(entry => entry.kind === "turn");
+  return turns.at(-1)?.phase === "end" && turns.some(turn => turn.phase === "start" && turn.at > at);
+}
+
 /** Its turn ended: a round after its done that brought no new report leaves the done standing. */
 function endTurn({ program, programWorkers, statusOf }: SupervisorTick, { record, tracked, status, report, own, reportedAt }: WorkerLook) {
   const reportedThisTurn = reportedAt >= tracked.workingSince! - 1000;
@@ -256,6 +263,13 @@ function endTurn({ program, programWorkers, statusOf }: SupervisorTick, { record
     setWorkerReportState(program, record, "done", "Its done stands: it ended its turn on the new input without a report.", "supervisor", { entryState: "stands" });
     record.reportState = "done";
     supervisorLog(`${record.task}: its done stands`);
+  }
+  // Its coordinator was told to hold that done until it heard more (stillWaitsLine): this is what it
+  // hears, or it would wait for a report that never comes. The words go in right after the turn that
+  // reported, often between two ticks, so the thread's record says whether a turn has run since.
+  if (report?.held && own?.state === "done" && status === "idle" && !waitsOnWatch && record.parent && turnRanSince(program, record.task, String(own.at))) {
+    changeTaskReport(taskPaths(program, record.task), now => now && { ...now, held: undefined });
+    enqueueMessage(program, record.parent, `Worker ${record.task} is done: it took the words that still waited for it and ended its turn without another report. Its last post says what it made of them.`, wakeSummary(record.task, "done"), undefined, { event: { kind: "wake", thread: record.task } });
   }
   // A turn that ended without a report is no event for its coordinator: a thread tells
   // through its record (a post, a report, a failure the home says).

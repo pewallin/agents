@@ -69,7 +69,9 @@ export async function runAgentReport(command: CommandOf<"agent-report">) {
       questionId = recordQuestion(record.program, record, whole, false);
       queuedFor = "parent";
     } else {
-      const others = state === "done" ? [stillWaitsLine(record.program, record.uuid), restingThreadsLine(record.program, record.task), settledThreadsLine(record.program, record.task)].filter(Boolean) : [];
+      const waits = state === "done" ? stillWaitsLine(record.program, record.uuid) : undefined;
+      if (waits) changeTaskReport(files, now => now && { ...now, held: true });
+      const others = state === "done" ? [waits, restingThreadsLine(record.program, record.task), settledThreadsLine(record.program, record.task)].filter(Boolean) : [];
       const wake = wakeLine(record.program, record.task, state, line, record.parent, { cut });
       enqueueMessage(record.program, record.parent, [wake, ...others].join("\n\n"), wakeSummary(record.task, state), undefined, { ...(others.length ? { lines: true } : {}), event: { kind: "wake", thread: record.task } });
       queuedFor = "parent";
