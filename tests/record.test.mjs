@@ -216,10 +216,16 @@ test("a done while the user's words still wait for the thread says so, and the c
   const idle = [{ session: coordinator.pane, status: "idle" }, { session: thread.pane, status: "idle" }];
   setRuntime(idle);
   await eventually(() => received(thread.pane).includes("Priserna är hela ören."), 20000);
-  setRuntime([idle[0], { session: thread.pane, status: "working" }]);
-  await new Promise(resolve => setTimeout(resolve, 5000));
-  setRuntime(idle);
-  await eventually(() => received(coordinator.pane).includes("it took the words that still waited for it"), 30000);
+  // A reminder to post may follow, and is a turn of its own: the coordinator hears once none waits.
+  const heard = () => received(coordinator.pane).split("it took the words that still waited for it").length - 1;
+  for (let turn = 0; turn < 3 && !heard(); turn += 1) {
+    setRuntime([idle[0], { session: thread.pane, status: "working" }]);
+    await new Promise(resolve => setTimeout(resolve, 4500));
+    if (turn === 0) assert.equal(run(thread.pane, "post", "Priserna är i ören nu.").ok, true);
+    setRuntime(idle);
+    await eventually(heard, 12000).catch(() => {});
+  }
+  assert.equal(heard(), 1);
 });
 
 test("a coordinator's respawn rests the thread's subagent and starts another in the home, replaced", async () => {
