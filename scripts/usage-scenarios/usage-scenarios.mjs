@@ -139,11 +139,19 @@ export function fixture(work) {
   sh("git", ["-c", "user.name=Usage Scenarios", "-c", "user.email=usage-scenarios@example.invalid", "commit", "-qm", "Start"], { cwd: work });
 }
 
+/** Whether a command line names one of the folders or something in it, not one whose name only
+ *  begins the same: "…-fd7b3e4" ended the runs of "…-fd7b3e4-notes" (2026-12-28). */
+export function runsIn(command, folders) {
+  return folders.some((folder) => command.split(folder).slice(1).some((rest) => !/^[A-Za-z0-9._-]/.test(rest)));
+}
+
 class Instance {
   constructor(dir, { cli, app, restMs, noteDueMs, work }) {
     this.dir = dir;
     this.cli = cli;
     this.work = work;
+    /** The case folders of its own: the others under `work` are another instance's, still at work. */
+    this.cases = [];
     fs.mkdirSync(work, { recursive: true });
     this.socket = path.join(dir, "sock");
     fs.mkdirSync(path.join(dir, "bin"), { recursive: true });
@@ -200,7 +208,7 @@ class Instance {
     let pids = [];
     try {
       pids = sh("ps", ["-axo", "pid=,command="]).split("\n")
-        .filter((line) => line.includes(this.dir) || line.includes(this.work))
+        .filter((line) => runsIn(line, [this.dir, ...this.cases]))
         .map((line) => Number(line.trim().split(/\s+/)[0]))
         .filter((pid) => pid > 1 && pid !== process.pid);
     } catch { /* none */ }
@@ -303,6 +311,7 @@ async function runCase(instance, number, variant, { agent, model, maxMs }) {
   const spec = CASES[number];
   const name = `case${number}-${variant.name ?? variant.label}`.replace(/[^A-Za-z0-9-]/g, "-");
   const work = path.join(instance.work, name);
+  instance.cases.push(work);
   fixture(work);
   const made = JSON.parse(instance.agents(["project", "new", "--name", name, "--folder", work, "--agent", agent, "--json"], work));
   const program = made.result?.program ?? path.join(instance.dir, "projects", name);

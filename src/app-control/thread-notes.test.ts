@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { enqueueRider, moveQueued, QUESTION_NOTE_DUE_MS, RESTED_NOTE_DELAY_MS, RIDER_SUFFIX, settleScreened, startsRestedCoordinator, THREAD_NOTE_DUE_MS, THREADS_NOW, deliveryLine, withThreadTitles, enqueueThreadEvent, enqueueThreadNote, enqueueThreadsNow, promoteDueRiders, queueNames, readQueued } from "./messages.js";
 import { recordUserQuestion, writeQuestion } from "./questions.js";
 import { appendEntry, appendRun, recordDir } from "./record.js";
-import { restingThreadsLine, settledThreadsLine, threadsDigest, wholeCheckLine } from "./threads.js";
+import { restingThreadsLine, settledThreadsLine, threadsDigest } from "./threads.js";
 import { freshPrompt } from "./record-send.js";
 
 const COORDINATOR = "22222222-2222-4222-8222-222222222222";
@@ -282,17 +282,6 @@ describe("the threads at rest a done wake names", () => {
 
   const HOUR = 60 * 60 * 1000;
   const finish = (dir: string, line: string) => fs.writeFileSync(path.join(dir, "report.json"), JSON.stringify({ state: "done", line, updatedAt: new Date().toISOString(), history: [{ at: new Date().toISOString(), state: "done", line }] }));
-
-  it("asks the coordinator to hold a done thread against the whole project, not a worker about its sub-worker", () => {
-    const { root, thread } = program();
-    thread("labels", "Write the labels", "end", "Labels are in");
-    const line = wholeCheckLine(root, "labels") ?? "";
-    expect(line).toContain("the user's latest decisions, the project's rules, the other threads' work");
-    expect(line).toContain("send --to labels ");
-    expect(line).toContain("Otherwise send it nothing.");
-    thread("label-colours", "Colour the labels", "end", "In", { parentTask: "labels" });
-    expect(wholeCheckLine(root, "label-colours")).toBeUndefined();
-  });
 
   it("names the threads done earlier that are still open, with the way to resolve them", () => {
     const { root, thread } = program();

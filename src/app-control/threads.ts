@@ -589,15 +589,6 @@ export function restingThreadsLine(program: string, doneTask: string) {
   return `Open threads at rest, not done:\n${shown.map(item => item.line).join("\n")}${more}\nNone of them goes on by itself. If one waited for this work, tell it now: ${shellQuote(sharedCLIPath())} send --to <task> "<what is ready>". If one's goal is met and it waits on nothing, not on the user's answer either: agents resolve <task> --done "<what it delivered>".`;
 }
 
-/** What a done wake asks of the project's coordinator (Peter, 2026-12-27): the worker knows its own
- *  brief, only the coordinator knows the whole, so it holds the result against that before the user
- *  has it for finished. It is awake anyway, and says nothing to the thread when nothing is missing.
- *  Not for a sub-worker's done: that goes to the worker that leads it, which knows only its task. */
-export function wholeCheckLine(program: string, doneTask: string) {
-  if (readJSON<TaskMeta>(taskPaths(program, doneTask).meta, {}).parentTask) return undefined;
-  return `Check it against its brief and, from what you already know, against the project as a whole: the user's latest decisions, the project's rules, the other threads' work. Only when something is missing or conflicts, tell it what and why: ${shellQuote(sharedCLIPath())} send --to ${doneTask} "<what is missing>"; it goes on and reports again. Otherwise send it nothing.`;
-}
-
 /** The most done threads a done wake names. */
 const SETTLED_SHOWN = 8;
 /** One done less long ago than this is in its coordinator's hands already. */

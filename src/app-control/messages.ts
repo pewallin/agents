@@ -565,6 +565,20 @@ export function wakeLine(program: string, task: string, event: string, detail: s
   }
 }
 
+/** What a done wake says when the user's or the coordinator's words still wait for the thread: its
+ *  done came before them. A coordinator told the user "both now treat prices as whole öre" while
+ *  that very decision lay in the thread's queue (3 of 5 runs of usage case 7, 2026-12-27). */
+export function stillWaitsLine(program: string, uuid: string | undefined) {
+  if (!uuid) return undefined;
+  const words = queueNames(program, uuid, ".txt").flatMap((name) => {
+    const entry = readQueued(path.join(program, ".queue", uuid, name));
+    if (entry?.event?.from === "user") return [`the user's "${oneLine(entry.summary, 200)}"`];
+    return entry?.event?.from === "coordinator" ? [`your "${oneLine(entry.text.replace(/^From your coordinator:\s*/, ""), 200)}"`] : [];
+  });
+  if (!words.length) return undefined;
+  return `Not finished yet: ${words.join(" and ")} came after it began this work and goes in only now, so this done does not cover it. Do not tell the user it is done, and do not resolve it, until you have heard from it again.`;
+}
+
 // The few words a wake line shows in the coordinator's prompt.
 export function wakeSummary(task: string, event: string) {
   switch (event) {

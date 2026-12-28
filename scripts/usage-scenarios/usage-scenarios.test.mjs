@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fixture, globMatches, hits, jumps, mcpStartsIn, meanOf, missingRuns, newestMacRelease, toldAfterDone, watchedPaths } from "./usage-scenarios.mjs";
+import { fixture, globMatches, hits, jumps, mcpStartsIn, meanOf, missingRuns, newestMacRelease, runsIn, toldAfterDone, watchedPaths } from "./usage-scenarios.mjs";
 
 test("a watched glob matches within a folder with * and across with **", () => {
   assert.ok(globMatches("src/acp-host*.ts", "src/acp-host-cli.ts"));
@@ -91,4 +91,11 @@ test("what a coordinator tells a thread counts only after the thread's done", ()
     { thread: "receipt", entries: [sent("early"), { kind: "report" }, done, sent("the user's", "user"), sent("Prices are whole öre"), done] },
     { thread: "price", entries: [sent("early")] },
   ]), [{ thread: "receipt", text: "Prices are whole öre" }]);
+});
+
+test("an instance that ends stops its own processes, not those of one whose folder begins the same", () => {
+  assert.ok(runsIn("/usr/bin/node /out/20261228-fd7b3e4/bin/agents mcp", ["/out/20261228-fd7b3e4"]));
+  assert.ok(runsIn("tmux -c /out/20261228-fd7b3e4", ["/out/20261228-fd7b3e4"]));
+  assert.ok(!runsIn("/usr/bin/node /out/20261228-fd7b3e4-notes/bin/agents mcp", ["/out/20261228-fd7b3e4"]));
+  assert.ok(!runsIn("node --test /out/work/case7-fd7b3e4/test", ["/out/20261228-fd7b3e4", "/out/work/case2-fd7b3e4"]));
 });

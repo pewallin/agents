@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseEnvelopeLine } from "../agent-envelope.js";
-import { RIDING_GIST_LIMIT, RIDING_TEXT_LIMIT, THREADS_NOW, deliveryLine, messageEvent, readQueued, ridingEntries, threadEvent, usersTurn, wakeLine, wakeSummary } from "./messages.js";
+import { RIDING_GIST_LIMIT, RIDING_TEXT_LIMIT, THREADS_NOW, deliveryLine, messageEvent, enqueueMessage, readQueued, ridingEntries, stillWaitsLine, threadEvent, usersTurn, wakeLine, wakeSummary } from "./messages.js";
 import { userWordsIn } from "../../web/acp-view/src/coordination.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -26,6 +26,24 @@ describe("a message in a coordinator's thread", () => {
     fs.writeFileSync(file, `${JSON.stringify({ id: "m", summary: event.summary, text: event.text, event: event.event })}\n`);
     expect(readQueued(file).summary).toBe(event.summary);
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("a done while words still wait for the thread", () => {
+  it("names the user's and the coordinator's words, and nothing else that waits", () => {
+    const program = fs.mkdtempSync(path.join(os.tmpdir(), "still-waits-"));
+    expect(stillWaitsLine(program, "w-1")).toBeUndefined();
+    enqueueMessage(program, "w-1", "CI is green", "Reminder", undefined, { event: { kind: "note" } });
+    enqueueMessage(program, "w-1", "From worker ui: hi", "Message from ui", undefined, { event: { kind: "message", from: "worker:ui" } });
+    expect(stillWaitsLine(program, "w-1")).toBeUndefined();
+    enqueueMessage(program, "w-1", "From the user:\nPrices are whole öre", "Prices are whole öre", undefined, { lines: true, at: 1000, event: { kind: "message", from: "user" } });
+    enqueueMessage(program, "w-1", "From your coordinator:\nKeep the old export", "Message from the coordinator", undefined, { lines: true, at: 2000, event: { kind: "message", from: "coordinator" } });
+    const line = stillWaitsLine(program, "w-1")!;
+    expect(line).toContain('the user\'s "Prices are whole öre" and your "Keep the old export"');
+    expect(line).not.toContain("CI is green");
+    expect(line).toContain("Do not tell the user it is done");
+    expect(stillWaitsLine(program, "w-2")).toBeUndefined();
+    fs.rmSync(program, { recursive: true, force: true });
   });
 });
 
