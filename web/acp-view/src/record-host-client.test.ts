@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOSTED_APP, PAGE_ENTRIES } from "./bridge";
 import { concernsPage, coveredTop, coverTop, fingerOnPage, hostedAct, isHosted, keyboardCovers, throughThisPage, type HostReply } from "./record-host-client";
+import { useThreadsList } from "./threads-list";
 
 const settled = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -81,12 +82,14 @@ describe("a record page with no app around it", () => {
   it("goes to another page and to an agent the app's way, and in its own place when the app does not", async () => {
     const asked = inApp((body) => body.action !== "subagents");
     const opened: Array<Record<string, unknown>> = [];
+    useThreadsList.setState({ list: { program: "/p", name: "P", threads: [{ task: "b", title: "Bread", mark: "idle" }] } });
     hostedAct({ action: "record", task: "b" });
+    useThreadsList.setState({ list: null });
     hostedAct({ action: "open-agent", run: "r1", task: "a" }, async (body) => { opened.push(body); return { ok: true, result: { run: "r2", window: "@7", pane: "%9", instead: true } }; });
     hostedAct({ action: "subagents", task: "a" });
     await settled();
     expect(asked).toEqual([
-      { ask: "open", action: "record", task: "b" },
+      { ask: "open", action: "record", task: "b", title: "Bread" },
       { ask: "act", action: "open-agent" },
       { ask: "open", action: "subagents", task: "a" },
       { ask: "open", action: "open-agent", run: "r2", task: "a", record: "a", window: "@7", pane: "%9", instead: true },

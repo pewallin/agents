@@ -17,7 +17,7 @@ import { approveWithPasskey, passkeyFailure } from "./passkey";
 import { onLeaving, readingAt, recordKey, shownRecord, useHubPlace } from "./hub-place";
 import { foldAway } from "./fold-away";
 import { AgentMark, agentMarkID, agentMarkName, latestTurnAgent, severalAgents } from "./agent-marks";
-import { ApprovalsIcon, chipNames, ChipHostContext, PlanMark, prefetchNames, ShimmerText, StateMark } from "./chips";
+import { ApprovalsIcon, chipNames, ChipHostContext, namesSince, PlanMark, prefetchNames, ShimmerText, StateMark, unknownNames } from "./chips";
 import type { Attachment } from "./attachments";
 import { PostFiles } from "./post-files-view";
 import { ComposerBox, useComposer } from "./composer";
@@ -52,8 +52,11 @@ function Markdown(props: ComponentProps<typeof LazyMarkdown>) {
   const Loaded = markdownModule?.default;
   return Loaded ? <Loaded {...props} /> : <LazyMarkdown {...props} />;
 }
-/** How long a page waits for its chips' names before it shows without them. */
-const NAMES_WAIT_MS = 600;
+/** How long a page waits for its chips' names before it shows without them. On a phone the answer
+ *  crosses its network, and what the app shows meanwhile is the page as it was last. */
+const NAMES_WAIT_MS = PHONE ? 4000 : 600;
+/** How long what comes to an open page waits for its names. */
+const NEW_NAMES_WAIT_MS = 1500;
 /** The pages shown before, by name, in a document that goes between them. */
 const shownWhole = new Set<string>();
 /** Whether the page can show: markdown has loaded and the names in its newest entries have been
@@ -68,7 +71,7 @@ function usePagePrepared(data: RecordPageData | null): boolean {
   useEffect(() => {
     if (prepared || started.current || !data) return;
     started.current = true;
-    const texts = [data.brief ?? "", data.report?.line ?? "", ...data.entries.slice(-80).map(entryText)];
+    const texts = [data.brief ?? "", data.report?.line ?? "", ...data.entries.map(entryText)];
     const names = host ? prefetchNames(texts.flatMap(chipNames), host) : Promise.resolve();
     void Promise.all([
       markdownReady.catch(() => undefined),
@@ -76,6 +79,31 @@ function usePagePrepared(data: RecordPageData | null): boolean {
     ]).then(() => setPrepared(true));
   }, [prepared, data, host]);
   return prepared;
+}
+
+/** The record as it can be drawn whole: what came with names nobody has looked up yet waits for
+ *  them, so a post's links are there as it lands and its lines do not break anew a moment later. */
+function useNamed(recorded: RecordPageData | null): RecordPageData | null {
+  const host = useContext(ChipHostContext);
+  const shown = useRef(recorded);
+  const gaveUp = useRef(new Set<string>());
+  const [, drawAgain] = useState(0);
+  const missing = useMemo(() => {
+    const before = shown.current;
+    if (!recorded || !before || !host || before.program !== recorded.program || before.task !== recorded.task) return [];
+    return unknownNames(namesSince(before.entries, recorded.entries, entryText), host);
+  }, [recorded, host]);
+  const waits = host !== null && unknownNames(missing, host).some((name) => !gaveUp.current.has(name));
+  useEffect(() => {
+    if (!waits || !host) return;
+    let live = true;
+    const go = () => { if (!live) return; for (const name of missing) gaveUp.current.add(name); drawAgain((count) => count + 1); };
+    const timer = setTimeout(go, NEW_NAMES_WAIT_MS);
+    void prefetchNames(missing, host).then(go);
+    return () => { live = false; clearTimeout(timer); };
+  }, [waits, missing, host]);
+  if (!waits) shown.current = recorded;
+  return shown.current;
 }
 
 /** Why a yes by passkey was not given, by its card. */
@@ -1371,7 +1399,7 @@ function EarlierEntries({ scrollRef, count }: { scrollRef: React.RefObject<HTMLD
 
 /** A page from a record. `threads` is how many open threads the coordinator's top line counts. */
 export function RecordApp({ threads }: { threads?: number }) {
-  const recorded = useRecordPage((state) => state.data);
+  const recorded = useNamed(useRecordPage((state) => state.data));
   const acts = usePendingActs((state) => state.acts);
   // What was pressed shows at once (withPendingActs); a press leaves once the record shows it,
   // the app said it could not, or it waited PENDING_ACT_MS.

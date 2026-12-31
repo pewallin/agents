@@ -12,7 +12,8 @@ import type { SentAttachment } from "./session-state";
 import { shownAttachments } from "./attachments";
 import { APP_HANDLERS, appHandler, THUMBNAIL_SCHEME } from "./bridge";
 import { usePageVisible } from "./visibility";
-import { pathTokens } from "./paths";
+import { linkedPath, looksLikePath, pathTokens } from "./paths";
+import { PULL_REQUEST } from "./pull-requests";
 import { keyNames } from "./keys";
 import { isHub } from "./hub-client";
 import { PHONE, phoneHref } from "./phone";
@@ -57,11 +58,17 @@ const waiting = new Map<string, Array<(value: Resolution) => void>>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let currentHost: ChipHost | null = null;
 
+/** How many names a host answers at a time (resolveNames). */
+const NAMES_AT_A_TIME = 200;
+
 function flush() {
   flushTimer = undefined;
   const host = currentHost;
-  const names = [...waiting.keys()];
-  if (!host || names.length === 0) return;
+  const all = [...waiting.keys()];
+  if (host) for (let from = 0; from < all.length; from += NAMES_AT_A_TIME) ask(host, all.slice(from, from + NAMES_AT_A_TIME));
+}
+
+function ask(host: ChipHost, names: string[]) {
   const callbacks = new Map(names.map((name) => [name, waiting.get(name)!]));
   for (const name of names) waiting.delete(name);
   const near = host.near?.() ?? [];
@@ -102,17 +109,32 @@ export async function askApp(names: string[]): Promise<Record<string, Resolution
 }
 
 /** The names a text's chips could stand for, as its markdown marks them: paths in the prose, `code`
- *  without spaces, and link targets. */
+ *  without spaces, `name #17`, and link targets. */
 export function chipNames(text: string): string[] {
   const names = pathTokens(text).map((token) => token.token);
-  for (const match of text.matchAll(/`([^`\s]{1,300})`|\]\(([^)\s]+)\)/g)) names.push((match[1] ?? match[2] ?? "").replace(/^file:\/\//, ""));
+  for (const match of text.matchAll(/`([^`\n]{1,300})`|\]\(([^)\s]+)\)/g)) {
+    const code = match[1]?.trim();
+    if (code !== undefined) { if (!/\s/.test(code) || PULL_REQUEST.test(code)) names.push(code); }
+    else names.push(linkedPath(match[2]) ?? match[2]);
+  }
   return names;
+}
+
+/** The names in what a page has got since it was last drawn. */
+export function namesSince<Entry extends { id?: string }>(before: readonly Entry[], now: readonly Entry[], textOf: (entry: Entry) => string): string[] {
+  const known = new Set(before.map((entry) => entry.id));
+  return now.filter((entry) => !known.has(entry.id)).flatMap((entry) => chipNames(textOf(entry)));
+}
+
+/** The names among these that the host has not been asked of yet. */
+export function unknownNames(names: string[], host: ChipHost): string[] {
+  return [...new Set(names)].filter((name) => name && !/^%\d+$/.test(name) && immediate(name, host) === undefined);
 }
 
 /** Looks names up before a page shows (it waits a little for them), in the chips' own batch, so
  *  its chips are there in its first frame and no line wraps again under the reader. */
 export function prefetchNames(names: string[], host: ChipHost): Promise<void> {
-  const missing = [...new Set(names)].filter((name) => name && !/^%\d+$/.test(name) && immediate(name, host) === undefined);
+  const missing = unknownNames(names, host);
   if (missing.length === 0) return Promise.resolve();
   return new Promise((resolve) => {
     let left = missing.length;
@@ -242,8 +264,14 @@ const ASKING_STATES = new Set(["approval", "question", "attention"]);
 /** Whether this page is a project's own (a coordinator's or a thread's record page). */
 const onProjectPage = typeof location !== "undefined" && new URLSearchParams(location.search).get("page") === "record";
 
-/** A chip for what a name stands for, or the fallback while it is not known to stand for anything. */
-export function NamedChip({ name, label, fallback, counts = true }: { name: string; label?: ReactNode; fallback: ReactNode; counts?: boolean }) {
+/** Whether a thread's name stands for it without asking the host, which only finds files under names
+ *  like these. Asked, it was plain text until the answer came, and the lines under it moved as it
+ *  became a link (Peter, 2026-12-31). */
+export const isThreadAtOnce = (name: string): boolean => !looksLikePath(name);
+
+/** A chip for what a name stands for, or the fallback while it is not known to stand for anything.
+ *  `faded` gives the chip the fade of the text it stands in. */
+export function NamedChip({ name, label, fallback, counts = true, faded = (chip) => chip }: { name: string; label?: ReactNode; fallback: ReactNode; counts?: boolean; faded?: (chip: ReactNode) => ReactNode }) {
   // A worker's task name stands for its pane (in a coordinator's or a worker's view).
   const worker = useCoordination((state) => workerNamed(state, name));
   // A thread without a pane only when the name stands for nothing else (a file, a folder).
@@ -251,13 +279,14 @@ export function NamedChip({ name, label, fallback, counts = true }: { name: stri
   // A pane id that is a thread's pane stands for that thread: its chip, with its title, opening
   // its page; a pane id is never what a post shows (Peter, 2026-12-04: "● %61").
   const paneThread = useCoordination((state) => (/^%\d+$/.test(name) && !workerInPane(state, name) ? threadInPane(state, name) : undefined));
-  const target = useResolved(worker || paneThread ? null : name);
-  if (paneThread) return <WorkerChip task={paneThread.task} />;
-  if (worker) return <Chip target={{ kind: "pane", id: worker.pane, state: worker.status }} label={label ?? worker.threadTitle ?? name} />;
+  const isThread = thread !== undefined && isThreadAtOnce(name);
+  const target = useResolved(worker || paneThread || isThread ? null : name);
+  if (paneThread) return faded(<WorkerChip task={paneThread.task} />);
+  if (worker) return faded(<Chip target={{ kind: "pane", id: worker.pane, state: worker.status }} label={label ?? worker.threadTitle ?? name} />);
   // On a project's page a pane that is no thread is not a link: its id means nothing there.
   if (target?.kind === "pane" && onProjectPage) return <>{fallback}</>;
-  if (target) return <Chip target={target} label={label} counts={counts} />;
-  if (thread && target === null) return <WorkerChip task={name} />;
+  if (target) return faded(<Chip target={target} label={label} counts={counts} />);
+  if (isThread || (thread && target === null)) return faded(<WorkerChip task={name} />);
   return <>{fallback}</>;
 }
 

@@ -15,6 +15,7 @@ import { APP_HANDLERS, HOSTED_APP, PAGE_ENTRIES, appHandler } from "./bridge";
 import { useRecordPage, type RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName } from "./agent-marks";
 import { useThreadsList, type ThreadsList } from "./threads-list";
+import { threadNamed, useCoordination } from "./coordination";
 import { hubBase, hubKey, isHub } from "./hub-client";
 import { goPlace, useHubPlace } from "./hub-place";
 import { earlierOnHub, heldRecord, noticeOn, startHub } from "./hub-router";
@@ -112,10 +113,18 @@ function go(page: "record" | "threads" | "subagents", task?: string): void {
   location.assign(`${location.pathname}?${params.toString()}${location.hash}`);
 }
 
+/** A thread's title as this page has it: the app's bar says it from the page's first frame, where
+ *  "Thread" else stood until the new page had told it (2026-12-31). */
+function titleOf(task: string | undefined): string | undefined {
+  if (!task) return undefined;
+  return useThreadsList.getState().list?.threads.find((thread) => thread.task === task)?.title ?? threadNamed(useCoordination.getState(), task)?.title;
+}
+
 /** Goes to another page: the app's own way when it is in one, else in this page's place. */
 function goTo(page: "record" | "threads" | "subagents", task?: string): void {
   if (!hostedApp()) { go(page, task); return; }
-  void askApp({ ask: "open", action: page, ...(task ? { task } : {}) }).then((took) => { if (took !== true) go(page, task); });
+  const title = titleOf(task);
+  void askApp({ ask: "open", action: page, ...(task ? { task } : {}), ...(title ? { title } : {}) }).then((took) => { if (took !== true) go(page, task); });
 }
 
 /** What the user does on a hosted page: the host runs it, or the page goes to another page. */
