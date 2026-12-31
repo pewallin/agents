@@ -4,6 +4,7 @@
 import { useEffect } from "react";
 import { HOSTED_APP } from "./bridge";
 import { askApp, coverTop, fingerOnPage, keyboardCovers, hostedAct, hostedApp, isHosted } from "./record-host-client";
+import { keyboardComes } from "./keyboard-wait";
 import { isHub } from "./hub-client";
 import type { RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName, latestTurnAgent } from "./agent-marks";
@@ -31,6 +32,9 @@ if (FINGER) {
 if (PHONE) {
   (window as unknown as Record<string, unknown>)[HOSTED_APP.coveredTop] = coverTop;
   (window as unknown as Record<string, unknown>)[HOSTED_APP.keyboard] = keyboardCovers;
+  window.addEventListener("focusin", (event) => {
+    if ((event.target as Element | null)?.closest?.(".dock textarea") && !(parseFloat(document.documentElement.style.getPropertyValue("--keyboard")) > 0)) keyboardComes();
+  }, { capture: true });
   for (const type of ["touchstart", "touchend", "touchcancel"]) window.addEventListener(type, (event) => fingerOnPage((event as TouchEvent).touches.length > 0), { capture: true, passive: true });
 }
 if (PHONE && isHosted()) {

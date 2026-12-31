@@ -11,6 +11,8 @@
 // Nothing glides as the page opens, as its size changes (the
 // keyboard, the field as it is written in, a window), with a finger on it, over more than a page, or with Reduce Motion.
 
+import { waitsForKeyboard } from "./keyboard-wait";
+
 /** A critically damped spring's stiffness, per millisecond: about 0.3 s to its place, no overshoot. */
 const STIFFNESS = 0.014;
 /** Closer than this to its place a row is there. */
@@ -229,6 +231,7 @@ function sentNow(row: HTMLElement): void {
 /** Moves the page with `move` (which sets its scroll) and lets the rows in sight slide to where
  *  they are after it. `still`: at once, for a move the reader makes. */
 export function glide(scroll: HTMLElement, move: () => void, { still = false }: { still?: boolean } = {}): void {
+  if (waitsForKeyboard(() => { if (scroll.isConnected) glide(scroll, move, { still: true }); })) return;
   const before = places.get(scroll);
   for (const row of unpainted) before?.tops.delete(row);
   move();

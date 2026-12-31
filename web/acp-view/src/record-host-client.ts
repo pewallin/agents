@@ -16,6 +16,7 @@ import { useRecordPage, type RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName } from "./agent-marks";
 import { useThreadsList, type ThreadsList } from "./threads-list";
 import { threadNamed, useCoordination } from "./coordination";
+import { keyboardCame } from "./keyboard-wait";
 import { hubBase, hubKey, isHub } from "./hub-client";
 import { goPlace, useHubPlace } from "./hub-place";
 import { earlierOnHub, heldRecord, noticeOn, startHub } from "./hub-router";
@@ -329,6 +330,8 @@ export function keyboardCovers(height: unknown): void {
   const scroll = document.querySelector<HTMLElement>(".scroll");
   const wasAtEnd = scroll !== null && scroll.scrollTop >= scroll.scrollHeight - scroll.clientHeight - 2;
   document.documentElement.style.setProperty("--keyboard", `${height}px`);
+  // The way to its end that waited for this (keyboard-wait.ts) is taken now, both rooms at once.
+  if (keyboardCame()) return;
   if (scroll && wasAtEnd) scroll.scrollTop = scroll.scrollHeight;
 }
 
