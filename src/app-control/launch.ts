@@ -6,6 +6,7 @@ import { agentsCLI } from "./agent-state.js";
 import { fail } from "./output.js";
 import { readJSON } from "./program.js";
 import { getProductHome } from "../paths.js";
+import { withoutSessionOptions } from "../agent-options.js";
 import type { CommandResponse, ControlDescriptor } from "./types.js";
 
 export function splitShellWords(input: string) {
@@ -81,37 +82,6 @@ export function hasOption(argv: string[], shortName: string, longName: string) {
   return argv.some((arg: string) => arg === shortName || arg === longName || arg.startsWith(`${longName}=`));
 }
 
-export function preserveCodexResumeOption(args: string[], index: number, output: string[]) {
-  const token = args[index];
-  const valueOptions = new Set([
-    "-c", "--config",
-    "-m", "--model",
-    "-p", "--profile",
-    "-s", "--sandbox",
-    "-a", "--ask-for-approval",
-    "-C", "--cd",
-    "--add-dir",
-    "--remote",
-    "--remote-auth-token-env",
-    "--enable",
-    "--disable",
-  ]);
-  if (valueOptions.has(token)) {
-    if (index + 1 < args.length) {
-      output.push(token, args[index + 1]);
-      return index + 2;
-    }
-    output.push(token);
-    return index + 1;
-  }
-  if (/^--(config|model|profile|sandbox|ask-for-approval|cd|add-dir|remote|remote-auth-token-env|enable|disable)=/.test(token)) {
-    output.push(token);
-  } else if (token.startsWith("-") && token !== "--last") {
-    output.push(token);
-  }
-  return index + 1;
-}
-
 export function normalizeAgentName(agent: string) {
   const normalized = path.basename(agent || "").toLowerCase();
   if (normalized === "kiro-cli" || normalized === "kiro-cli-chat") return "kiro";
@@ -148,23 +118,6 @@ export function stripFlagAndValue(argv: string[], flags: Set<string>) {
   return output;
 }
 
-// A new agent starts a new session: the options that continue one go, with their values.
-export function stripSessionOptions(argv: string[], { flags = [], withValue = [], optionalValue = [] }: { flags?: string[]; withValue?: string[]; optionalValue?: string[] }) {
-  const output = [];
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    const name = token.split("=")[0];
-    if (flags.includes(token)) continue;
-    if (withValue.includes(name) || optionalValue.includes(name)) {
-      const next = argv[index + 1];
-      if (!token.includes("=") && next !== undefined && (withValue.includes(name) || !next.startsWith("-"))) index += 1;
-      continue;
-    }
-    output.push(token);
-  }
-  return output;
-}
-
 export function promptArgsForAgent(agentName: string, prompt: string) {
   switch (normalizeAgentName(agentName)) {
   case "copilot":
@@ -192,46 +145,13 @@ export function buildNewAgentArgv(launchCommand: string, prompt: string, metadat
   const agentArgv = originalArgv.slice(agentIndex);
   const agentName = path.basename(agentArgv[0]);
   const normalizedAgentName = normalizeAgentName(agentName);
-  let nextAgentArgv;
-
+  // A new agent starts a new session.
+  let nextAgentArgv = withoutSessionOptions(normalizedAgentName, agentArgv);
   if (normalizedAgentName === "codex") {
-    const resumeIndex = agentArgv.indexOf("resume");
-    const baseArgv = resumeIndex >= 0 ? agentArgv.slice(0, resumeIndex) : agentArgv.slice();
-    const preserved: string[] = [];
-    if (resumeIndex >= 0) {
-      const resumeArgs = agentArgv.slice(resumeIndex + 1);
-      for (let index = 0; index < resumeArgs.length;) {
-        const token = resumeArgs[index];
-        if (!token.startsWith("-")) {
-          index += 1;
-          continue;
-        }
-        index = preserveCodexResumeOption(resumeArgs, index, preserved);
-      }
-    }
-    nextAgentArgv = withOwnCodexAppServer([...baseArgv, ...preserved]);
+    nextAgentArgv = withOwnCodexAppServer(nextAgentArgv);
     if (metadata.model && !hasOption(nextAgentArgv, "-m", "--model")) {
       nextAgentArgv.push("-m", metadata.model);
     }
-  } else if (normalizedAgentName === "claude") {
-    nextAgentArgv = stripSessionOptions(agentArgv, { flags: ["--continue", "-c"], optionalValue: ["--resume", "-r"] });
-  } else if (normalizedAgentName === "copilot") {
-    nextAgentArgv = stripFlagAndValue(
-      agentArgv.filter(arg => arg !== "--continue" && !arg.startsWith("--resume=")),
-      new Set(["--resume"])
-    );
-  } else if (normalizedAgentName === "pi") {
-    // Pi's --resume picks a session in a menu, and takes no value.
-    nextAgentArgv = stripSessionOptions(agentArgv, { flags: ["--continue", "-c", "--resume", "-r"], withValue: ["--session"] });
-  } else if (normalizedAgentName === "opencode") {
-    nextAgentArgv = stripSessionOptions(agentArgv, { flags: ["--continue", "-c", "--fork"], withValue: ["--session", "-s"] });
-  } else if (normalizedAgentName === "kiro") {
-    nextAgentArgv = stripFlagAndValue(
-      agentArgv.filter(arg => arg !== "--resume" && !arg.startsWith("--resume-id=")),
-      new Set(["--resume-id"])
-    );
-  } else {
-    nextAgentArgv = agentArgv.slice();
   }
   // Codex takes the source pane's model above; the others take only one asked for.
   if (metadata.explicitModel && normalizedAgentName !== "codex" && !hasOption(nextAgentArgv, "-m", "--model")) {

@@ -34,6 +34,8 @@ src/
   native-hook.ts    — `agents hook <agent> <kind>`: the Claude, Codex and Kiro hook scripts' work, in the
                       CLI, for Windows (no bash and jq there; `agents setup` wires these instead)
   windows-processes.ts — the process table on Windows (Toolhelp and NtQueryInformationProcess via bun:ffi)
+  agent-options.ts  — what each agent's options are, a session or a setting: the command a new agent
+                      takes over from another (its settings only) and a command without its session
   codex-session.ts  — a Codex pane's own app-server, shared live with its ACP view; starts its acp-session
   acp-host.ts       — an agent pane's ACP view host: static web client, one adapter per client
   acp-host-cli.ts   — `acp-session --agent <ACP registry id>` and its agent table (adapter, resume

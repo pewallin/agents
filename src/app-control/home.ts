@@ -28,6 +28,8 @@ import { AT_PROMPT_STATES } from "./processes.js";
 import { screenErrorLine, screenState, type DeliveryNote } from "./delivery.js";
 import { effectiveSettings, restCompaction } from "./agent-settings.js";
 import { sameAgent } from "../agent-registry.js";
+import { newSessionCommand } from "../agent-options.js";
+import { commandWords } from "../command-words.js";
 import { runnerOf } from "./runner-threads.js";
 import { resumesAt, resumeWhen, RESUME_TRIES, standingFailure } from "./resume.js";
 import { processAlive, type AgentStatus } from "./supervisor-control.js";
@@ -297,7 +299,10 @@ export function startSubagent(program: string, task: string | undefined, { comma
   const elsewhere = runnerOf(program, task);
   if (elsewhere) throw new Error(`this thread runs on ${elsewhere.name}`);
   const run = newRunID();
-  const argv = String(command).trim().split(/\s+/);
+  // A run that does not go on in a session gets one of its own, whatever its command names: the
+  // record says so, and the session named is another agent's.
+  const runs = start === "continued" ? String(command).trim() : newSessionCommand(String(command));
+  const argv = commandWords(runs);
   const launch = agentLaunch(argv);
   const folder = programMeta(program)?.folder || process.env.HOME!;
   // What stands in the window until its agent does ends by itself: where the CLI that starts it dies
@@ -322,7 +327,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
       ["@agents_program", program], ["@agents_task", task || ""], ["@agents_role", task ? "worker" : "coordinator"],
       ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_parent", parent],
       // What it runs, so a coordinator here starts its threads with the same agent.
-      ["@agents_command_launch", String(command).trim()], ["@agents_command_cwd", folder],
+      ["@agents_command_launch", runs], ["@agents_command_cwd", folder],
       // Last: from now on it is the record's agent (runningSubagent).
       ["@agents_uuid", uuid],
     ] as Array<[string, string | undefined]>) {

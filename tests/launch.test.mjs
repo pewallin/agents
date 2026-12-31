@@ -212,6 +212,29 @@ test("a new agent of each harness drops the options that continue another sessio
   assert.deepEqual(await plan("kiro-cli chat --resume --trust-all-tools"), ["kiro-cli", "chat", "--trust-all-tools", "Go"]);
 });
 
+test("an agent started from a resumed one takes over its settings, never its session", async () => {
+  const caller = newShellWindow("resumed-caller");
+  const plan = launchCommand => {
+    tmux("set-option", "-p", "-t", caller, "@agents_command_launch", launchCommand);
+    return run(caller, "spawn", "Go", "--no-parent", "--dry-run").then(({ result }) => result);
+  };
+  for (const [resumed, own] of [
+    ["claude --model opus --permission-mode auto --session-id SESSION", ["claude", "--model", "opus", "--permission-mode", "auto", "Go"]],
+    ["claude --resume SESSION --fork-session --effort high", ["claude", "--effort", "high", "Go"]],
+    ["kiro-cli chat -r --trust-all-tools", ["kiro-cli", "chat", "--trust-all-tools", "Go"]],
+    ["pi --thinking high --session-id SESSION", ["pi", "--thinking", "high", "Go"]],
+    ["pi --fork SESSION --model sonnet", ["pi", "--model", "sonnet", "Go"]],
+    ["opencode --auto -s SESSION", ["opencode", "--auto", "--prompt", "Go"]],
+    ["copilot --allow-all-tools --resume SESSION", ["copilot", "--allow-all-tools", "-i", "Go"]],
+    ["codex -m gpt-test fork -a never SESSION", ["codex", "-m", "gpt-test", "-a", "never", "Go"]],
+  ]) {
+    const { launch, harness } = await plan(resumed);
+    assert.deepEqual(launch.argv.filter(word => word !== "--no-daemon"), own, resumed);
+    assert.ok(!harness.originalLaunchCommand.includes("SESSION"), resumed);
+  }
+  tmux("kill-pane", "-t", caller);
+});
+
 // Every agent with an ACP view but Codex runs under acp-session --tui when spawned, so its pane
 // can switch to its view (a Kiro coordinator's workers too), whatever Open agents in says.
 test("a spawned agent with an ACP view runs under acp-session, whichever harness", async () => {

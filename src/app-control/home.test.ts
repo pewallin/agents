@@ -5,7 +5,7 @@ import { runTMux } from "./panes.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BEGIN_MS, homeHasRuns, COORDINATOR_ADDRESS, closeEndedWindows, unbegunMessage, endGoneRuns, ensureHome, followSettings, recordAddress, GONE_GRACE_MS, HANDOVER_SILENT_MS, SWITCH_SILENT_MS, turnShowsLife, unansweredMessage, STALE_WORKING_MS, turnOverOnScreen, handsOver, recordOfAddress, isCoordinatorAddress, tellFailures, HELD_MS, liveRuns, RESOLVED_TURN_MS, menuAsks, noteNotices, noteTerminalTurns, noteTerminalWaits, SILENT_MS, homeSessionName, homeTick, REST_IDLE_MS, COMPACT_WAIT_MS, REST_COMPACT_TOKENS, REST_COMPACT_WARM_MS, restCompactTokens, restSubagent, restAfterTurn, runningSubagent, startSubagent } from "./home.js";
 import { runAgentResolve } from "./thread-commands.js";
 import { coordinationPaneRecords } from "./program.js";
@@ -32,6 +32,17 @@ const later = () => new Date(Date.now() + GONE_GRACE_MS + 1);
  *  real (or be missing, and end at once). */
 const STAND_IN = "kiro-cli";
 
+/** Agents that were resumed, each in its own way, and what a project they make runs. */
+const RESUMED_CALLERS = [
+  ["claude --model opus --effort high --permission-mode auto --resume SESSION", "claude --model opus --effort high --permission-mode auto"],
+  ["claude --session-id SESSION --model opus", "claude --model opus"],
+  ["codex -m gpt-test resume -c model_reasoning_effort=high -a never SESSION", "codex -m gpt-test -c model_reasoning_effort=high -a never"],
+  ["kiro-cli chat --trust-all-tools --resume-id SESSION", "kiro-cli chat --trust-all-tools"],
+  ["opencode --auto --session SESSION", "opencode --auto"],
+  ["copilot --allow-all-tools --resume=SESSION", "copilot --allow-all-tools"],
+  ["pi --thinking high --session SESSION", "pi --thinking high"],
+];
+
 let root: string;
 let program: string;
 let socket: string;
@@ -57,6 +68,7 @@ beforeEach(() => {
   execFileSync("tmux", ["-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "work", "sh"]);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   spawnSync("tmux", ["-S", socket, "kill-server"]);
   if (saved.socket === undefined) delete process.env.AGENTS_APP_TMUX_SOCKET; else process.env.AGENTS_APP_TMUX_SOCKET = saved.socket;
   if (saved.tmux !== undefined) process.env.TMUX = saved.tmux;
@@ -64,6 +76,14 @@ afterEach(() => {
   if (saved.state === undefined) delete process.env.AGENTS_STATE_DIR; else process.env.AGENTS_STATE_DIR = saved.state;
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+/** Stand-ins for every agent, and for the CLI that would run one under its view: none starts for real. */
+function standInAgents() {
+  const put = (name: string, script: string) => fs.writeFileSync(path.join(root, "bin", name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  for (const name of ["claude", "codex", "opencode", "copilot", "pi"]) put(name, "exec cat");
+  put("agents", '[ "$1" = acp-agents ] && exit 1\nexec cat');
+  vi.stubEnv("AGENTS_APP_AGENTS_BIN", path.join(root, "bin", "agents"));
+}
 
 describe("the agents' home", () => {
   it("is one hidden session per project, made once", () => {
@@ -466,6 +486,40 @@ exec '${real}' "$@"
     expect(queued).toMatch(/not the user's own words/);
     expect(freshPrompt(madeProgram, undefined)).toMatch(/cat, not the user/);
     fs.rmSync(madeProgram, { recursive: true, force: true });
+  });
+
+  it("starts a project made by a resumed agent on a session of its own, with that agent's settings", async () => {
+    standInAgents();
+    const caller = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "sleep 600");
+    vi.stubEnv("TMUX_PANE", caller);
+    for (const [resumed, own] of RESUMED_CALLERS) {
+      tmux("set-option", "-p", "-t", caller, "@agents_command_launch", resumed);
+      const made = await runProjectNew(["--name", "Butik", "--folder", root, "--goal", "Bygg en butik"]);
+      const madeProgram = made.result.program;
+      expect(JSON.parse(fs.readFileSync(path.join(madeProgram, "program.json"), "utf8")).agent).toBe(own);
+      const pane = runningSubagent(madeProgram, undefined)!.pane;
+      expect(tmux("show-options", "-p", "-v", "-t", pane, "@agents_command_launch")).toBe(own);
+      expect(tmux("display-message", "-p", "-t", pane, "#{pane_start_command}")).not.toContain("SESSION");
+      expect(readRuns(recordDir(madeProgram))[0].start).toBe("fresh");
+      restSubagent(madeProgram, undefined);
+      fs.rmSync(madeProgram, { recursive: true, force: true });
+    }
+  });
+
+  it("starts a fresh or replaced run on its own session, whatever its project's command names, and goes on in one only when continued", () => {
+    standInAgents();
+    const launched = (start: "fresh" | "replaced" | "continued") => {
+      const { pane } = startSubagent(program, undefined, { command: "claude --resume SESSION --model opus", agent: "claude", start });
+      const said = [tmux("show-options", "-p", "-v", "-t", pane, "@agents_command_launch"), tmux("display-message", "-p", "-t", pane, "#{pane_start_command}")];
+      restSubagent(program, undefined);
+      return said;
+    };
+    for (const start of ["fresh", "replaced"] as const) {
+      const [option, shell] = launched(start);
+      expect(option).toBe("claude --model opus");
+      expect(shell).not.toContain("SESSION");
+    }
+    expect(launched("continued")[0]).toBe("claude --resume SESSION --model opus");
   });
 
   it("starts nothing in a project no agent was chosen for, until one is", () => {

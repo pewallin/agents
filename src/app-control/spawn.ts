@@ -11,6 +11,7 @@ import { coordinatorLanguage, threadTitle, workerPrompt, writeBrief, writeTaskMe
 import { requireTitle, titleSeed } from "./threads.js";
 import { paneApprovals, withApprovals } from "./approvals.js";
 import { agentLaunch, agentNameFromLaunchCommand, agentProfile, assertOK, buildNewAgentArgv, controlHasArgument, normalizeAgentName, renderLaunchCommand } from "./launch.js";
+import { inheritedCommand } from "../agent-options.js";
 import { fail, setFailureContext } from "./output.js";
 import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, setPaneOption, startOrFail, tmuxPaneOption } from "./panes.js";
 import { createPaneThroughApp, waitForExecutableShell, waitForPaneAddressable } from "./placement.js";
@@ -86,9 +87,11 @@ export async function runAgentSpawn(command: CommandOf<"agent-spawn">, currentSo
   // profile named there is not looked up, so one this machine lacks does not stop the start.
   const homeThread = Boolean(task && parentRecord && !params["dry-run"] && !params.into && inHome(parentRecord.paneID));
   const profile = params.profile && !homeThread ? agentProfile(params.profile) : undefined;
+  // Named by nobody: the source pane's agent and settings, never its session.
+  const inherits = tmuxPaneOption(sourcePane, "@agents_command_launch");
   const commandGiven = profile?.command
     || params["launch-command"]
-    || tmuxPaneOption(sourcePane, "@agents_command_launch");
+    || (inherits && (inheritedCommand(inherits) ?? inherits));
   // A thread asks about what its coordinator asks about, as the user has it now: also one whose
   // command the coordinator wrote itself.
   const approvals = parentRecord && task ? paneApprovals(parentRecord.paneID) : undefined;

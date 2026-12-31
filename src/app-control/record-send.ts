@@ -38,6 +38,7 @@ import { ensureStartMessage } from "./start-message.js";
 import { attachFiles } from "./post.js";
 import { spawnSync } from "node:child_process";
 import { sameAgent } from "../agent-registry.js";
+import { inheritedCommand, newSessionCommand } from "../agent-options.js";
 import { parseSentFrom, sentFromText, type SentFrom } from "./sent-from.js";
 import type { MessageEvent, MessageRequeue, PassedOn, TaskMeta } from "./types.js";
 
@@ -673,7 +674,8 @@ export async function runProjectNew(args: string[]) {
   const folder = path.resolve(flag("folder") || process.cwd());
   const goal = flag("goal")?.trim();
   const own = process.env.TMUX_PANE ? runTMux(["show-options", "-p", "-q", "-v", "-t", process.env.TMUX_PANE, "@agents_command_launch"]) : undefined;
-  const agent = (flag("agent") || own || callingAgent() || "").trim();
+  const named = flag("agent")?.trim();
+  const agent = named ? newSessionCommand(named) : (own && inheritedCommand(own)) || callingAgent() || "";
   if (!name?.trim()) fail(64, "usage", "agents project new --name <name> [--folder <dir>] [--goal \"<goal>\"] [--agent \"<command>\"]");
   if (!agent) fail(64, "noAgent", "Say which agent the project's coordinator runs: --agent \"<command>\" (claude, codex, ...). If the user named none, ask them.");
   if (!fs.existsSync(folder)) fail(2, "folderMissing", `No folder ${folder}.`);

@@ -3,6 +3,7 @@
 // A fresh session, seeded from the record (freshPrompt), only when there is none to go on in: no
 // earlier session, its agent switched, or its session is gone from disk.
 import { normalizeAgentName, sameAgent } from "../agent-registry.js";
+import { shellCommand } from "../command-words.js";
 import { agentResumeInvocation } from "../resume.js";
 import { programMeta } from "./program.js";
 import { readRuns, recordDir } from "./record.js";
@@ -30,5 +31,5 @@ export function resumeLaunch(program: string, task: string | undefined, command:
   if (!transcriptOf(agent, last.session, cwd)) return undefined;
   const invocation = agentResumeInvocation(agent, { targetKind: "session-id", target: last.session }, { profile: { command: String(command).trim() } });
   if (!invocation?.argv?.length) return undefined;
-  return { command: invocation.argv.join(" "), session: last.session };
+  return { command: shellCommand(invocation.argv), session: last.session };
 }
