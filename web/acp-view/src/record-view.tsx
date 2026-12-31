@@ -1242,8 +1242,8 @@ export function sentFile(attachment: Attachment): { name: string; mimeType: stri
     : { name: attachment.name, mimeType: attachment.mimeType, data: attachment.data ?? "" };
 }
 
-// Before the page draws anything: what did not go when it was last here.
-if (KEEPS && !isHub) usePendingSends.setState({ sends: readKept().sends ?? [] });
+// Before the page draws anything: what did not go when it was last here. One left on its way goes again.
+if (KEEPS && !isHub) usePendingSends.setState({ sends: (readKept().sends ?? []).map((send) => (send.failed ? send : { ...send, again: true })) });
 
 export function Field({ data, busy, scroller }: { data: RecordPageData; busy: boolean; scroller: RefObject<HTMLDivElement | null> }) {
   const [text, setText] = useDraft();

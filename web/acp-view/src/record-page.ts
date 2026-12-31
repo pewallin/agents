@@ -209,6 +209,8 @@ export function takeTranscript(have: unknown[], push: TranscriptPush): unknown[]
 export interface PendingSend { id: string; text: string; at: string; task?: string; steer?: boolean; attachments?: SentAttachment[];
   /** Why the app could not send it (its "Not sent" notice): the bubble says so, with Send Again. */
   failed?: string;
+  /** The computer has not answered for it: it goes by itself once it does (record-host-client.ts). */
+  again?: boolean;
   /** What the page asked the app for, without its id: Send Again asks for it again under a new one. */
   body?: Record<string, unknown> }
 

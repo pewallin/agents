@@ -1081,8 +1081,11 @@ exec '${real}' "$@"
     await expect(answerCard(program, "q", "perm-7", "Yes")).rejects.toThrow();
     expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
     appendEntry(dir, { kind: "card", card: "perm-8", ask: "permission", text: "May it: rm?", options: ["Yes", "No"] });
-    expect(await answerCard(program, "q", "perm-8", "Yes")).toMatchObject({ permission: true });
+    expect(await answerCard(program, "q", "perm-8", "Yes", undefined, "computer", "n-1")).toMatchObject({ permission: true });
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "perm-8", choice: "Yes" });
+    // Its reply was lost on the way to a phone, which asks again: taken, and once.
+    expect(await answerCard(program, "q", "perm-8", "Yes", undefined, "computer", "n-1")).toMatchObject({ already: true });
+    expect(readRecord(dir).filter((entry) => entry.kind === "answer" && entry.card === "perm-8")).toHaveLength(1);
     expect(readRecord(dir).filter((entry) => entry.kind === "message")).toHaveLength(0);
   });
 

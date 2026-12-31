@@ -196,6 +196,139 @@ describe("a hosted page that follows its host", () => {
   });
 });
 
+describe("a message written while the computer cannot be reached", () => {
+  type Sends = typeof import("./record-page")["usePendingSends"];
+  let sends: Sends;
+  let client: typeof import("./record-host-client");
+  let source: { onopen?: () => void; onerror?: () => void } = {};
+  /** What the record took, each id once, and every request that came. */
+  let recorded: string[] = [], came: string[] = [], told: Array<Record<string, unknown>> = [];
+  let network: "up" | "down" | "answer lost" = "up";
+  let refuse: string | undefined;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    recorded = []; came = []; told = []; network = "up"; refuse = undefined;
+    vi.stubGlobal("window", { dispatchEvent: () => true, webkit: { messageHandlers: { [HOSTED_APP.handler]: { postMessage: async (body: Record<string, unknown>) => { told.push(body); return body.ask === "act" ? "act" : undefined; } } } } });
+    vi.stubGlobal("document", { addEventListener: () => {} });
+    vi.stubGlobal("sessionStorage", { setItem: () => {}, getItem: () => null });
+    vi.stubGlobal("location", { search: "?page=record&program=/p&task=a", hash: "#token=t", protocol: "http:", pathname: "/", origin: "http://127.0.0.1:1" });
+    vi.stubGlobal("EventSource", class { onopen?: () => void; onerror?: () => void; constructor() { source = this; } close() {} });
+    vi.stubGlobal("fetch", async (_: string, init: { body: string }) => {
+      const body = JSON.parse(init.body) as Record<string, string>;
+      if (network === "down") throw new TypeError("Load failed");
+      if (body.op !== "action") return { status: 200, json: async () => ({ ok: true, same: true, version: 1 }) };
+      came.push(body.text);
+      if (refuse) return { status: 200, json: async () => ({ ok: false, error: { code: refuse, message: "No." } }) };
+      if (!recorded.includes(body.cid)) recorded.push(body.cid);
+      if (network === "answer lost") throw new TypeError("Load failed");
+      return { status: 200, json: async () => ({ ok: true, result: {} }) };
+    });
+    client = await import("./record-host-client");
+    sends = (await import("./record-page")).usePendingSends;
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  /** As the page's field sends (record-view.tsx). */
+  function write(id: string, ago = 0) {
+    const body = { action: "send", task: "a", text: id };
+    sends.setState((state) => ({ sends: [...state.sends, { id, text: id, at: new Date(Date.now() - ago).toISOString(), task: "a", body }] }));
+    client.hostedAct({ ...body, cid: id });
+  }
+  const shown = () => sends.getState().sends.map((send) => send.failed);
+
+  it("goes by itself once the computer is back, in the order written, each once", async () => {
+    network = "down";
+    write("one");
+    await vi.advanceTimersByTimeAsync(10);
+    write("two");
+    source.onerror?.();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(shown()[0]).toBe("no answer");
+    expect(recorded).toEqual([]);
+    network = "up";
+    source.onopen?.();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(came).toEqual(["one", "two"]);
+    expect(shown()).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(came).toEqual(["one", "two"]);
+  });
+
+  it("goes again under its own id when only the answer was lost", async () => {
+    network = "answer lost";
+    write("one");
+    await vi.advanceTimersByTimeAsync(10);
+    network = "up";
+    // The stream never noticed: the page asks again by itself.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(came).toEqual(["one", "one"]);
+    expect(recorded).toEqual(["one"]);
+    expect(shown()).toEqual([undefined]);
+  });
+
+  it("stays, for the user to send, when it was written long ago or the computer says no", async () => {
+    network = "down";
+    write("old", client.GOES_BY_ITSELF_MS + 1);
+    await vi.advanceTimersByTimeAsync(10);
+    network = "up";
+    source.onerror?.(); source.onopen?.();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(came).toEqual([]);
+    refuse = "noAgent";
+    write("two");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(came).toEqual(["two"]);
+    expect(shown()).toEqual(["no answer", "No."]);
+  });
+
+  it("tries again when the app's word for it came too late, and then says what was refused", async () => {
+    refuse = "userActRefused";
+    write("one");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(shown()).toEqual(["no answer"]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(came).toHaveLength(3);
+    expect(shown()).toEqual(["No."]);
+  });
+
+  it("goes as the page opens again, when it was left on its way", async () => {
+    vi.resetModules();
+    const client = await import("./record-host-client");
+    const page = await import("./record-page");
+    // As record-view.tsx has them back, once every module has run.
+    page.usePendingSends.setState({ sends: [{ id: "one", text: "one", at: new Date().toISOString(), task: "a", again: true, body: { action: "send", task: "a", text: "one" } }] });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(client.isHosted()).toBe(true);
+    expect(recorded).toEqual(["one"]);
+  });
+
+  it("does not go once the user has taken it away", async () => {
+    network = "down";
+    write("one");
+    await vi.advanceTimersByTimeAsync(10);
+    sends.setState({ sends: [] });
+    network = "up";
+    source.onerror?.(); source.onopen?.();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(came).toEqual([]);
+  });
+
+  it("has the app see to a connection that says nothing, and tells it what waits", async () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    write("one");
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(told.map((body) => body.ask)).not.toContain("silent");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(told.map((body) => body.ask)).toContain("silent");
+    expect(told.find((body) => body.ask === "waiting")?.sends).toEqual([{ at: expect.any(Number), request: { op: "action", action: "send", record: "a", task: "a", text: "one", cid: "one" } }]);
+    sends.setState({ sends: [] });
+    expect(told.at(-1)).toEqual({ ask: "waiting", sends: [] });
+  });
+});
+
 describe("what covers a page's top", () => {
   afterEach(() => vi.unstubAllGlobals());
 

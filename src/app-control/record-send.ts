@@ -124,13 +124,16 @@ function startedBefore(file: string, at: string | undefined) {
  * else. A card no longer open (answered elsewhere, or its question went with its turn) takes no
  * answer, and the pick never becomes a message: "Yes" on a permission is no word to the agent.
  */
-export async function answerCard(program: string, task: string | undefined, card: string, choice: string, sentFrom?: SentFrom, by: GivenBy = "computer") {
+export async function answerCard(program: string, task: string | undefined, card: string, choice: string, sentFrom?: SentFrom, by: GivenBy = "computer", cid?: string) {
   const dir = recordDir(program, task || undefined);
+  // Asked for again because its reply was lost on the way: it was taken, not closed by another.
+  const had = cid ? readRecord(dir).find((entry) => "cid" in entry && entry.cid === cid) : undefined;
+  if (had) return { message: had.id, delivered: true, already: true };
   const open = openCard(liveEntries(readRecord(dir)));
   if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
     fail(2, "cardClosed", "That question is no longer open.", { card });
   }
-  return deliverToRecord(program, task, choice, { sentFrom, by });
+  return deliverToRecord(program, task, choice, { sentFrom, by, ...(cid ? { cid } : {}) });
 }
 
 /**
@@ -557,7 +560,7 @@ export async function runRecordSend(args: string[]) {
   const text = rest.join(" ").trim();
   if (!text && !files.length) fail(64, "usage", "agents project send <task|coordinator> --from user --program <dir> \"<text>\" [--attach <file>]...");
   const send = () => card
-    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text, sentFrom, by)
+    ? answerCard(path.resolve(program), task === "coordinator" ? undefined : task, card, text, sentFrom, by, cid)
     // One after the other: each may wait for the agent to stand there before it is steered in.
     : inOrder(path.join(path.resolve(program), ".run", "sends", task), () =>
         deliverToRecord(path.resolve(program), task === "coordinator" ? undefined : task, text, { steer, files, sentFrom, by, ...(cid ? { cid } : {}) }));

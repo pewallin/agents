@@ -70,6 +70,8 @@ export const HOSTED_APP = {
    *  vouch.ts); { ask: "device" } is the device it is on ({ device, name?, app? }), for a send's
    *  `sentFrom`; { ask: "open", action, task?, run?, … } goes to another page, an agent or a pane,
    *  true when the app took it; { ask: "bar", bar } is what the app's own bar over the page says;
+   *  { ask: "waiting", sends } is what has not gone yet ([{ at, request }]), which the app sends when
+   *  the page is left; { ask: "silent" } has the app see whether its connections still answer;
    *  { ask: "feel", what } is a light tap for the hand (send, hold, answer). */
   handler: "agentsNextHosted",
   /** The app calls it when the page's host started again: its new token. The page keeps what it

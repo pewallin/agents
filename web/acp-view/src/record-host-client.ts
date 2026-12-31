@@ -12,7 +12,7 @@
 // (src/hub) serves them to a browser on another device: its key is the user's, so the hub answers for
 // the acts, and the page keeps the record itself (hub-client.ts).
 import { APP_HANDLERS, HOSTED_APP, PAGE_ENTRIES, appHandler } from "./bridge";
-import { useRecordPage, type RecordPageData } from "./record-page";
+import { usePendingSends, useRecordPage, type RecordPageData } from "./record-page";
 import { agentMarkID, agentMarkName } from "./agent-marks";
 import { useThreadsList, type ThreadsList } from "./threads-list";
 import { threadNamed, useCoordination } from "./coordination";
@@ -146,6 +146,7 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
     return;
   }
   const asked = { ...body, op: "action", action, record };
+  if (action === "send" && !isHub && usePendingSends.getState().sends.some((send) => send.id === body.cid)) { sendWritten(asked, request); return; }
   const from = isHub ? heldRecord() : undefined;
   void (hostedApp() ? vouched(asked).then((given) => request(given)) : request(asked)).then((reply) => {
     if (reply.ok) { refresh(); return; }
@@ -154,6 +155,91 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
     // A fetch the computer never answered is a TypeError whose words are the browser's ("Load failed").
     const why = error instanceof TypeError ? "no answer" : error instanceof Error ? error.message : String(error);
     if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${why}`, body.cid, from);
+  });
+}
+
+/** How long after it was written a message still goes by itself once the computer answers again:
+ *  after that what it says may no longer be so, and the user sends it (Retry). */
+export const GOES_BY_ITSELF_MS = 60 * 60_000;
+/** A send that has heard nothing for this long has the app ask whether its connection still answers;
+ *  one with files is on its way longer. */
+const SILENT_MS = 8_000, SILENT_WITH_FILES_MS = 30_000;
+/** Refusals that are a connection's, not the host's: the app's word that the user pressed Send, or a
+ *  host's new token, was still on its way. */
+const UNHEARD = new Set(["userActRefused", "noAnswer", "token"]);
+const TRIES = 3;
+
+/** Messages on their way now, and how often a refusal of the connection's has met each. */
+const going = new Set<string>();
+const refusals = new Map<string, number>();
+let attempts = 0;
+let next: ReturnType<typeof setTimeout> | undefined;
+
+const waiting = (now = Date.now()) => usePendingSends.getState().sends.filter((send) => send.again && send.body && !going.has(send.id) && now - Date.parse(send.at) < GOES_BY_ITSELF_MS);
+const asAsked = (send: { id: string; body?: Record<string, unknown> }): Record<string, unknown> =>
+  ({ ...send.body, op: "action", action: "send", record: typeof send.body?.task === "string" && send.body.task ? send.body.task : ownRecord(), cid: send.id });
+const mark = (cid: unknown, how: { again: boolean; failed?: string }) => usePendingSends.setState((state) => ({ sends: state.sends.map((send) => (send.id === cid ? { ...send, ...how } : send)) }));
+
+/** A message the user wrote: at once, or behind those that still wait for the computer. */
+function sendWritten(asked: Record<string, unknown>, request: typeof hostRequest): void {
+  if (going.has(asked.cid as string)) return;
+  const others = waiting().some((send) => send.id !== asked.cid);
+  if (!others) { void goes(asked, request); return; }
+  mark(asked.cid, { again: true });
+  void sendWaiting(request);
+}
+
+/** Sends it; whether the computer took it or refused it. One it did not answer is kept, said to be not
+ *  sent, and goes by itself under the same id, which is never recorded twice (record-send.ts). */
+async function goes(asked: Record<string, unknown>, request: typeof hostRequest): Promise<boolean> {
+  const cid = asked.cid as string;
+  going.add(cid);
+  const silent = setTimeout(() => { void askApp({ ask: "silent" }); }, asked.files ? SILENT_WITH_FILES_MS : SILENT_MS);
+  let why = "no answer", again = true;
+  try {
+    const reply = await request(hostedApp() ? await vouched(asked) : asked);
+    if (reply.ok) { refusals.delete(cid); mark(cid, { again: false, failed: undefined }); refresh(); return true; }
+    const code = reply.error?.code ?? "";
+    const met = (refusals.get(cid) ?? 0) + 1;
+    refusals.set(cid, met);
+    again = UNHEARD.has(code) && (code !== "userActRefused" || hostedApp() !== undefined) && met < TRIES;
+    if (!again) { why = reply.error?.message ?? "the host said no"; refusals.delete(cid); }
+  } catch { /* the connection went, before it or with its answer */ } finally {
+    clearTimeout(silent);
+    going.delete(cid);
+  }
+  mark(cid, { again, failed: why });
+  if (again) sendLater();
+  return !again;
+}
+
+/** The messages that wait, one after the other as they were written; the rest wait on with the first
+ *  that gets no answer. */
+export async function sendWaiting(request = hostRequest): Promise<void> {
+  clearTimeout(next);
+  next = undefined;
+  if (going.size) { if (waiting().length) sendLater(); return; }
+  for (let send = waiting()[0]; send; send = waiting()[0]) {
+    if (!await goes(asAsked(send), request)) return;
+    attempts = 0;
+  }
+}
+
+function sendLater(): void {
+  if (next) return;
+  attempts += 1;
+  next = setTimeout(() => { void sendWaiting(); }, Math.min(15_000, 1_500 * 2 ** attempts));
+}
+
+/** Tells the app what has not gone yet, for it to send when the page is left (AgentsNextIOSOutbox). */
+function tellWaiting(): void {
+  let told = "";
+  usePendingSends.subscribe(({ sends }) => {
+    const left = sends.filter((send) => send.body && (send.again || !send.failed));
+    const ids = left.map((send) => send.id).join(" ");
+    if (ids === told) return;
+    told = ids;
+    void askApp({ ask: "waiting", sends: left.map((send) => ({ at: Date.parse(send.at), request: asAsked(send) })) });
   });
 }
 
@@ -245,7 +331,11 @@ export function concernsPage(line: { type?: unknown; record?: unknown }, record:
 /** Said on the window when the host answers again after it was away: what failed meanwhile is asked
  *  for once more. */
 export const HOST_BACK = "agents-host-back";
-function hostIsBack(): void { window.dispatchEvent(new Event(HOST_BACK)); }
+function hostIsBack(): void {
+  window.dispatchEvent(new Event(HOST_BACK));
+  attempts = 0;
+  void sendWaiting();
+}
 
 /** Follows the host: reads the page now, then again whenever a line concerns it. A dropped
  *  connection comes back by itself (EventSource), and the page reads itself again then. */
@@ -254,6 +344,9 @@ function follow(): void {
   const threads = pageKind() === "threads";
   const record = ownRecord();
   load();
+  if (hostedApp()) tellWaiting();
+  // What did not go when the page was last here (record-view.tsx has it once every module has run).
+  setTimeout(() => { void sendWaiting(); }, 0);
   // Links between a project's pages go to the same host's pages.
   document.addEventListener("click", (event) => {
     const link = (event.target as Element | null)?.closest?.("a[href]");
