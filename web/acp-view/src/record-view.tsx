@@ -1558,7 +1558,9 @@ export function RecordApp({ threads }: { threads?: number }) {
     const expected = held.top - scrolled;
     const moved = placeTop(row) - scroll.getBoundingClientRect().top - expected;
     if (Math.abs(moved) >= 0.5) {
-      scroll.scrollTop += moved;
+      // By how far, not to where: the page's own word of the scroll is a frame old while it glides
+      // after a finger, and set to that the lines stepped back for a frame.
+      scroll.scrollBy({ top: moved, behavior: "instant" });
       lastTop.current = scroll.scrollTop;
     }
     rememberAnchor();
