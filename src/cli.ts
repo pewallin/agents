@@ -174,10 +174,11 @@ if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watc
     }
     process.exit(0);
   }
-  if (args[1] === "delete") outputResponse(await (await import("./app-control/record-delete.js")).runRecordDelete(words));
+  const { orBusy } = await import("./app-control/panes.js");
+  if (args[1] === "delete") await orBusy(async () => outputResponse(await (await import("./app-control/record-delete.js")).runRecordDelete(words)));
   const records = await import("./app-control/record-send.js");
   const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop }[args[1] as "send"];
-  outputResponse(await run(words));
+  await orBusy(async () => outputResponse(await run(words)));
 }
 // The projects of this computer for an app on another (remote projects, src/app-control/project-list.ts):
 // `agents project list [--watch]`, and `agents project icon` for the symbol chosen there.
@@ -208,8 +209,8 @@ if (firstArg === "project" && (args[1] === "list" || args[1] === "icon")) {
 // A subagent's window in the agents' home, for the app (src/app-control/home.ts, record-send.ts).
 if (firstArg === "subagent-window") {
   const { outputResponse } = await import("./app-control/output.js");
-  if (args.includes("--wake")) outputResponse(await (await import("./app-control/record-send.js")).runOpenAgent(args.slice(1)));
-  outputResponse((await import("./app-control/home.js")).runSubagentWindow(args.slice(1)));
+  if (args.includes("--wake")) await (await import("./app-control/panes.js")).orBusy(async () => outputResponse(await (await import("./app-control/record-send.js")).runOpenAgent(args.slice(1))));
+  await (await import("./app-control/panes.js")).orBusy(async () => outputResponse((await import("./app-control/home.js")).runSubagentWindow(args.slice(1))));
 }
 
 // Where the server a post links to runs, for the app (src/app-control/serve.ts).

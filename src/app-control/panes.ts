@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { isSharedCodexDaemon } from "./mcp.js";
 import { fail } from "./output.js";
 import { processTable } from "./processes.js";
+import { askServer, tmuxArgs, TMUX_LIMIT, TMuxUnanswered } from "../tmux-server.js";
 import { coordinationPaneRecords } from "./program.js";
 import type { ProcessEntry } from "./processes.js";
 import type { CommandParams, PaneRef } from "./types.js";
@@ -37,27 +38,19 @@ export function localPaneRef(paneRef: PaneRef) {
   return value.includes(":") ? value : `local:${value}`;
 }
 
-// AGENTS_APP_TMUX_SOCKET names the tmux server (the per-agent scripts of earlier versions set it):
-// some harnesses run an agent's commands with another environment than its pane's. `-u`: without a UTF-8 locale in that
-// environment tmux prints the tabs between format fields as `_`.
-export function tmuxArgs(args: string[]) {
-  const socket = process.env.AGENTS_APP_TMUX_SOCKET ? ["-S", process.env.AGENTS_APP_TMUX_SOCKET] : [];
-  return ["-u", ...socket, ...args];
-}
-
-// A tmux server that stops answering must not hold a command, or the supervisor, forever.
-export const TMUX_TIMEOUT_MS = 20000;
+export { tmuxArgs, TMUX_LIMIT };
 
 export function runTMux(args: string[]) {
-  const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
-  if (result.status !== 0) return undefined;
+  const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", ...TMUX_LIMIT });
+  // Out of time is no answer either, whatever status it ends with (tmux-server.ts).
+  if (result.status !== 0 || result.error) return undefined;
   return result.stdout.trim();
 }
 
 export function runTMuxRequired(args: string[], action: string) {
-  const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
-  if (result.status === 0) return result.stdout.trim();
-  const detail = (result.stderr || result.stdout || "unknown error").trim();
+  const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", ...TMUX_LIMIT });
+  if (result.status === 0 && !result.error) return result.stdout.trim();
+  const detail = (result.stderr || result.stdout || result.error?.message || "unknown error").trim();
   fail(1, "tmuxFailed", `${action} failed: ${detail}`);
 }
 
@@ -69,10 +62,10 @@ const FORK_TRIES = 8;
  *  started nothing, and a moment later it works. */
 export function runTMuxStart(args: string[], action: string): string {
   for (let tries = 1; ; tries += 1) {
-    const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
-    if (result.status === 0) return result.stdout.trim();
-    const detail = (result.stderr || result.stdout || result.error?.message || "unknown error").trim();
-    if (!/fork failed/.test(detail) || tries === FORK_TRIES) throw new Error(`${action} failed: ${detail}`);
+    const answer = askServer(args);
+    if (answer.kind === "ok") return answer.output;
+    if (answer.kind === "unanswered") throw answer.error;
+    if (!/fork failed/.test(answer.detail) || tries === FORK_TRIES) throw new Error(`${action} failed: ${answer.detail}`);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   }
 }
@@ -82,15 +75,30 @@ export function startOrFail<T>(start: () => T): T {
   try {
     return start();
   } catch (error) {
+    if (error instanceof TMuxUnanswered) busy(error);
     fail(1, "tmuxFailed", error instanceof Error ? error.message : String(error));
+  }
+}
+
+function busy(error: TMuxUnanswered): never {
+  fail(3, error.busy ? "busy" : "tmuxUnavailable", `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}. Nothing was started.`);
+}
+
+/** For a whole command: where tmux could not say whether an agent runs, that is its answer. */
+export async function orBusy<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof TMuxUnanswered) busy(error);
+    throw error;
   }
 }
 
 // Inside a sandbox (Codex's, for one) tmux's socket refuses the connection, and every lookup in
 // tmux comes back empty: say so, rather than that the agent's pane or name does not exist.
 export function failIfTMuxUnreachable(commandName: string) {
-  const result = spawnSync("tmux", tmuxArgs(["list-sessions", "-F", "#{session_name}"]), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
-  if (result.status === 0) return;
+  const result = spawnSync("tmux", tmuxArgs(["list-sessions", "-F", "#{session_name}"]), { encoding: "utf8", ...TMUX_LIMIT });
+  if (result.status === 0 && !result.error) return;
   const detail = (result.stderr || result.error?.message || "no answer").trim();
   const sandboxed = /not permitted|EPERM/i.test(detail);
   fail(2, "tmuxUnavailable", `'${commandName}' could not reach tmux: ${detail}. Nothing was done.${sandboxed ? " A sandbox blocks tmux's socket: run the command again outside the sandbox (with escalated permissions)." : ""}`);

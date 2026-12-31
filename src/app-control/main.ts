@@ -1,5 +1,6 @@
 // `agents app ...` and an agent's own verbs (`agents post ...`): run one command.
 
+import { orBusy } from "./panes.js";
 import { runAgentSteps } from "./steps.js";
 import { commandsHelp, controlHelp, createWorkspace, helpTopics, invokeControl, listState, openReview, ownPane, topicHelp } from "./app-commands.js";
 import { readToken, requestAppControl, requestID, socketPath } from "./app-socket.js";
@@ -41,6 +42,10 @@ export async function runAgentCommand(argv: string[]) {
 }
 
 async function runCommand(argv: string[]) {
+  await orBusy(() => runParsed(argv));
+}
+
+async function runParsed(argv: string[]) {
   const command = parseCommand(argv);
   const currentSocketPath = socketPath();
   if (command.kind === "help") {

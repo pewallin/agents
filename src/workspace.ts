@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { dirname, join, resolve } from "path";
 import { exec, execFileCapture } from "./shell.js";
 import { insideTmux } from "./tmux-env.js";
+import { askTMux, newSession } from "./tmux-server.js";
 import { loadConfig, resolveProfile } from "./config.js";
 import { readStates, reportState } from "./state.js";
 import { resolveStateRestoreCommand } from "./agent-restore.js";
@@ -258,10 +259,9 @@ function resolveTmuxSessionTarget(requestedSession?: string): string | undefined
 }
 
 function ensureTmuxSessionExists(sessionName: string): void {
-  const quoted = JSON.stringify(sessionName);
-  const exists = exec(`tmux has-session -t ${quoted} 2>/dev/null && printf yes`);
-  if (exists.trim() === "yes") return;
-  exec(`tmux new-session -d -s ${quoted} -n agents`);
+  if (askTMux(["has-session", "-t", sessionName]) !== undefined) return;
+  const made = newSession(["-d", "-s", sessionName, "-n", "agents"]);
+  if (made.kind === "unanswered") throw made.error;
 }
 
 function sleepSync(ms: number): void {

@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { agentSessionFile, agentsCLI, readAgentStateForPane } from "./agent-state.js";
 import { changeTaskReport, writeStatusFile } from "./briefs.js";
 import { fail } from "./output.js";
-import { TMUX_TIMEOUT_MS, localPaneRef, setPaneOption } from "./panes.js";
+import { TMUX_LIMIT, localPaneRef, setPaneOption } from "./panes.js";
 
 import { notifyApp, readJSON, taskPaths, writeFileAtomic } from "./program.js";
 import { recordTaskSession, reopenByReport } from "./threads.js";
@@ -157,7 +157,7 @@ export function agentStatuses(paneIDs: string[]): Map<string, AgentStatus> {
   const result = spawnSync(
     agentsCLI(),
     ["runtime", "--json", ...paneIDs.flatMap(paneID => ["--pane", paneID])],
-    { encoding: "utf8", timeout: TMUX_TIMEOUT_MS, env: socket ? { ...process.env, TMUX: `${socket},0,0` } : process.env }
+    { encoding: "utf8", ...TMUX_LIMIT, env: socket ? { ...process.env, TMUX: `${socket},0,0` } : process.env }
   );
   // The runtime binds a pane's state to the agent that runs there now. A status without a
   // stateSource is its guess for an agent that never reported (Copilot without its extension,

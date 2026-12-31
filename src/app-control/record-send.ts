@@ -13,7 +13,8 @@ import { agentExecutable, processTable } from "./processes.js";
 import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { inOrder, takeLock } from "./file-lock.js";
-import { COORDINATOR_ADDRESS, followSettings, recordAddress, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
+import { askTMux, TMuxUnanswered } from "../tmux-server.js";
+import { COORDINATOR_ADDRESS, followSettings, noteForLater, recordAddress, recordStartFailure, restSubagent, runningSubagent, startSubagent, whileStarting } from "./home.js";
 import * as threadsModule from "./threads.js";
 import { addEntries, appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownCards, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
@@ -150,17 +151,19 @@ interface SubagentWanted { start?: boolean; starter?: typeof startSubagent; resu
  * failure; a thread: what waited for one that went): the agent address of the one that runs in the
  * home, as long as it runs the agent the settings name (followSettings), or, with `start`, of one it
  * starts for it (in its last session, else fresh from the record and the memory, as a message to it
- * would). Undefined when none runs and none starts.
+ * would). Undefined when none runs and none starts. Throws TMuxUnanswered where tmux cannot say
+ * whether one runs: what waits then goes on waiting.
  */
 export function subagentFor(program: string, task: string | undefined, { start = false, starter = startSubagent, resume = resumeLaunch, why = undefined }: SubagentWanted = {}) {
   const running = runningSubagent(program, task);
-  if (running && followSettings(program, task, running) !== "now") return runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]) || undefined;
+  if (running && followSettings(program, task, running) !== "now") return running.uuid;
   if (runnerOf(program, task)) return undefined;
   // No agent chosen: what waits stays until the user chooses one and writes, never a failure a tick.
   if (!start || !effectiveSettings(program, task).agent) return undefined;
   try {
     return whileStarting(program, task, () => startedFor(program, task, starter, resume, why));
   } catch (error) {
+    if (error instanceof TMuxUnanswered) throw error;
     recordStartFailure(program, task, undefined, error instanceof Error ? error.message : String(error));
     return undefined;
   }
@@ -168,7 +171,7 @@ export function subagentFor(program: string, task: string | undefined, { start =
 
 function startedFor(program: string, task: string | undefined, starter: typeof startSubagent, resume: typeof resumeLaunch, why: string | undefined): string | undefined {
   const meanwhile = runningSubagent(program, task);
-  if (meanwhile) return runTMux(["show-options", "-p", "-v", "-t", meanwhile.pane, "@agents_uuid"]) || undefined;
+  if (meanwhile) return meanwhile.uuid;
   const command = recordAgent(program, task);
   // Its agent's last start failed (its command not found): its page says so, and what waits
   // starts it no more, every tick without end (bd-198q). The user's words, or another agent
@@ -178,7 +181,7 @@ function startedFor(program: string, task: string | undefined, starter: typeof s
   // It goes on in its last session when it can, as a message to it would start it.
   const resumed = resume(program, task, command);
   const started = starter(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: why ?? (task ? "a message waited for it" : "a thread had something for it") });
-  const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+  const uuid = addressOf(started);
   if (uuid && !resumed) enqueueStart(program, uuid, task);
   if (uuid && resumed && !task) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
   if (uuid && resumed && task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
@@ -316,7 +319,15 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // steer its agent took as its next prompt (it cannot steer, or its turn had just ended) opens the
   // next turn on the page like any message, so that turn has its opener and its Working row
   // (Peter, 2026-12-04: a turn with no opener showed no Working row until it posted).
-  let running = runningSubagent(program, task);
+  // Where tmux does not answer, whether it has one cannot be told: what was written is recorded and
+  // waits for the supervisor, which gives it to the one that runs, or starts one, once tmux answers.
+  // Taken for none, it once got a second agent beside the first.
+  let unanswered = false;
+  let running: ReturnType<typeof runningSubagent>;
+  try { running = runningSubagent(program, task); } catch (error) {
+    if (!(error instanceof TMuxUnanswered)) throw error;
+    unanswered = true;
+  }
   // The agent the settings name answers: one of another agent that runs hands over first, at once
   // when it is in no turn (its message then starts the one named), else once its turn ends, and
   // what is queued for it waits for that one (the supervisor holds it, then moves it over).
@@ -338,7 +349,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
     && !shownCards(liveEntries(readRecord(dir))).some((other) => other.open && other.ask === "permission")));
   // One that was to go in at once and still waits for its agent to stand there goes before it: a
   // steer went past the message the agent was started for, and was answered first (2026-12-23).
-  const steersInto = intoTurn && running ? addressOf(running.pane) : undefined;
+  const steersInto = intoTurn && running ? addressOf(running) : undefined;
   const behind = steersInto !== undefined && (waitsToBegin(program, steersInto, { byUser: true })
     || !await linesAreIn(program, steersInto) || waitsToBegin(program, steersInto, { byUser: true }));
   const steered = intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue, place) : undefined;
@@ -376,7 +387,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
     : { text: `From ${who || "an agent"}, who made this project for the user (not the user's own words):\n${text}`, summary: "Goal from an agent", id: undefined, from: "agent" };
   // It goes in at once, but for one the user or the coordinator lets wait for the end of a turn.
   const atOnce = behind || !atWork;
-  const waitsAt = (running && addressOf(running.pane)) || recordAddress(task);
+  const waitsAt = (running && addressOf({ pane: running.pane })) || recordAddress(task);
   const queued = enqueueMessage(program, waitsAt, line.text, line.summary, line.id, { lines: true, event: peer?.event ?? { kind: "message", from: line.from, thread: task || undefined, sentFrom: place }, atOnce, ...(peer?.said ? { said: peer.said } : {}) });
   let started: ReturnType<typeof startSubagent> | undefined;
   let resumed: ReturnType<typeof resumeLaunch>;
@@ -385,8 +396,10 @@ export async function deliverToRecord(program: string, task: string | undefined,
     // Said on the page as not begun on: it is the user's to send again.
     for (const address of [waitsAt, recordAddress(task)]) dropQueued(program, address, queued);
   };
+  const waitsForTMux = () => ({ message: message.id, delivered: true, started: false, waits: "This computer is too busy to answer now; its agent gets this once it does." });
   if (!running) {
     supervise(program);
+    if (unanswered) return waitsForTMux();
     try {
       running = whileStarting(program, task, () => {
         const meanwhile = runningSubagent(program, task);
@@ -395,14 +408,16 @@ export async function deliverToRecord(program: string, task: string | undefined,
         // It goes on in its last session when it can (record-resume.ts); else a fresh one, seeded.
         resumed = resume(program, task, command);
         started = start(program, task, { command: resumed?.command ?? command, agent: command.split(/\s+/)[0], start: resumed ? "continued" : "fresh", why: peer ? peer.why : from === "user" ? "the user wrote" : from === "coordinator" ? "its coordinator wrote" : `${who || "an agent"} made the project` });
-        return { window: started.window, pane: started.pane, run: started.run };
+        return started;
       });
     } catch (error) {
+      if (error instanceof TMuxUnanswered) return waitsForTMux();
       notStarted(undefined, error instanceof Error ? error.message : String(error));
       return { message: message.id, delivered: false, failed: true };
     }
   }
-  const uuid = addressOf(running.pane);
+  // One that ran may have gone since: asked anew.
+  const uuid = addressOf(started ?? { pane: running.pane });
   if (!uuid) {
     if (started) {
       notStarted(running.run, "its window has no agent to deliver to");
@@ -426,9 +441,9 @@ export async function deliverToRecord(program: string, task: string | undefined,
   return { message: message.id, delivered: true, run: running.run, started: Boolean(started), ...(resumed ? { resumed: resumed.session } : {}) };
 }
 
-/** The agent address of a pane. */
-function addressOf(pane: string) {
-  return runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]) || undefined;
+/** The agent address of a subagent. */
+function addressOf({ uuid, pane }: { uuid?: string; pane: string }) {
+  return uuid ?? (runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_uuid"]) || undefined);
 }
 
 /** A message to a thread that runs on another computer (runner-threads.ts): it is in the record, in
@@ -459,7 +474,7 @@ function writeForRunner(program: string, task: string, pin: RunnerPin, text: str
  */
 export function openAgent(program: string, task: string | undefined, runID: string, { start = startSubagent, resume = resumeLaunch } = {}) {
   refuseElsewhere(program, task, "its agent is opened there.");
-  const listing = runTMux(["list-windows", "-a", "-F", "#{window_id}\t#{pane_id}\t#{@agents_run}\t#{pane_dead}"]) || "";
+  const listing = askTMux(["list-windows", "-a", "-F", "#{window_id}\t#{pane_id}\t#{@agents_run}\t#{pane_dead}"]) || "";
   const live = (id: string) => listing.split("\n").map((line) => line.split("\t")).find(([, , run, dead]) => run === id && dead !== "1");
   const found = live(runID);
   if (found) return { run: runID, window: found[0], pane: found[1] };
@@ -476,7 +491,7 @@ export function openAgent(program: string, task: string | undefined, runID: stri
   if (!started) return openAgent(program, task, runID, { start, resume });
   if (task) writeWorkerGuide(program, shellQuote(sharedCLIPath()));
   else {
-    const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+    const uuid = addressOf(started);
     if (uuid) enqueueThreadsNow(program, uuid, threadsModule.threadsDigest(program));
   }
   ensureSupervisor(program);
@@ -597,8 +612,7 @@ export function workCutOff(program: string, task: string | undefined): boolean {
   if (!running) return false;
   const now = entries.filter((entry): entry is Extract<RecordEntry, { kind: "turn" }> => entry.kind === "turn" && entry.run === running.run).at(-1);
   if (now?.phase === "start") return true;
-  const uuid = runTMux(["show-options", "-p", "-v", "-t", running.pane, "@agents_uuid"]);
-  return Boolean(uuid && queueNames(program, uuid, ".txt").length);
+  return queueNames(program, running.uuid, ".txt").length > 0;
 }
 
 function startAfreshNow(program: string, task: string | undefined, { start, supervise, now }: { start: typeof startSubagent; supervise: typeof ensureSupervisor; now: number }) {
@@ -616,11 +630,18 @@ function startAfreshNow(program: string, task: string | undefined, { start, supe
     return { ...(just ? { started: just.id } : {}), already: true };
   }
   const command = recordAgent(program, task);
-  const started = whileStarting(program, task, () => {
-    restSubagent(program, task, "the user started it afresh");
-    return start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: AFRESH });
-  });
-  const uuid = runTMux(["show-options", "-p", "-v", "-t", started.pane, "@agents_uuid"]);
+  let started: ReturnType<typeof startSubagent>;
+  try {
+    started = whileStarting(program, task, () => {
+      restSubagent(program, task, "the user started it afresh");
+      return start(program, task, { command, agent: command.split(/\s+/)[0], start: "fresh", why: AFRESH });
+    });
+  } catch (error) {
+    // None was started: pressed again, it is tried again.
+    fs.rmSync(mark, { force: true });
+    throw error;
+  }
+  const uuid = addressOf(started);
   if (uuid) enqueueStart(program, uuid, task);
   supervise(program);
   return { started: started.run };
@@ -645,7 +666,11 @@ export async function runRecordResolve(args: string[]) {
   else {
     markResolved(dir, task, undefined, { kind: "done", by: "user" });
     const { restSubagent } = await import("./home.js");
-    restSubagent(dir, task, "its thread was resolved");
+    try { restSubagent(dir, task, "its thread was resolved"); } catch (error) {
+      // The supervisor rests a resolved thread's agent by itself, once tmux answers.
+      if (!(error instanceof TMuxUnanswered)) throw error;
+      ensureSupervisor(dir);
+    }
     await (await import("./serve.js")).releaseThreadServers(dir, task, "user");
   }
   return { id: requestID("cli"), ok: true, result: { task, resolved: !reopen } };
@@ -833,7 +858,8 @@ export async function runProjectSet(args: string[]) {
     const now = effectiveSettings(dir, task);
     // A new agent takes over now: the one running hands over, at once or once its turn ends.
     if (was && was.agent !== now.agent) {
-      const handed = followSettings(dir, task);
+      let handed: ReturnType<typeof followSettings>;
+      try { handed = followSettings(dir, task); } catch (error) { handed = noteForLater(dir, task, error, { switchAfterTurn: true }) ? "afterTurn" : undefined; }
       if (handed) switched.push({ record: task ?? "coordinator", when: handed });
       continue;
     }
@@ -844,7 +870,12 @@ export async function runProjectSet(args: string[]) {
     const level = (settings: EffectiveSettings) => settings.approvals ?? approvalsOf(settings.agent);
     if (level(was) !== level(now) && level(now)) change.approvals = level(now);
     if (Object.keys(change).length === 0) continue;
-    const running = runningSubagent(dir, task);
+    let running: ReturnType<typeof runningSubagent>;
+    try { running = runningSubagent(dir, task); } catch (error) {
+      if (!(error instanceof TMuxUnanswered)) throw error;
+      live.push({ record: task ?? "coordinator", applied: false, why: error.message });
+      continue;
+    }
     if (!running) continue;
     live.push({ record: task ?? "coordinator", ...setRunningSetting(running.pane, change) });
   }

@@ -10,9 +10,9 @@ import { shellQuote } from "./launch.js";
 import { agentLaunch } from "./launch.js";
 import { programMeta, programName } from "./program.js";
 import { fail } from "./output.js";
-import { runTMux, runTMuxStart, tmuxArgs } from "./panes.js";
+import { runTMux, runTMuxStart } from "./panes.js";
+import { askServer, askTMux, newSession, TMuxUnanswered } from "../tmux-server.js";
 import { backgroundWaitMs, commandsUnder, endCommands, readBackground, stoppedForCoordinator, stoppedLine, stoppedWords, waitWords, type BackgroundTask } from "../background-work.js";
-import { spawnSync } from "node:child_process";
 import { parseTerminalQuestion } from "../terminal-question.js";
 import { paneRetry, retryText, type AgentRetry } from "./rate-limit.js";
 import { acpHostMetadataPath, acpHostRuntimeTempDir } from "../acp-host-paths.js";
@@ -201,27 +201,35 @@ export function homeSessionName(program: string) {
   return `_agents_${programName(program).replace(/[.:]/g, "-")} · agents`;
 }
 
-/** Whether a pane lives in an agents' home (its session is hidden). */
+/** Whether a pane lives in an agents' home (its session is hidden). Throws where tmux cannot say. */
 export function inHome(paneID: string) {
-  return runTMux(["display-message", "-p", "-t", paneID, `#{${HIDDEN_OPTION}}`]) === "1";
+  return askTMux(["display-message", "-p", "-t", paneID, `#{${HIDDEN_OPTION}}`]) === "1";
 }
 
 /** Makes the home on first need; answers its name. */
 export function ensureHome(program: string) {
   const name = homeSessionName(program);
-  if (runTMux(["has-session", "-t", `=${name}`]) === undefined) {
-    const folder = programMeta(program)?.folder || process.env.HOME!;
-    // A server too busy to answer looks to tmux like none, and tmux would start another in its
-    // place, out of reach of everything that is open on the first.
-    if (!liveRuns(tmuxServers(program))) throw new Error("this computer is too busy to start it now. Try again in a moment");
-    const session = runTMuxStart(["new-session", "-d", "-P", "-F", "#{session_id}", "-s", name, "-c", folder], "tmux new-session (the agents' home)");
-    runTMux(["set-option", "-t", session, HIDDEN_OPTION, "1"]);
-    // The app's inventory skips internal panes (@agents_internal, read through the session):
-    // the home and its subagents are never listed or shown.
-    runTMux(["set-option", "-t", session, "@agents_internal", "1"]);
-    runTMux(["set-option", "-t", session, "@agents_program", program]);
-  }
-  return name;
+  const there = () => askServer(["has-session", "-t", `=${name}`]);
+  const found = there();
+  if (found.kind === "ok") return name;
+  if (found.kind === "unanswered") throw found.error;
+  // One whose socket was taken away runs on out of tmux's sight, with this project's agents in it.
+  if (found.kind === "none" && tmuxServers(program).some(tmuxServerRuns)) throw new TMuxUnanswered("the tmux server of this project's agents runs and cannot be reached. Try again in a moment");
+  const folder = programMeta(program)?.folder || process.env.HOME!;
+  // The app's inventory skips internal panes (@agents_internal, read through the session): the home
+  // and its subagents are never listed or shown. All in one command, so it is never half made.
+  const options = [[HIDDEN_OPTION, "1"], ["@agents_internal", "1"], ["@agents_program", program]];
+  const made = newSession(["-d", "-s", name, "-c", folder, ...options.flatMap(([key, value]) => [";", "set-option", "-t", `=${name}:`, key, listWord(value)])]);
+  if (made.kind === "ok") return name;
+  if (made.kind === "unanswered") throw made.error;
+  // Another start of this project made it meanwhile.
+  if (there().kind === "ok") return name;
+  throw new Error(`tmux new-session (the agents' home) failed: ${made.detail}`);
+}
+
+/** A word in a list of tmux commands: one that ends in ";" would end its command there. */
+function listWord(value: string) {
+  return value.replace(/;$/, "\\;");
 }
 
 function samePath(a: string | undefined, b: string | undefined) {
@@ -237,9 +245,10 @@ function samePath(a: string | undefined, b: string | undefined) {
  * and another project's is none of this one's. Its coordinator's window once stood for this
  * project's coordinator, which then never started and whose messages went to the other (Peter's
  * work Mac, 2026-12-07: Working, no agent listed, "A message waits for Its agent").
+ * Undefined: there are none. Throws TMuxUnanswered where tmux cannot say.
  */
 function homeWindows(program: string, format: string) {
-  const listing = runTMux(["list-windows", "-t", `=${homeSessionName(program)}`, "-F", `#{@agents_program}\t${format}`]);
+  const listing = askTMux(["list-windows", "-t", `=${homeSessionName(program)}`, "-F", `#{@agents_program}\t${format}`]);
   if (!listing) return undefined;
   const own = listing.split("\n").flatMap((line) => {
     const at = line.indexOf("\t");
@@ -259,7 +268,9 @@ export function homeHasRuns(program: string) {
   }));
 }
 
-/** The record's running subagent: its run and window, if one runs in the home. */
+/** The record's running subagent: its run, window and address, if one runs in the home. Undefined
+ *  only when none does: where tmux cannot say it throws TMuxUnanswered, so nobody starts a second
+ *  agent beside one that was only not heard of. */
 export function runningSubagent(program: string, task: string | undefined) {
   const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{@agents_uuid}`);
   if (!listing) return undefined;
@@ -272,7 +283,7 @@ export function runningSubagent(program: string, task: string | undefined) {
     const [window, pane, windowTask, run, dead, uuid] = line.split("\t");
     // Without an address it is only being started, or its start was cut off: a message that took it
     // for the agent found nobody to deliver to. Who waits for the start (whileStarting) finds it.
-    if (windowTask === own && run && uuid && dead !== "1" && runs.some((entry) => entry.id === run && !entry.endedAt)) return { window, pane, run };
+    if (windowTask === own && run && uuid && dead !== "1" && runs.some((entry) => entry.id === run && !entry.endedAt)) return { window, pane, run, uuid };
   }
   return undefined;
 }
@@ -281,7 +292,37 @@ export function runningSubagent(program: string, task: string | undefined) {
  *  so for that record: two messages at once, or a message as the supervisor started an agent for
  *  what waited, each found none and started one, and two agents worked on the same thread. */
 export function whileStarting<T>(program: string, task: string | undefined, work: () => T): T {
-  return withRecordLock(recordDir(program, task || undefined), work, { name: "start.lock", waitMs: 40_000, staleMs: 30_000 });
+  // A start on a busy computer takes minutes, and its lock taken from it let a second one in. One
+  // whose process is gone is free at once; the age is only for a pid that is another's by now.
+  let began = false;
+  try {
+    return withRecordLock(recordDir(program, task || undefined), () => { began = true; return work(); }, { name: "start.lock", waitMs: 40_000, staleMs: START_STALE_MS });
+  } catch (error) {
+    if (began) throw error;
+    throw new TMuxUnanswered("its agent is still being started. Try again in a moment");
+  }
+}
+
+const START_STALE_MS = 15 * 60_000;
+
+/** Closes what a start or an end that tmux never answered left behind: a window of the record whose
+ *  run is over may still hold its agent. */
+function closeLeftovers(program: string, task: string | undefined) {
+  const over = new Set(readRuns(recordDir(program, task || undefined)).filter((run) => run.endedAt).map((run) => run.id));
+  for (const line of homeWindows(program, `#{window_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}`)?.split("\n") ?? []) {
+    const [window, windowTask, run, dead] = line.split("\t");
+    if (windowTask === (task || "coordinator") && dead !== "1" && over.has(run)) askTMux(["kill-window", "-t", window]);
+  }
+}
+
+/** What to do with a record's subagent once tmux answers: noted on its run, for the supervisor
+ *  (homeTick). Any other error than no answer is thrown on. */
+export function noteForLater(program: string, task: string | undefined, error: unknown, change: Pick<Partial<RunLine>, "switchAfterTurn" | "restAfterTurn">) {
+  if (!(error instanceof TMuxUnanswered)) throw error;
+  const dir = recordDir(program, task || undefined);
+  const run = readRuns(dir).find((entry) => !entry.endedAt);
+  if (run) updateRun(dir, run.id, change);
+  return Boolean(run);
 }
 
 /** The longest a start takes, from its window to its agent in it. */
@@ -309,20 +350,21 @@ export function startSubagent(program: string, task: string | undefined, { comma
   // midway, a shell left there stood for the agent for ever, and no message started another.
   const newWindow = () => ["new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}\t#{pid}", "-t", `=${ensureHome(program)}:`, "-n", task || "coordinator", "-c", folder, `exec sleep ${START_SECONDS}`];
   // A home whose last pane closes goes with it, also between its look-up and this: made again once.
-  const created = runTMux(newWindow()) ?? runTMuxStart(newWindow(), "tmux new-window (a subagent in the agents' home)");
+  closeLeftovers(program, task);
+  const created = askTMux(newWindow()) ?? runTMuxStart(newWindow(), "tmux new-window (a subagent in the agents' home)");
   const [window, pane, server] = created.split("\t");
   const uuid = crypto.randomUUID().toLowerCase();
   // Whom a thread's subagent tells (its report, its question, its silence): the coordinator that
   // runs now, else the project's coordinator address, delivered to whichever runs then.
-  const coordinator = task ? runningSubagent(program, undefined) : undefined;
-  const parent = task ? (coordinator && runTMux(["show-options", "-p", "-v", "-t", coordinator.pane, "@agents_uuid"])) || COORDINATOR_ADDRESS : undefined;
+  let parent: string | undefined;
+  if (task) try { parent = runningSubagent(program, undefined)?.uuid ?? COORDINATOR_ADDRESS; } catch { parent = COORDINATOR_ADDRESS; }
   // Its run is recorded before its window says it is that run: a window with a run its record
   // does not have is none of the record's (runningSubagent, homeTick).
   appendRun(dir, { id: run, agent: agent || argv[0], start, ...(why ? { why } : {}), startedAt: new Date().toISOString(), window, pane, uuid, server: Number(server) });
   try {
-    runTMux(["set-option", "-w", "-t", window, "remain-on-exit", "on"]);
-    runTMux(["set-option", "-w", "-t", window, "@agents_task", task || "coordinator"]);
-    runTMux(["set-option", "-w", "-t", window, RUN_OPTION, run]);
+    // In one command, which is done or not: an agent whose window had lost its name was found by
+    // nobody, and the next message started another.
+    const named = [["remain-on-exit", "on"], ["@agents_task", task || "coordinator"], [RUN_OPTION, run]].map(([key, value]) => ["set-option", "-w", "-t", window, key, value]);
     for (const [key, value] of [
       ["@agents_program", program], ["@agents_task", task || ""], ["@agents_role", task ? "worker" : "coordinator"],
       ["@agents_open_in", "acp-view"], [RUN_OPTION, run], ["@agents_parent", parent],
@@ -331,8 +373,9 @@ export function startSubagent(program: string, task: string | undefined, { comma
       // Last: from now on it is the record's agent (runningSubagent).
       ["@agents_uuid", uuid],
     ] as Array<[string, string | undefined]>) {
-      if (value) runTMux(["set-option", "-p", "-t", pane, key, value]);
+      if (value) named.push(["set-option", "-p", "-t", pane, key, listWord(value)]);
     }
+    runTMuxStart(named.flatMap((command, at) => at ? [";", ...command] : command), "tmux set-option (name the subagent)");
     // Lines a run before it never took (it ended in its turn, was resolved or rested with the
     // coordinator's message still held) go to this one, first: a held line was never read and
     // silently lost (Peter's real use, 2026-12-05).
@@ -346,7 +389,7 @@ export function startSubagent(program: string, task: string | undefined, { comma
     updateRun(dir, run, { endedAt: new Date().toISOString(), why: `its start failed: ${error instanceof Error ? error.message : String(error)}` });
     throw error;
   }
-  return { run, window, pane, home: homeSessionName(program) };
+  return { run, window, pane, uuid, home: homeSessionName(program) };
 }
 
 /**
@@ -361,7 +404,7 @@ export function runSubagentWindow(args: string[]) {
   const program = flag("program");
   const run = flag("run");
   if (!program || !run) fail(64, "usage", "agents subagent-window --program <dir> --run <id>");
-  const listing = runTMux(["list-windows", "-a", "-F", `#{window_id}\t#{pane_id}\t#{${RUN_OPTION}}\t#{pane_dead}`]) || "";
+  const listing = askTMux(["list-windows", "-a", "-F", `#{window_id}\t#{pane_id}\t#{${RUN_OPTION}}\t#{pane_dead}`]) || "";
   const found = listing.split("\n").map((line) => line.split("\t")).find(([, , id, dead]) => id === run && dead !== "1");
   if (!found) {
     endGoneRuns(program);
@@ -427,7 +470,8 @@ function endWindow(dir: string, { window, run, hosted, panePid }: { window: stri
  * subagent of the record runs.
  */
 export function restAfterTurn(program: string, task: string | undefined, why: string) {
-  const running = runningSubagent(program, task);
+  let running: ReturnType<typeof runningSubagent>;
+  try { running = runningSubagent(program, task); } catch (error) { return noteForLater(program, task, error, { restAfterTurn: why }); }
   if (!running) return false;
   const dir = recordDir(program, task || undefined);
   const last = readRecord(dir).filter((entry): entry is TurnEntry => entry.kind === "turn" && entry.run === running.run).at(-1);
@@ -443,7 +487,8 @@ export function recordStartFailure(program: string, task: string | undefined, ru
 
 /** The ended windows of a home that nobody linked beside them: closed by the CLI. */
 export function closeEndedWindows(program: string) {
-  const listing = homeWindows(program, `#{window_id}\t#{pane_dead}\t#{window_linked}\t#{${RUN_OPTION}}\t#{@agents_task}`);
+  let listing: string | undefined;
+  try { listing = homeWindows(program, `#{window_id}\t#{pane_dead}\t#{window_linked}\t#{${RUN_OPTION}}\t#{@agents_task}`); } catch { /* the next look */ }
   if (!listing) return [];
   const closed: string[] = [];
   for (const line of listing.split("\n")) {
@@ -477,11 +522,12 @@ function tmuxServerRuns(pid: number): boolean {
  *  empty set when no server runs (it was restarted or quit: every subagent is gone with it).
  *  "no server running" alone does not say that: a server too busy to take connections (a Mac at a
  *  load of 800, 2026-12-31) refuses them in the same words, and every agent of the project was
- *  taken for gone and stopped in its work. So none of `servers` may run any more. */
+ *  taken for gone and stopped in its work (tmux-server.ts tells them apart). None of `servers` may
+ *  run any more either: one whose socket was taken away is out of tmux's sight. */
 export function liveRuns(servers: number[] = []): Set<string> | undefined {
-  const result = spawnSync("tmux", tmuxArgs(["list-windows", "-a", "-F", `#{${RUN_OPTION}}\t#{pane_dead}`]), { encoding: "utf8", timeout: 3000 });
-  if (result.status !== 0) return /no server running|No such file or directory/.test(result.stderr || "") && !servers.some(tmuxServerRuns) ? new Set() : undefined;
-  return new Set(result.stdout.split("\n").filter((line) => line && line.split("\t")[1] !== "1").map((line) => line.split("\t")[0]).filter(Boolean));
+  const answer = askServer(["list-windows", "-a", "-F", `#{${RUN_OPTION}}\t#{pane_dead}`], { timeout: 3000, waitMs: 0 });
+  if (answer.kind !== "ok") return answer.kind === "none" && !servers.some(tmuxServerRuns) ? new Set() : undefined;
+  return new Set(answer.output.split("\n").filter((line) => line && line.split("\t")[1] !== "1").map((line) => line.split("\t")[0]).filter(Boolean));
 }
 
 /**
@@ -990,7 +1036,13 @@ function retryOf(panePid: string | number, now: number) {
 }
 
 export function homeTick(program: string, remind: (uuid: string, text: string) => unknown, now = Date.now(), statuses: Map<string, AgentStatus> | undefined = undefined, wake: Wake | undefined = undefined, compact = (pane: string) => promptHosted(pane, "/compact", false), takeOver: ((task: string | undefined, line: string) => unknown) | undefined = undefined, wakeStopped: ((task: string | undefined, line: string) => unknown) | undefined = undefined) {
-  const listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`);
+  let listing: string | undefined;
+  try {
+    listing = homeWindows(program, `#{window_id}\t#{pane_id}\t#{@agents_task}\t#{${RUN_OPTION}}\t#{pane_dead}\t#{pane_dead_status}\t#{window_activity}\t#{@agents_uuid}\t#{@agents_acp_hosted}\t#{pane_pid}`);
+  } catch {
+    // tmux does not answer: what runs is looked at the next time, and the supervisor stays for it.
+    return 1;
+  }
   if (!listing) {
     try { endGoneRuns(program, undefined, new Date(now)); } catch { /* tmux could not say */ }
     return 0;

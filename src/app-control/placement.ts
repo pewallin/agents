@@ -6,7 +6,7 @@ import { readPaneLook, readTtyMode, shellState } from "../shell-prompt.js";
 import { readToken, requestAppControl, requestID } from "./app-socket.js";
 import { assertOK, controlHasArgument, shellQuote } from "./launch.js";
 import { fail } from "./output.js";
-import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, tmuxArgs, TMUX_TIMEOUT_MS } from "./panes.js";
+import { canonicalSourcePaneRecord, localPaneRef, paneIDFromRef, resolveLocalSourcePane, runTMux, tmuxArgs, TMUX_LIMIT } from "./panes.js";
 import type { CommandOf, CommandParams, ControlDescriptor } from "./types.js";
 
 export function sleep(ms: number) {
@@ -94,8 +94,8 @@ export const SHELL_QUESTION_WAIT_MS = 10 * 60 * 1000;
 // tmux's output is kept as it is: the cursor's row counts the screen's leading blank lines.
 export function paneShellState(paneID: string | undefined, stillMs: number) {
   const tmux = (args: string[]) => {
-    const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", timeout: TMUX_TIMEOUT_MS });
-    return result.status === 0 ? result.stdout.replace(/\n$/, "") : undefined;
+    const result = spawnSync("tmux", tmuxArgs(args), { encoding: "utf8", ...TMUX_LIMIT });
+    return result.status === 0 && !result.error ? result.stdout.replace(/\n$/, "") : undefined;
   };
   const look = readPaneLook(paneID as string, tmux);
   if (!look) return { state: "busy", screen: "" };

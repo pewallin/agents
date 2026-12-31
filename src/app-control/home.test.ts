@@ -1,3 +1,6 @@
+import { TMuxUnanswered } from "../tmux-server.js";
+import { hasServerToWatch } from "./supervisor.js";
+import { takeLock } from "./file-lock.js";
 // The agents' home on a private tmux server (never the user's): TMUX unset, its own socket.
 import { backgroundWaitMs, writeBackground } from "../background-work.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -17,7 +20,7 @@ import { startMessageText } from "./start-message.js";
 import { writeQuestion } from "./questions.js";
 import { openCard, openNotice, readRecord, readRuns, recordDir, rowLine } from "./record.js";
 import { resumeLaunch } from "./record-resume.js";
-import { coordinatorFor, deliverToRecord, freshPrompt, oneAtATime, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, workCutOff } from "./record-send.js";
+import { coordinatorFor, subagentFor, deliverToRecord, freshPrompt, oneAtATime, openAgent, startAfresh, recordAgent, runProjectNew, setRunningSetting, stopRecord, workCutOff } from "./record-send.js";
 import { writeRestCompaction, writeSettings } from "./agent-settings.js";
 import { forwardedMessage, forwardText } from "./forward.js";
 import { screenErrorLine } from "./delivery.js";
@@ -76,6 +79,20 @@ afterEach(() => {
   if (saved.state === undefined) delete process.env.AGENTS_STATE_DIR; else process.env.AGENTS_STATE_DIR = saved.state;
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+/** A server that lives and has its queue of connections full: it refuses as one that is not there.
+ *  Answers what lets it go on. macOS only: Linux lets a client wait for room in the queue instead. */
+function overwhelm(server: number) {
+  process.kill(server, "SIGSTOP");
+  const waiting = spawn(process.execPath, ["-e", `
+    const net = require("node:net"); let open = 0;
+    const next = () => { const s = net.connect(${JSON.stringify(socket)}, () => { if (++open < 1000) next(); }); s.on("error", () => undefined); };
+    next(); setInterval(() => {}, 1000);`], { stdio: "ignore" });
+  const refused = () => /no server running/.test(spawnSync("tmux", ["-S", socket, "list-sessions"], { encoding: "utf8", timeout: 1000, killSignal: "SIGKILL" }).stderr);
+  for (const end = Date.now() + 10_000; !refused() && Date.now() < end;) { /* filling */ }
+  expect(refused()).toBe(true);
+  return () => { waiting.kill(); process.kill(server, "SIGCONT"); };
+}
 
 /** Stand-ins for every agent, and for the CLI that would run one under its view: none starts for real. */
 function standInAgents() {
@@ -858,30 +875,82 @@ exec '${real}' "$@"
     expect(endGoneRuns(program, undefined)).toEqual([]);
   });
 
-  it("takes no agent for gone, and starts no second tmux, while a busy tmux refuses connections", () => {
+  it.runIf(process.platform === "darwin")("takes no agent for gone, and starts no second tmux, while a busy tmux refuses connections", () => {
     const run = startSubagent(program, "a", { command: "cat", agent: "test" });
     const server = Number(tmux("display-message", "-p", "#{pid}"));
     expect(readRuns(recordDir(program, "a"))[0].server).toBe(server);
-    // Its queue of connections full, a server that lives answers as one that is not there.
-    process.kill(server, "SIGSTOP");
-    const waiting = spawn(process.execPath, ["-e", `
-      const net = require("node:net"); let open = 0;
-      const next = () => { const s = net.connect(${JSON.stringify(socket)}, () => { if (++open < 1000) next(); }); s.on("error", () => console.log("full")); };
-      next(); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "inherit"] });
+    const free = overwhelm(server);
     try {
-      // Killed outright: a tmux client that got through waits for the stopped server on SIGTERM.
-      const refused = () => /no server running/.test(spawnSync("tmux", ["-S", socket, "list-sessions"], { encoding: "utf8", timeout: 1000, killSignal: "SIGKILL" }).stderr);
-      for (const end = Date.now() + 10_000; !refused() && Date.now() < end;) { /* filling */ }
-      expect(refused()).toBe(true);
       expect(liveRuns([server])).toBeUndefined();
       expect(endGoneRuns(program, undefined, later())).toEqual([]);
+      // A supervisor started now stays for what waits, rather than end as where no server runs.
+      expect(hasServerToWatch()).toBe(true);
       expect(() => startSubagent(program, "b", { command: "cat", agent: "test" })).toThrow(/too busy/);
     } finally {
-      waiting.kill();
-      process.kill(server, "SIGCONT");
+      free();
     }
     expect(tmux("display-message", "-p", "#{pid}")).toBe(String(server));
     expect(runningSubagent(program, "a")).toMatchObject({ run: run.run });
+  }, 30_000);
+
+  /** The agents' windows of a thread that run now. */
+  const windowsOf = (task: string) => tmux("list-windows", "-a", "-F", "#{@agents_task} #{pane_dead}").split("\n").filter((line) => line === `${task} 0`);
+
+  it.runIf(process.platform === "darwin")("keeps a message for a thread whose tmux does not answer, and never starts a second agent for it", async () => {
+    for (const task of ["a", "b"]) fs.mkdirSync(path.join(program, "tasks", task), { recursive: true });
+    writeSettings(program, "coordinator", { agent: STAND_IN });
+    const run = startSubagent(program, "a", { command: "cat", agent: STAND_IN });
+    const server = Number(tmux("display-message", "-p", "#{pid}"));
+    const start = vi.fn(startSubagent);
+    const free = overwhelm(server);
+    try {
+      expect(() => runningSubagent(program, "a")).toThrow(TMuxUnanswered);
+      for (const task of ["a", "b"]) {
+        const sent = await deliverToRecord(program, task, "Hello", { start, supervise: () => undefined });
+        expect(sent).toMatchObject({ delivered: true, started: false, waits: expect.stringContaining("too busy") });
+        expect(queueNames(program, recordAddress(task), ".txt")).toHaveLength(1);
+        expect(readRecord(recordDir(program, task)).filter((entry) => entry.kind === "turn")).toEqual([]);
+        expect(() => subagentFor(program, task, { start: true, starter: start })).toThrow(TMuxUnanswered);
+      }
+      expect(start).not.toHaveBeenCalled();
+    } finally {
+      free();
+    }
+    expect(subagentFor(program, "a", { start: true, starter: start })).toBe(run.uuid);
+    expect(start).not.toHaveBeenCalled();
+    const began = subagentFor(program, "b", { start: true, starter: start });
+    expect(subagentFor(program, "b", { start: true, starter: start })).toBe(began);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect([windowsOf("a").length, windowsOf("b").length]).toEqual([1, 1]);
+    expect(tmux("display-message", "-p", "#{pid}")).toBe(String(server));
+  }, 60_000);
+
+  it("takes a tmux that ran out of time for no answer, at any step of a start", async () => {
+    fs.mkdirSync(path.join(program, "tasks", "a"), { recursive: true });
+    writeSettings(program, "coordinator", { agent: STAND_IN });
+    ensureHome(program);
+    const real = execFileSync("sh", ["-c", "command -v tmux"], { encoding: "utf8" }).trim();
+    for (const step of ["list-windows", "has-session", "new-window", "@agents_run", "respawn-pane"]) {
+      // Killed as at its time limit; what it asked for may be done all the same.
+      fs.writeFileSync(path.join(root, "bin", "tmux"), `#!/bin/sh\ncase "$*" in *'${step}'*) '${real}' "$@" >/dev/null 2>&1; kill -TERM $$;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      expect(await deliverToRecord(program, "a", step, { supervise: () => undefined }), step).toMatchObject({ delivered: true, started: false });
+    }
+    fs.rmSync(path.join(root, "bin", "tmux"));
+    const uuid = subagentFor(program, "a", { start: true });
+    expect(uuid).toBe(runningSubagent(program, "a")?.uuid);
+    expect(windowsOf("a")).toHaveLength(1);
+    // Every message is there for the one that runs.
+    const waiting = readRuns(recordDir(program, "a")).map((entry) => entry.uuid!).concat(recordAddress("a")).flatMap((address) => queueNames(program, address, ".txt"));
+    expect(waiting.length).toBeGreaterThanOrEqual(5);
+  }, 60_000);
+
+  it("keeps a start's lock for as long as its process lives", () => {
+    const dir = recordDir(program, "a");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "start.lock"), `${process.pid} other`);
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(path.join(dir, "start.lock"), old, old);
+    expect(takeLock(path.join(dir, "start.lock"), 15 * 60_000)).toBeUndefined();
   });
 
   it("lets a thread its coordinator resolves finish its turn, its last words on its page, and never calls that a failure", async () => {

@@ -31,6 +31,7 @@ src/
   workspace.ts      — tmux workspace creation (new-window + helper splits)
   pane-ops.ts       — switchToPane (through Agents Next, or this tmux client) for `agents ls`
   tmux-env.ts       — insideTmux()
+  tmux-server.ts    — whether a tmux server runs, is too busy to answer or is not there; the only new-session that starts one
   native-hook.ts    — `agents hook <agent> <kind>`: the Claude, Codex and Kiro hook scripts' work, in the
                       CLI, for Windows (no bash and jq there; `agents setup` wires these instead)
   windows-processes.ts — the process table on Windows (Toolhelp and NtQueryInformationProcess via bun:ffi)
@@ -84,6 +85,7 @@ docs/                — feature plans and the ACP view client notes
 
 - **Processes**: Run executables with an argv (`execFile*`, `spawn*`, or `shell.ts`'s `execFileCapture`); never interpolate a value into a shell string. A command line that a shell has to parse runs only through `shell.ts`'s `exec`/`execAsync`, and only for fixed text. `findOnPath()` looks an executable up without a shell.
 - **tmux window naming**: Must set both `automatic-rename off` AND `allow-rename off` to prevent helper programs (yazi) from overwriting window names via escape sequences. Then explicitly `rename-window`.
+- **A busy tmux server says "no server running"**: a server whose queue of connections is full refuses in the words of one that is not there, and `new-session`, `attach-session` or `start-server` then replaces it, out of reach with every agent in it. Never start one but through `newSession`, and ask through `askTMux`/`askServer` (src/tmux-server.ts) wherever "none" leads to a start: they throw `TMuxUnanswered` when tmux cannot say. A tmux client stopped by SIGTERM exits 0 with no output, or waits on: pass `TMUX_LIMIT` and look at `result.error`.
 - **tmux hooks**: The correct hook for pane focus changes is `after-select-pane` (NOT `pane-focus-in` which doesn't exist).
 
 ## Adding a new agent

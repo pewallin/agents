@@ -355,7 +355,7 @@ plan_tmux_start() {
     return
   fi
 
-  add_action "tmux-start" "planned" "Start tmux with an agents session if no server is running." "tmux list-sessions >/dev/null 2>&1 || tmux new-session -d -s agents" "start-tmux"
+  add_action "tmux-start" "planned" "Start tmux with an agents session if no server is running." "tmux -N new-session -d -s agents || tmux new-session -d -s agents" "start-tmux"
 }
 
 plan_all() {
@@ -519,6 +519,19 @@ install_agents() {
 start_tmux() {
   if tmux list-sessions >/dev/null 2>&1; then
     return 0
+  fi
+  # A server too busy to take connections answers as one that is not there, and new-session would
+  # start another in its place: only where no process holds its socket does this start one.
+  local said socket
+  said="$(tmux -N new-session -d -s agents 2>&1)" && return 0
+  socket="$(printf '%s\n' "$said" | sed -n -e 's/^no server running on //p' -e 's/^error connecting to \(.*\) (No such file or directory)$/\1/p')"
+  if [ -z "$socket" ]; then
+    printf '%s\n' "$said" >&2
+    return 1
+  fi
+  if { cat /proc/net/unix 2>/dev/null || /usr/sbin/netstat -an -f unix; } | awk -v end=" $socket" 'substr($0, length($0) - length(end) + 1) == end { held = 1 } END { exit !held }'; then
+    echo "tmux runs here but is too busy to answer. Try again in a moment." >&2
+    return 1
   fi
   tmux new-session -d -s agents
 }

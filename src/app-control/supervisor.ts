@@ -1,6 +1,7 @@
 // A program's supervisor: one process per program that looks at its agents every two seconds. The loop,
 // what it reads and what it keeps; its steps are in the supervisor-*.ts beside it.
 
+import { askServer, TMuxUnanswered, type TMuxAnswer } from "../tmux-server.js";
 import fs from "node:fs";
 import path from "node:path";
 import { effectiveStatus, paneContent, type WatchedScreen } from "./delivery.js";
@@ -23,7 +24,7 @@ import { deliveredAt } from "./user-input.js";
 import { processWatches, readWatches } from "./watch.js";
 import { dropStaleNotify, settleTerminalNotify } from "./notify.js";
 import { wakeForQuietThreads } from "./quiet-threads.js";
-import { homeTick } from "./home.js";
+import { homeTick, recordAddress } from "./home.js";
 import { subagentFor } from "./record-send.js";
 import { resumeTick } from "./resume.js";
 import { effectiveSettings } from "./agent-settings.js";
@@ -62,7 +63,7 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
   if (runningSupervisor(program)) return;
   // Started from inside an agent's sandbox (Codex's denies the tmux socket), it would see no pane
   // and keep a supervisor that can, started by the next command outside it, from running.
-  if (tmuxServer() === undefined) {
+  if (!hasServerToWatch()) {
     supervisorLog(`cannot reach tmux; not supervising ${program}`);
     return;
   }
@@ -84,6 +85,11 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
     // Without an answer from tmux no pane is known gone or new: nothing is decided this tick.
     const records = reachPanes(supervision);
     if (!records) {
+      // A server that runs and does not answer is waited for as long as it takes: messages wait for it.
+      if (tooBusy(askServer(["display-message", "-p", "#{pid}"]))) {
+        await sleep(TICK_MS);
+        continue;
+      }
       unreachableTicks += 1;
       if (unreachableTicks === 1) supervisorLog("cannot reach tmux; waiting");
       if (unreachableTicks >= UNREACHABLE_TICKS) {
@@ -157,6 +163,16 @@ async function superviseOnce(supervision: Supervision, records: PaneRecord[], be
   if (dropStaleNotify(program, tick.now)) supervisorLog("a notify mark no turn took is dropped");
   const notifying = Boolean(pendingTurnNotify(program)) && liveCoordinators(program, records).length > 0;
   return tick.programWorkers.length > 0 || [given, pending, offered, homeRunning, watching].some(count => count !== 0) || goalWaits || resuming || notifying;
+}
+
+/** Whether a tmux server runs that this process may reach, answering now or not. */
+export function hasServerToWatch() {
+  const answer = askServer(["display-message", "-p", "#{pid}"]);
+  return answer.kind === "ok" || tooBusy(answer);
+}
+
+function tooBusy(answer: TMuxAnswer) {
+  return answer.kind === "unanswered" && answer.error.busy;
 }
 
 function tmuxServer() {
@@ -271,18 +287,29 @@ function giveKeptGoal({ program, now, records }: SupervisorTick) {
   return true;
 }
 
+/** The record's subagent, started when none runs; where tmux cannot say whether one does, the
+ *  record's own queue, which the one that runs (or starts) takes over. */
+function subagentOrQueue(program: string, task: string | undefined, why: string) {
+  try {
+    return subagentFor(program, task, { start: true, why });
+  } catch (error) {
+    if (!(error instanceof TMuxUnanswered)) throw error;
+    return recordAddress(task);
+  }
+}
+
 /** The agents' home: rest, reminders, a subagent that died mid-turn. How many run there. */
 function tendHome({ program, now, statuses }: SupervisorTick) {
   return homeTick(program, (uuid: string, text: string) => enqueueMessage(program, uuid, text, "Reminder", undefined, { event: { kind: "note", own: true } }), now, statuses,
     (uuid: string, text: string, summary: string, task: string) => enqueueMessage(program, uuid, text, summary, undefined, { event: { kind: "wake", thread: task } }),
     undefined,
     (task: string | undefined, line: string) => {
-      const uuid = subagentFor(program, task, { start: true, why: "it took over a turn the agent before it did not finish" });
+      const uuid = subagentOrQueue(program, task, "it took over a turn the agent before it did not finish");
       if (uuid) enqueueMessage(program, uuid, line, "A turn to take over", undefined, { event: { kind: "message", from: "user", thread: task || undefined } });
     },
     (task: string | undefined, line: string) => {
-      const uuid = subagentFor(program, task, { start: true, why: "its background command was stopped" });
-      if (uuid) enqueueMessage(program, uuid, line, `${BACKGROUND_SUMMARY} was stopped`, undefined, { event: { kind: "note", own: true } });
+      const uuid = subagentOrQueue(program, task, "its background command was stopped");
+      if (uuid) enqueueMessage(program, uuid, line, `${BACKGROUND_SUMMARY} was stopped`, undefined, { starts: true, event: { kind: "note", own: true } });
     });
 }
 
@@ -293,8 +320,8 @@ function resumeStopped({ program, now }: SupervisorTick, agentOf: (task?: string
     now,
     log: supervisorLog,
     resume: (task, line) => {
-      const uuid = subagentFor(program, task, { start: true, why: "it went on by itself" });
-      if (uuid) enqueueMessage(program, uuid, line, RESUME_SUMMARY, undefined, { event: { kind: "note", own: true } });
+      const uuid = subagentOrQueue(program, task, "it went on by itself");
+      if (uuid) enqueueMessage(program, uuid, line, RESUME_SUMMARY, undefined, { starts: true, event: { kind: "note", own: true } });
       return Boolean(uuid);
     },
   }).stay;

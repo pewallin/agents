@@ -1,6 +1,7 @@
 // The queues the supervisor empties (supervisor.ts), once a tick: what waits for an agent goes into
 // its prompt once it stands there, to the subagent that runs its record now, or to nobody.
 
+import { TMuxUnanswered } from "../tmux-server.js";
 import fs from "node:fs";
 import path from "node:path";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
@@ -127,7 +128,14 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
   // One whose agent went each time it was given it starts no more: it waits for the next that does.
   const triedEnough = ({ entry }: WaitingLine) => (entry!.tries ?? 0) >= MAX_TRIES;
   const starts = task ? ({ entry }: WaitingLine) => ["message", "answer", "question"].includes(entry!.event?.kind as string) || (Boolean(entry!.starts) && !isOver(program, task)) : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
-  const target = subagentFor(program, task, { start: moving.some(item => starts(item) && !triedEnough(item)) });
+  let target: string | undefined;
+  try {
+    target = subagentFor(program, task, { start: moving.some(item => starts(item) && !triedEnough(item)) });
+  } catch (error) {
+    // Whether its agent runs cannot be told now: all of it waits, and the supervisor with it.
+    if (!(error instanceof TMuxUnanswered)) throw error;
+    return moving.length;
+  }
   if (target && target !== uuid) {
     fs.mkdirSync(queueOf(program, target), { recursive: true });
     for (const { name } of moving) moveLine(path.join(dir, name), path.join(queueOf(program, target), name));
