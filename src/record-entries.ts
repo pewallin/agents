@@ -96,6 +96,8 @@ export interface RunLine {
   /** Its agent's address (@agents_uuid): what is sent to a coordinator's gone subagent finds the
    *  one that runs now by it. */
   uuid?: string;
+  /** The tmux server its window is on, by pid: while that runs, a tmux that does not answer is busy. */
+  server?: number;
   /** The ACP view host build it runs on, for Restart on an older one. */
   host?: string;
   /** Another agent was chosen while it was in a turn: it ends once the turn does (followSettings). */

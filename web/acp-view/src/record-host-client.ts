@@ -242,6 +242,11 @@ export function concernsPage(line: { type?: unknown; record?: unknown }, record:
   return line.record === record || line.type === "state" || line.type === "meta" || line.type === "runs" || line.type === "removed";
 }
 
+/** Said on the window when the host answers again after it was away: what failed meanwhile is asked
+ *  for once more. */
+export const HOST_BACK = "agents-host-back";
+function hostIsBack(): void { window.dispatchEvent(new Event(HOST_BACK)); }
+
 /** Follows the host: reads the page now, then again whenever a line concerns it. A dropped
  *  connection comes back by itself (EventSource), and the page reads itself again then. */
 function follow(): void {
@@ -260,12 +265,15 @@ function follow(): void {
     if (task) goTo("record", task); else goTo("threads");
   }, true);
   let events: EventSource | undefined;
+  let away = false;
   // Only what this page shows (contract 4): the whole project's records came over the phone's
   // network each time it connected.
   const which = threads ? "rows=1" : `record=${encodeURIComponent(record)}`;
   const listen = () => {
     events?.close();
     events = new EventSource(`/api/record/events?${which}&token=${encodeURIComponent(hostToken() ?? "")}`);
+    events.onerror = () => { away = true; };
+    events.onopen = () => { if (away) hostIsBack(); away = false; };
     events.onmessage = (message) => {
       try {
         if (concernsPage(JSON.parse(message.data as string), record, threads)) refresh();
@@ -277,6 +285,7 @@ function follow(): void {
   (window as unknown as Record<string, unknown>)[HOSTED_APP.reconnected] = (token: unknown) => {
     if (typeof token !== "string" || !token) return false;
     renewToken(token);
+    away = true;
     listen();
     refresh();
     return true;

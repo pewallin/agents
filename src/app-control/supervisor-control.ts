@@ -38,7 +38,9 @@ export function supervisorBeatFile(program: string) {
   return path.join(program, ".run", "supervisor.json");
 }
 
-export const SUPERVISOR_STUCK_MS = 60000;
+/** Longer than a step of its tick takes on a computer that hardly answers: at a load of 800 five in a
+ *  row were stopped as stuck, each in the middle of its first tick (2026-12-31). */
+export const SUPERVISOR_STUCK_MS = 180_000;
 
 // The program's supervisor, when the pid in its file is one: a pid left behind by a supervisor that
 // died (a restart, a logout) may by now belong to any other process.

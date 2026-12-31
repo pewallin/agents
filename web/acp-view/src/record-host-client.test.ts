@@ -133,6 +133,7 @@ describe("a hosted page that follows its host", () => {
   const addresses: string[] = [];
   let line: (told: Record<string, unknown>) => void = () => {};
   let asked: Array<(page: Record<string, unknown>) => void> = [];
+  let source: { onopen?: () => void; onerror?: () => void } = {};
 
   async function open(search: string): Promise<{ page: () => unknown }> {
     vi.resetModules();
@@ -144,7 +145,9 @@ describe("a hosted page that follows its host", () => {
     vi.stubGlobal("location", { search, hash: "#token=t", protocol: "http:", pathname: "/", origin: "http://127.0.0.1:1" });
     vi.stubGlobal("EventSource", class {
       onmessage: ((message: { data: string }) => void) | undefined;
-      constructor(address: string) { addresses.push(address); line = (told) => this.onmessage?.({ data: JSON.stringify(told) }); }
+      onopen: (() => void) | undefined;
+      onerror: (() => void) | undefined;
+      constructor(address: string) { addresses.push(address); source = this; line = (told) => this.onmessage?.({ data: JSON.stringify(told) }); }
       close() {}
     });
     vi.stubGlobal("fetch", () => new Promise((resolve) => {
@@ -163,6 +166,21 @@ describe("a hosted page that follows its host", () => {
     expect(addresses).toEqual(["/api/record/events?record=coordinator&token=t"]);
     await open("?page=threads&program=/p");
     expect(addresses).toEqual(["/api/record/events?rows=1&token=t"]);
+  });
+
+  it("says that its host is back only after it was away, dropped or started again", async () => {
+    await open("?page=record&program=/p&task=a");
+    const said: string[] = [];
+    Object.assign(window, { dispatchEvent: (event: Event) => said.push(event.type) });
+    source.onopen?.();
+    expect(said).toEqual([]);
+    source.onerror?.();
+    source.onopen?.();
+    source.onopen?.();
+    expect(said).toEqual(["agents-host-back"]);
+    (window as unknown as Record<string, (token: string) => void>)[HOSTED_APP.reconnected]("t2");
+    source.onopen?.();
+    expect(said).toHaveLength(2);
   });
 
   it("shows the latest it asked for, also when an older answer comes after it", async () => {

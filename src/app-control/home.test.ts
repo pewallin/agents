@@ -812,6 +812,31 @@ exec '${real}' "$@"
     expect(endGoneRuns(program, undefined)).toEqual([]);
   });
 
+  it("takes no agent for gone, and starts no second tmux, while a busy tmux refuses connections", () => {
+    const run = startSubagent(program, "a", { command: "cat", agent: "test" });
+    const server = Number(tmux("display-message", "-p", "#{pid}"));
+    expect(readRuns(recordDir(program, "a"))[0].server).toBe(server);
+    // Its queue of connections full, a server that lives answers as one that is not there.
+    process.kill(server, "SIGSTOP");
+    const waiting = spawn(process.execPath, ["-e", `
+      const net = require("node:net"); let open = 0;
+      const next = () => { const s = net.connect(${JSON.stringify(socket)}, () => { if (++open < 1000) next(); }); s.on("error", () => console.log("full")); };
+      next(); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      const refused = () => /no server running/.test(spawnSync("tmux", ["-S", socket, "list-sessions"], { encoding: "utf8", timeout: 1000 }).stderr);
+      for (const end = Date.now() + 10_000; !refused() && Date.now() < end;) { /* filling */ }
+      expect(refused()).toBe(true);
+      expect(liveRuns([server])).toBeUndefined();
+      expect(endGoneRuns(program, undefined, later())).toEqual([]);
+      expect(() => startSubagent(program, "b", { command: "cat", agent: "test" })).toThrow(/too busy/);
+    } finally {
+      waiting.kill();
+      process.kill(server, "SIGCONT");
+    }
+    expect(tmux("display-message", "-p", "#{pid}")).toBe(String(server));
+    expect(runningSubagent(program, "a")).toMatchObject({ run: run.run });
+  });
+
   it("lets a thread its coordinator resolves finish its turn, its last words on its page, and never calls that a failure", async () => {
     const files = path.join(program, "tasks", "k");
     fs.mkdirSync(files, { recursive: true });

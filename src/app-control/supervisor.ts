@@ -93,7 +93,7 @@ export async function runSupervisor(command: CommandOf<"agent-supervise">) {
       }
     } else {
       unreachableTicks = 0;
-      idleTicks = await superviseOnce(supervision, records) ? 0 : idleTicks + 1;
+      idleTicks = await superviseOnce(supervision, records, beat) ? 0 : idleTicks + 1;
       if (idleTicks >= IDLE_TICKS) {
         supervisorLog("no workers, watches or queued lines; exiting");
         endUnlessNew(program, pidFile, { queued, panes: records.map(record => record.uuid) });
@@ -125,25 +125,32 @@ export function endUnlessNew(program: string, pidFile: string, seen: { queued: s
   start(program);
 }
 
-/** One tick. Whether anything is left to look after. */
-async function superviseOnce(supervision: Supervision, records: PaneRecord[]) {
+/** One tick. Whether anything is left to look after. It beats between its steps: on a busy computer
+ *  each takes a while, and one that is only slow is not stuck. */
+async function superviseOnce(supervision: Supervision, records: PaneRecord[], beat: () => void) {
   const { program } = supervision;
   const agentOf = (task?: string) => String(effectiveSettings(program, task).agent || "").trim().split(/\s+/)[0] || undefined;
   const { tick, targets } = lookAround(supervision, records);
   // What each thread's running subagent does: its answers, silences, questions and turns.
   await followWorkers(tick);
+  beat();
   if (tick.now - supervision.quietCheckedAt >= QUIET_CHECK_MS) {
     supervision.quietCheckedAt = tick.now;
     wakeForQuiet(tick);
   }
   saveKnown(supervision, tick);
+  beat();
   // What was given to agents: taken once they work on it, put back where refused, told of otherwise.
   const given = await followSentLines(tick);
+  beat();
   // Queued lines go into idle agents whose screen has been still for a few seconds.
   const pending = await emptyQueues(tick, targets, agentOf);
+  beat();
   const goalWaits = giveKeptGoal(tick);
   const offered = followOffers(program, records);
+  beat();
   const homeRunning = tendHome(tick);
+  beat();
   const resuming = resumeStopped(tick, agentOf);
   const watching = processWatches(program);
   // A notify mark waits for its coordinator's turn to end.

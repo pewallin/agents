@@ -17,6 +17,7 @@ import { PULL_REQUEST } from "./pull-requests";
 import { keyNames } from "./keys";
 import { isHub } from "./hub-client";
 import { PHONE, phoneHref } from "./phone";
+import { HOST_BACK } from "./record-host-client";
 
 export type ChipTarget =
   | { kind: "file" | "image" | "dir"; path: string; rel: string; line?: number }
@@ -784,6 +785,14 @@ function CommitPeek({ sha }: { sha: string }) {
 export function Thumbnail({ src, fallback }: { src?: string; fallback?: string }) {
   // By address: another picture (the theme changed) may load where this one did not.
   const [failed, setFailed] = useState<string[]>([]);
+  // One that failed while the computer was away is asked for again, in the same tile.
+  const hasFailed = failed.length > 0;
+  useEffect(() => {
+    if (!hasFailed) return;
+    const again = () => setFailed([]);
+    window.addEventListener(HOST_BACK, again);
+    return () => window.removeEventListener(HOST_BACK, again);
+  }, [hasFailed]);
   const shown = [src, fallback].find((value): value is string => Boolean(value) && !failed.includes(value!));
   if (!shown) return <Icon kind="file" />;
   return <img key={shown} alt="" src={shown} loading="lazy" onError={() => setFailed((list) => [...list, shown])} />;
@@ -866,31 +875,64 @@ function resolvedPaths(names: string[], made: string[]): string[] | null {
   return [...new Set([...files, ...made])];
 }
 
+function resultFiles(names: string[], found: Record<string, ChipTarget | null>, made: string[]): string[] {
+  const files = names.map((name) => found[name]).flatMap((target) => (target && (target.kind === "file" || target.kind === "image") && RESULT_EXTENSIONS.test(target.path) ? [target.path] : []));
+  return [...new Set([...files, ...made])];
+}
+
 function ResolvedStrip({ names, made, host, version }: { names: string[]; made: string[]; host: ChipHost | null; version: string }) {
   const [paths, setPaths] = useState<string[] | null>(() => resolvedPaths(names, made));
+  // The host did not answer: the names are asked for again when it is back.
+  const [unanswered, setUnanswered] = useState(false);
+  // What came late waits until it can stand there without moving what is on the screen.
+  const [late, setLate] = useState<string[] | null>(null);
+  const place = useRef<HTMLDivElement>(null);
   const key = `${names.join("\n")}|${made.join("\n")}`;
+  const ask = () => host!.hostJson<{ resolved: Record<string, ChipTarget | null> }>("/api/resolve", { names, near: host!.near?.() ?? [] }).then((value) => {
+    for (const name of names) resolvedResults.set(name, value.resolved[name] ?? null);
+    return value.resolved;
+  }, () => null);
   useEffect(() => {
     if (!host) return;
+    setUnanswered(false);
+    setLate(null);
     const known = resolvedPaths(names, made);
     if (known) { setPaths(known); return; }
     let live = true;
-    const ask = names.length > 0
-      ? host.hostJson<{ resolved: Record<string, ChipTarget | null> }>("/api/resolve", { names, near: host.near?.() ?? [] }).then((value) => value.resolved, () => null)
-      : Promise.resolve({} as Record<string, ChipTarget | null>);
-    void ask.then((answer) => {
-      // A host that did not answer said nothing of the names: they are asked for again.
-      if (answer) for (const name of names) resolvedResults.set(name, answer[name] ?? null);
+    void ask().then((answer) => {
       if (!live) return;
-      const found = answer ?? {};
-      const files = names.map((name) => found[name]).flatMap((target) => (target && (target.kind === "file" || target.kind === "image") && RESULT_EXTENSIONS.test(target.path) ? [target.path] : []));
-      setPaths([...new Set([...files, ...made])]);
+      setPaths(resultFiles(names, answer ?? {}, made));
+      setUnanswered(!answer);
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, host]);
+  useEffect(() => {
+    if (!host || !unanswered) return;
+    let live = true;
+    const again = () => void ask().then((answer) => {
+      if (!live || !answer) return;
+      setUnanswered(false);
+      setLate(resultFiles(names, answer, made));
+    });
+    window.addEventListener(HOST_BACK, again);
+    return () => { live = false; window.removeEventListener(HOST_BACK, again); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, host, unanswered]);
+  useEffect(() => {
+    if (!late || !place.current) return;
+    const watch = new IntersectionObserver(([entry]) => {
+      if (entry && standsBelow(entry.boundingClientRect.top, window.innerHeight)) { setPaths(late); setLate(null); }
+    });
+    watch.observe(place.current);
+    return () => watch.disconnect();
+  }, [late]);
   if (!paths) return null;
-  return <FileStrip paths={paths} version={version} />;
+  return <>{late && <div ref={place} aria-hidden="true" style={{ position: "absolute" }} />}<FileStrip paths={paths} version={version} /></>;
 }
+
+/** Whether something put in at `top` leaves what is on the screen where it is. */
+export function standsBelow(top: number, height: number): boolean { return top >= height; }
 
 /** Words that shimmer while something works (`.shim .txt`): a bright copy of them moves across
  *  by transform alone (view.css), never a repaint of the page each frame. */
@@ -1009,7 +1051,7 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
           : host && attachment.path ? thumbnailURL(host, attachment.path, 256, "", theme) : undefined;
         const fallback = !attachment.data && host && attachment.path ? rawImageURL(host, attachment.path) : undefined;
         const openable = Boolean(host && (attachment.path || attachment.data));
-        return (
+        const file = (
           <figure key={index} className={`snap${openable ? "" : " still"}`} title={attachment.path ?? attachment.name}
             onClick={openable ? (event) => open(attachment, event.currentTarget) : undefined}>
             <div className="mini">{attachment.kind === "image" || src ? <Thumbnail src={src} fallback={fallback} /> : <Icon kind="file" />}</div>
@@ -1017,6 +1059,9 @@ export function SentAttachments({ attachments }: { attachments: SentAttachment[]
             {attachment.name && attachment.kind !== "image" && <figcaption>{attachment.name}</figcaption>}
           </figure>
         );
+        // On a phone it is a link, as a result is: it opens from the page's copy too, while the
+        // computer has not answered yet, and holding it gives the link's menu.
+        return PHONE && attachment.path ? <a key={index} href={phoneHref({ kind: "file", path: attachment.path })} onClick={(event) => event.preventDefault()}>{file}</a> : file;
       })}
     </div>
   );
