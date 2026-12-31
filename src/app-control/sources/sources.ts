@@ -12,7 +12,7 @@
 //   agents project sources take <source> [--with <item>]... [--leave <item>]...   a new project's memory, whole, after
 //                                                                    the user's yes; private-looking ones only by --with
 //   agents project sources update [--with <item>]... [--leave <item>]... [--tell]
-//                                                                    its newest copy, and what changed there into memory
+//                                                                    its newest copy: what changed there into memory, and its threads
 //   agents project sources fetch | unfollow                          its newest copy | no longer
 //
 // <program>/sources.json keeps what became of each item, by its hash, so the next look says what is
@@ -27,7 +27,8 @@ import { findProject } from "../peers.js";
 import { changeJSON, ownCoordinationRecord, programMeta, readJSON } from "../program.js";
 import type { CommandParams } from "../types.js";
 import { claudeNotes } from "./claude-notes.js";
-import { fetchClaudeProject, followClaudeProject, followedClaudeProject, forgetClaudeProject, lookAtClaudeProject, SourceError, type Follow } from "./claude-project.js";
+import { takeThreads } from "./claude-threads.js";
+import { copiedThreads, fetchClaudeProject, followClaudeProject, followedClaudeProject, forgetClaudeProject, lookAtClaudeProject, SourceError, type Follow } from "./claude-project.js";
 import { claudeProjectInstructions } from "./instructions.js";
 import { privateReason, takeOver } from "./take-over.js";
 import { tellOfConflicts, updateMemory } from "./update.js";
@@ -47,12 +48,14 @@ export interface Kept { sha256: string; outcome: Outcome; at: string; memory?: s
   here?: string;
   /** The version changed on both sides that the coordinator has been told of. */
   told?: string }
-export interface Ledger { sources: Record<string, { ref: string; items: Record<string, Kept> }>; follow?: Follow }
+export interface Ledger { sources: Record<string, { ref: string; items: Record<string, Kept> }>; follow?: Follow;
+  /** The threads taken from there, by their id there. */
+  threads?: Record<string, { task: string; sha256: string }> }
 
 /** new: never read; changed: read, and different since; known: as it was read; gone: read, and no longer there. */
 export type ItemState = "new" | "changed" | "known" | "gone";
 
-const ledgerFile = (program: string) => path.join(program, "sources.json");
+export const ledgerFile = (program: string) => path.join(program, "sources.json");
 export const ledgerOf = (program: string) => readJSON<Ledger>(ledgerFile(program), { sources: {} });
 
 /** A source by its kind. Read from another place than before (the project's folder moved), its items
@@ -180,7 +183,8 @@ export function runProjectSources(args: string[]) {
       changeFollowed(program, "fetch", "", params);
       const source = followedClaudeProject(program, ledgerOf(program).follow!);
       const updated = updateMemory(program, source, { with: params.with, leave: params.leave });
-      return tellOfConflicts(program, source, updated, Boolean(params.tell)).then((told) => answer({ ...updated, ...told, copiedAt: source.copiedAt }));
+      const threads = takeThreads(program, copiedThreads(program, ledgerOf(program).follow!));
+      return tellOfConflicts(program, source, updated, Boolean(params.tell)).then((told) => answer({ ...updated, threads, ...told, copiedAt: source.copiedAt }));
     }
     sources = sourcesOfProject(program);
   } catch (error) {

@@ -5,6 +5,7 @@
 //   <repository>, branch claude/notes
 //     <folder>/manifest.json     { format: 1, project, method, copiedAt, files: [{ path, bytes, sha256, changedAt? }], leftOut: [] }
 //     <folder>/memory/**         the files; MEMORY.md is their index
+//     <folder>/threads/          its threads, when the job copies them too (claude-threads.ts)
 //
 // The copies are written out by an agent there, not copied by a program (it reads its memory only
 // through a tool), so a file counts only when it is what the manifest says. Nothing is checked out:
@@ -16,11 +17,13 @@ import os from "node:os";
 import path from "node:path";
 import { normalizedRemote, runGit } from "../program.js";
 import { noteHead } from "./claude-notes.js";
+import type { CopiedThread } from "./claude-threads.js";
 import type { Source, SourceItem } from "./sources.js";
 
 export const CLAUDE_PROJECT = "claude-project";
 export const NOTES_BRANCH = "claude/notes";
 const LARGEST_FILE = 1024 * 1024;
+const LARGEST_THREAD = 8 * LARGEST_FILE;
 const REF = "refs/notes-copy";
 
 /** What sources.json keeps of a followed project at Claude. */
@@ -178,6 +181,28 @@ export const forgetClaudeProject = (program: string) => fs.rmSync(storeOf(progra
 /** The followed notes as they were last fetched; nothing is asked of the network. */
 export function followedClaudeProject(program: string, follow: Follow): Source {
   return claudeProject(storeOf(program), follow);
+}
+
+/** The threads in the copy as it was last fetched; none when its job copies only the memory. One
+ *  that is not what the list says has no text. */
+export function copiedThreads(program: string, follow: Follow): CopiedThread[] {
+  const store = storeOf(program);
+  const files = filesAt(store, follow.commit, follow.folder);
+  const list = files.get("threads/manifest.json");
+  if (!list) return [];
+  let listed: unknown;
+  try { listed = JSON.parse(contents(store, [list.object])[0].toString("utf8")); } catch { /* said below */ }
+  const { format, threads } = (listed ?? {}) as { format?: number; threads?: Array<Partial<Record<"id" | "title" | "createdAt" | "resolvedAt" | "sha256", string | null>>> };
+  if (format !== 1 || !Array.isArray(threads)) throw new SourceError("badManifest", "The list of the copied threads (threads/manifest.json) is not one this version can read.");
+  const there = threads.filter((thread) => /^\w+$/.test(thread?.id ?? "") && typeof thread.sha256 === "string");
+  const readable = there.filter((thread) => (files.get(`threads/${thread.id}.txt`)?.bytes ?? Infinity) <= LARGEST_THREAD);
+  const texts = new Map(contents(store, readable.map((thread) => files.get(`threads/${thread.id}.txt`)!.object)).map((text, at) => [readable[at].id, text]));
+  return there.map((thread) => {
+    const text = texts.get(thread.id);
+    const same = text && crypto.createHash("sha256").update(text).digest("hex") === thread.sha256;
+    const said = (key: "title" | "createdAt" | "resolvedAt") => (typeof thread[key] === "string" ? { [key]: thread[key] } : {});
+    return { id: thread.id!, sha256: thread.sha256!, text: same ? text.toString("utf8") : undefined, ...said("title"), ...said("createdAt"), ...said("resolvedAt") };
+  });
 }
 
 function claudeProject(store: string, follow: Follow): Source {

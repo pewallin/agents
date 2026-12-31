@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkedAddress, fetchClaudeProject, followClaudeProject, followedClaudeProject } from "./claude-project.js";
+import { checkedAddress, copiedThreads, fetchClaudeProject, followClaudeProject, followedClaudeProject } from "./claude-project.js";
 
 let root: string;
 let notes: string;
@@ -51,6 +51,21 @@ describe("a project at Claude, by its copy", () => {
     expect(source.read("deploys.md")).toContain("Åäö, bara tisdagar.");
     expect(source.read("old/plain.md")).toBe("x\r\n\r\n");
     expect(JSON.stringify(source)).not.toContain("tisdagar");
+  });
+
+  it("gives the copied threads, and which are not what their list says", () => {
+    copy({ "a.md": "a" });
+    commit();
+    expect(copiedThreads(program, follow())).toEqual([]);
+    const at = path.join(notes, "shop/threads");
+    fs.mkdirSync(at);
+    fs.writeFileSync(path.join(at, "cmsg_1.txt"), "one");
+    fs.writeFileSync(path.join(at, "cmsg_2.txt"), "reworded");
+    const list = [{ id: "cmsg_1", title: "One", resolvedAt: null, sha256: hash("one") }, { id: "cmsg_2", sha256: hash("two") }, { id: "cmsg_3", sha256: null }, { id: "../memory/a", sha256: hash("a") }];
+    fs.writeFileSync(path.join(at, "manifest.json"), JSON.stringify({ format: 1, threads: list }));
+    commit();
+    const next = fetchClaudeProject(program, { url: notes, branch: "claude/notes", folder: "shop", fetchedAt: "", commit: "" });
+    expect(copiedThreads(program, next)).toEqual([{ id: "cmsg_1", title: "One", sha256: hash("one"), text: "one" }, { id: "cmsg_2", sha256: hash("two"), text: undefined }]);
   });
 
   it("says which files are not what the list says", () => {
