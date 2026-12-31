@@ -198,7 +198,6 @@ describe.skipIf(!hasTmux)("a home subagent's host loading its session again", ()
   let host: AcpHost | undefined;
   let socket: string;
   const savedTMUX = process.env.TMUX;
-  const savedEntry = process.argv[1];
   const tmux = (...args: string[]) => execFileSync("tmux", ["-S", socket, ...args], { encoding: "utf-8" }).trim();
   beforeEach(() => {
     dir = mkdtempSync(join("/tmp", "acp-replay-"));
@@ -207,14 +206,10 @@ describe.skipIf(!hasTmux)("a home subagent's host loading its session again", ()
     socket = join(dir, "s");
     tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "sh");
     process.env.TMUX = `${socket},0,0`;
-    // What the host would start as the program's supervisor exits at once (a test starts none).
-    writeFileSync(join(dir, "exits.js"), "");
-    process.argv[1] = join(dir, "exits.js");
   });
   afterEach(async () => {
     await host?.close();
     host = undefined;
-    process.argv[1] = savedEntry;
     if (savedTMUX === undefined) delete process.env.TMUX; else process.env.TMUX = savedTMUX;
     spawnSync("tmux", ["-S", socket, "kill-server"]);
     rmSync(dir, { recursive: true, force: true });

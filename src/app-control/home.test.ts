@@ -157,21 +157,13 @@ exec '${real}' "$@"
     const leadUUID = tmux("show-options", "-p", "-v", "-t", lead.pane, "@agents_uuid");
     const worker = startSubagent(program, "ph-04", { command: "cat", agent: "test" });
     restSubagent(program, undefined);
-    // What it would start as the program's supervisor exits at once (a test starts none).
-    const savedEntry = process.argv[1];
-    fs.writeFileSync(path.join(root, "exits.js"), "");
-    process.argv[1] = path.join(root, "exits.js");
-    try {
-      const { runAgentSend } = await import("./send.js");
-      const sent = await runAgentSend({ params: { to: "parent", pane: worker.pane }, text: "We need a quicker way to load files in test." });
-      expect(sent.result).toMatchObject({ to: "parent", delivered: false, queued: true });
-      const queued = fs.readdirSync(path.join(program, ".queue", leadUUID));
-      expect(queued).toHaveLength(1);
-      // A line that starts a coordinator (not one it only takes note of).
-      expect(JSON.parse(fs.readFileSync(path.join(program, ".queue", leadUUID, queued[0]), "utf8")).event).toMatchObject({ kind: "message", thread: "ph-04" });
-    } finally {
-      process.argv[1] = savedEntry;
-    }
+    const { runAgentSend } = await import("./send.js");
+    const sent = await runAgentSend({ params: { to: "parent", pane: worker.pane }, text: "We need a quicker way to load files in test." });
+    expect(sent.result).toMatchObject({ to: "parent", delivered: false, queued: true });
+    const queued = fs.readdirSync(path.join(program, ".queue", leadUUID));
+    expect(queued).toHaveLength(1);
+    // A line that starts a coordinator (not one it only takes note of).
+    expect(JSON.parse(fs.readFileSync(path.join(program, ".queue", leadUUID, queued[0]), "utf8")).event).toMatchObject({ kind: "message", thread: "ph-04" });
   });
 
   it("has a thread's subagent tell the coordinator that runs, else the project's coordinator address", () => {
@@ -877,7 +869,8 @@ exec '${real}' "$@"
       const next = () => { const s = net.connect(${JSON.stringify(socket)}, () => { if (++open < 1000) next(); }); s.on("error", () => console.log("full")); };
       next(); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "inherit"] });
     try {
-      const refused = () => /no server running/.test(spawnSync("tmux", ["-S", socket, "list-sessions"], { encoding: "utf8", timeout: 1000 }).stderr);
+      // Killed outright: a tmux client that got through waits for the stopped server on SIGTERM.
+      const refused = () => /no server running/.test(spawnSync("tmux", ["-S", socket, "list-sessions"], { encoding: "utf8", timeout: 1000, killSignal: "SIGKILL" }).stderr);
       for (const end = Date.now() + 10_000; !refused() && Date.now() < end;) { /* filling */ }
       expect(refused()).toBe(true);
       expect(liveRuns([server])).toBeUndefined();

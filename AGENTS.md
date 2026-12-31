@@ -118,7 +118,8 @@ The compiled binary (`scripts/build-binary.ts`) runs without node or node_module
 lives in Bun's virtual file system, so anything that needs real files beside the code goes
 through `getResourceRoot()` in `paths.ts` (extensions/, acp-view/), and anything
 that starts this CLI again goes through `getSelfArgv()` (never `process.argv[1]`, which is a
-virtual path in the binary). Ship the whole `dist-bin/<platform>/` directory, not just the
+virtual path in the binary, and anybody's script when one imports a module of ours: it was started
+over and over as "the supervisor" until the Mac froze, 2026-12-31). Ship the whole `dist-bin/<platform>/` directory, not just the
 executable: `agents setup` points hooks at its `extensions/`, and `hook-runtime.env` records
 the binary as `AGENTS_HOOK_BIN`. A binary outside `~/.local/share/agents-next/agents-cli/` (the app's install
 location) never runs auto-setup, so trying out a fresh build leaves the user's hooks alone.

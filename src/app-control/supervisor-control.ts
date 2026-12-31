@@ -53,6 +53,23 @@ export function runningSupervisor(program: string) {
   return beat.pid === pid ? { pid, version: beat.version, beatAt: beat.beatAt || 0 } : { pid };
 }
 
+/** How many supervisors one program gets started within a minute, whoever asks. It needs one; more
+ *  than a few means that something starts them in a circle. */
+export const SUPERVISOR_STARTS = 8;
+const SUPERVISOR_STARTS_WITHIN_MS = 60_000;
+
+// Each start is written down before it is counted, so of many processes that ask at once no more
+// than the limit go on.
+function mayStartSupervisor(runDir: string) {
+  const file = path.join(runDir, "supervisor-starts");
+  const mine = `${Date.now()} ${process.pid}`;
+  const recent = (text: string) => text.split("\n").filter(line => Date.now() - Number(line.split(" ")[0] || 0) < SUPERVISOR_STARTS_WITHIN_MS);
+  const before = readFileOr(file, "");
+  if (before && recent(before).length === 0) fs.rmSync(file, { force: true });
+  fs.appendFileSync(file, `${mine}\n`);
+  return recent(readFileOr(file, "")).length <= SUPERVISOR_STARTS;
+}
+
 export function ensureSupervisor(program: string) {
   const runDir = path.join(program, ".run");
   fs.mkdirSync(runDir, { recursive: true });
@@ -70,8 +87,13 @@ export function ensureSupervisor(program: string) {
       }
     }
   }
-  fs.rmSync(path.join(runDir, "supervisor.pid"), { force: true });
   const log = fs.openSync(path.join(runDir, "supervisor.log"), "a");
+  if (!mayStartSupervisor(runDir)) {
+    fs.writeSync(log, `${new Date().toISOString()} not started: ${SUPERVISOR_STARTS} were started within a minute\n`);
+    fs.closeSync(log);
+    return;
+  }
+  fs.rmSync(path.join(runDir, "supervisor.pid"), { force: true });
   const [command, ...commandArgs] = appControlArgv();
   const child = spawn(
     command,

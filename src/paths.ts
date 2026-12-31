@@ -48,11 +48,13 @@ export function isUninstalledBinary(): boolean {
   return !real(process.execPath).startsWith(real(getManagedCliRoot()) + "/");
 }
 
-/** How to start this CLI again: [binary] when compiled, [node, cli.js] otherwise; empty when
- *  the script is unknown. */
+/** How to start this CLI again: [binary] when compiled, [node, dist/cli.js] otherwise. Never
+ *  process.argv[1]: a script of someone's own that imports a module of ours would be started again in
+ *  its place, and with it whatever it starts. One did that on 2026-12-31, 1070 copies in 40 seconds, and
+ *  the Mac froze. AGENTS_TEST_SELF_ENTRY names another file for the tests. */
 export function getSelfArgv(): string[] {
   if (isCompiledBinary()) return [process.execPath];
-  return process.argv[1] ? [process.execPath, process.argv[1]] : [];
+  return [process.execPath, process.env.AGENTS_TEST_SELF_ENTRY || join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "cli.js")];
 }
 
 // Every folder the CLI and the app share is worked out here, from two names: the folder ours lies

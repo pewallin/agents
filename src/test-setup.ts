@@ -59,6 +59,9 @@ process.env.AGENTS_NO_AUTO_SETUP = "1";
 // hosts of the CLI under test are what tests/*.test.mjs run.
 process.env.AGENTS_APP_AGENTS_BIN = join(agentsHome, "no-agents-cli-in-unit-tests");
 delete process.env.AGENTS_CLI_PREFERRED_PATH;
+// What the source would start as this CLI again (a program's supervisor, a host) ends at once.
+process.env.AGENTS_TEST_SELF_ENTRY = join(agentsHome, "ends-at-once.js");
+writeFileSync(process.env.AGENTS_TEST_SELF_ENTRY, "");
 // A command waits for an app that restarts; in tests a missing app answers at once.
 process.env.AGENTS_APP_SOCKET_WAIT_MS ??= "0";
 

@@ -27,7 +27,7 @@ describe("automatic hook setup", () => {
     const { autoSetupIfNeeded } = await import("./setup.js");
 
     autoSetupIfNeeded();
-    expect(spawn).toHaveBeenCalledWith(process.execPath, [process.argv[1], "setup", "--quiet"], {
+    expect(spawn).toHaveBeenCalledWith(process.execPath, [process.env.AGENTS_TEST_SELF_ENTRY, "setup", "--quiet"], {
       detached: true,
       stdio: "ignore",
       env: { ...process.env, AGENTS_NO_AUTO_SETUP: "1" },
