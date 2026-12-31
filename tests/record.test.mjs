@@ -243,6 +243,34 @@ test("a coordinator's respawn rests the thread's subagent and starts another in 
   assert.equal(readLines(path.join(program, "conversation.jsonl")).filter(entry => entry.kind === "started").length, 1);
 });
 
+test("a project gets another folder: its next agent starts there, and never one in a record", () => {
+  const file = path.join(program, "program.json");
+  const before = JSON.parse(fs.readFileSync(file, "utf8"));
+  const set = (...args) => run(undefined, "project", "set", "--program", program, ...args);
+  const refused = (code, ...args) => {
+    assert.equal(set(...args).error?.code, code, args.join(" "));
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), before);
+  };
+  refused("folderMissing", "--folder", path.join(root, "nowhere"));
+  refused("folderMissing", "--folder", file);
+  refused("folderInRecord", "--folder", program);
+  refused("folderInRecord", "--folder", path.join(program, "tasks"));
+  refused("usage", "--folder", root, "--model", "opus");
+  const moved = path.join(root, "work", "moved");
+  fs.mkdirSync(moved);
+  const result = set("--folder", moved).result;
+  assert.equal(result.was, before.folder);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { ...before, folder: moved });
+  // Whoever runs is named: it stays where it started.
+  assert.deepEqual([...result.running].sort(), homeWindows("Shop").filter((window) => window.run && !window.dead).map((window) => window.task).sort());
+  const { task, run: earlier } = homeWindows("Shop").find((window) => window.task && window.task !== "coordinator");
+  const respawned = run(homeWindows("Shop").find((window) => window.task === "coordinator").pane, "respawn", task, "--replace", "--why", "moved");
+  assert.equal(respawned.ok, true, JSON.stringify(respawned));
+  const next = homeWindows("Shop").find((window) => window.task === task && window.run !== earlier);
+  assert.equal(tmux("display-message", "-p", "-t", next.pane, "#{pane_start_path}"), moved);
+  assert.equal(set("--folder", before.folder).ok, true);
+});
+
 test("two messages at once to a thread that rests start one agent, which gets them both", async () => {
   const task = homeWindows("Shop").find(window => window.task && window.task !== "coordinator").task;
   tmux("kill-pane", "-t", homeWindows("Shop").find(window => window.task === task).pane);

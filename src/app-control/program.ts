@@ -208,10 +208,34 @@ export function paneFolder(record: PaneRecord): ProjectPlace | undefined {
     // Kept as tmux reports it.
   }
   if (!top) return { folder };
+  const repo = repositoryOf(folder);
+  return { folder, ...(repo ? { repo } : {}) };
+}
+
+/** The repository checked out at `folder`, its top level. */
+function repositoryOf(folder: string) {
   const remote = runGit(folder, ["config", "--get", "remote.origin.url"]);
   const first = runGit(folder, ["rev-list", "--max-parents=0", "HEAD"]).split(/\s+/).filter(Boolean).sort()[0];
-  const repo = remote ? `remote:${normalizedRemote(remote)}` : first ? `commit:${first}` : undefined;
-  return { folder, ...(repo ? { repo } : {}) };
+  return remote ? `remote:${normalizedRemote(remote)}` : first ? `commit:${first}` : undefined;
+}
+
+/** The project whose record `folder` is or lies in: none of them is a place to work in. */
+export function recordAround(folder: string) {
+  for (let at = fs.realpathSync(folder); ; at = path.dirname(at)) {
+    const meta = programMeta(at);
+    if (meta?.folder && meta.created) return at;
+    if (path.dirname(at) === at) return undefined;
+  }
+}
+
+/** Has the project work in `folder` from its agents' next start. Its repository goes with it. */
+export function setProgramFolder(program: string, folder: string) {
+  const top = runGit(folder, ["rev-parse", "--show-toplevel"]);
+  const repo = top && fs.realpathSync(top) === fs.realpathSync(folder) ? repositoryOf(folder) : undefined;
+  changeProgramMeta(program, (meta) => {
+    const { repo: _was, ...kept } = meta;
+    return { ...kept, folder, ...(repo ? { repo } : {}) };
+  });
 }
 
 // A coordinator whose program has no folder (made before programs had folders) gives it the folder

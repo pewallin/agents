@@ -10,7 +10,7 @@ import { requestID } from "./app-socket.js";
 import { deliveryLine, languageReminder, dropQueued, enqueueMessage, enqueueThreadEvent, enqueueThreadsNow, moveQueued, queueNames, threadTitle, waitsToBegin } from "./messages.js";
 import { fail } from "./output.js";
 import { agentExecutable, processTable } from "./processes.js";
-import { coordinationPaneRecords, programLanguage, readJSON } from "./program.js";
+import { coordinationPaneRecords, programLanguage, programMeta, programName, readJSON, recordAround, setProgramFolder } from "./program.js";
 import { ensureSupervisor } from "./supervisor-control.js";
 import { inOrder, takeLock } from "./file-lock.js";
 import { askTMux, TMuxUnanswered } from "../tmux-server.js";
@@ -748,7 +748,8 @@ function threadTasks(program: string) {
  * [--model <id>|default] [--effort <level>|default] [--approvals <level>|default]` (Project Agent
  * Settings), or `--rest-compact on|off|follow` alone (Compact when resting, agent-settings.ts), `--forget <id>` alone (something always allowed is asked about again, docs/approvals.md), or
  * `--notes screen|hold|always`, `--screener-agent`, `--screener-model` alone (how the coordinator
- * takes its threads' notes, note-screening.ts): the user's choice of the agent, model, effort and approval level the coordinator, the
+ * takes its threads' notes, note-screening.ts), or `--folder <dir>` alone (where the project works;
+ * an agent may give it, when the user asks for it, as a project's name): the user's choice of the agent, model, effort and approval level the coordinator, the
  * workers or one thread runs. Saved at once; a new agent takes over at once: a subagent of the old
  * one that runs hands over now, or once the turn it is in ends (followSettings), and the user's next
  * message goes to the new one. A model or effort is also set on a subagent running the same agent
@@ -769,9 +770,26 @@ export async function runProjectSet(args: string[]) {
   const screenerModel = flag("screener-model");
   const others = flag("other-projects");
   const forgotten = flag("forget");
+  const folder = flag("folder");
   const workers = words.includes("--workers");
   const follow = words.includes("--follow");
-  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow] | [--notes screen|hold|always] [--screener-agent claude|kiro|default] [--screener-model <id>|default] | [--other-projects allowed|off] | [--forget <id>]";
+  const usage = "agents project set --program <dir> [--thread <task> | --workers] [--agent \"<command>\" | --follow] [--model <id>|default] [--effort <level>|default] [--approvals <level>|default] | [--rest-compact on|off|follow] | [--notes screen|hold|always] [--screener-agent claude|kiro|default] [--screener-model <id>|default] | [--other-projects allowed|off] | [--forget <id>] | [--folder <dir>]";
+  if (folder !== undefined) {
+    // Its agents' sessions go on: an agent finds its own by its id, in whichever folder it starts.
+    if (!program || !folder || words.some((word) => word !== "--json")) fail(64, "usage", usage);
+    if ([thread, agent, model, effort, approvals, restCompact, notes, screenerAgent, screenerModel, others, forgotten].some((each) => each !== undefined)) fail(64, "usage", usage);
+    const dir = path.resolve(program);
+    if (!fs.existsSync(path.join(dir, "program.json"))) fail(2, "unknownProject", `No project in ${dir}.`);
+    const to = path.resolve(folder);
+    if (!fs.statSync(to, { throwIfNoEntry: false })?.isDirectory()) fail(2, "folderMissing", `No folder ${to}.`);
+    const record = recordAround(to);
+    if (record) fail(2, "folderInRecord", `${to} lies in the record of the project ${programName(record)}, which holds its notes and threads. Name the folder its work is in.`);
+    // An agent that runs stays where it started, until it rests or ends.
+    const running = [undefined, ...threadTasks(dir)].filter((task) => runningSubagent(dir, task)).map((task) => task ?? "coordinator");
+    const was = programMeta(dir)?.folder;
+    if (was !== to) setProgramFolder(dir, to);
+    return { id: requestID("cli"), ok: true, result: { program: dir, folder: to, was: was ?? null, running } };
+  }
   if (notes !== undefined || screenerAgent !== undefined || screenerModel !== undefined) {
     // How the coordinator takes its threads' notes (note-screening.ts): the project's own, given alone.
     if (!program || thread || workers || restCompact !== undefined || agent || model !== undefined || effort !== undefined || approvals !== undefined || follow) fail(64, "usage", usage);
