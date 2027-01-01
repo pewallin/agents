@@ -19,6 +19,9 @@
 /** How long a message may wait with nothing begun on it before the page stops calling it work. */
 export const NO_AGENT_MS = 20_000;
 
+/** How long a new thread's agent may take to its first turn, and count as working meanwhile. */
+export const STARTING_MS = 60_000;
+
 /** The fields of a record entry this needs (record.ts RecordEntry; the page's own type). */
 export interface WorkEntry {
   id?: string;
@@ -39,7 +42,7 @@ export interface WorkEntry {
 }
 
 /** The fields of a run this needs: whether its subagent has ended. */
-export interface WorkRun { id: string; endedAt?: string; /** The other computer it runs on, if one. */ on?: string }
+export interface WorkRun { id: string; startedAt?: string; endedAt?: string; /** The other computer it runs on, if one. */ on?: string }
 
 export interface Work {
   /** A turn runs, or a message waits for one. */
@@ -134,7 +137,12 @@ export function workUnderWay(entries: readonly WorkEntry[], runs: readonly WorkR
 
   const turn = running && !ended(running.run) ? { turn: running.run ?? "" } : {};
   const working = running !== undefined && !ended(running.run);
-  if (!pending) return { working, ...turn };
+  if (!pending) {
+    // A new thread: its agent has been started on its brief, and its first turn begins in a moment.
+    const startedAt = entries.length === 0 ? Date.parse(runs?.find((run) => !run.endedAt)?.startedAt ?? "") : Number.NaN;
+    if (now - startedAt < STARTING_MS) return { working: true, until: startedAt + STARTING_MS };
+    return { working, ...turn };
+  }
   // A message waits its turn behind one that runs (or ran in a subagent that went without its end).
   if (pending.failed) return { working, ...turn, stale: "failed" };
   if (running && !running.woke) return { working, ...turn, stale: "behind" };

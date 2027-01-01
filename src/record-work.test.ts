@@ -14,6 +14,16 @@ describe("work under way on a record", () => {
     expect(workUnderWay([message(0), start(1), end(30)], live, ms(60))).toEqual({ working: false });
   });
 
+  it("is a new thread whose agent starts on its brief, until its first turn or a minute without one", () => {
+    const started = [{ id: "r1", startedAt: at(0) }];
+    expect(workUnderWay([], started, ms(5))).toEqual({ working: true, until: ms(60) });
+    expect(workUnderWay([], started, ms(61))).toEqual({ working: false });
+    expect(workUnderWay([], [{ id: "r1", startedAt: at(0), endedAt: at(3) }], ms(5))).toEqual({ working: false });
+    // One that has said something and waits for the user starts nothing.
+    expect(workUnderWay([{ kind: "post", at: at(1) }], started, ms(5))).toEqual({ working: false });
+    expect(workUnderWay([], undefined, ms(5))).toEqual({ working: false });
+  });
+
   it("is over when the turn's subagent ended, whether or not its end was written", () => {
     // Its window closed or it rested mid-turn: the page showed nothing working, the row spun on.
     expect(workUnderWay([message(0), start(1)], [{ id: "r1", endedAt: at(40) }], ms(60))).toEqual({ working: false });
