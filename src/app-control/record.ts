@@ -19,6 +19,7 @@
 //   turn      {run, phase: start|end, outcome?, why?, trouble?}   a subagent's turn; end has its outcome,
 //             and what kind of trouble a failed one met (agent-trouble.ts)
 //   edit      {post, text}                                  `agents edit`: a post changes in place
+//   reaction  {post, emoji?}                                the user's emoji under a post; with none, taken back (react.ts)
 //   asked     {task, card, text, questions?, answer?}        in the project's: a thread's question, shown
 //             in its chat too; written again when it is answered or changed (asked-in-project.ts)
 //   resolved  {who}  /  reopened {who}                       the thread's own state
@@ -35,7 +36,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { withLock } from "./file-lock.js";
 import { showInProject } from "./asked-in-project.js";
-import { openCard, openNotice, type RecordEntry, type RecordEntryInput, type RecordState, type RunLine, type StepList, type TurnOutcome } from "../record-entries.js";
+import { openCard, openNotice, reactionsOf, type RecordEntry, type RecordEntryInput, type RecordState, type RunLine, type StepList, type TurnOutcome } from "../record-entries.js";
 import { inTime, workUnderWay, type WorkRun } from "../record-work.js";
 
 /** What it holds, and the rules its page goes by too. */
@@ -66,7 +67,7 @@ function newID(prefix: string, at: Date): string {
 }
 
 const PREFIX: Record<RecordEntry["kind"], string> = {
-  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", asked: "q", notice: "n", sent: "x",
+  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", asked: "q", notice: "n", sent: "x", reaction: "l",
   deleted: "d", restored: "d", purged: "d",
 };
 
@@ -256,7 +257,10 @@ export function answeredInWords(entries: RecordEntry[]): Extract<RecordEntry, { 
  */
 export function asksInWords(entries: RecordEntry[]): string | undefined {
   const last = entries.findLastIndex((entry) => (entry.kind === "message" && entry.from === "user") || entry.kind === "answer");
+  // 👍 or 👎 under it is their answer (react.ts).
+  const reactions = reactionsOf(entries);
   for (const post of shownPosts(entries.slice(last + 1)).reverse()) {
+    if (["👍", "👎"].includes(reactions.get(post.id)?.emoji ?? "")) continue;
     const questions = post.text.replace(/```[\s\S]*?(?:```|$)/g, "").split(/\n+/).flatMap((line) => plainLine(line).match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*\?(?=\s|$)/g) ?? []);
     const question = questions.at(-1)?.trim();
     if (question) return question;
@@ -285,7 +289,7 @@ export function recordState(entries: RecordEntry[], runs: readonly WorkRun[] | u
   const lastTurn = entries[lastTurnIndex];
   if (lastTurn?.kind === "turn" && lastTurn.phase === "end" && (lastTurn.outcome === "failed" || lastTurn.outcome === "interrupted")) {
     const waits = openNotice(entries)?.reason === "resume";
-    const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit" && entry.kind !== "notice" && !(waits && entry.kind === "message" && entry.from !== "user"));
+    const after = entries.slice(lastTurnIndex + 1).some((entry) => entry.kind !== "report" && entry.kind !== "edit" && entry.kind !== "notice" && entry.kind !== "reaction" && !(waits && entry.kind === "message" && entry.from !== "user"));
     if (!after) return "failed";
   }
   return "idle";

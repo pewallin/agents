@@ -245,7 +245,7 @@ code { font-family: var(--mono); font-size: var(--code-inline); }
 .say p, .say li, .say blockquote, .note, .say h1, .say h2, .say h3, .say h4 { max-width: var(--measure-px); }
 /* Rendered text keeps its paragraphs apart; a row of options is not text (Peter, 2026-12-16:
    only the first option sat on the line). */
-.say > div:not(.strip, .record-card-options) > * + * { margin-top: 10px; }
+.say > div:not(.strip, .record-card-options, .post-foot) > * + * { margin-top: 10px; }
 .say ul, .say ol { padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
 .say li::marker { color: var(--faint); }
 .say h1, .say h2, .say h3 { font-size: var(--prose-subheading); font-weight: 600; }
@@ -1146,6 +1146,19 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A short page starts at the top, as a chat does (Peter, 2026-12-04: "why does the text sit at
    the bottom?"); a long one follows its end. */
 .record-item { display: flex; flex-direction: column; }
+/* The user's reaction, in the time's row (reactions.tsx): the row's height is the time's, and what is
+   not chosen shows only with the pointer on the message. */
+.reactions { position: relative; display: inline-flex; align-items: center; gap: 2px; height: 0; margin-left: 8px; }
+.asked-foot .reactions:first-child { margin-left: -5px; }
+.reaction { all: unset; box-sizing: border-box; cursor: pointer; display: inline-grid; place-items: center; width: 24px; height: 22px; border-radius: var(--radius-sm); font-size: 14px; line-height: 1; color: var(--dim); transition: background-color var(--duration-fast) ease-out, opacity var(--duration-fast) ease-out; }
+.reaction svg { width: 16px; height: 16px; }
+.reaction:hover { background: var(--tint); color: var(--fg); }
+.reaction.chosen { background: var(--tint); }
+.reaction:focus-visible { box-shadow: inset 0 0 0 1.5px var(--acc); }
+.post-foot.post-time.reacted { opacity: 1; }
+.reacted .reaction:not(.chosen), .asked-foot .reaction { opacity: 0; }
+.record-item:hover :is(.reacted, .asked-foot) .reaction, .reactions:focus-within .reaction { opacity: 1; }
+.reaction-field { position: absolute; right: 12px; bottom: 0; width: 1px; height: 100%; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 /* The day where it changes, and New where the user stopped reading: a thin line with its words. */
 .record-item.kind-line { flex-direction: row; align-items: center; gap: 12px; color: var(--dim); font-size: var(--prose-caption); font-variant-numeric: tabular-nums; }
 .record-item.kind-line::before, .record-item.kind-line::after { content: ""; flex: 1; border-top: 1px solid var(--hair); }
@@ -1221,7 +1234,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .thread-mark.failed { color: var(--red); }
 .subagent-row { display: flex; align-items: baseline; gap: 10px; padding: 8px 6px; margin: 0 -6px; border-bottom: 1px solid var(--hair); border-radius: 6px; cursor: default; }
 .subagent-row:hover { background: var(--tint); }
-.post-foot { position: relative; -webkit-user-select: none; user-select: none; }
+.post-foot { position: relative; display: flex; align-items: center; white-space: pre; -webkit-user-select: none; user-select: none; }
 /* A post's time shows while the pointer is over the post, as in Claude (Peter, 2026-12-06: a time
    under every partial result made the page a log); its line keeps its room, so nothing moves. */
 .post-foot.post-time { opacity: 0; transition: opacity var(--duration-fast) ease-out; }
@@ -1498,6 +1511,14 @@ samp,
 :root[data-phone] .record-question.over .choice { background: var(--tint); }
 :root[data-phone] .record-question.several .asked-foot { min-height: 44px; }
 :root[data-phone] .record-question .asked-foot .pbtn { min-height: 44px; padding: 0 14px; border-radius: var(--radius-lg); }
+/* The face is always there, 44 pt for a finger; its card lies over the message, whole at the page's end. */
+:root[data-phone] .reacted .reaction { opacity: 1; }
+:root[data-phone] .post-foot .reactions { position: static; }
+:root[data-phone] .post-foot .reaction { position: relative; min-height: 0; width: 28px; height: 24px; }
+:root[data-phone] .post-foot .reactions > .reaction::after { content: ""; position: absolute; inset: -10px -8px; }
+:root[data-phone] .reaction-card { position: absolute; z-index: 4; left: -12px; bottom: calc(100% + 4px); display: flex; gap: 4px; padding: 4px; border-radius: var(--radius-lg); background: linear-gradient(var(--pop), var(--pop)), var(--bg); box-shadow: 0 0 0 1px var(--edge), var(--shadow); animation: fade-in var(--duration-fast) ease-out; }
+:root[data-phone] .reaction-card .reaction { width: 44px; height: 44px; font-size: 22px; border-radius: 10px; }
+:root[data-phone] .reaction-card .reaction svg { width: 22px; height: 22px; }
 /* A ground behind what an agent says to the user, on a project's page and a thread's (Peter,
    2027-01-01): its words alone, still on the words' line. Its time, its files, a question's answers
    and the work's rows stand on the page. */

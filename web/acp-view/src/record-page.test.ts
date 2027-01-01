@@ -1488,3 +1488,22 @@ describe("the lines between a page's messages", () => {
     expect(at(undefined, 3, { front: false, seen: null, mine: mark("b", 9) })).toBe("c");
   });
 });
+
+describe("a reaction under a post", () => {
+  it("is the last one given, shows from the press, and goes as it is taken back", () => {
+    const post = e("post", { text: "Should I add it?" });
+    const data = { project: "Shop", program: "/p", entries: [post], runs: [], state: "idle" } as RecordPageData;
+    const shown = (entries: RecordEntry[]) => pageItems(entries).flatMap((item) => (item.kind === "post" ? [item.reaction] : []));
+    expect(shown([post])).toEqual([undefined]);
+    expect(shown([post, e("reaction", { post: post.id, emoji: "👍" }), e("reaction", { post: post.id, emoji: "❤️" })])).toEqual(["❤️"]);
+    const now = Date.parse("2026-12-02T10:00:05.000Z");
+    const press = (body: Record<string, unknown>, id = "s1"): PendingAct => ({ id, at: new Date(now).toISOString(), body: { action: "react", post: post.id, ...body } });
+    const given = withPendingActs(data, [press({ emoji: "👍" })]);
+    expect(shown(given.entries)).toEqual(["👍"]);
+    expect(shown(withPendingActs(given, [press({}, "s2")]).entries)).toEqual([undefined]);
+    // It stands until the record has it, and the last press on a post is the one that counts.
+    expect(settledActs([press({ emoji: "👍" })], data, now)).toHaveLength(1);
+    expect(settledActs([press({ emoji: "👍" })], { ...data, entries: [post, e("reaction", { post: post.id, emoji: "👍", cid: "s1" })] }, now)).toEqual([]);
+    expect(withPress([press({ emoji: "👍" })], press({}, "s2"))).toMatchObject([{ id: "s2", over: true }]);
+  });
+});

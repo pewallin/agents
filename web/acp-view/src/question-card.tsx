@@ -5,14 +5,27 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { answerText, type Asked } from "../../../src/asked";
 import { POINTER } from "./ask-card";
-import { feel } from "./phone";
+import { FINGER, feel } from "./phone";
 import type { CardAnswer } from "./record-page";
 
 const Check = () => <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.8 7.4l2.8 2.8 5.6-6.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-export function QuestionCard({ head, questions, answer, time, background, files, send }: {
+/** Yes and no, in the words an agent asks with. */
+const YES = /^(yes|ja)\b/i, NO = /^(no|nej)\b/i;
+
+/** What 👍 or 👎 on an open question answers: yes or no where those are its two choices, and 👍 what
+ *  is recommended when every question has that. Nothing for what cannot be undone, which takes the
+ *  choice itself. */
+export function thumbPicks(questions: Asked[], up: boolean, final?: boolean): number[][] | undefined {
+  if (final) return undefined;
+  const [only] = questions, labels = only?.choices.map(({ label }) => label) ?? [];
+  if (questions.length === 1 && labels.length === 2 && labels.some((label) => YES.test(label)) && labels.some((label) => NO.test(label))) return [[labels.findIndex((label) => (up ? YES : NO).test(label))]];
+  return up && questions.every(({ recommended }) => recommended !== undefined) ? questions.map(({ recommended }) => [recommended!]) : undefined;
+}
+
+export function QuestionCard({ head, final, questions, answer, time, background, files, send }: {
   /** Who asks: "The thread"; none where the line over it says so. */
-  head?: string; questions: Asked[]; answer?: CardAnswer; time?: string; background?: ReactNode; files?: ReactNode; send: (text: string) => void;
+  head?: string; /** What it asks for cannot be undone. */ final?: true; questions: Asked[]; answer?: CardAnswer; time?: string; background?: ReactNode; files?: ReactNode; send: (text: string) => void;
 }) {
   const over = answer !== undefined;
   const [marked, setMarked] = useState<number[][]>(() => questions.map(() => []));
@@ -96,6 +109,9 @@ export function QuestionCard({ head, questions, answer, time, background, files,
             {advised && <button type="button" className="pbtn" onClick={() => say(questions.map(({ recommended }) => [recommended!]))}>All as Recommended</button>}
             <button type="button" className="pbtn send" disabled={!whole} onClick={() => say(marked)}>Send Answers</button>
           </>}
+        {/* A thumb is an answer here; one that answers nothing points at the choices. */}
+        {!over && !FINGER && <span className="reactions">{[true, false].map((up) => (
+          <button key={String(up)} type="button" className="reaction" aria-label={up ? "Yes, as recommended" : "No"} onClick={() => { const chosen = thumbPicks(questions, up, final); if (chosen) say(chosen); else setAt(0); }}>{up ? "👍" : "👎"}</button>))}</span>}
       </div>
     </div>
   );

@@ -61,7 +61,7 @@
         "needsYou": { "description": "How many of its records wait on the user.", "type": "integer" }
       }
     },
-    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent", "seen"] },
+    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent", "seen", "react"] },
     "entry": {
       "description": "An entry of conversation.jsonl; its kind's own fields are record.ts's (RecordEntry).",
       "type": "object",
@@ -69,7 +69,7 @@
       "properties": {
         "id": { "type": "string" },
         "at": { "type": "string" },
-        "kind": { "enum": ["message", "post", "report", "card", "answer", "turn", "edit", "resolved", "reopened", "started", "asked", "notice", "deleted", "restored", "purged", "sent"] }
+        "kind": { "enum": ["message", "post", "report", "card", "answer", "turn", "edit", "resolved", "reopened", "started", "asked", "notice", "deleted", "restored", "purged", "sent", "reaction"] }
       }
     },
     "run": {

@@ -178,7 +178,7 @@ if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watc
   const { orBusy } = await import("./app-control/panes.js");
   if (args[1] === "delete") await orBusy(async () => outputResponse(await (await import("./app-control/record-delete.js")).runRecordDelete(words)));
   const records = await import("./app-control/record-send.js");
-  const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop }[args[1] as "send"];
+  const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop, react: (await import("./app-control/react.js")).runRecordReact }[args[1] as "send"];
   await orBusy(async () => outputResponse(await run(words)));
 }
 // The projects of this computer for an app on another (remote projects, src/app-control/project-list.ts):

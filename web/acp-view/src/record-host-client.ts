@@ -96,7 +96,7 @@ const NOT_DONE: Record<string, string> = {
   fresh: "Not started afresh", delete: "Not deleted", undelete: "Not undone", purge: "Not purged",
   resolve: "Not resolved", reopen: "Not reopened",
   // Nothing the user pressed: one that did not get there says nothing.
-  seen: "",
+  seen: "", react: "Reaction not sent",
 };
 
 /** `from`: the record of a hub's whose page asked, which may not be the one shown by now. */
@@ -263,7 +263,7 @@ async function vouched(body: Record<string, unknown>): Promise<Record<string, un
   const [act, device] = await Promise.all([
     askApp({ ask: "act", action: body.action }),
     // Where the user wrote it, for the agent (record contract `sentFrom`); an app from before says nothing.
-    body.action === "send" ? askApp({ ask: "device" }) : undefined,
+    body.action === "send" || body.action === "react" ? askApp({ ask: "device" }) : undefined,
   ]);
   return {
     ...body,

@@ -38,7 +38,7 @@
  *  (password, ask); 9 says of a thread that runs on another of the user's computers which one, and whether
  *  it is connected (5 was that, on its branch alone); 10 lists what the project's agents may always do
  *  (settings' allowed) and takes one back (forget); 11 tells how far the user has read a record, and
- *  takes it (seen). */
+ *  takes it (seen), and the user's emoji under a post (react). */
 export const RECORD_CONTRACT = 11;
 
 /** What a client may ask. */
@@ -50,7 +50,7 @@ export type RecordOp = (typeof RECORD_OPS)[number] | (typeof HUB_OPS)[number];
 /** What the user does on a page, as the page names it (the app's RecordPages has the same). Opening
  *  other pages, agents and terminals is the app's own (an extra); for an agent the host answers where
  *  it runs, and starts it again in its session when it had ended (`open-agent`). */
-export const RECORD_ACTIONS = ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent", "seen"] as const;
+export const RECORD_ACTIONS = ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent", "seen", "react"] as const;
 export type RecordAction = (typeof RECORD_ACTIONS)[number];
 
 /** The record lines a host streams (record-watch.ts), each with `record`. */

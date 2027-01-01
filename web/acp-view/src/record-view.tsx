@@ -2,6 +2,7 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
+import { Reactions } from "./reactions";
 import { QuestionCard } from "./question-card";
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { create } from "zustand";
@@ -496,9 +497,11 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
   const folds = worked?.last && (live?.Ended || run);
   return (
     <>
-      <div className={`post-foot post-time${open ? " open" : ""}`} title={footTitle(item.at, worked?.text, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
+      <div className={`post-foot post-time${open ? " open" : ""}${item.reaction ? " reacted" : ""}`} title={footTitle(item.at, worked?.text, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
         {clockOf(item.at)}{item.edited ? " · edited" : ""}
         {folds && <>{" · "}<button type="button" className="worked-fold" aria-expanded={live?.Ended ? open : undefined} onClick={() => (live?.Ended ? setOpen((value) => !value) : showAgent())}>{worked.text}<Chev /></button></>}
+        {/* One on another computer takes none yet (docs/runner.md). */}
+        {!data.runner && <Reactions emoji={item.reaction} react={(emoji) => act({ action: "react", task: data.task, post: item.id, ...(emoji ? { emoji } : {}) })} />}
         {menu && run && (
           <div className="post-menu" role="menu">
             <button type="button" role="menuitem" onClick={() => { setMenu(false); showAgent(); }}><ShowAgentLabel data={data} run={run} /></button>
@@ -713,7 +716,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
         <div className="record-asked">
           <ThreadLine task={item.task} title={item.title} waits={waits} />
           {item.questions
-            ? <QuestionCard key={item.card} questions={item.questions} answer={item.answer} time={item.answer && whenOf(item.answer.at)} send={(text) => act({ action: "send", task: item.task, text, card: item.card })} />
+            ? <QuestionCard key={item.card} final={item.final} questions={item.questions} answer={item.answer} time={item.answer && whenOf(item.answer.at)} send={(text) => act({ action: "send", task: item.task, text, card: item.card })} />
             : <div className="say record-post"><Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
               <p className="asked-closed">{!item.answer ? <a className="link-button" href={threadHref(item.task)}>Answer in the thread</a> : item.answer.closed ?? `Answered ${whenOf(item.answer.at)}`}</p></div>}
         </div>
@@ -747,7 +750,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       // (Peter, 2026-12-04: a boxed, cut-off question with no buttons).
       if (item.questions) {
         return (
-          <QuestionCard key={item.card} head={data.task ? "The thread" : "The coordinator"} questions={item.questions} answer={item.answer} time={item.answer && whenOf(item.answer.at)}
+          <QuestionCard key={item.card} head={data.task ? "The thread" : "The coordinator"} final={item.final} questions={item.questions} answer={item.answer} time={item.answer && whenOf(item.answer.at)}
             background={item.background ? <Suspense fallback={<p className="plain">{item.background}</p>}><Markdown text={item.background} streaming={false} /></Suspense> : undefined}
             files={<PostFiles files={item.files} />}
             send={(text) => act({ action: "send", task: data.task, text, card: item.card })} />

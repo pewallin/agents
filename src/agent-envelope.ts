@@ -5,7 +5,7 @@
 //   <agents-event kind="message" thread="ios-tests" id="m-…" reply-to="q-…" from="coordinator" words="data">Message from the coordinator · read <file></agents-event>
 //
 // kind   wake (a worker's event for its coordinator), thread (a message in a coordinator's thread),
-//        message, answer, question, note, start
+//        message, answer, reaction (the user's emoji on a post, which reply-to names), question, note, start
 //        (a role and its protocol), messages (several at once)
 // from   user, coordinator, worker:<task>, project:<name> or project:<name>/<task> (another project's
 //        coordinator or thread), agents (the CLI itself)

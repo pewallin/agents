@@ -67,16 +67,18 @@ export const PAGE_ENTRIES = {
  *  Mac and Windows apps have none of these, so they are no part of BRIDGE_VERSION. */
 export const HOSTED_APP = {
   /** With a reply: { ask: "act" } is a one-time act for what the user just did (src/record-host/
-   *  vouch.ts); { ask: "device" } is the device it is on ({ device, name?, app? }), for a send's
+   *  vouch.ts); { ask: "device" } is the device it is on ({ device, name?, app? }), for a send's and a reaction's
    *  `sentFrom`; { ask: "open", action, task?, run?, … } goes to another page, an agent or a pane,
    *  true when the app took it; { ask: "bar", bar } is what the app's own bar over the page says;
    *  { ask: "waiting", sends } is what has not gone yet ([{ at, request }]), which the app sends when
    *  the page is left; { ask: "silent" } has the app see whether its connections still answer;
-   *  { ask: "feel", what } is a light tap for the hand (send, hold, answer). */
+   *  { ask: "feel", what } is a light tap for the hand (send, hold, answer); { ask: "emoji" } opens the
+   *  emoji keyboard for one sign, which the app then gives to `emoji`. */
   handler: "agentsNextHosted",
   /** The app calls it when the page's host started again: its new token. The page keeps what it
    *  shows and what is written in its field, and follows the new host. */
   reconnected: "__agentsNextHostReconnected",
+  emoji: "__agentsNextEmoji",
   /** The app calls it with how many points of the page's top its bar covers; an app before
    *  2026-12-24 also with those out of sight while the page rides on its keyboard whole. They are
    *  added above its first line. `data-page-edges` on the page's html says that it keeps clear of the bar and

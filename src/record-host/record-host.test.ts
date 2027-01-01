@@ -165,6 +165,9 @@ describe("what the user does on a page, as the app's commands", () => {
     expect(actionArguments(program, request("purge", { deleted: "d1" }))).toEqual(["project", "delete", "a", "--program", program, "--purge", "d1", "--json"]);
     expect(actionArguments(program, request("resolve"))).toEqual(["project", "resolve", "a", "--program", program, "--json"]);
     expect(actionArguments(program, request("reopen"))).toEqual(["project", "resolve", "a", "--program", program, "--reopen", "--json"]);
+    expect(actionArguments(program, request("react", { post: "p1", emoji: "👍", cid: "s2" })))
+      .toEqual(["project", "react", "a", "p1", "👍", "--from", "user", "--program", program, "--cid", "s2", "--json"]);
+    expect(actionArguments(program, request("react", { post: "p1" }))).toEqual(["project", "react", "a", "p1", "--off", "--from", "user", "--program", program, "--json"]);
     expect(actionArguments(program, request("open-agent", { run: "r1" }))).toEqual(["subagent-window", "--program", program, "--task", "a", "--run", "r1", "--wake", "--json"]);
     expect(actionArguments(program, { action: "open-agent", record: "coordinator", run: "r1" })).toEqual(["subagent-window", "--program", program, "--run", "r1", "--wake", "--json"]);
   });

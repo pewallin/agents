@@ -71,6 +71,13 @@ export function dropQueued(program: string, uuid: string, id: string) {
   for (const name of queueNames(program, uuid, `-${id}.txt`)) fs.rmSync(path.join(program, ".queue", uuid, name), { force: true });
 }
 
+/** Takes back a line or a rider an agent has not got yet; whether it was still there. */
+export function takeBack(program: string, uuid: string, id: string): boolean {
+  const waits = [".txt", RIDER_SUFFIX].flatMap((suffix) => queueNames(program, uuid, `-${id}${suffix}`));
+  for (const name of waits) fs.rmSync(path.join(program, ".queue", uuid, name), { force: true });
+  return waits.length > 0;
+}
+
 // A line sent with --no-wake (from before every send woke) waits beside the queued lines as a
 // rider: it wakes nobody, and goes out with the next line typed into that agent's prompt
 // (typeQueuedLines).
@@ -226,7 +233,7 @@ export const USER_SUMMARY_LIMIT = 2000;
 
 export function summaryLimit(event: MessageEvent | undefined) {
   if (event?.from === "user" && (event?.kind === "message" || event?.kind === "answer")) return USER_SUMMARY_LIMIT;
-  return event?.kind === "thread" ? THREAD_SUMMARY_LIMIT : SUMMARY_LIMIT;
+  return event?.kind === "thread" || event?.kind === "reaction" ? THREAD_SUMMARY_LIMIT : SUMMARY_LIMIT;
 }
 
 // One message in a coordinator's thread (Peter, 2026-11-27, "as Claude"): the user's message to a

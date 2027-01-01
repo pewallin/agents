@@ -17,7 +17,7 @@ interface EntryBase { id: string; at: string }
 
 /** A thread's question as the project's chat shows it (app-control/asked-in-project.ts). */
 export interface AskedInProject {
-  task: string; title?: string; card: string; text: string; questions?: Asked[];
+  task: string; title?: string; card: string; text: string; questions?: Asked[]; final?: true;
   answer?: { at: string; text?: string; pressed?: true; closed?: string };
 }
 
@@ -50,6 +50,8 @@ export type RecordEntry = EntryBase & (
       /** What it used (end entries): numbers only, turn-usage.ts TurnUsage. */ usage?: import("./turn-usage.js").TurnUsage }
   /** `post`: the entry it changes, a post or a question's card (its entry id, not its card id). */
   | { kind: "edit"; post: string; text: string }
+  /** The user's emoji under a post (app-control/react.ts); the last one counts, and one with no emoji took it back. */
+  | { kind: "reaction"; post: string; emoji?: string; cid?: string; sentFrom?: SentFrom }
   | { kind: "resolved"; who: string }
   | { kind: "reopened"; who: string }
   /** The coordinator started a thread (agents spawn): the project chat shows a row for it from the
@@ -146,6 +148,11 @@ type Deleted = Extract<RecordEntry, { kind: "deleted" }>;
 
 /** A cut (Delete From Here): its `deleted` entry, and the index of its first entry and its own. */
 export interface Cut { entry: Deleted; from: number; at: number }
+
+/** Each post's reaction as it last stands. */
+export function reactionsOf(entries: RecordEntry[]): Map<string, Extract<RecordEntry, { kind: "reaction" }>> {
+  return new Map(entries.flatMap((entry) => (entry.kind === "reaction" ? [[entry.post, entry] as const] : [])));
+}
 
 const deletedBy = (entries: RecordEntry[], kind: "restored" | "purged") => new Set(entries.flatMap((entry) => (entry.kind === kind ? [entry.deleted] : [])));
 

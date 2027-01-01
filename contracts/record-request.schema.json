@@ -13,7 +13,7 @@
     "before": { "description": "read: entries before this entry id.", "type": "string" },
     "after": { "description": "read: entries after this entry id.", "type": "string" },
     "limit": { "description": "read: at most this many (120 when left out, 1000 at most).", "type": "integer" },
-    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent", "seen"] },
+    "action": { "enum": ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent", "seen", "react"] },
     "act": { "description": "action: the app's act for the user's own action (AGENTS_USER_ACT); without one the command refuses what only the user may do.", "type": "string" },
     "password": { "description": "action, from an app alone: the password of the computer the agent runs on, after a reply with error passwordNeeded or passwordRefused (docs/approvals.md). On stdin only; a hub takes none.", "type": "string" },
     "ask": { "description": "with password: the `ask` of what the user was shown (the reply's error.asks), so the yes is for that and nothing else.", "type": "string" },
@@ -38,6 +38,8 @@
     "forget": { "description": "settings: the id of a rule in the settings' allowed list, taken back so it is asked about again (target coordinator, or the thread whose page it was; alone). One the computer's password allowed takes that password: see password, ask.", "type": "string" },
     "entry": { "description": "delete: the user's message the cut starts at. seen: the newest entry a page has shown the user.", "type": "string" },
     "run": { "description": "open-agent: the subagent's run; it goes on in its session when it had ended, and the reply's result says where it runs (window, pane).", "type": "string" },
+    "post": { "description": "react: the post it is under.", "type": "string" },
+    "emoji": { "description": "react: one emoji; left out, the reaction is taken back.", "type": "string" },
     "deleted": { "description": "undelete, purge: the cut's line.", "type": "string" }
   }
 }

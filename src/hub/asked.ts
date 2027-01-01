@@ -13,7 +13,7 @@ import type { ProjectFiles } from "./lookups.js";
 const LONGEST_TEXT = 100_000;
 const MOST_FILES = 20;
 /** What names something, in a request: one short word, never an option of the command's. */
-const NAMES = ["card", "cid", "entry", "deleted", "run", "target", "model", "effort", "approvals", "restCompact", "noteWakes", "screenerAgent", "screenerModel", "otherProjects"];
+const NAMES = ["card", "cid", "entry", "post", "emoji", "deleted", "run", "target", "model", "effort", "approvals", "restCompact", "noteWakes", "screenerAgent", "screenerModel", "otherProjects"];
 
 /** Whether the project has a record of this name. */
 export function hasRecord(program: string, name: string): boolean {

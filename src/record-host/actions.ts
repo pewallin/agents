@@ -100,6 +100,12 @@ export function actionArguments(program: string, request: ActionRequest, savedIn
     case "reopen":
       if (!task) throw new ActionError("usage", "Only a thread is resolved or reopened.");
       return ["project", "resolve", task, "--program", program, ...(request.action === "reopen" ? ["--reopen"] : []), "--json"];
+    case "react": {
+      if (!text("post")) throw new ActionError("usage", "react needs the post it is under.");
+      const sentFrom = readSentFrom(request.sentFrom);
+      return ["project", "react", record, text("post")!, text("emoji") ?? "--off", "--from", "user", "--program", program,
+        ...(sentFrom ? ["--sent-from", JSON.stringify(sentFrom)] : []), ...(text("cid") ? ["--cid", text("cid")!] : []), "--json"];
+    }
     case "open-agent":
       if (!text("run")) throw new ActionError("usage", "open-agent needs the run it is about.");
       return ["subagent-window", "--program", program, ...(task ? ["--task", task] : []), "--run", text("run")!, "--wake", "--json"];

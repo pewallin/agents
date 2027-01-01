@@ -9,7 +9,7 @@ import { PAGE_ENTRIES, definePageEntry } from "./bridge";
 import type { SessionUsage } from "./usage";
 import type { SentAttachment } from "./session-state";
 import { askWords, type AskedToolCall } from "../../../src/permission-ask";
-import { liveEntries, openNotice, undoableCut, type CutCount, type NoticeReason, type RecordEntry, type RunLine } from "../../../src/record-entries";
+import { liveEntries, openNotice, reactionsOf, undoableCut, type CutCount, type NoticeReason, type RecordEntry, type RunLine } from "../../../src/record-entries";
 import type { AgentSetting, Choice, NoteSettings, RecordSettings, RestCompact } from "../../../src/record-settings";
 import { picksOf, type Asked } from "../../../src/asked";
 import { inTime, NO_AGENT_MS, workUnderWay } from "../../../src/record-work";
@@ -314,6 +314,7 @@ export const PENDING_OVER_MS = 2_000;
 function pressedControl(body: Record<string, unknown>): string {
   const task = typeof body.task === "string" ? body.task : "";
   if (body.action === "send") return JSON.stringify(["card", task, body.card]);
+  if (body.action === "react") return JSON.stringify(["reaction", task, body.post]);
   if (body.action !== "settings") return JSON.stringify(["resolved", task]);
   // Each rule has its own Remove.
   if (typeof body.forget === "string") return JSON.stringify(["forget", body.forget]);
@@ -338,7 +339,7 @@ export function pressesDue(acts: PendingAct[], now: number): number {
 
 /** Whether a press is one the page shows before the record has it. */
 export function shownAtOnce(body: Record<string, unknown>): boolean {
-  return (body.action === "send" && typeof body.card === "string") || body.action === "resolve" || body.action === "reopen" || body.action === "settings";
+  return (body.action === "send" && typeof body.card === "string") || body.action === "resolve" || body.action === "reopen" || body.action === "settings" || body.action === "react";
 }
 
 /** The page as if the record had each press: an answer under its card, the thread resolved or
@@ -361,6 +362,9 @@ export function withPendingActs(data: RecordPageData, acts: PendingAct[]): Recor
       const said = typeof body.text === "string" ? body.text : "";
       const answer: RecordEntry = { id: pending.id, at: pending.at, kind: "answer", card: body.card, cid: pending.id, ...(card.ask === "permission" ? { choice: said } : { text: said, ...(card.questions ? { pressed: true as const } : {}) }) };
       shown = { ...shown, entries: [...shown.entries, answer] };
+    } else if (body.action === "react" && typeof body.post === "string") {
+      const emoji = typeof body.emoji === "string" ? body.emoji : undefined;
+      if (reactionsOf(shown.entries).get(body.post)?.emoji !== emoji) shown = { ...shown, entries: [...shown.entries, { id: pending.id, at: pending.at, kind: "reaction", post: body.post, cid: pending.id, ...(emoji ? { emoji } : {}) }] };
     } else if (body.action === "resolve" || body.action === "reopen") {
       const resolved = body.action === "resolve";
       if ((shown.state === "resolved") !== resolved) shown = { ...shown, state: resolved ? "resolved" : "idle" };
@@ -443,6 +447,7 @@ export function settledActs(acts: PendingAct[], data: RecordPageData, now: numbe
     const { body } = pending;
     if (data.entries.some((entry) => entry.kind === "asked" && entry.card === body.card && entry.answer)) return false;
     if ((typeof body.task === "string" && body.task ? body.task : undefined) !== data.task) return true;
+    if (body.action === "react") return !data.entries.some((entry) => entry.kind === "reaction" && entry.cid === pending.id);
     if (body.action === "send") return !data.entries.some((entry) => entry.kind === "answer" && entry.card === body.card);
     return drawn(withPendingActs(data, [pending])) !== drawn(data);
   });
@@ -556,9 +561,9 @@ export type YouMark = { kind: "steered" | "steering" | "queued" } | { kind: "uns
 export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
   | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark; /** Pressed on its question, which shows it. */ pressed?: true }
-  | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[]; /** The thread it is about: a line over it. */ about?: { task: string; title?: string } }
+  | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[]; /** The thread it is about: a line over it. */ about?: { task: string; title?: string }; /** The user's emoji under it. */ reaction?: string }
   /** A thread's question, in the project's chat. `brief`: one of more open ones than stand here in full. */
-  | { kind: "asked"; id: string; at: string; task: string; title?: string; card: string; text: string; questions?: Asked[]; answered?: true; answer?: CardAnswer; brief?: true }
+  | { kind: "asked"; id: string; at: string; task: string; title?: string; card: string; text: string; questions?: Asked[]; final?: true; answered?: true; answer?: CardAnswer; brief?: true }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working.
    *  `waits`: when answered cards of its turn waited on them, which is none of its work. */
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string; waits?: Array<{ from: string; to: string }>; /** Its question to the user stands in its place (seenItems). */ asks?: true }
@@ -571,7 +576,7 @@ export type PageItem =
   /** What this record's agent asked, told or answered another thread or project. A question's answers
    *  come in its own row, which says so in place: no row of theirs. */
   | { kind: "sent"; id: string; at: string; to: string; as: "question" | "answer" | "message"; text: string; task?: string; withWords?: true; answers?: Array<{ at: string; text: string }>; failed?: string }
-  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; questions?: Asked[]; background?: string; answer?: CardAnswer; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[]; sources?: string[];
+  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; questions?: Asked[]; final?: true; background?: string; answer?: CardAnswer; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[]; sources?: string[];
       /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
       tool?: AskedToolCall; kinds?: string[]; agent?: string }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean;
@@ -676,6 +681,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   // A long record comes in pages: a cut may have begun before the entries this one has.
   const undoable = undoableCut(entries, true)?.id;
   entries = [...inTime(liveEntries(entries, true), runs)];
+  const reactions = reactionsOf(entries);
   const edits = new Map(entries.flatMap((entry) => (entry.kind === "edit" ? [[entry.post, entry] as const] : [])));
   const answers = new Map(entries.flatMap((entry) => (entry.kind === "answer" ? [[entry.card, entry] as const] : [])));
   const answered = new Set(answers.keys());
@@ -812,7 +818,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         if (askedHere.has(entry.card)) break;
         askedHere.add(entry.card);
         const last = entries.findLast((other) => other.kind === "asked" && other.card === entry.card) as typeof entry;
-        current().content.push({ kind: "asked", id: `asked-${entry.card}`, at: entry.at, task: entry.task, ...(last.title ? { title: last.title } : {}), card: entry.card, text: last.text, ...(last.questions ? { questions: last.questions } : {}),
+        current().content.push({ kind: "asked", id: `asked-${entry.card}`, at: entry.at, task: entry.task, ...(last.title ? { title: last.title } : {}), card: entry.card, text: last.text, ...(last.questions ? { questions: last.questions } : {}), ...(last.final ? { final: true } : {}),
           ...(last.answer ? { answered: true as const, answer: answerSaid(last.answer, last.questions) } : {}) });
         break;
       }
@@ -825,7 +831,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
       case "post": {
         const edit = edits.get(entry.id);
         const group = current();
-        group.content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...(entry.about ? { about: entry.about } : {}), ...attachedOf(entry) });
+        group.content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...(entry.about ? { about: entry.about } : {}), ...(reactions.get(entry.id)?.emoji ? { reaction: reactions.get(entry.id)!.emoji } : {}), ...attachedOf(entry) });
         // A post in the turn under way ends its Working block: the work after it is a new block
         // under the post, folded, counted and with its steps from the post (Peter, 2026-12-07: an
         // answer arriving with Working unfolded looked odd). The block before it, ended, goes as
@@ -1064,7 +1070,7 @@ const ASKED_IN_FULL = 3;
 /** What a question's answer said of it: the answers pressed (or named in words), or why it closed without one. */
 export interface CardAnswer { at: string; picks?: number[][]; closed?: string }
 
-const askedOf = ({ questions, background }: { questions?: Asked[]; background?: string }) => ({ ...(questions ? { questions } : {}), ...(background ? { background } : {}) });
+const askedOf = ({ questions, background, final }: { questions?: Asked[]; background?: string; final?: true }) => ({ ...(final ? { final } : {}), ...(questions ? { questions } : {}), ...(background ? { background } : {}) });
 
 function answerSaid({ at, text, closed }: { at: string; text?: string; closed?: string }, questions: Asked[] | undefined): CardAnswer {
   const picks = picksOf(questions, text);

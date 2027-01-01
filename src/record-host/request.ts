@@ -44,7 +44,7 @@ async function runCommand(words: string[]): Promise<Record<string, unknown>> {
   if (first === "subagent-window") return (await import("../app-control/record-send.js")).runOpenAgent(words.slice(1));
   if (verb === "delete") return (await import("../app-control/record-delete.js")).runRecordDelete(rest);
   const records = await import("../app-control/record-send.js");
-  const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop }[verb as "send"];
+  const run = { send: records.runRecordSend, resolve: records.runRecordResolve, set: records.runProjectSet, stop: records.runProjectStop, react: (await import("../app-control/react.js")).runRecordReact }[verb as "send"];
   if (!run) throw new ActionError("unknownAction", `No command for '${String(verb)}'.`);
   return run(rest);
 }

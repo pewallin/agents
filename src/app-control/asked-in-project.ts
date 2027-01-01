@@ -35,7 +35,7 @@ function standing(entries: RecordEntry[], card: string): Omit<AskedInProject, "t
   const edit = entries.findLast((entry) => entry.kind === "edit" && entry.post === asked.id);
   const answer = entries.find((entry) => entry.kind === "answer" && entry.card === card);
   return {
-    card, text: edit?.kind === "edit" ? edit.text : asked.text, ...(asked.questions ? { questions: asked.questions } : {}),
+    card, text: edit?.kind === "edit" ? edit.text : asked.text, ...(asked.questions ? { questions: asked.questions } : {}), ...(asked.final ? { final: true } : {}),
     ...(answer?.kind === "answer" ? { answer: { at: answer.at, ...(answer.text ? { text: answer.text } : {}), ...(answer.pressed ? { pressed: true } : {}), ...(answer.closed ? { closed: answer.closed } : {}) } } : {}),
   };
 }
