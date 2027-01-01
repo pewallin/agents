@@ -4,6 +4,26 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enqueueMessage, enqueueRider } from "./messages.js";
 import { endUnlessNew } from "./supervisor.js";
+import { supervises } from "./supervisor-control.js";
+
+describe("the supervisor of a project", () => {
+  it("is known by its folder, also when that is reached by a link", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "supervises-"));
+    try {
+      const [folder, link, other] = ["projects one", "link", "projects one-two"].map((name) => path.join(root, name));
+      fs.mkdirSync(folder);
+      fs.mkdirSync(other);
+      fs.symlinkSync(folder, link);
+      const command = (program: string) => `/usr/bin/node /opt/agents/cli.js supervise --program ${program}`;
+      expect(supervises(command(folder), folder)).toBe(true);
+      expect(supervises(command(link), folder)).toBe(true);
+      expect(supervises(command(folder), link)).toBe(true);
+      // Another project's, whose folder begins with the same words, and another program altogether.
+      expect(supervises(command(other), folder)).toBe(false);
+      expect(supervises(`vim ${folder}`, folder)).toBe(false);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+});
 
 describe("a supervisor with nothing left to look after", () => {
   let program: string;

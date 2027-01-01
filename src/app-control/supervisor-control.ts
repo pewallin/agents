@@ -42,13 +42,23 @@ export function supervisorBeatFile(program: string) {
  *  row were stopped as stuck, each in the middle of its first tick (2026-12-31). */
 export const SUPERVISOR_STUCK_MS = 180_000;
 
+/** Whether a process's command is the supervisor of `program`, whose folder may be written another
+ *  way there (a link to it): each spelling's supervisor took the other's place, every ten seconds for
+ *  a day (2026-12-25). */
+export function supervises(command: string, program: string) {
+  const named = / supervise --program (.+)$/.exec(command.trim())?.[1];
+  if (!named) return false;
+  const real = (folder: string) => { try { return fs.realpathSync(folder); } catch { return path.resolve(folder); } };
+  return named === program || real(named) === real(program);
+}
+
 // The program's supervisor, when the pid in its file is one: a pid left behind by a supervisor that
 // died (a restart, a logout) may by now belong to any other process.
 export function runningSupervisor(program: string) {
   const pid = Number(readFileOr(path.join(program, ".run", "supervisor.pid"), "").trim());
   if (!pid || pid === process.pid) return undefined;
   const identity = processIdentity(pid);
-  if (!identity || !identity.command.includes(" supervise --program") || !identity.command.includes(program)) return undefined;
+  if (!identity || !supervises(identity.command, program)) return undefined;
   const beat = readJSON<SupervisorBeat>(supervisorBeatFile(program), {});
   return beat.pid === pid ? { pid, version: beat.version, beatAt: beat.beatAt || 0 } : { pid };
 }
