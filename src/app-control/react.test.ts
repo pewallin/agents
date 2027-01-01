@@ -1,10 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { queueNames, readQueued, RIDER_SUFFIX } from "./messages.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordAddress } from "./home.js";
+import { queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator } from "./messages.js";
+import { subagentFor } from "./record-send.js";
+import { emptyQueues } from "./supervisor-queue.js";
 import { isEmoji, react, REACTION_HOLD_MS } from "./react.js";
 import { appendEntry, asksInWords, reactionsOf, readRecord, recordDir } from "./record.js";
+
+vi.mock("./record-send.js", async (original) => ({ ...await original<typeof import("./record-send.js")>(), subagentFor: vi.fn(() => undefined) }));
 
 let program: string;
 let supervised: number;
@@ -41,6 +46,36 @@ describe("a reaction to a post", () => {
     expect(waiting()).toMatchObject([{ summary: '👍 on "The guide is done. Should I add the shortcuts too?"', due: 1000 + REACTION_HOLD_MS }]);
     expect(supervised).toBe(1);
     expect(asksInWords(readRecord(recordDir(program)))).toBeUndefined();
+  });
+
+  it("starts a thread that rests and opens a resolved one when it answers, and neither as a remark", async () => {
+    const dir = recordDir(program, "till");
+    fs.mkdirSync(dir, { recursive: true });
+    const meta = path.join(program, "tasks", "till", "task.json");
+    fs.writeFileSync(meta, JSON.stringify({ title: "The till", resolved: "2026-12-01T12:00:00Z" }));
+    const id = appendEntry(dir, { kind: "post", text: "Should I add the shortcuts too?" }).id;
+    const press = (emoji: string) => react(program, "till", id, emoji, { supervise: () => undefined, address: () => recordAddress("till"), now: 1000 });
+    const starts = async (now: number) => {
+      vi.mocked(subagentFor).mockClear();
+      await emptyQueues({ program, now, records: [], programWorkers: [], statuses: new Map(), statusOf: () => undefined, panes: new Map(), workers: new Map(), notified: {}, notifiedChanged: false }, [{ uuid: recordAddress("till"), record: undefined }], () => undefined);
+      return vi.mocked(subagentFor).mock.calls.at(-1)?.[2]?.start ?? false;
+    };
+    press("❤️");
+    expect(JSON.parse(fs.readFileSync(meta, "utf8")).resolved).toBeDefined();
+    expect(await starts(9000)).toBe(false);
+    press("👍");
+    expect(JSON.parse(fs.readFileSync(meta, "utf8")).resolved).toBeUndefined();
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "reopened", who: "user" });
+    // Not before its moment is over: it may be taken back.
+    expect(await starts(1000 + REACTION_HOLD_MS - 1)).toBe(false);
+    expect(await starts(1000 + REACTION_HOLD_MS)).toBe(true);
+  });
+
+  it("starts a coordinator that rested only as an answer", () => {
+    const event = { kind: "reaction", from: "user" };
+    expect(startsRestedCoordinator({ event }, 9000)).toBe(false);
+    expect(startsRestedCoordinator({ event, due: 5000 }, 4999)).toBe(false);
+    expect(startsRestedCoordinator({ event, due: 5000 }, 5000)).toBe(true);
   });
 
   it("is as if it never was when it is taken back before its agent got it, and told when it did", () => {

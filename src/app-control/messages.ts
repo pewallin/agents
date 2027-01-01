@@ -112,11 +112,18 @@ export const QUESTION_NOTE_DUE_MS = 60 * 1000;
  *  a start costs more than a turn, and more notes go in with it. */
 export const RESTED_NOTE_DELAY_MS = 8 * 60 * 1000;
 
+/** Whether a user's reaction is an answer whose time has come (react.ts): it starts its agent. One
+ *  that is only a remark has no time, and waits for what starts it next. */
+export function answersNow(entry: QueuedMessage | undefined, now = Date.now()) {
+  return entry?.event?.kind === "reaction" && Number(entry.due) > 0 && entry.due! <= now;
+}
+
 /** Whether a line for a coordinator that rested starts one: anything but a note does at once; a
  *  thread's question once it waited RESTED_NOTE_DELAY_MS past its time, with the rest that came; a
  *  note only for knowing (held) never does, and waits for what starts it next. What it asked to be
  *  told (`starts`: its own reminder or watch) does at once: it ended its turn on it. */
 export function startsRestedCoordinator(entry: QueuedMessage | undefined, now = Date.now()) {
+  if (entry?.event?.kind === "reaction") return answersNow(entry, now);
   if (entry?.starts || (entry?.event?.kind !== "thread" && entry?.event?.kind !== "note")) return true;
   // A screened note: as its screening said; one still to be screened waits for it.
   if (entry.screened === "wake") return true;

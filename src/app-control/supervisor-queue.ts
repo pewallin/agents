@@ -7,7 +7,7 @@ import path from "node:path";
 import { settleStaleClaims, typeQueuedLines } from "./ask.js";
 import { deliveryHold, noteDelivery, updateMessageRecord } from "./delivery.js";
 import { COORDINATOR_ADDRESS, handsOver, recordAddress, recordOfAddress } from "./home.js";
-import { deliveryReminder, isOfOneRun, promoteDueRiders, queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator, usersTurn, type WaitingLine } from "./messages.js";
+import { answersNow, deliveryReminder, isOfOneRun, promoteDueRiders, queueNames, readQueued, RIDER_SUFFIX, startsRestedCoordinator, usersTurn, type WaitingLine } from "./messages.js";
 import { screenNotes } from "./note-screening.js";
 import { programMeta } from "./program.js";
 import { readRecord, readRuns, recordDir, recordState } from "./record.js";
@@ -127,7 +127,7 @@ function passOn({ program, now }: SupervisorTick, { uuid, record }: QueueTarget,
   // and was told nothing once it had rested (2026-12-23).
   // One whose agent went each time it was given it starts no more: it waits for the next that does.
   const triedEnough = ({ entry }: WaitingLine) => (entry!.tries ?? 0) >= MAX_TRIES;
-  const starts = task ? ({ entry }: WaitingLine) => ["message", "answer", "question"].includes(entry!.event?.kind as string) || (Boolean(entry!.starts) && !isOver(program, task)) : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
+  const starts = task ? ({ entry }: WaitingLine) => ["message", "answer", "question"].includes(entry!.event?.kind as string) || answersNow(entry, now) || (Boolean(entry!.starts) && !isOver(program, task)) : ({ entry }: WaitingLine) => startsRestedCoordinator(entry, now);
   let target: string | undefined;
   try {
     target = subagentFor(program, task, { start: moving.some(item => starts(item) && !triedEnough(item)) });

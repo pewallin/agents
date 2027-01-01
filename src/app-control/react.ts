@@ -12,10 +12,13 @@ import { recordAddress, runningSubagent } from "./home.js";
 import { enqueueRider, takeBack } from "./messages.js";
 import { fail } from "./output.js";
 import { runTMux } from "./panes.js";
+import { readJSON, taskPaths } from "./program.js";
 import { appendEntry, asksInWords, liveEntries, plainLine, reactionsOf, readRecord, recordDir, shownPosts } from "./record.js";
 import { runnerOf } from "./runner-threads.js";
 import { parseSentFrom, sentFromText, type SentFrom } from "./sent-from.js";
 import { ensureSupervisor } from "./supervisor-control.js";
+import { markUnresolved } from "./threads.js";
+import type { TaskMeta } from "./types.js";
 import { requireUserAct } from "./user-act.js";
 import { TMuxUnanswered } from "../tmux-server.js";
 
@@ -65,6 +68,8 @@ export function react(program: string, task: string | undefined, postID: string,
   const line = emoji ? `${emoji} ${heard ? `(was ${before!.emoji}) ` : ""}${on}` : heard ? `The user took back ${before!.emoji} ${on}` : undefined;
   // Its agent acts on an answer: it hears at once that it was one, or no longer is.
   const wakes = asks(emoji) || (heard && asks(before!.emoji));
+  // An answer opens a resolved thread, as the user's words do (record-send.ts).
+  if (wakes && task && readJSON<TaskMeta>(taskPaths(program, task).meta, {}).resolved) markUnresolved(program, task);
   if (line) {
     enqueueRider(program, to, line, line, entry.id, { kind: "reaction", from: "user", thread: task, replyTo: postID, sentFrom: sentFromText(sentFrom) }, wakes ? { due: now + REACTION_HOLD_MS } : {});
     if (wakes) supervise(program);
