@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awayFromPlace, firstStill, sinksMost, slide, springAt } from "./glide";
+import { awayFromPlace, firstStill, shownOf, sinksMost, slide, springAt } from "./glide";
 
 describe("Gliding to a new place", () => {
   it("slides evenly, never past its place, and is there in well under a second", () => {
@@ -11,6 +11,11 @@ describe("Gliding to a new place", () => {
     expect(Math.min(...moves)).toBeGreaterThanOrEqual(0);
     // No step stands out from the one before it: that is what reads as choppy.
     expect(Math.max(...moves.slice(1).map((move, index) => Math.abs(move - moves[index])))).toBeLessThan(6);
+  });
+
+  it("cuts a text at the line it comes up from behind, and a ground to its own width with a round foot", () => {
+    expect(shownOf(22, "")).toBe("inset(-100vmax -100vmax 22.00px)");
+    expect(shownOf(22, "14px")).toBe("inset(-100vmax 0 22.00px round 0 0 14px 14px)");
   });
 
   it("keeps its speed when more comes on the way", () => {

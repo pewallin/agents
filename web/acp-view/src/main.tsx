@@ -35,7 +35,7 @@ import { applyUpdate, attention, emptySession, reduce, shownMessage, type Permis
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { drawnFrom, earlierFrom, trimmedFrom } from "./drawn-turns";
-import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, ranQuiet, withoutQuietMark, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, ranQuiet, withoutQuietMark, saidBelow, keepUnchanged, withTurnTimes, type TurnTimes, conversationChanges, describeCall, duration, exitCode, groupSteps, groupSummary, mergeChanges, oneLine, pageName, shortPath, thoughtSummary, toolOutput, webStep, type FileChange, type GitChange, type Step, type StepGroup, type Turn } from "./turns";
 import { ApprovalsIcon, changeFor, Chip, ChipHostContext, fileTarget, NamedChip, PeekLayer, PlanMark, ShimmerText, prefetchResults, resultNames, ResultStrip, StateMark, TurnChangesContext, type ChipHost, type ChipTarget } from "./chips";
 import { ReviewPane } from "./review";
 import { LinkedText } from "./blocks";
@@ -702,6 +702,8 @@ function Activity({ turn, working, stopped, cwd }: { turn: Turn; working: boolea
   // folds and unfolds under the reader. Results shows only what it says; Steps everything it does;
   // a finished turn folds into one line (Everything keeps it open).
   if (working && level === "results") {
+    // On a phone it is all in the turn's text (saidBelow).
+    if (FINGER) return null;
     const remarks = turn.steps.filter((step) => step.type === "remark");
     return remarks.length > 0 || turn.answer.length > 0
       ? (
@@ -730,7 +732,7 @@ function Activity({ turn, working, stopped, cwd }: { turn: Turn; working: boolea
           {groupSteps(turn.steps, groupable, working).map((step) => step.type === "group"
             ? <GroupLine key={step.id} group={step} cwd={cwd} />
             : <StepLine key={`${step.type}-${step.id}`} step={step} cwd={cwd} live={working} />)}
-          {working && <LiveText items={turn.answer} />}
+          {working && !FINGER && <LiveText items={turn.answer} />}
         </div>
       </details>
       {coordinationCalls.length > 0 && (
@@ -949,6 +951,8 @@ const TurnView = memo(function TurnView({ turn: written, last, working, cwd }: {
   const quiet = woken && !answerText.trim() && !streaming;
   if (quiet && (level === "results" || coordinator)) return null;
   if (quiet && level === "steps") return <UserItem user={turn.user!} />;
+  // A thread page has no steps, so its answer shows as it comes.
+  const said = PAGE_OPTIONS.threadPresentation ? turn.answer : saidBelow(turn, { working: streaming, phone: FINGER, results: level === "results" });
   return (
     <TurnChangesContext.Provider value={turn.changes}>
       {turn.user && <UserItem user={turn.user} />}
@@ -956,13 +960,11 @@ const TurnView = memo(function TurnView({ turn: written, last, working, cwd }: {
         ? <WorkLine turn={worked} working={streaming} cwd={cwd} />
         : <Activity turn={worked} working={streaming} stopped={stopped} cwd={cwd} />}
       <TurnQuestions turn={turn} />
-      {/* While the agent works after a step, what it writes is in the steps (Activity) until the
-          turn ends; a thread page has no steps, so its answer shows as it comes. */}
-      {turn.answer.length > 0 && (PAGE_OPTIONS.threadPresentation || !(streaming && turn.steps.length > 0)) && (
-        <div className="say">
-          {turn.answer.map((item, index) => (
+      {said.length > 0 && (
+        <div className="say answer">
+          {said.map((item, index) => (
             <Suspense key={item.id} fallback={<p className="plain">{item.text}</p>}>
-              {item.text && <Markdown text={item.text} streaming={streaming && index === turn.answer.length - 1} />}
+              {item.text && <Markdown text={item.text} streaming={streaming && index === said.length - 1} />}
               {item.images && item.images.length > 0 && (
                 <div className="sent-images">
                   {item.images.map((image, imageIndex) => <img key={imageIndex} alt="" src={`data:${image.mimeType};base64,${image.data}`} />)}

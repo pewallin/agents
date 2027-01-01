@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import { emptySession, reduce, type SessionAction, type ToolCall, type ToolStatus } from "./session-state";
-import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutQuietMark, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
+import { buildTurns, liveTurnIsSince, stepsSince, latestSaid, changesOf, isQuietCall, keepUnchanged, ranQuiet, withoutQuietMark, saidBelow, withoutSteeringNotes, withTurnTimes, type FileChange, conversationChanges, countLines, describeCall, duration, groupSteps, groupSummary, oneLine, pageName, shortPath, thoughtSummary } from "./turns";
 import { changedWords, commentsMessage, diffRows, linePieces, splitPath } from "./review";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
@@ -400,6 +400,28 @@ describe("a coordinator's quiet turn", () => {
     expect(isQuietCall(call("Run", "execute", { command: "echo quiet" }))).toBe(false);
     expect(isQuietCall(call("Run", "execute", { command: "agents quiet" }, "failed"))).toBe(false);
     expect(ranQuiet({ steps: [{ type: "remark", id: "r", text: "Nothing for Peter" }, { type: "tool", id: "t", call: call("Run", "execute", { command: "agents quiet" }) }] })).toBe(true);
+  });
+});
+
+describe("a turn's text below its steps", () => {
+  const agent = (id: string, text: string) => ({ type: "agent" as const, id, text });
+  const read: ToolCall = { id: "t", title: "Read", kind: "read", status: "completed", content: [], locations: [] };
+  const turn = { steps: [{ type: "remark" as const, id: "r", text: "I look first." }, { type: "tool" as const, id: "t", call: read }], answer: [agent("a", "Found it.")] };
+  const at = { working: true, phone: false, results: false };
+  it("is among the steps until the turn ends, and on a phone below them from its first word", () => {
+    expect(saidBelow(turn, at)).toEqual([]);
+    expect(saidBelow({ ...turn, steps: [] }, at)).toEqual(turn.answer);
+    expect(saidBelow(turn, { ...at, working: false })).toEqual(turn.answer);
+    expect(saidBelow(turn, { ...at, phone: true })).toEqual(turn.answer);
+  });
+
+  it("has all it said at Results on a phone while it works, as one text", () => {
+    expect(saidBelow(turn, { working: true, phone: true, results: true })).toEqual([agent("r", "I look first."), ...turn.answer]);
+    expect(saidBelow(turn, { working: false, phone: true, results: true })).toEqual(turn.answer);
+  });
+
+  it("is nothing before there is a word", () => {
+    expect(saidBelow({ steps: [], answer: [agent("a", "\n")] }, { ...at, phone: true })).toEqual([]);
   });
 });
 

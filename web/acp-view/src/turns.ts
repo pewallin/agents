@@ -236,6 +236,16 @@ export function ranQuiet(turn: Pick<Turn, "steps">): boolean {
  *  its text (src/app-control/conversation.ts QUIET_MARK, endsOnQuietMark). */
 const QUIET_MARK_END = /(?:^|\n)[ \t]*·\s*$/;
 
+/** What a turn's answer shows as its text, below its steps. While the agent works after a step, what
+ *  it writes is among the steps until the turn ends; on a phone it is below them from its first word,
+ *  in the ground it stays in, and at Results with what the agent said before it, as one text. */
+export function saidBelow(turn: Pick<Turn, "steps" | "answer">, { working, phone, results }: { working: boolean; phone: boolean; results: boolean }): Turn["answer"] {
+  if (working && turn.steps.length > 0 && !phone) return [];
+  const before = working && phone && results ? turn.steps.flatMap((step) => (step.type === "remark" ? [{ type: "agent" as const, id: step.id, text: step.text }] : [])) : [];
+  const said: Turn["answer"] = [...before, ...turn.answer];
+  return said.some((item) => item.text.trim() || item.images?.length) ? said : [];
+}
+
 /** The answer without the quiet mark it ends on: the mark is for the CLI, not for the reader. An
  *  answer of only the mark is none at all. The same array when it ends on no mark. */
 export function withoutQuietMark(answer: Turn["answer"]): Turn["answer"] {

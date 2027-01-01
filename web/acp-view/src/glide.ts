@@ -191,15 +191,26 @@ function startWhenDrawn(): void {
   }));
 }
 
+/** What shows of a row that slides, `hidden` cut from its foot. A ground keeps its round foot. */
+export function shownOf(hidden: number, round: string): string {
+  return round ? `inset(-100vmax 0 ${hidden.toFixed(2)}px round 0 0 ${round} ${round})` : `inset(-100vmax -100vmax ${hidden.toFixed(2)}px)`;
+}
+
+/** The corner of an answer's ground (the phone's); nothing where it has none. */
+function roundOf(row: HTMLElement): string {
+  const corner = row.classList.contains("answer") ? getComputedStyle(row).borderBottomLeftRadius : "";
+  return parseFloat(corner) > 0 ? corner : "";
+}
+
 /** `goesOn`: from a slide under way, so from this moment. `past`: how far below the line it
  *  comes up from behind the row would reach at its place, less than nothing when it ends above it. */
-function fly(row: HTMLElement, column: HTMLElement, away: Away, goesOn: boolean, past: number): void {
+function fly(row: HTMLElement, column: HTMLElement, away: Away, goesOn: boolean, past: number, round = ""): void {
   const before = flights.get(row);
   const holds = goesOn && !waiting ? 0 : HOLD_STEPS;
   const steps = [...Array<number>(holds).fill(away.x), ...slide(away.x, away.v)];
   const timing: KeyframeAnimationOptions = { duration: (steps.length - 1) * STEP_MS, easing: "linear", fill: "both" };
   const animations = [row.animate(steps.map((x) => ({ translate: `0 ${x.toFixed(2)}px` })), timing)];
-  if (past + away.x > 0) animations.push(row.animate(steps.map((x) => ({ clipPath: `inset(-100vmax -100vmax ${Math.max(0, past + x).toFixed(2)}px)` })), timing));
+  if (past + away.x > 0) animations.push(row.animate(steps.map((x) => ({ clipPath: shownOf(Math.max(0, past + x), round) })), timing));
   for (const animation of animations) {
     if (waiting) animation.pause();
     else if (goesOn) animation.startTime = performance.now();
@@ -258,7 +269,11 @@ export function glide(scroll: HTMLElement, move: () => void, { still = false }: 
     const { x, v } = away[index];
     if (Math.abs(x) < REST_PX && Math.abs(v) < 0.01) finish(row);
     // A row out of sight all the way is not drawn on its own.
-    else if (bottom + Math.max(0, x) > 0) fly(row, column, away[index], flying, index < behind ? bottom - line : -Infinity);
+    else if (bottom + Math.max(0, x) > 0) {
+      // A ground over the line that stands still has its foot where it will be, not at the line.
+      const round = index === behind - 1 ? roundOf(row) : "";
+      fly(row, column, away[index], flying, round ? 0 : index < behind ? bottom - line : -Infinity, round);
+    }
   });
   if (rows.some(({ row }) => flights.has(row))) column.dataset.gliding = "";
 }
