@@ -110,6 +110,10 @@ describe("tmux pane command metadata", () => {
     });
   });
 
+  it("knows a pane whose host holds its agent", () => {
+    expect(parseTmuxPaneReportMetadata(["/repo", "", "", "", "node", "", "", "1\n"].join("\u001f"))).toEqual({ paneCwd: "/repo", foregroundCommand: "node", hosted: true });
+  });
+
   it("reads psmux's escaped separators", () => {
     expect(parseTmuxPaneReportMetadata(["C:\\code\\app", "", "", "", "claude", "", ""].join("\\037"))).toEqual({
       paneCwd: "C:\\code\\app",

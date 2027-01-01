@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, renameSync, statSync } from "fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from "fs";
 import { join } from "path";
 import { getLogsDir } from "./paths.js";
 import { execFileCapture } from "./shell.js";
@@ -38,6 +38,17 @@ export function requiresTmuxReportProcessScan(input: TmuxReportBindingInput): bo
     && input.commandContentKind === "agent"
     && input.commandId?.trim().toLowerCase() === input.reportedAgent.trim().toLowerCase();
   return externalSessionConflicts || (!commandMatches && input.foregroundAgent?.trim().toLowerCase() !== input.reportedAgent.trim().toLowerCase());
+}
+
+/** Whether the pane's ACP host runs (its metadata file names its process): then it reports the
+ *  agent's state itself, and the hooks of the agent it holds have nothing to add. */
+export function paneHostRuns(metadataPath: string): boolean {
+  try {
+    const pid = (JSON.parse(readFileSync(metadataPath, "utf8")) as { processId?: unknown }).processId;
+    return typeof pid === "number" && pid > 0 && process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 export function resolveTmuxReportBinding(input: TmuxReportBindingInput): TmuxReportBinding {

@@ -30,6 +30,8 @@ export interface TmuxPaneReportMetadata {
   commandOwner?: string;
   commandLaunch?: string;
   foregroundCommand?: string;
+  /** Its ACP host holds the agent's session, and reports its state itself (acp-handoff.ts). */
+  hosted?: boolean;
 }
 
 const REPORT_METADATA_SEPARATOR = "\u001f";
@@ -165,7 +167,7 @@ export function setTmuxPaneRestoredAgentMetadata(
 export function parseTmuxPaneReportMetadata(raw: string): TmuxPaneReportMetadata {
   // psmux (tmux on Windows) prints a control character in display-message as its octal escape.
   const text = raw.includes(REPORT_METADATA_SEPARATOR) ? raw : raw.split("\\037").join(REPORT_METADATA_SEPARATOR);
-  const [paneCwd, commandId, commandContentKind, commandOwner, foregroundCommand, paneOwner, commandLaunch] = text.split(REPORT_METADATA_SEPARATOR);
+  const [paneCwd, commandId, commandContentKind, commandOwner, foregroundCommand, paneOwner, commandLaunch, hosted] = text.split(REPORT_METADATA_SEPARATOR);
   return {
     ...(paneCwd ? { paneCwd } : {}),
     ...(paneOwner ? { paneOwner } : {}),
@@ -174,6 +176,7 @@ export function parseTmuxPaneReportMetadata(raw: string): TmuxPaneReportMetadata
     ...(commandOwner ? { commandOwner } : {}),
     ...(commandLaunch ? { commandLaunch } : {}),
     ...(foregroundCommand ? { foregroundCommand } : {}),
+    ...(hosted?.trim() === "1" ? { hosted: true } : {}),
   };
 }
 
@@ -187,6 +190,7 @@ export function readTmuxPaneReportMetadata(paneID: string | undefined): TmuxPane
     "#{pane_current_command}",
     "#{@agents_owned}",
     "#{@agents_command_launch}",
+    "#{@agents_acp_hosted}",
   ].join(REPORT_METADATA_SEPARATOR);
   const result = execFileCapture("tmux", ["display-message", "-p", "-t", paneID, format]);
   if (result.status !== 0) return undefined;

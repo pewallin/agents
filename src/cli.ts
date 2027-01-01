@@ -7,6 +7,7 @@ import type { ModelSource } from "./state.js";
 import type { AgentDoneRecordInput } from "./done.js";
 import { switchBack } from "./back.js";
 import { getBuildInfo, getRuntimeTempDir, getSelfArgv, privateInstanceHome } from "./paths.js";
+import { acpHostMetadataPath } from "./acp-host-paths.js";
 import { fillInUTF8CharacterSet, insideTmux } from "./tmux-env.js";
 import { parseHookInput, planHook } from "./native-hook.js";
 import {
@@ -1435,7 +1436,11 @@ async function reportAction(opts: any): Promise<void> {
           ?? getAgentStateEntry(opts.agent, session)?.externalSessionId,
         foregroundAgent,
       };
-      const liveAgent = requiresTmuxReportProcessScan(bindingInput)
+      const scans = requiresTmuxReportProcessScan(bindingInput);
+      // A hook of the agent a pane's host holds: quietly done, before the whole computer's
+      // processes are listed for it (400 such reports in a day's log, each shown as a failure).
+      if (scans && paneMetadata?.hosted && reportBinding.paneHostRuns(acpHostMetadataPath(agentsRuntimeTempDir(), session))) return;
+      const liveAgent = scans
         ? scan({ requireProcess: true, excludeProcessIDs: [process.pid], reporterProcessID: process.pid })
           .find((pane) => pane.tmuxPaneId === session)?.agent
         : undefined;
