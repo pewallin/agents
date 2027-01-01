@@ -2,6 +2,7 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
+import { QuestionCard } from "./question-card";
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { create } from "zustand";
 import { APP_HANDLERS, appHandler } from "./bridge";
@@ -728,11 +729,20 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
       // A question with nothing to press is answered in the field: it reads as what the agent
       // wrote, whole, with a quiet line under it; a card only holds what can be answered on it
       // (Peter, 2026-12-04: a boxed, cut-off question with no buttons).
+      if (item.questions) {
+        return (
+          <QuestionCard key={item.card} head={data.task ? "The thread" : "The coordinator"} questions={item.questions} answer={item.answer} time={item.answer && whenOf(item.answer.at)}
+            background={item.background ? <Suspense fallback={<p className="plain">{item.background}</p>}><Markdown text={item.background} streaming={false} /></Suspense> : undefined}
+            files={<PostFiles files={item.files} />}
+            send={(text) => act({ action: "send", task: data.task, text, card: item.card })} />
+        );
+      }
       if (item.answered) {
         return (
           <div className="say record-post" role="group" aria-label="Asked">
             <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
             <PostFiles files={item.files} />
+            {item.answer?.closed && <p className="asked-closed">{item.answer.closed}</p>}
           </div>
         );
       }

@@ -166,7 +166,7 @@ test("the coordinator starts a thread in the home, whose post and question land 
 // request`, the record contract's action with its act): the act is verified over the socket the app
 // forwards (AGENTS_USER_ACT_SOCKET), which here answers yes once.
 let sends = 0;
-async function sendAsUser(task, text) {
+async function sendAsUser(task, text, card) {
   const socketPath = path.join(root, `act-${sends += 1}.sock`);
   const server = net.createServer((connection) => connection.on("data", () => connection.end(`${JSON.stringify({ verified: true })}\n`)));
   await new Promise(resolve => server.listen(socketPath, resolve));
@@ -174,7 +174,7 @@ async function sendAsUser(task, text) {
     const child = spawn(cli, ["project", "request", "--program", program], { env: { ...env, AGENTS_USER_ACT_SOCKET: socketPath }, cwd: folder });
     let stdout = "";
     child.stdout.on("data", chunk => { stdout += chunk; });
-    child.stdin.end(`${JSON.stringify({ op: "action", action: "send", record: task, text, act: "act-1" })}\n`);
+    child.stdin.end(`${JSON.stringify({ op: "action", action: "send", ...(task ? { record: task } : {}), text, ...(card ? { card } : {}), act: "act-1" })}\n`);
     const status = await new Promise(resolve => child.on("close", resolve));
     assert.equal(status, 0, stdout);
     return JSON.parse(stdout.trim().split("\n").pop());
@@ -182,6 +182,54 @@ async function sendAsUser(task, text) {
     server.close();
   }
 }
+
+test("a question with answers: the thread's and the coordinator's, pressed by the user, and one taken back", async () => {
+  const coordinator = homeWindows("Shop").find(window => window.task === "coordinator");
+  const worker = homeWindows("Shop").find(window => window.task && window.task !== "coordinator");
+  const thread = path.join(program, "tasks", worker.task);
+  const cards = dir => readLines(path.join(dir, "conversation.jsonl")).filter(entry => entry.kind === "card");
+  const answers = (dir, card) => readLines(path.join(dir, "conversation.jsonl")).filter(entry => entry.kind === "answer" && entry.card === card);
+
+  const wrong = run(worker.pane, "ask", "--user", "Vilken valuta?", "--choice", "SEK");
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.error.message, /2 to 4/);
+  assert.equal(run(worker.pane, "ask", "Vilken valuta?", "--choice", "SEK", "--choice", "EUR").ok, false, "answers go with a question for the user");
+
+  const asked = run(worker.pane, "ask", "--user", "Vilken valuta?", "--choice", "SEK: Som i butiken", "--choice", "EUR", "--recommend", "1", "--background", "Kassan har **ingen** ännu.");
+  assert.equal(asked.ok, true, JSON.stringify(asked));
+  const card = cards(thread).at(-1);
+  assert.deepEqual(card.questions, [{ text: "Vilken valuta?", choices: [{ label: "SEK", detail: "Som i butiken" }, { label: "EUR" }], recommended: 0 }]);
+  assert.deepEqual([card.text, card.background], ["Vilken valuta?", "Kassan har **ingen** ännu."]);
+
+  await sendAsUser(worker.task, "SEK", card.card);
+  assert.deepEqual(answers(thread, card.card).map(({ text, pressed }) => [text, pressed]), [["SEK", true]]);
+  await eventually(() => received(worker.pane).includes('answering your question "Vilken valuta?"'));
+  // A second press, from a page that had not heard of the first: refused, and said to no agent.
+  await assert.rejects(sendAsUser(worker.task, "EUR", card.card), /cardClosed/);
+  assert.equal(answers(thread, card.card).length, 1);
+
+  // The coordinator asks in the project's own record, several at once; a newer one takes its place.
+  const own = run(coordinator.pane, "ask", "--user", "Ska jag dela upp det?");
+  assert.equal(own.ok, true, JSON.stringify(own));
+  const several = run(coordinator.pane, "ask", "--user", "--questions", JSON.stringify([
+    { question: "Vilken färg?", choices: [{ label: "Blå" }, { label: "Grön" }], recommended: 2 },
+    { question: "Var?", choices: ["Mac", "iPhone"], multi: true },
+  ]));
+  assert.equal(several.ok, true, JSON.stringify(several));
+  assert.equal(answers(program, own.result.questionId)[0].closed, "Replaced by a newer question");
+  assert.equal(cards(program).at(-1).text, "Vilken färg? (+1)");
+  await sendAsUser(undefined, "1. Grön\n2. Mac; iPhone", several.result.questionId);
+  await eventually(() => received(coordinator.pane).includes("2. Mac; iPhone"));
+
+  const last = run(worker.pane, "ask", "--user", "Släppa nu?", "--choice", "Ja", "--choice", "Nej", "--final");
+  assert.equal(cards(thread).at(-1).final, true);
+  assert.equal(run(worker.pane, "ask", "--withdraw", "Den löste sig").ok, true);
+  assert.equal(answers(thread, last.result.questionId)[0].closed, "Withdrawn: Den löste sig");
+  const again = run(worker.pane, "ask", "--withdraw", "Den löste sig");
+  assert.equal(again.error?.code, "noQuestion");
+  const listed = JSON.parse(spawnSync(cli, ["threads", "--program", program], { encoding: "utf8", env }).stdout);
+  assert.notEqual(listed.threads.find(entry => entry.task === worker.task)?.state, "needs-you");
+});
 
 test("a thread's done in a turn the user's message began wakes the coordinator at once: it is the handover", async () => {
   const coordinator = homeWindows("Shop").find(window => window.task === "coordinator");

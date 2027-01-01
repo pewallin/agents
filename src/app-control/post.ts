@@ -14,7 +14,7 @@ import { requestID } from "./app-socket.js";
 import { fail } from "./output.js";
 import { ownCoordinationRecord } from "./program.js";
 import { ownRecordDir } from "./own-record.js";
-import { appendEntry, plainLine, type NotifyReason } from "./record.js";
+import { appendEntry, asksInWords, liveEntries, openCard, plainLine, readRecord, type NotifyReason } from "./record.js";
 import { enqueueThreadNote } from "./messages.js";
 import { COORDINATOR_ADDRESS } from "./home.js";
 import { ensureSupervisor } from "./supervisor-control.js";
@@ -72,6 +72,10 @@ export function attachFiles(dir: string, files: unknown, { maxBytes = ATTACHMENT
   });
 }
 
+/** Told with the post itself, so it costs no turn: in this project's first month 32 questions came
+ *  so, with nothing to press and nothing in Needs you (Peter, 2026-12-31). */
+const ASKS_IN_WORDS = "This post asks the user something, and they can only answer it by writing. If they are to decide, ask it as a question: agents ask --user \"<question>\" --choice \"<label>: <what it means>\" ... (the ask tool's questions), and take it out of the post with agents edit.";
+
 export function runAgentPost(command: CommandOf<"agent-post">) {
   const record = ownCoordinationRecord(command.params, "agents post");
   const dir = ownRecordDir(record);
@@ -90,5 +94,5 @@ export function runAgentPost(command: CommandOf<"agent-post">) {
     enqueueThreadNote(record.program, record.parent || COORDINATOR_ADDRESS, record.task, "post", status ? `${status}. ${text}` : text);
     ensureSupervisor(record.program);
   }
-  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(attached.files ? { files: attached.files } : {}) } };
+  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(attached.files ? { files: attached.files } : {}), ...(asksInWords([entry]) && openCard(liveEntries(readRecord(dir)))?.ask !== "question" ? { hint: ASKS_IN_WORDS } : {}) } };
 }

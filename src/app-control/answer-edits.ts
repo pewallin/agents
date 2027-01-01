@@ -57,7 +57,7 @@ export function agentAnswers(dir: string): AgentAnswer[] {
  *  `open` while the user has not answered it (nor a newer question taken its place). */
 export function agentQuestions(dir: string): AgentQuestion[] {
   return shownCards(readRecord(dir))
-    .filter((card) => card.ask === "question" && !card.terminal)
+    .filter((card) => card.ask === "question" && !card.terminal && !card.questions)
     .map((card) => ({ post: card.id, card: card.card, at: card.at, text: card.text, open: card.open, question: true }));
 }
 

@@ -1362,6 +1362,28 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* An open question in the conversation (Peter, 2026-12-05: in the flow, whole, unlike text). */
 .record-question { gap: 8px; }
 .record-question-head { position: relative; font-size: calc(var(--fs) - 1.5px); color: var(--fg2); font-weight: 500; }
+/* A question with answers to press (question-card.tsx): the same rows open, answered and closed, so
+   nothing under it moves as it is answered. */
+.record-question .asked { display: flex; flex-direction: column; gap: 6px; }
+.record-question .say + .asked { margin-top: 8px; }
+.record-question .asked + .asked { margin-top: 10px; }
+.record-question .asked-text { margin: 0; font-family: var(--reading); font-weight: 600; max-width: var(--measure-px); }
+.record-question .choice { align-items: flex-start; color: var(--fg); }
+.record-question .choice .k2 { font: inherit; color: var(--dim); width: 12px; }
+.record-question .choice .lbl { min-width: 0; overflow-wrap: anywhere; }
+.record-question .choice .detail { display: block; color: var(--fg2); font-size: var(--prose-small); }
+.record-question .choice .advised { margin-left: 8px; color: var(--dim); font-size: var(--prose-caption); white-space: nowrap; }
+.record-question .choice .end { flex: none; align-self: center; width: 14px; height: 14px; color: var(--ok); }
+.record-question .choice .end svg { display: block; width: 14px; height: 14px; }
+.record-question .choice kbd { align-self: center; }
+.record-question .choice:focus-visible { box-shadow: inset 0 0 0 1.5px var(--acc); }
+.record-question .choice:disabled { cursor: default; }
+.record-question.over .choice:not(.picked) :is(.lbl, .detail) { color: var(--dim); }
+.asked-closed { margin: 6px 0 0; color: var(--dim); font-size: calc(var(--fs) - 1.5px); }
+.record-question .asked-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 22px; color: var(--dim); font-size: calc(var(--fs) - 1.5px); }
+.record-question.several .asked-foot { margin-top: 4px; }
+.record-question .pbtn.send { background: var(--acc); color: var(--ink-on); font-weight: 500; }
+.record-question .pbtn:disabled { opacity: .45; cursor: default; }
 .record-approve-there { margin: 6px 0 0; color: var(--fg2); font-size: calc(var(--fs) - 1.5px); }
 .hub-passkey { margin: 10px 0 0; display: flex; align-items: center; gap: 10px; }
 .hub-passkey .pill { flex: none; }
@@ -1452,6 +1474,10 @@ samp,
 :root[data-phone] .ask:not(.inline) .choices { margin-left: 0; margin-right: 0; }
 :root[data-phone] .record-question > .record-card-options { margin-left: -12px; margin-right: -12px; }
 :root[data-phone] .record-question > .record-card-options .pbtn { padding: 0 12px; }
+:root[data-phone] .record-question .choices { margin-left: -12px; margin-right: -12px; }
+:root[data-phone] .record-question.over .choice { background: var(--tint); }
+:root[data-phone] .record-question.several .asked-foot { min-height: 44px; }
+:root[data-phone] .record-question .asked-foot .pbtn { min-height: 44px; padding: 0 14px; border-radius: var(--radius-lg); }
 :root[data-phone] .say > div > .code, :root[data-phone] .say > .code { margin-left: -12px; margin-right: -12px; }
 :root[data-phone] .say > div > [data-streamdown="table-wrapper"] { margin-left: -24px; margin-right: -24px; padding: 0 24px; }
 /* In the app the page runs from edge to edge: under the bar, whose height is part of --covered-top

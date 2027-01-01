@@ -29,7 +29,7 @@ export interface AskWords {
 export const AGENTS_TOOL_INPUTS: Record<string, string[]> = {
   post: ["text", "status", "notify", "attach", "as"],
   report: ["status", "state", "outputs", "details", "as"],
-  ask: ["question", "to", "project", "forward", "to_user", "attach", "timeout_seconds", "as"],
+  ask: ["question", "to", "project", "forward", "questions", "background", "final", "withdraw", "to_user", "attach", "timeout_seconds", "as"],
   send: ["text", "to", "project", "mode", "reply_to", "supersedes", "id", "forward", "as"],
   steps: ["steps", "done", "as"],
   edit: ["text", "match", "turn", "as"],
@@ -132,7 +132,9 @@ function agentsToolWords(name: string, args: Record<string, unknown>, who: strin
     case "post": return { question: `May ${who} post this to you?`, detail: text(args.text) || undefined, prose: true };
     case "edit": return { question: `May ${who} change its earlier post to this?`, detail: text(args.text) || undefined, prose: true };
     case "report": return { question: `May ${who} report to its coordinator?`, detail: text(args.status) || undefined, prose: true };
-    case "ask": return { question: args.to_user ? `May ${who} ask you this?` : `May ${who} ask its coordinator this?`, detail: text(args.question) || undefined, prose: true };
+    case "ask": if (args.withdraw !== undefined) return { question: `May ${who} take back its question to you?`, detail: text(args.withdraw) || undefined, prose: true };
+      if (Array.isArray(args.questions)) return { question: `May ${who} ask you this?`, detail: args.questions.map((each) => text(record(each).question)).filter(Boolean).join("\n") || undefined, prose: true };
+      return { question: args.to_user ? `May ${who} ask you this?` : `May ${who} ask its coordinator this?`, detail: text(args.question) || undefined, prose: true };
     case "send": return { question: `May ${who} send this to ${text(args.to) === "parent" ? "its coordinator" : text(args.to) || "another agent"}?`, detail: text(args.text) || undefined, prose: true };
     case "steps": return { question: `May ${who} update its list of steps?`, detail: Array.isArray(args.steps) ? args.steps.map((step) => `· ${shown(step, 120)}`).join("\n") : undefined, prose: true };
     case "quiet": return { question: `May ${who} end its turn without a word to you?` };

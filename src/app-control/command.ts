@@ -12,7 +12,7 @@ import type { AgentCommand, CommandOf, CommandParams } from "./types.js";
 
 // Flags that never take a value, wherever they stand: `--approved "<brief>"` keeps its brief, `--user
 // "<question>"` its question.
-export const VALUELESS_OPTIONS = new Set(["approved", "user"]);
+export const VALUELESS_OPTIONS = new Set(["approved", "user", "final"]);
 
 export function parseOptions(tokens: string[], booleanOptions = new Set(), repeatableOptions = new Set()) {
   const positional: string[] = [];
@@ -404,14 +404,23 @@ export function parseCommand(argv: string[]): AgentCommand {
   }
 
   if (command === "agent" && subcommand === "ask") {
-    const { positional, params } = parseOptions(rest, new Set(["user"]), new Set(["attach", "forward"]));
-    const text = verbText("ask", positional, params);
+    const { positional, params } = parseOptions(rest, new Set(["user", "final"]), new Set(["attach", "forward", "choice"]));
+    if (params.withdraw !== undefined) {
+      if (positional.length > 0 || ["to", "project", "forward", "timeout", "file", "attach", "choice", "recommend", "final", "questions", "background", "background-file"].some((flag) => params[flag] !== undefined)) fail(64, "usage", "agents ask --withdraw \"<why>\" takes back your open question to the user, and nothing else.");
+      if (params.withdraw === true || !String(params.withdraw).trim()) fail(64, "usage", "agents ask --withdraw needs why, as the user reads it: agents ask --withdraw \"<why>\".");
+      return { kind: "agent-ask", text: "", params };
+    }
+    const toChoose = ["choice", "recommend", "final", "questions", "background", "background-file"].filter((flag) => params[flag] !== undefined);
+    if (toChoose.length && !params.user) fail(64, "usage", `agents ask --${toChoose[0]} goes with a question for the user (--user).`);
+    if (params.questions !== undefined && (positional.length || params.file !== undefined || params.choice !== undefined || params.recommend !== undefined)) fail(64, "usage", "agents ask --questions holds every question with its choices: no question, --file, --choice or --recommend beside it.");
+    // Several questions have their sentences in --questions: there is no text of its own.
+    const text = params.questions !== undefined ? "questions" : verbText("ask", positional, params);
     // A file goes with a question for the user, shown under it on the page; never dropped unsaid
     // (Peter, 2026-12-19: "the document is attached" in a question that carried none).
     if (params.attach !== undefined && !params.user) {
       fail(64, "usage", "agents ask --attach goes with a question for the user (--user): your coordinator reads files by their paths, so name them in the question.");
     }
-    if (!text?.trim()) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\" [--attach <file>]..., or --file <file>.");
+    if (!text?.trim()) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\" [--choice \"<label>: <what it means>\"]... [--attach <file>]..., or --file <file>.");
     if (params.user && ["to", "project", "timeout", "forward"].some((flag) => params[flag] !== undefined)) {
       fail(64, "usage", "agents ask --user asks the user and does not wait: it takes no --to, --project, --forward or --timeout.");
     }

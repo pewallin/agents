@@ -170,6 +170,15 @@ test("a worker's harness reports, asks and sends through the MCP tools, as the a
   const cancelled = await server.call("delivery", { message_id: note.result.messageId, cancel: true });
   assert.equal(cancelled.result.state, "cancelled");
 
+  // A question for the user, with answers they press; then taken back.
+  const choose = await server.call("ask", { questions: [{ question: "Which grammar?", choices: [{ label: "New", detail: "Breaks old files" }, { label: "Old" }], recommended: 1 }], background: "Both parse the fixtures." });
+  assert.equal(choose.ok, true, JSON.stringify(choose));
+  assert.equal(choose.result.to, "user");
+  const card = fs.readFileSync(path.join(program, "tasks", "parser", "conversation.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)).findLast(entry => entry.kind === "card");
+  assert.deepEqual(card.questions, [{ text: "Which grammar?", choices: [{ label: "New", detail: "Breaks old files" }, { label: "Old" }], recommended: 0 }]);
+  const withdrawn = await server.call("ask", { withdraw: "The old one is gone" });
+  assert.equal(withdrawn.result?.withdrawn, true, JSON.stringify(withdrawn));
+
   const done = await server.call("report", { status: "Parser rewritten", state: "done", outputs: ["src/parser.ts"] });
   assert.equal(done.result.state, "done");
   const report = JSON.parse(fs.readFileSync(path.join(program, "tasks", "parser", "report.json"), "utf8"));

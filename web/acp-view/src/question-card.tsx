@@ -1,0 +1,100 @@
+// A question with answers to press, where its agent asked it (Peter, 2027-01-01, the proposal's
+// D1 A). One question is answered by a press; of several each is marked, then sent together. What
+// the user writes in the field answers it too. Answered or closed, the same rows stay, with a check
+// on what was chosen: nothing under it moves.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { answerText, type Asked } from "../../../src/asked";
+import { POINTER } from "./ask-card";
+import { feel } from "./phone";
+import type { CardAnswer } from "./record-page";
+
+const Check = () => <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.8 7.4l2.8 2.8 5.6-6.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
+export function QuestionCard({ head, questions, answer, time, background, files, send }: {
+  /** Who asks: "The thread". */
+  head: string; questions: Asked[]; answer?: CardAnswer; time?: string; background?: ReactNode; files?: ReactNode; send: (text: string) => void;
+}) {
+  const over = answer !== undefined;
+  const [marked, setMarked] = useState<number[][]>(() => questions.map(() => []));
+  // The row the pointer or the arrows are on, counted over all questions; none until one is.
+  const [at, setAt] = useState<number | null>(null);
+  const atOnce = questions.length === 1 && !questions[0].multi;
+  const rows = questions.flatMap((question, asked) => question.choices.map((_, choice) => ({ asked, choice })));
+  const picks = answer ? answer.picks ?? [] : marked;
+  const whole = questions.every((_, index) => marked[index]?.length);
+  const advised = questions.every(({ recommended }) => recommended !== undefined);
+
+  const say = (chosen: number[][]) => { feel("answer"); send(answerText(questions, chosen)); };
+  const press = (asked: number, choice: number) => {
+    if (over) return;
+    if (atOnce) { say([[choice]]); return; }
+    feel("answer");
+    setMarked((before) => before.map((own, index) => (index !== asked ? own
+      : !questions[asked].multi ? [choice]
+        : own.includes(choice) ? own.filter((each) => each !== choice) : [...own, choice].sort())));
+  };
+
+  // ↑ ↓ and ⏎ while the field is empty. Nothing is chosen before an arrow is pressed: ⏎ alone
+  // answers nothing. No digits or letters: they begin an answer in words.
+  const keyed = useRef<(event: KeyboardEvent) => void>(() => {});
+  keyed.current = (event) => {
+    const target = event.target as HTMLElement | null;
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.isComposing) return;
+    if (target?.tagName === "INPUT" || (target?.tagName === "TEXTAREA" && (target as HTMLTextAreaElement).value.length > 0)) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setAt((now) => (now === null ? (event.key === "ArrowDown" ? 0 : rows.length - 1) : (now + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length));
+    } else if (event.key === "Enter" && at !== null && !(target?.tagName === "BUTTON")) {
+      event.preventDefault();
+      press(rows[at].asked, rows[at].choice);
+    } else if (event.key === "Escape" && at !== null) {
+      event.preventDefault();
+      setAt(null);
+    }
+  };
+  useEffect(() => {
+    if (over) return;
+    const key = (event: KeyboardEvent) => keyed.current(event);
+    // Before the field: its own ⏎ and arrows are for what is written in it.
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [over]);
+
+  let row = -1;
+  return (
+    <div className={`record-question${over ? " over" : ""}${atOnce ? "" : " several"}`} role="group" aria-label={over ? "Asked" : "Waits for your answer"} {...(over ? {} : { "data-waits": "" })}>
+      <div className="record-question-head">{!over && <span className="record-question-dot" aria-hidden="true" />}<span>{head} {over ? "asked" : "asks"} you</span></div>
+      {(background || files) && <div className="say">{background}{files}</div>}
+      {questions.map((question, asked) => (
+        <div className="asked" key={asked} role="group" aria-label={question.text}>
+          <p className="asked-text">{questions.length > 1 ? `${asked + 1}. ` : ""}{question.text}</p>
+          <div className="choices" onPointerLeave={() => { if (!over) setAt(null); }}>
+            {question.choices.map((choice, index) => {
+              row += 1;
+              const own = row;
+              const chosen = Boolean(picks[asked]?.includes(index));
+              return (
+                <button key={index} type="button" disabled={over} aria-pressed={atOnce && !over ? undefined : chosen}
+                  className={`choice${!over && at === own ? " sel" : ""}${chosen ? " picked" : ""}`}
+                  onPointerMove={(event) => { if (!over && event.pointerType !== "touch" && POINTER.count > 0) setAt(own); }}
+                  onClick={() => press(asked, index)}>
+                  <span className="k2" aria-hidden="true">{"ABCD"[index]}</span>
+                  <span className="lbl">{choice.label}{question.recommended === index && <span className="advised">Recommended</span>}
+                    {choice.detail && <span className="detail">{choice.detail}</span>}</span>
+                  {chosen ? <span className="end"><Check /></span> : !over && at === own && <kbd aria-hidden="true">⏎</kbd>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <div className="asked-foot" role="status">
+        {answer ? (answer.closed ?? `Answered ${time ?? ""}`.trim())
+          : !atOnce && <>
+            {advised && <button type="button" className="pbtn" onClick={() => say(questions.map(({ recommended }) => [recommended!]))}>All as Recommended</button>}
+            <button type="button" className="pbtn send" disabled={!whole} onClick={() => say(marked)}>Send Answers</button>
+          </>}
+      </div>
+    </div>
+  );
+}

@@ -18,6 +18,7 @@ import { COORDINATOR_ADDRESS, followSettings, noteForLater, recordAddress, recor
 import * as threadsModule from "./threads.js";
 import { addEntries, appendEntry, COMPACTING_FILE, liveEntries, openCard, readRecord, readRuns, recordDir, recordState, shownCards, shownPosts, updateRun, type ForwardedMessage, type RecordEntry } from "./record.js";
 import { answerUserQuestions } from "./questions.js";
+import { askedInFull, picksOf } from "../asked.js";
 import { runTMux } from "./panes.js";
 import { givenPassword, requireUserAct } from "./user-act.js";
 import { mayAnswer, saysNo, takesPassword, thisComputer, whereToAllow, type GivenBy } from "../approvals/rule.js";
@@ -66,8 +67,8 @@ export function freshPrompt(program: string, task: string | undefined) {
     if (entry.kind === "message") return [entry.from === "user" ? `- the user (${entry.at}): ${entry.text}` : `- ${entry.who || "an agent"}, not the user (${entry.at}): ${entry.text}`];
     if (entry.kind === "post") return [`- you posted (${entry.at}): ${entry.text}`];
     if (entry.kind === "report") return [`- you reported (${entry.at}): ${entry.text.split("\n")[0]}`];
-    if (entry.kind === "card" && !asks.has(entry.card)) return [`- you asked the user (${entry.at}): ${entry.text}`];
-    if (entry.kind === "answer" && !asks.has(entry.card)) return [`- the user answered: ${entry.text ?? entry.choice ?? ""}`];
+    if (entry.kind === "card" && !asks.has(entry.card)) return [`- you asked the user (${entry.at}): ${[entry.background, entry.questions ? askedInFull(entry.questions) : entry.text, ...(entry.questions ?? []).map(({ choices }) => `(${choices.map(({ label }) => label).join(" / ")})`)].filter(Boolean).join(" ")}`];
+    if (entry.kind === "answer" && !asks.has(entry.card)) return [entry.closed ? `- your question closed unanswered: ${entry.closed}` : `- the user answered: ${entry.text ?? entry.choice ?? ""}`];
     return [];
   });
   // The user's first message is the goal everything since builds on: it stays, however long ago.
@@ -130,10 +131,10 @@ export async function answerCard(program: string, task: string | undefined, card
   const had = cid ? readRecord(dir).find((entry) => "cid" in entry && entry.cid === cid) : undefined;
   if (had) return { message: had.id, delivered: true, already: true };
   const open = openCard(liveEntries(readRecord(dir)));
-  if (!open || open.card !== card || open.terminal || !(open.options ?? []).includes(choice)) {
+  if (!open || open.card !== card || open.terminal || !(open.options?.includes(choice) || picksOf(open.questions, choice))) {
     fail(2, "cardClosed", "That question is no longer open.", { card });
   }
-  return deliverToRecord(program, task, choice, { sentFrom, by, ...(cid ? { cid } : {}) });
+  return deliverToRecord(program, task, choice, { sentFrom, by, ...(cid ? { cid } : {}), ...(open.questions ? { pressed: true } : {}) });
 }
 
 /**
@@ -260,6 +261,8 @@ interface RecordDelivery {
   supervise?: (program: string) => unknown;
   steerTurn?: typeof steerIntoTurn;
   resume?: typeof resumeLaunch;
+  /** Pressed on the question, not written in the field. */
+  pressed?: boolean;
   /** From another thread or project (peers.ts): its line as it says it, under the message's own
    *  id, what its entry says of the exchange, and why it starts an agent. */
   peer?: { id: string; line: string; summary: string; event: MessageEvent; said?: PassedOn[]; entry: Pick<Extract<RecordEntry, { kind: "message" }>, "exchange" | "as" | "project">; why: string };
@@ -273,7 +276,7 @@ const refused = ({ code, message, asks }: Refusal): never => fail(2, code, messa
 
 /** Delivers the user's message to a record: to its running subagent, or a new one it starts.
  *  `files`: files sent with it (a pasted screenshot), copied into the record first. */
-export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, by = "computer", steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined, entry = undefined }: RecordDelivery = {}) {
+export async function deliverToRecord(program: string, task: string | undefined, text: string, { via = "app", from = "user", who, cid = undefined, sentFrom = undefined, files = [], forwarded = [], start = startSubagent, supervise = ensureSupervisor, steer = false, by = "computer", steerTurn = steerIntoTurn, resume = resumeLaunch, peer = undefined, entry = undefined, pressed = false }: RecordDelivery = {}) {
   const dir = recordDir(program, task || undefined);
   if (task && !fs.existsSync(dir)) fail(2, "unknownThread", `No thread '${task}' in ${program}.`);
   // The page asks again with the same id when it never heard how the first time went (the
@@ -315,7 +318,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   if (task && fs.existsSync(path.join(program, "tasks", task, "task.json")) && readJSON<TaskMeta>(path.join(program, "tasks", task, "task.json"), {})?.resolved) {
     threadsModule.markUnresolved(program, task, from === "user" ? "user" : from);
   }
-  if (pin && task) return writeForRunner(program, task, pin, text, { via, from, who, cid, sentFrom, files, forwarded, steer, card: card && card.ask !== "permission" ? card.card : undefined, supervise });
+  if (pin && task) return writeForRunner(program, task, pin, text, { via, from, who, cid, sentFrom, files, forwarded, steer, card: card && card.ask !== "permission" ? card.card : undefined, pressed, supervise });
   // The page's own id for what it sent (its bubble's), and whether it went into the turn under way:
   // the page draws the recorded entry where and as it drew the sent one.
   // ⌥⏎ to a subagent at work: into its turn first, and marked steered only when it went there. A
@@ -339,7 +342,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
   // The user's own files, whatever their size: they are copied on disk, never read here.
   const attached = entry ? files : attachFiles(dir, files, { maxBytes: Infinity });
   const kept = attached.length ? { files: attached } : {};
-  const said = withAttached(`From the user${question ? `, answering your question "${question.text}"` : ""}:\n${text}`, attached);
+  const said = withAttached(`From the user${question ? `, answering your question "${question.questions ? askedInFull(question.questions) : question.text}"` : ""}:\n${text}`, attached);
   const place = from === "user" ? sentFromText(sentFrom) : undefined;
   const written = from === "user" && sentFrom ? { sentFrom } : {};
   const requeue = { text: said, summary: userSummary(text), event: { kind: "message", from: "user", thread: task || undefined, sentFrom: place } };
@@ -357,7 +360,7 @@ export async function deliverToRecord(program: string, task: string | undefined,
     || !await linesAreIn(program, steersInto) || waitsToBegin(program, steersInto, { byUser: true }));
   const steered = intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue, place) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
-  const mark = { ...(cid ? { cid } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
+  const mark = { ...(cid ? { cid } : {}), ...(pressed ? { pressed: true as const } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
   const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { recorded: Boolean(entry), ...mark, ...kept, ...written }) : [];
   if (entry) addEntries(dir, [entry]);
   else if (question && answered.length === 0) appendEntry(dir, { kind: "answer", card: question.card, text, ...mark, ...kept, ...written });
@@ -452,14 +455,14 @@ function addressOf({ uuid, pane }: { uuid?: string; pane: string }) {
 /** A message to a thread that runs on another computer (runner-threads.ts): it is in the record, in
  *  its place among all that is said there, and the hub gives it to that computer from there, now or
  *  when it is back. */
-function writeForRunner(program: string, task: string, pin: RunnerPin, text: string, { via, from = "user", who, cid, sentFrom, files = [], forwarded = [], steer, card, supervise }: RecordDelivery & { card?: string }) {
+function writeForRunner(program: string, task: string, pin: RunnerPin, text: string, { via, from = "user", who, cid, sentFrom, files = [], forwarded = [], steer, card, pressed, supervise }: RecordDelivery & { card?: string }) {
   const dir = recordDir(program, task);
   const attached = attachFiles(dir, files, { maxBytes: Infinity });
   const connected = Boolean(runnerState(program, task)?.connected);
   const works = connected && workUnderWay(readRecord(dir), readRuns(dir)).working;
   const mark = { ...(cid ? { cid } : {}), ...(steer && works ? { steer: true } : {}), ...(attached.length ? { files: attached } : {}), ...(from === "user" && sentFrom ? { sentFrom } : {}) };
   const written = card
-    ? appendEntry(dir, { kind: "answer", card, text, ...mark })
+    ? appendEntry(dir, { kind: "answer", card, text, ...(pressed ? { pressed: true as const } : {}), ...mark })
     : appendEntry(dir, { kind: "message", from, text, via, ...(who ? { who } : {}), ...mark, ...(forwarded.length ? { forwarded } : {}) });
   if (from === "user") {
     enqueueThreadEvent(program, COORDINATOR_ADDRESS, task, "user", text, undefined, sentFromText(sentFrom));

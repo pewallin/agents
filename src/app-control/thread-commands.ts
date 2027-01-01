@@ -83,15 +83,15 @@ export async function runAgentResolve(command: CommandOf<"agent-resolve">) {
       : [];
     for (const pane of panes) {
       closeReport(program, pane.task, "Resolved; its pane was closed.");
-      closeOpenQuestions(program, pane.uuid, "its thread was resolved");
-      closeUserQuestions(program, pane.task, "its thread was resolved");
+      closeOpenQuestions(program, pane.uuid, "The thread was resolved");
+      closeUserQuestions(program, pane.task, "The thread was resolved");
       // Its subagent finishes the turn it is in (its last post, the end of its
       // turn), then rests: its supervisor rests a resolved thread's agent (home.ts homeTick).
       closed.push(pane.task);
       markResolved(program, pane.task, undefined, pane.task === task ? outcomes.get(task) : subWorkerOutcome(outcomes.get(task)!, task));
       notifyApp(pane.sessionName);
     }
-    closeUserQuestions(program, task, "its thread was resolved");
+    closeUserQuestions(program, task, "The thread was resolved");
     markResolved(program, task, undefined, outcomes.get(task));
   }
   writeStatusFile(program);

@@ -10,10 +10,12 @@ import { fail } from "./output.js";
 import { runTMux } from "./panes.js";
 import { sleep } from "./placement.js";
 import { oneLine } from "./processes.js";
-import { coordinationPaneRecords, ownCoordinationRecord, writeFileAtomic } from "./program.js";
+import { coordinationPaneRecords, ownCoordinationRecord, recordedCoordinatorProgram, writeFileAtomic } from "./program.js";
 import { readAgentStateForPane } from "./agent-state.js";
 import { dropSent, keepSent, lineMark, sentLines } from "./taken.js";
-import { readQuestion, recordQuestion, recordUserQuestion, waitFile, writeQuestion } from "./questions.js";
+import { closeCoordinatorQuestion, closeUserQuestions, readQuestion, recordCoordinatorQuestion, recordQuestion, recordUserQuestion, waitFile, writeQuestion, type AskedOfUser } from "./questions.js";
+import { askedLine, choiceOf, readAsked } from "../asked.js";
+import { setWorkerReportState } from "./report.js";
 import { announceToView, hostsSession, promptHosted } from "./spawn-support.js";
 import { supervisorLog } from "./supervisor-tick.js";
 import { ensureSupervisor, writeOwnReport } from "./supervisor-control.js";
@@ -27,11 +29,13 @@ export { ASK_DEFAULT_TIMEOUT_MS, ASK_MAX_TIMEOUT_MS, ASK_TIMEOUT_STATUS };
 
 export async function runAgentAsk(command: CommandOf<"agent-ask">) {
   const params = command.params;
-  const text = postText(command.text);
+  if (params.withdraw !== undefined) return withdrawQuestion(params);
+  const asked = params.user ? askedOf(params, postText(command.text)) : {};
+  const text = asked.questions ? askedLine(asked.questions) : postText(command.text);
   const line = oneLine(text);
   if (!line) fail(64, "usage", "agents ask needs the question: agents ask [--user] \"<question>\", or --file <file>.");
   // The user, and the coordinator, read the whole question; the report keeps its one line.
-  if (params.user) return askUser(params, line, text);
+  if (params.user) return askUser(params, line, text, asked);
   // Another thread, or another project (peers.ts). A thread's coordinator is its parent, by any name.
   if (params.project !== undefined || (params.to !== undefined && !["parent", "coordinator"].includes(params.to))) return (await import("./peers.js")).runPeerAsk(params, text);
   const timeoutMs = params.timeout === undefined ? ASK_DEFAULT_TIMEOUT_MS : parseDuration(params.timeout, "agents ask --timeout");
@@ -116,13 +120,19 @@ export async function runAgentAsk(command: CommandOf<"agent-ask">) {
 // `agents ask --user`: a question for the person the worker works for. The app shows it on the
 // worker's row and in Needs you; the worker ends its turn, and the question closes with the user's
 // next prompt in its pane or view.
-export function askUser(params: CommandParams, line: string, text = line) {
+export function askUser(params: CommandParams, line: string, text = line, asked: AskedOfUser = {}) {
   const record = ownCoordinationRecord(params, "agents ask --user");
-  if (!record.task || !record.program) {
-    fail(2, "notAWorker", `Pane ${record.paneID} has no task. Only workers started with 'agents spawn' ask with agents ask --user; ask the user in your reply.`);
+  const program = record.role === "coordinator" ? recordedCoordinatorProgram(record) : undefined;
+  if (program) {
+    const id = recordCoordinatorQuestion(program, text, params.attach, asked);
+    return { id: requestID("cli"), ok: true, result: { questionId: id, to: "user", ...(params.attach !== undefined ? { attached: [].concat(params.attach).length } : {}), next: "End your turn now, and do not post the question too: your page shows it, and the user's answer comes in your prompt." } };
   }
+  if (!record.task || !record.program) {
+    fail(2, "notInProject", `Pane ${record.paneID} is no project's: only a project's coordinator and its threads ask with agents ask --user; ask the user in your reply.`);
+  }
+  // The question first: one that cannot be asked (a file that is not there) leaves the report as it was.
+  const id = recordUserQuestion(record.program, record, line, text, params.attach, asked);
   writeOwnReport(record, "ask-user", line);
-  const id = recordUserQuestion(record.program, record, line, text, params.attach);
   ensureSupervisor(record.program);
   return {
     id: requestID("cli"),
@@ -135,6 +145,41 @@ export function askUser(params: CommandParams, line: string, text = line) {
       next: "End your turn now, with the question as the last thing in your reply: the user answers in your pane, and the question closes when they do.",
     },
   };
+}
+
+/** What --choice, --recommend, --questions, --background and --final say, checked. */
+function askedOf(params: CommandParams, text: string): AskedOfUser {
+  let background = params.background === undefined ? "" : postText(params.background);
+  if (params["background-file"] !== undefined) {
+    if (background) fail(64, "usage", "agents ask takes its background once: --background or --background-file.");
+    try { background = fs.readFileSync(path.resolve(String(params["background-file"])), "utf8").trim(); } catch { fail(2, "fileUnavailable", `Could not read ${params["background-file"]}.`); }
+  }
+  const rest = { ...(background ? { background } : {}), ...(params.final ? { final: true } : {}) };
+  let given: unknown;
+  if (params.questions !== undefined) {
+    const source = String(params.questions).trim();
+    try { given = JSON.parse(source.startsWith("[") ? source : fs.readFileSync(path.resolve(source), "utf8")); } catch { fail(64, "usage", "agents ask --questions is a JSON list, or a file with one: [{ \"question\": \"...\", \"choices\": [{ \"label\": \"...\", \"detail\": \"...\" }], \"recommended\": 1 }]."); }
+  } else if (params.choice !== undefined) {
+    given = [{ question: text, choices: ([] as unknown[]).concat(params.choice).map((choice) => choiceOf(choice === true ? "" : String(choice))), recommended: params.recommend }];
+  } else {
+    if (params.recommend !== undefined) fail(64, "usage", "agents ask --recommend names one of the --choice answers, and there are none.");
+    return rest;
+  }
+  const read = readAsked(given);
+  if (read.error !== undefined) fail(64, "usage", read.error);
+  return { questions: read.questions, ...rest };
+}
+
+/** `agents ask --withdraw "<why>"`: the question stands where it was asked, and says that it needs
+ *  no answer any more. */
+function withdrawQuestion(params: CommandParams) {
+  const record = ownCoordinationRecord(params, "agents ask --withdraw");
+  const closed = `Withdrawn: ${oneLine(postText(params.withdraw))}`;
+  const program = record.role === "coordinator" ? recordedCoordinatorProgram(record) : undefined;
+  const open = program ? closeCoordinatorQuestion(program, closed) : record.task && record.program ? closeUserQuestions(record.program, record.task, closed) : false;
+  if (!open) fail(2, "noQuestion", "You have no open question to the user: they answered it, or it was closed.");
+  if (!program && record.program) setWorkerReportState(record.program, record, "progress", closed, "worker");
+  return { id: requestID("cli"), ok: true, result: { withdrawn: true } };
 }
 
 // Cancels a message that has not reached its agent: a queued line or rider, an offer not taken

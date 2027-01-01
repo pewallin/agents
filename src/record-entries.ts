@@ -5,6 +5,7 @@
 
 import type { SentFrom } from "./app-control/sent-from.js";
 import type { WorkRun } from "./record-work.js";
+import type { Asked } from "./asked.js";
 
 /** stopped: someone stopped the turn (Stop, Esc in its view); interrupted: its agent went. */
 export type TurnOutcome = "ok" | "quiet" | "stopped" | "interrupted" | "failed" | "compacted" | "compact-failed";
@@ -27,11 +28,14 @@ export type RecordEntry = EntryBase & (
   | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string; files?: string[]; sources?: string[] }
   | { kind: "report"; run?: string; text: string; outputs?: string[]; state?: "done" | "blocked" }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean; files?: string[]; sources?: string[];
+      /** What a question asks the user to choose between (asked.ts); `text` is then its sentence. */ questions?: Asked[];
+      /** What it rests on, Markdown, shown over the questions. */ background?: string;
+      /** What it asks for cannot be undone. */ final?: true;
       /** A permission's tool call (title, kind, input, locations) and each option's kind
        *  (allow_once, reject_once…): the page draws the chat view's card from them. */
       tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }>; /** Some of it was too long to keep. */ cut?: boolean }; kinds?: string[];
       /** What its option for always would allow from now on (approvals/always-rule.ts). */ rule?: import("./approvals/always-rule.js").Rule }
-  | { kind: "answer"; card: string; text?: string; choice?: string; sentFrom?: SentFrom; cid?: string; steer?: boolean; files?: string[] }
+  | { kind: "answer"; card: string; text?: string; /** Its answer was pressed on the question, not written in the field. */ pressed?: true; choice?: string; /** Closed without an answer: why, as its page says it. */ closed?: string; sentFrom?: SentFrom; cid?: string; steer?: boolean; files?: string[] }
   | { kind: "turn"; run: string; phase: "start" | "end"; outcome?: TurnOutcome; why?: string; woke?: boolean; /** A failed turn its agent refused for want of a login. */ login?: boolean;
       /** What kind of trouble a failed turn met, and when its limit opens again. */ trouble?: import("./agent-trouble.js").Trouble; /** Seen from its agent's hooks while it ran in its terminal: no ACP host saw it. */ terminal?: boolean; /** Begun by someone writing in that terminal, not by a line the CLI typed. */ typedThere?: boolean;
       /** Why it began (start entries, turn-usage.ts TurnCause). */ cause?: string;

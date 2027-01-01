@@ -11,6 +11,7 @@ import type { SentAttachment } from "./session-state";
 import { askWords, type AskedToolCall } from "../../../src/permission-ask";
 import { liveEntries, openNotice, undoableCut, type CutCount, type NoticeReason, type RecordEntry, type RunLine } from "../../../src/record-entries";
 import type { AgentSetting, Choice, NoteSettings, RecordSettings, RestCompact } from "../../../src/record-settings";
+import { picksOf, type Asked } from "../../../src/asked";
 import { inTime, NO_AGENT_MS, workUnderWay } from "../../../src/record-work";
 
 export { liveEntries };
@@ -346,7 +347,7 @@ export function withPendingActs(data: RecordPageData, acts: PendingAct[]): Recor
       const card = shown.entries.flatMap((entry) => (entry.kind === "card" && entry.card === body.card ? [entry] : []))[0];
       if (!card) continue;
       const said = typeof body.text === "string" ? body.text : "";
-      const answer: RecordEntry = { id: pending.id, at: pending.at, kind: "answer", card: body.card, cid: pending.id, ...(card.ask === "permission" ? { choice: said } : { text: said }) };
+      const answer: RecordEntry = { id: pending.id, at: pending.at, kind: "answer", card: body.card, cid: pending.id, ...(card.ask === "permission" ? { choice: said } : { text: said, ...(card.questions ? { pressed: true as const } : {}) }) };
       shown = { ...shown, entries: [...shown.entries, answer] };
     } else if (body.action === "resolve" || body.action === "reopen") {
       const resolved = body.action === "resolve";
@@ -541,7 +542,7 @@ export type YouMark = { kind: "steered" | "steering" | "queued" } | { kind: "uns
 
 export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
-  | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark }
+  | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark; /** Pressed on its question, which shows it. */ pressed?: true }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[] }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working.
    *  `waits`: when answered cards of its turn waited on them, which is none of its work. */
@@ -555,7 +556,7 @@ export type PageItem =
   /** What this record's agent asked, told or answered another thread or project. A question's answers
    *  come in its own row, which says so in place: no row of theirs. */
   | { kind: "sent"; id: string; at: string; to: string; as: "question" | "answer" | "message"; text: string; task?: string; withWords?: true; answers?: Array<{ at: string; text: string }>; failed?: string }
-  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[]; sources?: string[];
+  | { kind: "card"; id: string; at: string; card: string; ask: string; text: string; edited?: string; questions?: Asked[]; background?: string; answer?: CardAnswer; options?: string[]; run?: string; terminal?: boolean; answered?: boolean; files?: string[]; sources?: string[];
       /** A permission's tool call, its options' kinds and the agent that asks: the chat view's card. */
       tool?: AskedToolCall; kinds?: string[]; agent?: string }
   | { kind: "failure"; id: string; at: string; outcome: "interrupted" | "failed"; run?: string; why?: string; agent?: string; ms?: number; past?: boolean; login?: boolean;
@@ -661,7 +662,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const undoable = undoableCut(entries, true)?.id;
   entries = [...inTime(liveEntries(entries, true), runs)];
   const edits = new Map(entries.flatMap((entry) => (entry.kind === "edit" ? [[entry.post, entry] as const] : [])));
-  const answered = new Set(entries.flatMap((entry) => (entry.kind === "answer" ? [entry.card] : [])));
+  const answers = new Map(entries.flatMap((entry) => (entry.kind === "answer" ? [[entry.card, entry] as const] : [])));
+  const answered = new Set(answers.keys());
   // What each permission card asked, as a trace says it ("post", "git add …"); a card from before
   // the record kept its tool call says it in its text ("Read File" of "May it: Read File?").
   const permissionOf = new Map(entries.flatMap((entry) => (entry.kind === "card" && entry.ask === "permission"
@@ -749,7 +751,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         break;
       case "answer":
         if (entry.text || entry.files?.length) {
-          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, entry: entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}) };
+          const item: PageItem = { kind: "you", id: entry.cid ?? entry.id, entry: entry.id, at: entry.at, text: entry.text ?? "", ...(entry.files?.length ? { attachments: sentFiles(entry.files) } : {}), ...(entry.pressed ? { pressed: true as const } : {}) };
           // The question stays where it was asked, as what the agent asked, and the answer goes
           // under it, whether or not the turn that asked it still runs (Peter, 2026-12-19: answered
           // in its turn, the question went and came back as a cut-off grey line over his answer,
@@ -759,7 +761,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           if (running) {
             for (const group of groups) {
               group.cards = group.cards.flatMap((card) => (card.kind !== "card" || card.card !== entry.card ? [card]
-                : card.ask === "question" && !card.terminal ? [{ kind: "card", id: card.id, at: card.at, card: card.card, ask: "question", text: card.text, ...(card.edited ? { edited: card.edited } : {}), answered: true, ...attachedOf(card) }] : []));
+                : card.ask === "question" && !card.terminal ? [{ kind: "card", id: card.id, at: card.at, card: card.card, ask: "question", text: card.text, ...(card.edited ? { edited: card.edited } : {}), ...askedOf(card), answered: true, ...answerOf(entry, card.questions), ...attachedOf(card) }] : []));
             }
             const asked = running;
             const rest = open(item.id);
@@ -776,6 +778,14 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
             if (pending?.during === asked) pending.during = rest;
             running = rest;
           } else said(item);
+        } else if (entry.closed) {
+          // One closed unanswered stays where it stood: what its turn posts next comes under it.
+          for (const group of groups) {
+            const over = group.cards.filter((card) => card.kind === "card" && card.card === entry.card);
+            if (!over.length) continue;
+            group.cards = group.cards.filter((card) => !over.includes(card));
+            group.content.push(...over);
+          }
         } else if (entry.choice && permissionOf.has(entry.card ?? "")) {
           // A permission the user answered stays as one quiet line where its card was.
           current().content.push({ kind: "event", id: entry.id, at: entry.at, text: permissionLine(entry.choice, permissionOf.get(entry.card ?? "") ?? "") });
@@ -878,8 +888,8 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
         const edited = edit ? { edited: edit.at } : {};
         // A question the user answered stays where it was asked, as what the agent asked (it is
         // the conversation; it used to vanish, and what was under it jumped up, 2026-12-05 walk).
-        if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text, ...edited, answered: true, ...attachedOf(entry) });
-        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text, ...edited, ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}), ...attachedOf(entry),
+        if (answered.has(entry.card ?? "") && entry.ask === "question" && !entry.terminal) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: "question", text, ...edited, ...askedOf(entry), answered: true, ...answerOf(answers.get(entry.card ?? "")!, entry.questions), ...attachedOf(entry) });
+        else if (!answered.has(entry.card ?? "")) current().cards.push({ kind: "card", id: entry.id, at: entry.at, card: entry.card ?? entry.id, ask: entry.ask ?? "question", text, ...edited, ...askedOf(entry), ...(entry.options ? { options: entry.options } : {}), ...(entry.run ? { run: entry.run } : {}), ...(entry.terminal ? { terminal: true } : {}), ...attachedOf(entry),
           ...(entry.tool ? { tool: entry.tool } : {}), ...(entry.kinds ? { kinds: entry.kinds } : {}), ...(agentOf(entry.run) ? { agent: agentOf(entry.run) } : {}) });
         break;
       }
@@ -1017,6 +1027,17 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   return filesOnce(items);
 }
 
+/** What a question's answer said of it: the answers pressed (or named in words), or why it closed without one. */
+export interface CardAnswer { at: string; picks?: number[][]; closed?: string }
+
+const askedOf = ({ questions, background }: { questions?: Asked[]; background?: string }) => ({ ...(questions ? { questions } : {}), ...(background ? { background } : {}) });
+
+function answerOf(entry: Extract<RecordEntry, { kind: "answer" }>, questions: Asked[] | undefined): { answer?: CardAnswer } {
+  if (!questions && !entry.closed) return {};
+  const picks = entry.files?.length ? undefined : picksOf(questions, entry.text);
+  return { answer: { at: entry.at, ...(picks ? { picks } : {}), ...(entry.closed ? { closed: entry.closed } : {}) } };
+}
+
 const attachedOf = ({ files, sources }: { files?: string[]; sources?: string[] }) => (files?.length ? { files, ...(sources ? { sources } : {}) } : {});
 
 /** What of the page is drawn: a turn's row goes when the turn ends, and gives its place to an open
@@ -1025,7 +1046,8 @@ const attachedOf = ({ files, sources }: { files?: string[]; sources?: string[] }
  *  question dropped by a line as it went (2026-12-22). A permission keeps the row, for its turn
  *  goes on in it once the user has answered. */
 export function seenItems(items: PageItem[]): PageItem[] {
-  return items.filter((item) => item.kind !== "work" || (item.working && !item.asks));
+  // An answer that was pressed shows on the question itself, as its row's check: no bubble says it again.
+  return items.filter((item) => (item.kind === "you" ? !item.pressed : item.kind !== "work" || (item.working && !item.asks)));
 }
 
 /** A file its agent attaches again (a proposal it goes on working on) shows once, under the latest

@@ -120,6 +120,31 @@ describe("a page from the record", () => {
     expect(pageItems([card, edit, e("answer", { card: "q1", text: "Okej" })])[0]).toMatchObject({ kind: "card", answered: true, text: "Vänta med svaret: jag kollar först vem som använder mappen." });
   });
 
+  const asks = (extra = {}) => e("card", { card: "q1", ask: "question", text: "Ship?", background: "It **passes**.", questions: [{ text: "Ship?", recommended: 1, choices: [{ label: "Now" }, { label: "Later", detail: "On Monday" }] }], ...extra }, "2026-12-02T10:01:00.000Z");
+  const started = e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:00:01.000Z");
+
+  it("shows an answer that was pressed on its question alone, one that was written as the user's words too", () => {
+    const card = asks();
+    const answer = (fields: object) => [started, card, e("answer", { card: "q1", ...fields }, "2026-12-02T10:02:00.000Z"), e("post", { text: "Ok" }, "2026-12-02T10:03:00.000Z")];
+    const drawn = (fields: object) => seenItems(pageItems(answer(fields))).filter((item) => item.kind !== "work");
+    expect(drawn({ text: "Later", pressed: true }).map(({ kind }) => kind)).toEqual(["card", "post"]);
+    expect(drawn({ text: "Later", pressed: true })[0]).toMatchObject({ questions: card.kind === "card" && card.questions, background: "It **passes**.", answered: true, answer: { at: "2026-12-02T10:02:00.000Z", picks: [[1]] } });
+    expect(drawn({ text: "b" }).map(({ kind }) => kind)).toEqual(["card", "you", "post"]);
+    expect(drawn({ text: "b" })[0]).toMatchObject({ answer: { picks: [[1]] } });
+    expect((drawn({ text: "Now, if the phone holds" })[0] as { answer: object }).answer).toEqual({ at: "2026-12-02T10:02:00.000Z" });
+  });
+
+  it("shows a press at once, as the record will have it", () => {
+    const data = { project: "P", program: "/p", task: "t", entries: [started, asks()], runs: [], state: "needs-you" };
+    const shown = withPendingActs(data, [{ id: "c-1", at: "2026-12-02T10:02:00.000Z", body: { action: "send", task: "t", card: "q1", text: "Now" } }]);
+    expect(seenItems(pageItems(shown.entries)).filter((item) => item.kind !== "work")).toMatchObject([{ kind: "card", answer: { picks: [[0]] } }]);
+  });
+
+  it("keeps a question closed unanswered where it stood, with why, and what its turn posts next under it", () => {
+    const entries = [started, e("post", { text: "Before" }, "2026-12-02T10:00:30.000Z"), asks(), e("answer", { card: "q1", choice: "closed", closed: "Withdrawn: it solved itself" }, "2026-12-02T10:02:00.000Z"), e("post", { text: "After" }, "2026-12-02T10:03:00.000Z")];
+    expect(seenItems(pageItems(entries)).filter((item) => item.kind !== "work")).toMatchObject([{ text: "Before" }, { kind: "card", answer: { closed: "Withdrawn: it solved itself" } }, { text: "After" }]);
+  });
+
   it("shows the one open card, and the answer as the user's words", () => {
     const entries = [
       e("card", { card: "q1", ask: "question", text: "Postgres?" }),

@@ -139,7 +139,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "report",
-    description: "Report your status as a worker to your coordinator: one short line that stands on its own. done and blocked change your row in the app and wake your coordinator. Progress (no state) wakes nobody. Ask the user with the ask tool (to_user).",
+    description: "Report your status as a worker to your coordinator: one short line that stands on its own. done and blocked change your row in the app and wake your coordinator. Progress (no state) wakes nobody. Ask the user with the ask tool (questions).",
     inputSchema: {
       type: "object",
       properties: {
@@ -154,7 +154,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "ask",
-    description: "Ask your coordinator a question (or, with to or project, another thread or another project) and wait for its answer, so you go on in the same turn. It gets the question whole, line breaks and all, however long. When no answer comes in time (answered: false), the question stays open and the answer arrives in your prompt later as an <agents-event> line. With to_user, the question is for the person you work for: it does not wait; end your turn, they answer in your pane.",
+    description: "Ask your coordinator a question (or, with to or project, another thread or another project) and wait for its answer, so you go on in the same turn. It gets the question whole, line breaks and all, however long. When no answer comes in time (answered: false), the question stays open and the answer arrives in your prompt later as an <agents-event> line. To ask the person you work for, give questions (or to_user with a question they must answer in words): whenever they are to decide something, and never as a question in a post. Work the answers out first: two to four, each with what it means, and your recommendation first. They press one, or write. It does not wait: end your turn, the answer comes in your prompt. A new question takes the place of your open one.",
     inputSchema: {
       type: "object",
       properties: {
@@ -162,12 +162,20 @@ export const MCP_TOOLS = [
         to: { type: "string", description: "Another thread of this project, by its task name or title." },
         project: { type: "string", description: "Another project, by its name: its coordinator answers. Read `agents project look <project>` first." },
         forward: { type: "array", items: { type: "string" }, description: "With to or project: messages of the user's to pass on word for word, as send's." },
-        to_user: { type: "boolean", description: "A question for the person you work for instead of your coordinator." },
-        attach: { type: "array", items: { type: "string" }, description: "With to_user only: files to attach (the plan or proposal they decide on), shown under the question on their page. A file you say is attached goes here, or it does not reach them. Paths to files you wrote, Markdown best." },
+        questions: { type: "array", description: "For the person you work for: 1-4 questions they answer together.", items: { type: "object", properties: {
+          question: { type: "string", description: "The one sentence that asks, at most 200 characters. What it rests on goes in background." },
+          choices: { type: "array", description: "2-4 answers.", items: { type: "object", properties: { label: { type: "string", description: "A few words, at most 60 characters." }, detail: { type: "string", description: "What it means, costs or leads to, at most 140 characters." } }, required: ["label"] } },
+          recommended: { type: "integer", description: "The number of the answer you recommend, from 1." },
+          multi: { type: "boolean", description: "They may choose several." },
+        }, required: ["question", "choices"] } },
+        background: { type: "string", description: "With questions or to_user: what the decision rests on, Markdown, shown over the question. Never points at a post or your session." },
+        final: { type: "boolean", description: "With questions or to_user: a yes here cannot be undone (something deleted, paid or sent to other people)." },
+        withdraw: { type: "string", description: "Alone: takes back your open question to the person you work for, and says why." },
+        to_user: { type: "boolean", description: "The question is for the person you work for, and they must write the answer: no choices can be named." },
+        attach: { type: "array", items: { type: "string" }, description: "With questions or to_user: files to attach (the plan or proposal they decide on), shown under the question on their page. A file you say is attached goes here, or it does not reach them. Paths to files you wrote, Markdown best." },
         timeout_seconds: { type: "number", description: "How long to wait, 1-600 seconds; 50 by default." },
         as: MCP_AS,
       },
-      required: ["question"],
     },
   },
   {
@@ -312,9 +320,17 @@ export function mcpArguments(name: string | undefined, input: Record<string, any
   }
   case "ask": {
     const attach = [].concat(args.attach || []).flatMap((file) => ["--attach", String(file)]);
-    if (args.to_user) return { argv: ["ask", "--user", text(args.question) || "", ...attach] };
+    if (args.withdraw !== undefined) return { argv: ["ask", "--withdraw", text(args.withdraw) || ""] };
+    const about = [...(args.background !== undefined ? ["--background", text(args.background) || ""] : []), ...(args.final ? ["--final"] : [])];
+    if (args.questions !== undefined) {
+      if (args.question !== undefined || args.to !== undefined || args.project !== undefined) return { error: "questions is for the person you work for: question, to and project ask another agent. Put what it rests on in background." };
+      return { argv: ["ask", "--user", "--questions", JSON.stringify(args.questions), ...about, ...attach] };
+    }
+    if (args.to_user) return { argv: ["ask", "--user", text(args.question) || "", ...about, ...attach] };
+    if (about.length) return { error: "background and final go with a question for the person you work for (questions)." };
+    if (!text(args.question)) return { error: "ask needs question (your coordinator, or to or project), or questions (the person you work for)." };
     const others = [...(args.to !== undefined ? ["--to", String(args.to)] : []), ...(args.project !== undefined ? ["--project", String(args.project)] : []), ...[].concat(args.forward || []).flatMap((id) => ["--forward", String(id)])];
-    if (attach.length) return { error: "attach goes with a question for the user (to_user): your coordinator reads files by their paths, so name them in the question." };
+    if (attach.length) return { error: "attach goes with a question for the user (questions, or to_user): your coordinator reads files by their paths, so name them in the question." };
     const argv = ["ask", text(args.question) || "", ...(others.length ? others : ["--to", "parent"])];
     if (args.timeout_seconds !== undefined) {
       const seconds = Math.round(Number(args.timeout_seconds));

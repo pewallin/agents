@@ -1,5 +1,6 @@
-import { appendEntry, recordDir } from "./record.js";
+import { appendEntry, liveEntries, readRecord, recordDir, shownCards } from "./record.js";
 import { attachedFiles } from "./post.js";
+import type { Asked } from "../asked.js";
 // Questions a worker asks and their answers.
 
 import fs from "node:fs";
@@ -85,7 +86,33 @@ export function recordQuestion(program: string, record: PaneRecord, text: string
 
 // A question for the user: the worker's report says `ask-user` (writeOwnReport), and the record
 // keeps the question until they answer. Nobody is woken: the app shows it to the user.
-export function recordUserQuestion(program: string, record: PaneRecord, line: string, text = line, attach: unknown = undefined) {
+export interface AskedOfUser { questions?: Asked[]; background?: string; final?: boolean }
+
+const askedFields = ({ questions, background, final }: AskedOfUser) => ({ ...(questions ? { questions } : {}), ...(background ? { background } : {}), ...(final ? { final: true as const } : {}) });
+
+/** A coordinator's question to the user. It lives in the project's record alone: no row of a
+ *  worker waits on it, and the page's answer closes its card (record-send.ts). */
+export function recordCoordinatorQuestion(program: string, text: string, attach: unknown = undefined, asked: AskedOfUser = {}) {
+  const dir = recordDir(program);
+  const attached = attach !== undefined ? attachedFiles(dir, attach) : {};
+  closeCoordinatorQuestion(program, REPLACED);
+  const id = newMessageID();
+  appendEntry(dir, { kind: "card", card: id, ask: "question", text: text.trim(), ...askedFields(asked), ...attached });
+  return id;
+}
+
+/** Closes what the coordinator asks the user; whether anything was open. */
+export function closeCoordinatorQuestion(program: string, closed: string) {
+  const dir = recordDir(program);
+  const open = shownCards(liveEntries(readRecord(dir))).filter((card) => card.open && card.ask === "question" && !card.terminal);
+  for (const card of open) appendEntry(dir, { kind: "answer", card: card.card, choice: "closed", closed });
+  return open.length > 0;
+}
+
+/** Why a question closed, as its page says it. */
+export const REPLACED = "Replaced by a newer question";
+
+export function recordUserQuestion(program: string, record: PaneRecord, line: string, text = line, attach: unknown = undefined, asked: AskedOfUser = {}) {
   // Files it carries, shown under it as a post's are; a file that cannot go fails the question
   // before anything of it is written, so the agent never says "attached" over nothing.
   const attached = record.task && attach !== undefined ? attachedFiles(recordDir(program, record.task), attach) : {};
@@ -95,10 +122,10 @@ export function recordUserQuestion(program: string, record: PaneRecord, line: st
   // newer question, the answer having reached it meanwhile), and Needs you kept the old one open
   // long after it was answered (Peter's real use, 2026-12-05). The old one stays on the page where
   // it was asked.
-  if (record.task) closeUserQuestions(program, record.task, "asked again");
+  if (record.task) closeUserQuestions(program, record.task, REPLACED);
   writeQuestion(program, { id, task: record.task, from: record.uuid, to: "user", text: line, askedAt: new Date().toISOString(), blocking: false, state: "open" });
   // The thread's record: the one orange card (threads rework, step 2).
-  if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: String(text || line).trim(), ...attached });
+  if (record.task) appendEntry(recordDir(program, record.task), { kind: "card", card: id, ask: "question", text: String(text || line).trim(), ...askedFields(asked), ...attached });
   // Its coordinator knows of it (Peter, 2026-12-08), without a turn for it unless it waits: it
   // may have the answer, or another thread may.
   if (record.task) enqueueThreadNote(program, record.parent || COORDINATOR_ADDRESS, record.task, "question", String(text || line).trim());
@@ -112,11 +139,14 @@ export function isUserQuestion(question: Question | undefined) {
 // A thread's open questions for the user, from whichever pane asked them: closed when its worker
 // reports on past them, or the thread is resolved.
 export function closeUserQuestions(program: string, task: string, reason: string) {
-  if (!task) return;
+  if (!task) return false;
+  let closed = false;
   for (const question of (questionsByTask(program).get(task) || []).filter(item => item.state === "open" && isUserQuestion(item))) {
     writeQuestion(program, { ...question, state: "closed", closedAt: new Date().toISOString(), closedReason: reason });
-    appendEntry(recordDir(program, task), { kind: "answer", card: question.id, choice: "closed" });
+    appendEntry(recordDir(program, task), { kind: "answer", card: question.id, choice: "closed", closed: reason });
+    closed = true;
   }
+  return closed;
 }
 
 // `keepUser`: a pane that closes leaves the user's questions open; the thread still waits on them.
@@ -165,7 +195,7 @@ export function answerQuestion(program: string, question: Question, target: Pane
 // `sent`: what else a page's answer carried (its own id, by which one sent again is known, and the
 // files with it). `recorded`: the answer came as an entry of its own, from the computer that keeps
 // the project (docs/runner.md).
-export function answerUserQuestions(program: string, record: Pick<PaneRecord, "task"> & Partial<PaneRecord>, userAt: number, text?: string, { recorded = false, ...sent }: { recorded?: boolean; cid?: string; steer?: boolean; files?: string[]; sentFrom?: SentFrom } = {}) {
+export function answerUserQuestions(program: string, record: Pick<PaneRecord, "task"> & Partial<PaneRecord>, userAt: number, text?: string, { recorded = false, ...sent }: { recorded?: boolean; cid?: string; pressed?: true; steer?: boolean; files?: string[]; sentFrom?: SentFrom } = {}) {
   if (!record?.task || !userAt) return [];
   const at = new Date().toISOString();
   const answered = (questionsByTask(program).get(record.task) || [])
