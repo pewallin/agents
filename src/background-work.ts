@@ -23,6 +23,9 @@ export interface BackgroundTask {
   since: number;
   /** Its process, where the process table showed it. */
   pid?: number;
+  /** A wake-up the agent set for itself, not a command: when it comes next (ms). Its timer lives in
+   *  the agent's process, so a rest would take it away. */
+  wakesAt?: number;
 }
 
 /**
@@ -49,19 +52,25 @@ export function taskWords(tasks: BackgroundTask[]): string {
   return `"${first}"${tasks.length > 1 ? ` and ${tasks.length - 1} more` : ""}`;
 }
 
-/** "Its background command "npm test" was stopped", for a record. */
+/** "background command "npm test" was stopped", "wake-up "look at CI" was lost", for a record. */
 export function stoppedWords(tasks: BackgroundTask[]): string {
-  return `${tasks.length > 1 ? "background commands" : "background command"} ${taskWords(tasks)} ${tasks.length > 1 ? "were" : "was"} stopped`;
+  const [wakes, commands] = [tasks.filter((task) => task.wakesAt), tasks.filter((task) => !task.wakesAt)];
+  return [
+    commands.length ? `${commands.length > 1 ? "background commands" : "background command"} ${taskWords(commands)} ${commands.length > 1 ? "were" : "was"} stopped` : "",
+    wakes.length ? `${wakes.length > 1 ? "wake-ups" : "wake-up"} ${taskWords(wakes)} ${wakes.length > 1 ? "were" : "was"} lost` : "",
+  ].filter(Boolean).join(", and ");
 }
 
 /** What the agent itself is told once its commands were stopped. */
 export function stoppedLine(tasks: BackgroundTask[], waited = waitWords()): string {
-  return `Your ${stoppedWords(tasks)}: you had been idle for ${waited} and were put to rest, which ends what you left running. It did not finish, and no notice of its end comes. Look at what it wrote before you trust or start it again: it may have hung. Something meant to run on (a server) goes in \`agents serve\`, and a longer wait in \`agents watch --cmd\`. If your work is done and you do not need it, end this turn with only "·".`;
+  const command = tasks.some((task) => !task.wakesAt) ? " It did not finish, and no notice of its end comes. Look at what it wrote before you trust or start it again: it may have hung. Something meant to run on (a server) goes in `agents serve`, and a longer wait in `agents watch --cmd`." : "";
+  const wake = tasks.some((task) => task.wakesAt) ? " A wake-up you set with your own tools (ScheduleWakeup, CronCreate) ends with your process: set it again with `agents remind`, which comes also while you rest." : "";
+  return `Your ${stoppedWords(tasks)}: you had been idle for ${waited} and were put to rest, which ends what you left running.${command}${wake} If your work is done and you do not need it, end this turn with only "·".`;
 }
 
 /** What a thread's coordinator is told then. */
 export function stoppedForCoordinator(task: string, tasks: BackgroundTask[], waited = waitWords()): string {
-  return `Thread ${task} waited for ${waited} on its ${stoppedWords(tasks).replace(/ (was|were) stopped$/, "")}, which did not end, and was put to rest: what it left running was stopped. The thread has been woken and told so. Nothing to do unless you wait for that result.`;
+  return `Thread ${task} was put to rest after ${waited} idle, with something still under way: its ${stoppedWords(tasks)}. The thread has been woken and told so. Nothing to do unless you wait for that result.`;
 }
 
 const FILE = "background.json";
@@ -159,6 +168,11 @@ export function endCommands(tasks: BackgroundTask[], table = processTable()): vo
   }
 }
 
+/** A wake-up Claude set, moved or took back with its own tools, as the tool answered it. */
+interface WakeAnswer { id?: unknown; nextFireAt?: unknown; recurring?: unknown; scheduledFor?: unknown; stopped?: unknown }
+/** /loop has one wake-up at a time: a new one takes the last one's place. */
+const LOOP_WAKE = "loop";
+
 type Line = { id?: unknown; method?: string; params?: Record<string, unknown> };
 
 /** What Claude Code is asked to pass on beside ACP, which has no word for either. */
@@ -182,6 +196,10 @@ export class ClaudeBackground {
   private own = false;
   private cancelled = false;
   private notified: string | undefined;
+  private tasks: BackgroundTask[] = [];
+  private readonly wakes = new Map<string, BackgroundTask & { recurring: boolean }>();
+  /** What each call of a wake-up tool asked for, until it is answered: the words for it. */
+  private readonly asked = new Map<string, string>();
 
   constructor(private readonly heard: {
     onTasks: (sessionId: string, tasks: BackgroundTask[]) => void;
@@ -207,6 +225,37 @@ export class ClaudeBackground {
     return line;
   }
 
+  /** What it waits for: its commands, and the wake-ups it set. One that has come is over, one that
+   *  comes again and again is not. */
+  private tell(sessionId: string): void {
+    this.heard.onTasks(sessionId, [...this.tasks, ...[...this.wakes.values()].map(({ recurring: _, ...wake }) => wake)]);
+  }
+
+  private dropCome(sessionId: string, now = Date.now()): void {
+    const come = [...this.wakes].filter(([, wake]) => !wake.recurring && wake.wakesAt! <= now);
+    for (const [key] of come) this.wakes.delete(key);
+    if (come.length) this.tell(sessionId);
+  }
+
+  private noteWake(sessionId: string, update: { toolCallId?: unknown; rawInput?: unknown; _meta?: { claudeCode?: { toolName?: unknown; toolResponse?: unknown } } }): void {
+    const tool = update._meta?.claudeCode?.toolName;
+    if (tool !== "ScheduleWakeup" && tool !== "CronCreate" && tool !== "CronDelete") return;
+    const call = String(update.toolCallId);
+    const input = (update.rawInput ?? {}) as { prompt?: unknown; reason?: unknown };
+    const words = [input.reason, input.prompt].find((text) => typeof text === "string" && text.trim());
+    if (words) this.asked.set(call, String(words));
+    const answer = update._meta?.claudeCode?.toolResponse as WakeAnswer | undefined;
+    if (!answer || typeof answer !== "object") return;
+    const what = this.asked.get(call) ?? "";
+    this.asked.delete(call);
+    const key = tool === "ScheduleWakeup" ? LOOP_WAKE : String(answer.id);
+    const at = Number(tool === "ScheduleWakeup" ? answer.scheduledFor : answer.nextFireAt);
+    if (tool === "CronDelete" || answer.stopped) this.wakes.delete(key);
+    else if (at > 0) this.wakes.set(key, { id: key, what, since: Date.now(), wakesAt: at, recurring: answer.recurring === true });
+    else return;
+    this.tell(sessionId);
+  }
+
   /** A line from the agent; undefined when it is only for this. */
   agentLine(line: string): string | undefined {
     const message = parse(line);
@@ -217,7 +266,8 @@ export class ClaudeBackground {
     }
     const sessionId = String(message.params?.sessionId ?? "");
     if (message.method === "session/update") {
-      const update = message.params?.update as { sessionUpdate?: string; _meta?: { claudeCode?: { parentToolUseId?: unknown } } } | undefined;
+      const update = message.params?.update as { sessionUpdate?: string; toolCallId?: unknown; rawInput?: unknown; _meta?: { claudeCode?: { parentToolUseId?: unknown; toolName?: unknown; toolResponse?: unknown } } } | undefined;
+      if (update) this.noteWake(sessionId, update);
       if (this.running && !this.own && this.prompts.size === 0 && WORK.has(update?.sessionUpdate ?? "") && !update?._meta?.claudeCode?.parentToolUseId) {
         this.own = true;
         this.cancelled = false;
@@ -229,13 +279,15 @@ export class ClaudeBackground {
     if (message.method !== "_claude/sdkMessage") return line;
     const said = (message.params?.message ?? {}) as { type?: string; subtype?: string; state?: string; summary?: unknown; tasks?: Array<{ task_id?: unknown; description?: unknown; start_time?: unknown; ambient?: boolean }> };
     if (said.subtype === "background_tasks_changed" && Array.isArray(said.tasks)) {
-      this.heard.onTasks(sessionId, said.tasks.filter((task) => !task.ambient).map((task) => ({
+      this.tasks = said.tasks.filter((task) => !task.ambient).map((task) => ({
         id: String(task.task_id), what: String(task.description ?? ""), since: Number(task.start_time) || Date.now(),
-      })));
+      }));
+      this.tell(sessionId);
     } else if (said.subtype === "task_notification") {
       if (typeof said.summary === "string") this.notified = said.summary;
     } else if (said.subtype === "session_state_changed") {
       this.running = said.state !== "idle";
+      this.dropCome(sessionId);
       if (!this.running) this.endOwn(sessionId, this.cancelled ? "cancelled" : "end_turn");
     } else if (said.type === "result") {
       this.endOwn(sessionId, this.cancelled ? "cancelled" : "end_turn");

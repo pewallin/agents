@@ -499,8 +499,12 @@ worker) needs no agent process to be shown:
   | Kiro, OpenCode, Pi, Copilot | The shells under their process, by the same rule; not tried with any of them | As the agent does |
   | Any agent on Windows, but Claude in Chat | Not seen: it rests after 30 minutes and the command ends with it | – |
 
-  A command that left its agent (`nohup … &`) is not seen, and is not ended by the rest either. A
-  wake-up an agent set for itself (Claude's ScheduleWakeup) is not a command: it goes with the rest.
+  A command that left its agent (`nohup … &`) is not seen, and is not ended by the rest either.
+- **Wake-ups an agent sets for itself.** Claude's ScheduleWakeup and CronCreate live in its process
+  too. In Chat each is kept beside its commands (from the tools' own answers, `toolResponse`), by the
+  same rule: the agent stays up until it comes, at most 3 hours after its last turn, and is then told
+  that it was lost and to set it with `agents remind`. One set in Claude's terminal is not seen, and
+  goes with the rest. `agents remind` comes also while an agent rests.
 - **A session the TUI had.** When the view gives the session back to the pane's TUI, the meta is
   marked (`tui`): the TUI's turns are not in the log, so the next view opens the session through its
   harness again, whose replay fills the log in, and the mark goes.

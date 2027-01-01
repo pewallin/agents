@@ -1203,7 +1203,7 @@ export function homeTick(program: string, remind: (uuid: string, text: string) =
         // Its work stopped with it: it hears so at once, in its session, and so does its coordinator.
         // A resolved thread's work is over: its record says it.
         if (stopped.length && !restsResolved) {
-          if (task && parent) wake?.(parent, stoppedForCoordinator(task, stopped), `Thread ${task} was put to rest with a command running`, task);
+          if (task && parent) wake?.(parent, stoppedForCoordinator(task, stopped), `Thread ${task} was put to rest with something running`, task);
           wakeStopped?.(task, stoppedLine(stopped));
         }
         continue;

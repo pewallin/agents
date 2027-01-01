@@ -47,6 +47,14 @@ describe("the limit and the words", () => {
     expect(taskWords([task("npm  test"), task("b"), task("c")])).toBe('"npm test" and 2 more');
     expect(stoppedLine([task("npm test")], "3 hours")).toMatch(/^Your background command "npm test" was stopped: you had been idle for 3 hours/);
   });
+  it("tells an agent whose wake-up its rest took away how to set one that stays", () => {
+    const wake = { id: "loop", what: "the tests", since: 0, wakesAt: 1 };
+    const line = stoppedLine([wake], "3 hours");
+    expect(line).toMatch(/^Your wake-up "the tests" was lost: you had been idle for 3 hours/);
+    expect(line).toContain("agents remind");
+    expect(line).not.toContain("agents watch");
+    expect(stoppedLine([{ id: "b", what: "npm test", since: 0 }, wake])).toMatch(/^Your background command "npm test" was stopped, and wake-up "the tests" was lost:/);
+  });
   it("keeps the list by its run", () => {
     const dir = mkdtempSync(join(tmpdir(), "background-"));
     try {
@@ -86,6 +94,33 @@ describe("what Claude says beside ACP", () => {
     expect(tasks()).toEqual([{ id: "b1", what: "Run the tests", since: 5 }]);
     claude.agentLine(system("background_tasks_changed", { tasks: [] }));
     expect(tasks()).toEqual([]);
+  });
+
+  it("keeps the wake-ups Claude sets for itself until they come or are taken back", () => {
+    const { claude, tasks } = setup();
+    // As claude-agent-acp 2027-01-01 sends them: what was asked, then the tool's own answer.
+    const tool = (toolCallId: string, toolName: string, rawInput: unknown, toolResponse: unknown) => {
+      for (const more of [{ rawInput, _meta: { claudeCode: { toolName } } }, { _meta: { claudeCode: { toolName, toolResponse } } }]) {
+        claude.agentLine(JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: S, update: { sessionUpdate: "tool_call_update", toolCallId, ...more } } }));
+      }
+    };
+    const soon = Date.now() + 3_600_000;
+    tool("t1", "CronCreate", { cron: "0 9 * * *", prompt: "look at CI" }, { id: "c1", recurring: true, nextFireAt: soon });
+    tool("t2", "ScheduleWakeup", { delaySeconds: 60, reason: "the build", prompt: "go on" }, { scheduledFor: soon });
+    tool("t3", "ScheduleWakeup", { delaySeconds: 90, reason: "the tests", prompt: "go on" }, { scheduledFor: soon + 1 });
+    expect(tasks()).toEqual([{ id: "c1", what: "look at CI", since: expect.any(Number), wakesAt: soon }, { id: "loop", what: "the tests", since: expect.any(Number), wakesAt: soon + 1 }]);
+    // Beside its commands, whose list comes whole.
+    claude.agentLine(system("background_tasks_changed", { tasks: [{ task_id: "b1", description: "npm test", start_time: 5 }] }));
+    expect(tasks().map((task) => task.id)).toEqual(["b1", "c1", "loop"]);
+    claude.agentLine(system("background_tasks_changed", { tasks: [] }));
+    tool("t4", "ScheduleWakeup", { stop: true }, { scheduledFor: 0, stopped: true });
+    tool("t5", "CronDelete", { id: "c1" }, { id: "c1" });
+    expect(tasks()).toEqual([]);
+    // One that has come is over as the turn it starts begins; one that comes again stays.
+    tool("t6", "CronCreate", { prompt: "once" }, { id: "c2", recurring: false, nextFireAt: Date.now() - 1 });
+    tool("t7", "CronCreate", { prompt: "daily" }, { id: "c3", recurring: true, nextFireAt: Date.now() - 1 });
+    claude.agentLine(system("session_state_changed", { state: "running" }));
+    expect(tasks().map((task) => task.id)).toEqual(["c3"]);
   });
 
   it("says when Claude begins a turn by itself, why, and when it ends", () => {

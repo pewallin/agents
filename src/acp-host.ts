@@ -1823,7 +1823,7 @@ ${ENVELOPE_CLOSE}`);
     let parent = "";
     try { parent = execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, "@agents_parent"], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { parent = ""; }
     void Promise.all([import("./app-control/messages.js"), import("./app-control/supervisor-control.js")]).then(([messages, supervisor]) => {
-      messages.enqueueMessage(own.program, parent || "coordinator", stoppedForCoordinator(own.task, tasks), `Thread ${own.task} was put to rest with a command running`, undefined, { event: { kind: "wake", thread: own.task } });
+      messages.enqueueMessage(own.program, parent || "coordinator", stoppedForCoordinator(own.task, tasks), `Thread ${own.task} was put to rest with something running`, undefined, { event: { kind: "wake", thread: own.task } });
       supervisor.ensureSupervisor(own.program);
     }).catch((error) => log(`telling the coordinator what the rest stopped: ${error instanceof Error ? error.message : String(error)}`));
   };
