@@ -138,7 +138,7 @@ if (firstArg === "project" && args[1] === "usage") {
   await (await import("./project-usage.js")).runProjectUsage(args.slice(2));
   process.exit(0);
 }
-if (firstArg === "project" && ["send", "resolve", "set", "stop", "delete", "watch", "host", "request"].includes(args[1])) {
+if (firstArg === "project" && ["send", "resolve", "set", "stop", "react", "delete", "watch", "host", "request"].includes(args[1])) {
   const words = args.slice(2);
   const { outputResponse } = await import("./app-control/output.js");
   // One record-contract request on stdin, as the app sends what the user does on a page

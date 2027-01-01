@@ -166,7 +166,8 @@ test("the coordinator starts a thread in the home, whose post and question land 
 // request`, the record contract's action with its act): the act is verified over the socket the app
 // forwards (AGENTS_USER_ACT_SOCKET), which here answers yes once.
 let sends = 0;
-async function sendAsUser(task, text, card) {
+const sendAsUser = (task, text, card) => actAsUser(task, { action: "send", text, ...(card ? { card } : {}) });
+async function actAsUser(task, fields) {
   const socketPath = path.join(root, `act-${sends += 1}.sock`);
   const server = net.createServer((connection) => connection.on("data", () => connection.end(`${JSON.stringify({ verified: true })}\n`)));
   await new Promise(resolve => server.listen(socketPath, resolve));
@@ -174,7 +175,7 @@ async function sendAsUser(task, text, card) {
     const child = spawn(cli, ["project", "request", "--program", program], { env: { ...env, AGENTS_USER_ACT_SOCKET: socketPath }, cwd: folder });
     let stdout = "";
     child.stdout.on("data", chunk => { stdout += chunk; });
-    child.stdin.end(`${JSON.stringify({ op: "action", action: "send", ...(task ? { record: task } : {}), text, ...(card ? { card } : {}), act: "act-1" })}\n`);
+    child.stdin.end(`${JSON.stringify({ op: "action", ...(task ? { record: task } : {}), ...fields, act: "act-1" })}\n`);
     const status = await new Promise(resolve => child.on("close", resolve));
     assert.equal(status, 0, stdout);
     return JSON.parse(stdout.trim().split("\n").pop());
@@ -229,6 +230,21 @@ test("a question with answers: the thread's and the coordinator's, pressed by th
   assert.equal(again.error?.code, "noQuestion");
   const listed = JSON.parse(spawnSync(cli, ["threads", "--program", program], { encoding: "utf8", env }).stdout);
   assert.notEqual(listed.threads.find(entry => entry.task === worker.task)?.state, "needs-you");
+});
+
+test("the user's reaction to a post: 👍 on what it asked reaches its agent, a remark waits for its next line", async () => {
+  const worker = homeWindows("Shop").find(window => window.task && window.task !== "coordinator");
+  const conversation = () => readLines(path.join(program, "tasks", worker.task, "conversation.jsonl"));
+  setRuntime([{ session: worker.pane, status: "idle" }]);
+  const posted = text => { assert.equal(run(worker.pane, "post", text).ok, true); return conversation().findLast(entry => entry.kind === "post").id; };
+  const remark = await actAsUser(worker.task, { action: "react", post: posted("Kassan visar kronor."), emoji: "❤️" });
+  assert.equal(remark.result.told, "next", JSON.stringify(remark));
+  const post = posted("Ska kassan visa ören också?");
+  const answered = await actAsUser(worker.task, { action: "react", post, emoji: "👍" });
+  assert.equal(answered.result.told, "soon", JSON.stringify(answered));
+  assert.deepEqual(conversation().filter(entry => entry.kind === "reaction").map(entry => entry.emoji), ["❤️", "👍"]);
+  await eventually(() => received(worker.pane).includes('👍 on "Ska kassan visa ören också?"'), 20000);
+  await assert.rejects(actAsUser(worker.task, { action: "react", post, emoji: "ja" }), /one emoji/);
 });
 
 test("a thread's done in a turn the user's message began wakes the coordinator at once: it is the handover", async () => {
