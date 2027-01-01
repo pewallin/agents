@@ -11,8 +11,9 @@
 //   agents project sources instructions [<repository>]               how that copy is made, by hand or with an agent's help
 //   agents project sources take <source> [--with <item>]... [--leave <item>]...   a new project's memory, whole, after
 //                                                                    the user's yes; private-looking ones only by --with
-//   agents project sources update [--with <item>]... [--leave <item>]... [--tell]
-//                                                                    its newest copy: what changed there into memory, and its threads
+//   agents project sources update [--with <item>]... [--leave <item>]... [--tell] [--fresh [--wait <seconds>]]
+//                                                                    its newest copy: what changed there into memory, and its threads;
+//                                                                    --fresh asks Claude for a new copy first
 //   agents project sources fetch | unfollow                          its newest copy | no longer
 //
 // <program>/sources.json keeps what became of each item, by its hash, so the next look says what is
@@ -26,6 +27,7 @@ import { fail } from "../output.js";
 import { findProject } from "../peers.js";
 import { changeJSON, ownCoordinationRecord, programMeta, readJSON } from "../program.js";
 import type { CommandParams } from "../types.js";
+import { askForCopy, WAIT_SECONDS } from "./claude-ask.js";
 import { claudeNotes } from "./claude-notes.js";
 import { takeThreads } from "./claude-threads.js";
 import { copiedThreads, fetchClaudeProject, followClaudeProject, followedClaudeProject, forgetClaudeProject, lookAtClaudeProject, SourceError, type Follow } from "./claude-project.js";
@@ -49,6 +51,8 @@ export interface Kept { sha256: string; outcome: Outcome; at: string; memory?: s
   /** The version changed on both sides that the coordinator has been told of. */
   told?: string }
 export interface Ledger { sources: Record<string, { ref: string; items: Record<string, Kept> }>; follow?: Follow;
+  /** The last time Claude was asked for a new copy. */
+  asked?: { request: string; at: string };
   /** The threads taken from there, by their id there. */
   threads?: Record<string, { task: string; sha256: string }> }
 
@@ -163,10 +167,32 @@ function changeFollowed(program: string, action: "follow" | "fetch" | "unfollow"
   return { followed: true, ...next, changed: next.commit !== was?.commit };
 }
 
-const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | update [--with <item>]... [--leave <item>]... [--tell] | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow | look <repository> [--folder <name>] [--code <folder>] [--private] | instructions [<repository>] | take <source> [--with <item>]... [--leave <item>]... --json";
+/** The newest copy into memory and threads. `--fresh`: a copy made now, if Claude can be asked and
+ *  answers in time; otherwise the newest there is, and `fresh` says so. */
+async function updateFollowed(program: string, params: CommandParams): Promise<Record<string, unknown>> {
+  const wait = params.wait === undefined ? WAIT_SECONDS : Number(params.wait);
+  if (!(wait >= 0)) fail(64, "usage", "--wait takes a number of seconds.");
+  const fetch = () => { changeFollowed(program, "fetch", "", params); return ledgerOf(program).follow!; };
+  const fresh = params.fresh ? await askForCopy(program, fetch, wait) : undefined;
+  if (!fresh) fetch();
+  const follow = ledgerOf(program).follow!;
+  const source = followedClaudeProject(program, follow);
+  const updated = updateMemory(program, source, { with: params.with, leave: params.leave });
+  const threads = takeThreads(program, copiedThreads(program, follow));
+  const told = await tellOfConflicts(program, source, updated, Boolean(params.tell));
+  return { ...updated, threads, ...told, ...(fresh ? { fresh } : {}), copiedAt: source.copiedAt };
+}
+
+function refused(error: unknown): never {
+  if (error instanceof MemoryError) return fail(2, error.code, error.message);
+  if (error instanceof SourceError) return fail(2, error.code, error.message, error.details);
+  return fail(2, "sourceUnreadable", `Claude's notes could not be read: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+const USAGE = "agents project sources [<project>|--program <dir>] [--items] | read <source>/<item> | mark <source>/<item>... --outcome kept|partly|declined|leftOut|private [--memory <id>]... | update [--with <item>]... [--leave <item>]... [--tell] [--fresh [--wait <seconds>]] | follow <repository> [--branch <name>] [--folder <name>] [--private] | fetch | unfollow | look <repository> [--folder <name>] [--code <folder>] [--private] | instructions [<repository>] | take <source> [--with <item>]... [--leave <item>]... --json";
 
 export function runProjectSources(args: string[]) {
-  const { positional, params } = parseOptions(args, new Set(["items", "private", "tell"]), new Set(["memory", "with", "leave"]));
+  const { positional, params } = parseOptions(args, new Set(["items", "private", "tell", "fresh"]), new Set(["memory", "with", "leave"]));
   const action = ["read", "mark", "follow", "fetch", "update", "unfollow", "take", "look", "instructions"].includes(positional[0]) ? positional.shift()! : "list";
   if (action === "look") return lookAt(positional, params);
   if (action === "instructions") return instructionsFor(positional);
@@ -180,17 +206,11 @@ export function runProjectSources(args: string[]) {
     }
     if (action === "update") {
       if (positional.length) fail(64, "usage", USAGE);
-      changeFollowed(program, "fetch", "", params);
-      const source = followedClaudeProject(program, ledgerOf(program).follow!);
-      const updated = updateMemory(program, source, { with: params.with, leave: params.leave });
-      const threads = takeThreads(program, copiedThreads(program, ledgerOf(program).follow!));
-      return tellOfConflicts(program, source, updated, Boolean(params.tell)).then((told) => answer({ ...updated, threads, ...told, copiedAt: source.copiedAt }));
+      return updateFollowed(program, params).then(answer, refused);
     }
     sources = sourcesOfProject(program);
   } catch (error) {
-    if (error instanceof MemoryError) return fail(2, error.code, error.message);
-    if (error instanceof SourceError) return fail(2, error.code, error.message, error.details);
-    return fail(2, "sourceUnreadable", `Claude's notes could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    return refused(error);
   }
   if (action === "list") {
     const ledger = ledgerOf(program);

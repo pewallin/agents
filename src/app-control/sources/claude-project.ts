@@ -183,6 +183,20 @@ export function followedClaudeProject(program: string, follow: Follow): Source {
   return claudeProject(storeOf(program), follow);
 }
 
+/** Of the copy as it was last fetched: the cloud session that makes it, and the request it answers last. */
+export function copyState(program: string, follow: Follow): { session?: string; answered?: string } {
+  const store = storeOf(program);
+  const list = filesAt(store, follow.commit, follow.folder).get("threads/manifest.json");
+  if (!list) return {};
+  let listed: { copyThread?: { session?: unknown }; answered?: unknown } | undefined;
+  try { listed = JSON.parse(contents(store, [list.object])[0].toString("utf8")); } catch { /* copiedThreads says it */ }
+  const session = listed?.copyThread?.session;
+  return {
+    ...(typeof session === "string" && /^(cse|session)_\w+$/.test(session) ? { session } : {}),
+    ...(typeof listed?.answered === "string" ? { answered: listed.answered } : {}),
+  };
+}
+
 /** The threads in the copy as it was last fetched; none when its job copies only the memory. One
  *  that is not what the list says has no text. */
 export function copiedThreads(program: string, follow: Follow): CopiedThread[] {
