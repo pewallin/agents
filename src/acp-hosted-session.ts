@@ -201,11 +201,15 @@ export class HostedSession {
       clientInfo: { name: "agents-acp-host", version: "1" },
     }, 30_000);
     this.initializing = settled(initialize);
-    this.initialized = await initialize;
     if (existing) {
-      // The load replays the session: its updates are the history a view is given.
-      if (resume) this.quietReplay = true;
-      const load = this.request("session/load", { sessionId: existing, cwd, mcpServers: [] }, 90_000);
+      // The load replays the session: its updates are the history a view is given. It is under way
+      // from here, before the agent has answered anything: a view that asked for the session in that
+      // moment had its own load sent to the agent, and was given none of the history.
+      const load = initialize.then((answer) => {
+        this.initialized = answer;
+        if (resume) this.quietReplay = true;
+        return this.request("session/load", { sessionId: existing, cwd, mcpServers: [] }, 90_000);
+      });
       this.opening = settled(load);
       try {
         this.opened = { ...await load, sessionId: existing };
@@ -218,6 +222,7 @@ export class HostedSession {
       }
       return existing;
     }
+    this.initialized = await initialize;
     this.opened = await this.request("session/new", { cwd, mcpServers: [] }, 60_000);
     const sessionId = this.opened.sessionId;
     if (typeof sessionId !== "string" || !sessionId) throw new Error("the agent started no session");

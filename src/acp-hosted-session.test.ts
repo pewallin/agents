@@ -311,6 +311,14 @@ describe("a view that attaches while the host opens the session", () => {
     expect(received.filter((entry) => entry.message.method === "session/update")).toHaveLength(2);
   });
 
+  it("gets the history, once, when it asks before the agent has answered anything", async () => {
+    const { started, view, received, next } = attachedEarly("s4");
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/load", params: { sessionId: "s4", cwd: "/tmp" } }));
+    await next((message) => message.id === 1);
+    expect(await started).toBe("s4");
+    expect(received.filter((entry) => entry.message.method === "session/update")).toHaveLength(2);
+  });
+
   it("is told when the session did not open", async () => {
     const { started, view, next } = attachedEarly("broken");
     view.fromView(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }));
