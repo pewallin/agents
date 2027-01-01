@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { commandsHelp, controlHelp, normalizeControlParams, topicHelp, whatHappened } from "./app-commands.js";
+import { commandsHelp, controlHelp, normalizeControlParams, requireFile, topicHelp, whatHappened } from "./app-commands.js";
 import { catalogCommand } from "./catalog.js";
 import { movedAppCommand, parseCommand } from "./command.js";
 
@@ -22,6 +22,21 @@ describe("agents app commands", () => {
   it("resolves paths where the command runs", () => {
     expect(normalizeControlParams("file.open", { path: "README.md" }).path).toBe(path.resolve("README.md"));
     expect(normalizeControlParams("workspace.new", { cwd: "~/src" }).cwd).toBe(path.join(os.homedir(), "src"));
+  });
+
+  it("opens no pane for a file that is not there", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "open-file-"));
+    const file = path.join(dir, "a.html");
+    fs.writeFileSync(file, "<p>Hi</p>");
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
+    const said = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      expect(() => requireFile({ path: file, pane: "local:%1" })).not.toThrow();
+      expect(() => requireFile({ path: path.join(dir, "b.html"), pane: "local:%1" })).toThrow("exit 2");
+      expect(() => requireFile({ path: dir, pane: "local:%1" })).toThrow("exit 2");
+      // Another computer's files are not here to look for.
+      expect(() => requireFile({ path: path.join(dir, "b.html"), pane: "mini:%1" })).not.toThrow();
+    } finally { exit.mockRestore(); said.mockRestore(); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("takes a verb's text as words, from --file, or a brief by its name, once", () => {

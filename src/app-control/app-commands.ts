@@ -111,6 +111,15 @@ export function normalizeControlParams(controlID: string, params: CommandParams)
   return result;
 }
 
+/** A file to show beside a pane of this computer's must be here: the app answered that it was
+ *  accepted, and opened a pane that could only say it was not there. What is on another computer
+ *  only that one knows. */
+export function requireFile(params: CommandParams) {
+  if (typeof params.path !== "string" || !String(params.pane ?? "").startsWith("local:")) return;
+  const found = fs.statSync(params.path, { throwIfNoEntry: false });
+  if (!found?.isFile()) fail(2, "fileNotFound", `${found ? "Not a file" : "No such file"}: ${params.path}. Nothing was opened. A relative path is read from the folder the command runs in.`);
+}
+
 export async function invokeControl(currentSocketPath: string, controlID: string, rawParams: CommandParams) {
   const token = readToken(currentSocketPath);
   const params = normalizeControlParams(controlID, rawParams);
@@ -128,6 +137,7 @@ export async function invokeControl(currentSocketPath: string, controlID: string
           .find(control => control.id === controlID)?.arguments?.some(argument => argument.name === "pane");
     if (takesPane) params.pane = self;
   }
+  if (controlID === "file.open") requireFile(params);
   const before = CREATES_PANE.has(controlID) ? paneSet() : undefined;
   // A command that asks the user first waits for the answer (consent, M5), then goes on as one
   // that ran at once; still pending when the wait ran out, it says so and has not run.
