@@ -9,7 +9,7 @@
 //               for clients that each hold a key
 //
 // What a host sends: a `hello` first, then the record lines `agents project watch` has always
-// streamed (state, entry, steps, runs, meta, settings, report, now, usage, removed, window,
+// streamed (state, entry, steps, runs, meta, settings, report, now, usage, seen, removed, window,
 // earlier, host; to a client that follows one record also `ready`), and a `reply` for each request that carries an `id`. What a client sends:
 //
 //   {id?, op: "page", record}                  the page of a record, put together (record-page.ts reads it)
@@ -37,8 +37,9 @@
  *  (otherProjects); 7 takes where the user wrote a send (sentFrom); 8 a yes with the computer's password
  *  (password, ask); 9 says of a thread that runs on another of the user's computers which one, and whether
  *  it is connected (5 was that, on its branch alone); 10 lists what the project's agents may always do
- *  (settings' allowed) and takes one back (forget). */
-export const RECORD_CONTRACT = 10;
+ *  (settings' allowed) and takes one back (forget); 11 tells how far the user has read a record, and
+ *  takes it (seen). */
+export const RECORD_CONTRACT = 11;
 
 /** What a client may ask. */
 export const RECORD_OPS = ["page", "threads", "read", "earlier", "action"] as const;
@@ -49,11 +50,11 @@ export type RecordOp = (typeof RECORD_OPS)[number] | (typeof HUB_OPS)[number];
 /** What the user does on a page, as the page names it (the app's RecordPages has the same). Opening
  *  other pages, agents and terminals is the app's own (an extra); for an agent the host answers where
  *  it runs, and starts it again in its session when it had ended (`open-agent`). */
-export const RECORD_ACTIONS = ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent"] as const;
+export const RECORD_ACTIONS = ["send", "settings", "stop", "compact", "fresh", "delete", "undelete", "purge", "resolve", "reopen", "open-agent", "seen"] as const;
 export type RecordAction = (typeof RECORD_ACTIONS)[number];
 
 /** The record lines a host streams (record-watch.ts), each with `record`. */
-export const RECORD_LINES = ["state", "entry", "steps", "runs", "meta", "settings", "report", "now", "usage", "removed", "window", "earlier", "host", "ready"] as const;
+export const RECORD_LINES = ["state", "entry", "steps", "runs", "meta", "settings", "report", "now", "usage", "seen", "removed", "window", "earlier", "host", "ready"] as const;
 
 export interface RecordRequest {
   id?: string;

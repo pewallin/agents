@@ -27,6 +27,7 @@ import { ACP_VIEW_AGENTS, normalizeAgentName } from "../agent-registry.js";
 import { EFFORT_LEVELS, agentChoices, approvalLevels, approvalsOf, sessionApprovals, noApprovalsReason, agentOf, agentTakes, effectiveSettings, noEffortReason, noCompactionReason, noteSettings, otherProjects, restCompaction, SCREENERS, threadOwnChoice, workersOwnChoice, workersSettings, type AgentChoices } from "./agent-settings.js";
 import { CONVERSATION_FILE, RUNS_FILE, STEPS_FILE, FOLDER_TRUSTED_MS, folderChangedAt, isThreadDir, liveEntries, readRecord, readRecordEnd, readRuns, readSteps, recordDir, recordEarlier, recordPageStart, plainLine, recordState, rowLine, wellFormedJSON, type RecordEntry } from "./record.js";
 import { ensureStartMessage } from "./start-message.js";
+import { SEEN_FILE, readSeen } from "./seen.js";
 import { threadStateOf } from "./thread-state.js";
 import { hasRunners, runnerState } from "./runner-threads.js";
 import { workUnderWay } from "../record-work.js";
@@ -35,12 +36,12 @@ import { allowedRows, listsChangedAt } from "../approvals/always.js";
 import { takesPassword } from "../approvals/rule.js";
 
 export interface WatchLine {
-  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "runner" | "removed" | "window" | "earlier";
+  type: "state" | "entry" | "steps" | "runs" | "meta" | "settings" | "report" | "host" | "now" | "usage" | "seen" | "runner" | "removed" | "window" | "earlier";
   record: string;
   [key: string]: unknown;
 }
 
-export interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; runner?: string; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number; short?: string; /** Of one told in short: its folder's time when it was last read, and when that was. */ folderAt?: number; readAt?: number }
+export interface Watched { dir: string; size: number; activeRun?: { size: number; run?: { agent: string; session?: string } }; stepsAt: number; runsSize: number; lastID?: string; state?: string; line?: string; settings?: string; settingsKey?: string; reportAt?: number; nowAt?: number; usageAt?: number; seenAt?: number; runner?: string; taskAt?: number; title?: string; stateSize?: number; stateFiles?: string; stateUntil?: number; short?: string; /** Of one told in short: its folder's time when it was last read, and when that was. */ folderAt?: number; readAt?: number }
 
 /** The names the row shows for the agents the CLI knows. */
 const AGENT_NAMES: Record<string, string> = { codex: "Codex", claude: "Claude", opencode: "OpenCode", pi: "Pi", copilot: "Copilot", kiro: "Kiro" };
@@ -302,6 +303,13 @@ export function watchStep(program: string, seen: Map<string, Watched>, options: 
           watched.title = title;
         }
       }
+    }
+    // How far the user has read it (seen.ts), for the page's New line; null: never opened. Before its
+    // entries: a page opens where the user stopped reading.
+    const seenAt = mtime(path.join(dir, SEEN_FILE));
+    if (seenAt !== watched.seenAt) {
+      watched.seenAt = seenAt;
+      out.push({ type: "seen", record: name, seen: readSeen(dir) ?? null });
     }
     const now = size(path.join(dir, CONVERSATION_FILE));
     let read: RecordEntry[] | undefined;

@@ -21,6 +21,8 @@ export interface StoredRecord {
   report?: Record<string, unknown>;
   now?: Record<string, unknown>;
   usage?: Record<string, unknown>;
+  /** How far the user has read it; null when they have not opened it. */
+  seen?: Record<string, unknown> | null;
   /** The user's other computer it runs on, and whether that is connected. */
   runner?: Record<string, unknown>;
   ids: Set<string>;
@@ -110,6 +112,9 @@ export class PageStore {
       case "usage":
         record.usage = object(line.usage);
         break;
+      case "seen":
+        record.seen = object(line.seen) ?? null;
+        break;
       case "runner":
         record.runner = object(line.runner);
         break;
@@ -147,6 +152,7 @@ export class PageStore {
     if (record.report) page.report = record.report;
     if (record.now) page.now = record.now;
     if (record.usage) page.usage = record.usage;
+    if (record.seen !== undefined) page.seen = record.seen;
     if (record.runner) page.runner = record.runner;
     if (this.host) page.host = this.host;
     if (record.steps) page.steps = record.steps;
@@ -188,6 +194,7 @@ export class PageStore {
       if (record.report) lines.push({ type: "report", record: name, report: record.report });
       if (record.now) lines.push({ type: "now", record: name, now: record.now });
       if (record.usage) lines.push({ type: "usage", record: name, usage: record.usage });
+      if (record.seen !== undefined) lines.push({ type: "seen", record: name, seen: record.seen });
       if (record.runner) lines.push({ type: "runner", record: name, runner: record.runner });
     }
     return lines;

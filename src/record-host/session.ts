@@ -1,6 +1,7 @@
 // Answers the record contract's requests for one project, whatever transport brought them (the
 // stream's stdin, the loopback host's POST /api/record). contract.ts says what each one is.
 import { programName } from "../app-control/program.js";
+import { markSeen } from "../app-control/seen.js";
 import { ActionError, runAction, type ActionRequest, type CommandRunner } from "./actions.js";
 import { RECORD_ACTIONS, answered, failed, recordName, type RecordReply, type RecordRequest } from "./contract.js";
 import { readFrom, type RecordStore } from "./store.js";
@@ -59,6 +60,11 @@ export class RecordSession {
         case "action": {
           if (typeof request.action !== "string" || !(RECORD_ACTIONS as readonly string[]).includes(request.action)) {
             return failed(request, "unknownAction", `action is one of ${RECORD_ACTIONS.join(", ")}.`);
+          }
+          // How far the user has read: a file of the record's own, not worth a command of its own.
+          if (request.action === "seen") {
+            if (typeof request.entry !== "string") return failed(request, "usage", "seen needs the entry the user has read to.");
+            return answered(request, { result: { ...markSeen(this.program, name, request.entry) } });
           }
           const result = await runAction(this.program, { ...request, record: name } as ActionRequest, this.options.run, this.options.vouch, this.options.by);
           return answered(request, { result });

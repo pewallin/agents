@@ -19,6 +19,9 @@ export type { AgentSetting, Choice, NoteSettings, NoticeReason, RecordEntry, Rec
 /** A subagent's run, as far as its page needs it. */
 export type RecordRun = Pick<RunLine, "id" | "agent" | "startedAt"> & Partial<RunLine>;
 
+/** The newest entry a page of a record has shown the user, and when that was written. */
+export interface Seen { entry: string; at: string }
+
 export interface RecordPageData {
   /** The project's name and its program folder, for the top line and the address. */
   project: string;
@@ -47,6 +50,9 @@ export interface RecordPageData {
   threads?: Array<{ task: string; title: string; state?: string; pane?: string }>;
   /** The host does not answer (a remote project): what was last read, and since when. */
   stale?: { host: string; since: string };
+  /** How far the user has read it, on any of their devices; null when they have not opened it, and
+   *  none from a host that keeps no such mark. */
+  seen?: Seen | null;
   /** The user's other computer this thread runs on (docs/runner.md), and whether it is connected. */
   runner?: { name: string; connected: boolean; since?: string; /** The folder it works in there. */ folder?: string; /** What is asked there can only be refused. */ onlyNo?: boolean };
   /** The agent, model and effort this record runs (Project Agent Settings), from `agents watch`. */
@@ -498,7 +504,7 @@ export const UNRECORDED_MS = 15_000;
 /** A steer waits on the agent before the record has it (its host gives it 45 s, spawn-support.ts). */
 export const STEER_UNRECORDED_MS = 60_000;
 
-function clockOf(at: string | number): string {
+export function clockOf(at: string | number): string {
   const date = new Date(at);
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
@@ -1082,6 +1088,71 @@ export function seenItems(items: PageItem[]): PageItem[] {
   return items.filter((item) => (item.kind === "you" ? !item.pressed : item.kind !== "work" || (item.working && !item.asks)));
 }
 
+/** A line between two items: the day where it changes, and New where the user stopped reading. */
+export interface PageLine { kind: "line"; id: string; /** The item it stands over. */ over: string; /** When that was, where its day is new. */ day?: string; isNew?: true }
+
+/** What is new to a user who was away: what the agent said, asked, or failed at. What only says what
+ *  it did (its work, messages between agents) is not. */
+const NEWS: ReadonlySet<PageItem["kind"]> = new Set(["post", "card", "asked", "failure", "notice"]);
+
+/** The first item the user has not seen: after the last one a page showed them and after all they
+ *  wrote themselves, which they wrote having read. None in a record nobody has opened. */
+export function firstNew(items: PageItem[], seen: Seen | null | undefined): string | undefined {
+  if (!seen) return undefined;
+  const own = items.findLast((item) => item.kind === "you");
+  const read = Math.max(Date.parse(seen.at), own ? Date.parse(itemAt(own)) : 0);
+  return items.find((item) => NEWS.has(item.kind) && Date.parse(itemAt(item)) > read)?.id;
+}
+
+/** The later of two marks. */
+export const furthest = (a: Seen | null | undefined, b: Seen | undefined): Seen | null | undefined =>
+  (!b ? a : !a || Date.parse(b.at) >= Date.parse(a.at) ? b : a);
+
+/** Where the New line stands now. It is held while the page is in front, so it never moves as the user
+ *  reads; behind, it follows what comes. `was`: null until the page has said how far the user has read.
+ *  `mine`: how far this page has shown them, which the record may not have yet. */
+export function newLineAt(was: string | null | undefined, { items, seen, mine, front }: { items: PageItem[]; seen: Seen | null | undefined; mine?: Seen; front: boolean }): string | null | undefined {
+  if (seen === undefined || (front && was !== null)) return was;
+  const read = furthest(seen, mine);
+  // Nothing new since: the line stays as it was read here, and goes when another device read on.
+  return firstNew(items, read) ?? (was !== null && read === mine ? was : undefined);
+}
+
+const itemAt = (item: PageItem) => (item.kind === "work" ? item.startedAt : item.at);
+
+/** The items with their lines: the day over the first item of each, New over the first new one; both
+ *  in one place are one line. */
+export function withLines(items: PageItem[], newID?: string | null): Array<PageItem | PageLine> {
+  let last = 0;
+  return items.flatMap((item): Array<PageItem | PageLine> => {
+    const date = new Date(itemAt(item));
+    // A turn's own row goes as it ends: the day stands over what stays.
+    const key = item.kind === "work" ? 0 : date.getFullYear() * 10_000 + date.getMonth() * 100 + date.getDate();
+    const begins = key > last;
+    if (begins) last = key;
+    const isNew = item.id === newID;
+    if (!begins && !isNew) return [item];
+    return [{ kind: "line", id: begins ? `day-${key}` : "new", over: item.id, ...(begins ? { day: itemAt(item) } : {}), ...(isNew ? { isNew } : {}) }, item];
+  });
+}
+
+/** What a line says: "Today 07:02", "Yesterday 22:26", "Monday 09:10" within a week, then
+ *  "28 Dec 09:10", with the year when that is not this one; and New. */
+export function lineText({ day, isNew }: Pick<PageLine, "day" | "isNew">, now = Date.now()): string {
+  return [day && dayOf(day, now), isNew && "New"].filter(Boolean).join(" · ");
+}
+
+function dayOf(at: string, now: number): string {
+  const date = new Date(at), today = new Date(now);
+  const midnight = (back: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
+  const time = date.getTime();
+  const name = time >= midnight(0) ? "Today"
+    : time >= midnight(1) ? "Yesterday"
+    : time >= midnight(6) ? date.toLocaleDateString([], { weekday: "long" })
+    : date.toLocaleDateString([], { month: "short", day: "numeric", ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
+  return `${name} ${clockOf(at)}`;
+}
+
 /** A file its agent attaches again (a proposal it goes on working on) shows once, under the latest
  *  post or question that has it: the ones before it would show older versions of the same file
  *  (Peter, 2026-12-22). The same file is the same source path, never the same name: two threads'
@@ -1217,8 +1288,9 @@ export function noticeText(item: Extract<PageItem, { kind: "notice" }>, now: num
   return item.text;
 }
 
-/** A time as the page says it: the clock, with its day when that is not today, and its year when
- *  that is not this one. */
+/** A time of something that is not where it stands on the page (an answer, an edit): the clock, with
+ *  its day when that is not today, and its year when that is not this one. What stands in its own
+ *  place has its day over it (withLines) and says the clock alone. */
 export function whenOf(at: string, now = Date.now()): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "";

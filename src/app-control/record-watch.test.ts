@@ -20,7 +20,7 @@ describe("agents watch", () => {
     fs.writeFileSync(path.join(recordDir(program, "a"), "task.json"), JSON.stringify({ title: "Bygg parsern", createdAt: "2026-12-13T10:00:00.000Z" }));
     appendEntry(recordDir(program, "a"), { kind: "post", text: "Jag börjar. Det tar en stund." });
     const seen = new Map();
-    const lines = (step: ReturnType<typeof watchStep>) => step.filter((line) => line.type !== "settings");
+    const lines = (step: ReturnType<typeof watchStep>) => step.filter((line) => line.type !== "settings" && line.type !== "seen");
     expect(lines(watchStep(program, seen))).toEqual([
       { type: "state", record: "coordinator", state: "working" },
       { type: "meta", record: "a", title: "Bygg parsern", createdAt: "2026-12-13T10:00:00.000Z" },
@@ -192,7 +192,7 @@ describe("agents watch", () => {
 
   it("begins with every entry when asked", () => {
     const first = appendEntry(recordDir(program), { kind: "message", from: "user", text: "Hej" });
-    expect(watchStep(program, new Map(), { entries: true })[0]).toEqual({ type: "entry", record: "coordinator", entry: first });
+    expect(watchStep(program, new Map(), { entries: true }).find((line) => line.type === "entry")).toEqual({ type: "entry", record: "coordinator", entry: first });
   });
 });
 

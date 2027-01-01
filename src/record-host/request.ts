@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { outputResponse } from "../app-control/output.js";
 import { givePassword, giveUserAct } from "../app-control/user-act.js";
+import { markSeen } from "../app-control/seen.js";
 import { ActionError, actionArguments, type ActionRequest } from "./actions.js";
 import { RECORD_ACTIONS, answered, failed, parseRequest, recordName } from "./contract.js";
 import { readFrom } from "./store.js";
@@ -64,6 +65,10 @@ export async function runProjectRequest(program: string, input: NodeJS.ReadableS
   if (request.op !== "action") answer(failed(request, "usage", `'${request.op}' needs a host that follows the project (agents project watch or host); this one runs actions and reads.`));
   if (typeof request.action !== "string" || !(RECORD_ACTIONS as readonly string[]).includes(request.action)) {
     answer(failed(request, "unknownAction", `action is one of ${RECORD_ACTIONS.join(", ")}.`));
+  }
+  if (request.action === "seen") {
+    if (typeof request.entry !== "string") answer(failed(request, "usage", "seen needs the entry the user has read to."));
+    answer(answered(request, { result: { ...markSeen(program, name, request.entry) } }));
   }
   // Pasted files are saved for the command to attach; they go when this process does, also when
   // the command ends it (a refusal).

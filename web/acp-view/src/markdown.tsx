@@ -228,7 +228,7 @@ export default function Markdown({ text, streaming, fade = streaming, wordEvery 
   }, [plugins]);
   return (
     // Drawn again when the threads it names change: Streamdown keeps a block it has drawn.
-    <WholeText value={wordEvery !== undefined}><Streamdown key={named} mode={streaming ? "streaming" : "static"} isAnimating={streaming} plugins={plugins}
+    <WholeText value={wordEvery !== undefined}><Streamdown key={named} className="words" mode={streaming ? "streaming" : "static"} isAnimating={streaming} plugins={plugins}
       animated={fade ? animated : false}
       components={components} controls={controls} rehypePlugins={rehype} linkSafety={{ enabled: false }}>
       {text}

@@ -1146,6 +1146,12 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* A short page starts at the top, as a chat does (Peter, 2026-12-04: "why does the text sit at
    the bottom?"); a long one follows its end. */
 .record-item { display: flex; flex-direction: column; }
+/* The day where it changes, and New where the user stopped reading: a thin line with its words. */
+.record-item.kind-line { flex-direction: row; align-items: center; gap: 12px; color: var(--dim); font-size: var(--prose-caption); font-variant-numeric: tabular-nums; }
+.record-item.kind-line::before, .record-item.kind-line::after { content: ""; flex: 1; border-top: 1px solid var(--hair); }
+.record-item.kind-line.is-new { color: var(--fg); font-weight: 500; }
+.record-item.kind-line.is-new::before, .record-item.kind-line.is-new::after { border-color: var(--faint); }
+.record-item.kind-line.arrive { animation: fade-in var(--duration-base) ease-out both; }
 /* Where a long record's older entries begin, until they have come (cursor paging). */
 .record-earlier, .turns-earlier { margin: 0 10px; color: var(--dim); font-size: var(--prose-small); }
 /* Motion on project pages (Peter, 2026-12-05: subtle animations for the whole): what the agent adds
@@ -1492,8 +1498,22 @@ samp,
 :root[data-phone] .record-question.over .choice { background: var(--tint); }
 :root[data-phone] .record-question.several .asked-foot { min-height: 44px; }
 :root[data-phone] .record-question .asked-foot .pbtn { min-height: 44px; padding: 0 14px; border-radius: var(--radius-lg); }
+/* A ground behind what an agent says to the user, on a project's page and a thread's (Peter,
+   2027-01-01): its words alone, still on the words' line. Its time, its files, a question's answers
+   and the work's rows stand on the page. */
+:root[data-phone] :is(.record-post, .record-question > .say) > .words, :root[data-phone] .record-post > .plain, :root[data-phone] .record-question .asked-text {
+  margin-left: -12px; margin-right: -12px; padding: 10px 12px; border-radius: var(--radius-lg); background: var(--tint); }
+:root[data-phone] .record-item.kind-post.arrive { animation: none; }
+/* Why it asks and the question are one ground. */
+:root[data-phone] .record-question .say + .asked { margin-top: 0; }
+:root[data-phone] .record-question > .say:has(> .words:last-child):has(+ .asked) > .words { padding-bottom: 8px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+:root[data-phone] .record-question > .say:has(> .words:last-child) + .asked > .asked-text { padding-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+:root[data-phone] .record-question > .say:not(:has(> .words:last-child)) + .asked { margin-top: 8px; }
+:root[data-phone] .record-post > .thread-line { margin-bottom: -4px; }
 :root[data-phone] .say > div > .code, :root[data-phone] .say > .code { margin-left: -12px; margin-right: -12px; }
 :root[data-phone] .say > div > [data-streamdown="table-wrapper"] { margin-left: -24px; margin-right: -24px; padding: 0 24px; }
+:root[data-phone] .record-page .words > .code { margin-left: 0; margin-right: 0; }
+:root[data-phone] .record-page .words > [data-streamdown="table-wrapper"] { margin-left: -12px; margin-right: -12px; padding: 0 12px; }
 /* In the app the page runs from edge to edge: under the bar, whose height is part of --covered-top
    (coverTop), and under the field, which stands --page-bottom above the screen's edge, or on the
    keyboard (--keyboard). Its first and last lines rest clear of both. */
@@ -1581,6 +1601,7 @@ samp,
 /* A link in a text too: held, its picture lay see-through over its own words. Its picture is
    taken pressed or not, so a chip in the page's own text is always opaque. */
 :root[data-phone] .say .chip { background: linear-gradient(var(--tint), var(--tint)), var(--bg); }
+:root[data-phone] .record-page .words .chip { background: linear-gradient(var(--tint), var(--tint)), linear-gradient(var(--tint), var(--tint)), var(--bg); }
 :root[data-phone] a[href]:not(.thread-row):active { background: color-mix(in srgb, var(--fg) 12%, var(--bg)); transition: none; }
 :root[data-phone] .subagent-when { margin-left: auto; }
 :root[data-phone] .subagent-why { order: 1; flex: 1 0 100%; font-size: var(--prose-small); }

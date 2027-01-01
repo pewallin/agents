@@ -95,6 +95,8 @@ const NOT_DONE: Record<string, string> = {
   send: "Not sent", settings: "Not saved", stop: "Not stopped", switch: "Not switched", compact: "Not compacted",
   fresh: "Not started afresh", delete: "Not deleted", undelete: "Not undone", purge: "Not purged",
   resolve: "Not resolved", reopen: "Not reopened",
+  // Nothing the user pressed: one that did not get there says nothing.
+  seen: "",
 };
 
 /** `from`: the record of a hub's whose page asked, which may not be the one shown by now. */
@@ -148,7 +150,7 @@ export function hostedAct(body: Record<string, unknown>, request = hostRequest):
   const asked = { ...body, op: "action", action, record };
   if (action === "send" && !isHub && usePendingSends.getState().sends.some((send) => send.id === body.cid)) { sendWritten(asked, request); return; }
   const from = isHub ? heldRecord() : undefined;
-  void (hostedApp() ? vouched(asked).then((given) => request(given)) : request(asked)).then((reply) => {
+  void (hostedApp() && action !== "seen" ? vouched(asked).then((given) => request(given)) : request(asked)).then((reply) => {
     if (reply.ok) { refresh(); return; }
     if (NOT_DONE[action]) notice(`${NOT_DONE[action]}: ${reply.error?.message ?? "the host said no"}`, body.cid, from);
   }, (error: unknown) => {

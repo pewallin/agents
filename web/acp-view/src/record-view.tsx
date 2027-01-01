@@ -40,7 +40,7 @@ import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight, sentRoom } from "./end-room";
 import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
-import { entryText, minutes, whenOf, seenItems, sentLine, workedForPosts, workedMs, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, awayLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { clockOf, withLines, lineText, newLineAt, furthest, type Seen, entryText, minutes, whenOf, seenItems, sentLine, workedForPosts, workedMs, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, awayLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -348,7 +348,7 @@ function Sent({ item }: { item: Extract<PageItem, { kind: "sent" }> }) {
           <svg className="relay-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3.5h8v5H5.5L3 10.5V8.5H2z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" /></svg>
           {sentLine(item)} {open ? "‹" : "›"}
         </button>
-        <span className="relay-time">{whenOf(item.at)}</span>
+        <span className="relay-time">{clockOf(item.at)}</span>
       </div>
       {open && (
         <div className="relay-whole say">
@@ -497,7 +497,7 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
   return (
     <>
       <div className={`post-foot post-time${open ? " open" : ""}`} title={footTitle(item.at, worked?.text, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
-        {whenOf(item.at)}{item.edited ? " · edited" : ""}
+        {clockOf(item.at)}{item.edited ? " · edited" : ""}
         {folds && <>{" · "}<button type="button" className="worked-fold" aria-expanded={live?.Ended ? open : undefined} onClick={() => (live?.Ended ? setOpen((value) => !value) : showAgent())}>{worked.text}<Chev /></button></>}
         {menu && run && (
           <div className="post-menu" role="menu">
@@ -673,7 +673,7 @@ function YouFoot({ item, mark }: { item: Extract<PageItem, { kind: "you" }>; mar
   return (
     // The time goes first, so the sign ends at the bubble's edge while the time is hidden.
     <div className="post-foot you-time you-mark" title={footTitle(item.at)}>
-      <span className="you-mark-time">{whenOf(item.at)} </span>
+      <span className="you-mark-time">{clockOf(item.at)} </span>
       <MarkIcon sign={mark.kind} />
     </div>
   );
@@ -692,7 +692,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
               bubble, shown on hover with its room kept, so nothing moves under the pointer. */}
           {item.mark
             ? <YouFoot item={item} mark={item.mark} />
-            : <div className="post-foot post-time you-time" title={footTitle(item.at)}>{whenOf(item.at)}</div>}
+            : <div className="post-foot post-time you-time" title={footTitle(item.at)}>{clockOf(item.at)}</div>}
         </>
       );
     case "post":
@@ -1421,6 +1421,36 @@ function EarlierEntries({ scrollRef, count }: { scrollRef: React.RefObject<HTMLD
   return <div ref={ref} className="record-earlier">Earlier messages</div>;
 }
 
+/** Whether the user has the page in front of them: on the screen, and on a computer the window and the
+ *  pane they are in. */
+const isInFront = () => document.visibilityState === "visible" && (FINGER || document.hasFocus());
+function useInFront(): boolean {
+  const [front, setFront] = useState(isInFront);
+  useEffect(() => {
+    const look = () => setFront(isInFront());
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    window.addEventListener("blur", look);
+    return () => { document.removeEventListener("visibilitychange", look); window.removeEventListener("focus", look); window.removeEventListener("blur", look); };
+  }, []);
+  return front;
+}
+
+/** The time now as the days' lines need it: another at midnight, also when the page slept over it. */
+function useToday(front: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const at = new Date();
+    setNow(at.getTime());
+    const timer = setTimeout(() => setNow(Date.now()), new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getTime() - at.getTime() + 500);
+    return () => clearTimeout(timer);
+  }, [front, new Date(now).toDateString()]);
+  return now;
+}
+
+/** How long an entry is in view before it is read. */
+const READ_AFTER_MS = 1000;
+
 /** A page from a record. `threads` is how many open threads the coordinator's top line counts. */
 export function RecordApp({ threads }: { threads?: number }) {
   const recorded = useNamed(useRecordPage((state) => state.data));
@@ -1461,6 +1491,13 @@ export function RecordApp({ threads }: { threads?: number }) {
   const busy = items.some((item) => item.kind === "work" && item.working) || (data ? working(data.entries, data.runs) : false);
   // A turn's row shows only while it works; once it has ended, how long it worked is under its
   // posts, with their time (Peter, 2026-12-05; on hover, folding its steps out, 2026-12-08).
+  // How far the user has read, and where New stands (newLineAt): held for as long as they are here.
+  const front = useInFront();
+  const today = useToday(front);
+  const read = useRef<Seen | undefined>(undefined);
+  const newLine = useRef<string | null | undefined>(null);
+  newLine.current = newLineAt(newLine.current, { items, seen: data?.seen, mine: read.current, front });
+  const newID = newLine.current;
   const { shownItems, workedFor } = useMemo(() => ({ shownItems: seenItems(items), workedFor: workedForPosts(items) }), [items]);
   useEffect(() => {
     if (!busy) return;
@@ -1496,6 +1533,32 @@ export function RecordApp({ threads }: { threads?: number }) {
   const firstID = shownItems[0]?.id ?? null;
   const [drawFrom, setDrawFrom] = useState<string | null>(null);
   const drawn = useMemo(() => drawnItems(shownItems, drawFrom), [shownItems, drawFrom]);
+  const lined = useMemo(() => withLines(drawn, newID), [drawn, newID]);
+  const readTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What has been in view for a moment is read: the lowest entry on the page is told to the record. */
+  const markRead = () => {
+    clearTimeout(readTimer.current);
+    if (!front || !data || data.seen === undefined) return;
+    readTimer.current = setTimeout(() => {
+      const col = colRef.current, dock = mainRef.current?.querySelector(".dock");
+      if (!col || !isInFront()) return;
+      const bottom = dock?.getBoundingClientRect().top ?? window.innerHeight;
+      const entries = new Map(data.entries.map((entry) => [entry.id, entry.at]));
+      for (let row = col.lastElementChild; row; row = row.previousElementSibling) {
+        const entry = (row as HTMLElement).dataset.id ?? "", at = entries.get(entry);
+        if (!at || row.getBoundingClientRect().top >= bottom) continue;
+        const shown = { entry, at }, before = furthest(data.seen, read.current);
+        if (furthest(before, shown) !== shown || before?.entry === entry) return;
+        read.current = shown;
+        act({ action: "seen", task: data.task, entry });
+        return;
+      }
+    }, READ_AFTER_MS);
+  };
+  const markReadRef = useRef(markRead);
+  markReadRef.current = markRead;
+  useEffect(() => { markReadRef.current(); }, [drawn, front, data?.seen]);
+  useEffect(() => () => clearTimeout(readTimer.current), []);
   const restTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const drawEarlier = () => {
     clearTimeout(restTimer.current);
@@ -1531,6 +1594,7 @@ export function RecordApp({ threads }: { threads?: number }) {
   const onScroll = () => {
     const scroll = scrollRef.current;
     if (!scroll) return;
+    markRead();
     // Older entries wait to be drawn until the scroll rests; near the top they are drawn at once.
     rememberAnchor();
     if (firstIDRef.current !== drawFrom) {
@@ -1558,7 +1622,7 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (!scroll || !col || atEnd.atEnd) { anchor.current = null; return; }
     // On every scroll, so a halving search: the rows are in order down the page.
     const top = scroll.getBoundingClientRect().top;
-    const rows = col.querySelectorAll<HTMLElement>(":scope > .record-item:not(.leaving)");
+    const rows = col.querySelectorAll<HTMLElement>(":scope > .record-item:not(.leaving, .kind-line)");
     let low = 0;
     let high = rows.length - 1;
     while (low < high) {
@@ -1630,6 +1694,21 @@ export function RecordApp({ threads }: { threads?: number }) {
     if (items.some((item) => item.kind === "you" && arrived.has(item.id))) sentAt.current = performance.now();
     if (items.findLast((item) => item.kind !== "work")?.kind === "you") keepSentRoom();
   }, [items, data?.steps]);
+  // What is new and longer than the page is read from its start: it opens with New a third down. Not
+  // where the user comes back to a place they were reading at.
+  const opened = useRef(Boolean(cameTo));
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current, col = colRef.current;
+    if (opened.current || !scroll || !col || data?.seen === undefined) return;
+    opened.current = true;
+    const line = col.querySelector<HTMLElement>(":scope > .record-item.is-new");
+    const dock = mainRef.current?.querySelector(".dock")?.getBoundingClientRect().height ?? 0;
+    if (!line || col.lastElementChild!.getBoundingClientRect().bottom - line.getBoundingClientRect().top <= scroll.clientHeight - dock - coveredTop()) return;
+    atEnd.atEnd = false;
+    scroll.scrollTop += line.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientHeight / 3;
+    lastTop.current = scroll.scrollTop;
+    rememberAnchor();
+  });
   // After every draw: a row drawn again (Working counts its seconds) is a little lower for a
   // moment, and the browser moves the scroll up by that and leaves it there.
   useLayoutEffect(() => followEnd());
@@ -1686,7 +1765,9 @@ export function RecordApp({ threads }: { threads?: number }) {
         <div className="scroll-wrap"><div className="scroll under-dock" ref={scrollRef} onScroll={onScroll} onWheel={onUserScroll} onKeyDown={onUserScroll} onTouchStart={onTouch}><div className="col" ref={colRef}>
           {data.more ? <EarlierEntries scrollRef={scrollRef} count={data.entries.length} /> : data.task && (data.brief || data.report) && <ThreadHead data={data} />}
           {!data.more && data.runner?.folder && <p className="record-place">Works in <span className="record-place-folder">{data.runner.folder}</span> on {data.runner.name}</p>}
-          <YouFoldContext.Provider value={youFolded}>{drawn.map((item) => (<Fragment key={item.id}>
+          <YouFoldContext.Provider value={youFolded}>{lined.map((item) => item.kind === "line"
+            ? <div key={item.id} data-id={item.id} role="separator" className={`record-item kind-line${item.isNew ? " is-new" : ""}${arrived.has(item.over) ? " arrive" : ""}`}><span>{lineText(item, today)}</span></div>
+            : (<Fragment key={item.id}>
             <div data-id={item.id} className={`record-item kind-${item.kind}${arrived.has(item.id) ? " arrive" : ""}`}><Item item={item} data={data} now={now} fresh={arrived.has(item.id)} worked={workedFor.get(item.id)} /></div>
           </Fragment>))}</YouFoldContext.Provider>
           <AppAsks data={data} />

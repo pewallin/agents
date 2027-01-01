@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageUsage } from "./record-page";
+import { firstNew, lineText, newLineAt, pageUsage, withLines } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
 import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, sentLine, workedForPosts, workedMs, whenOf, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
 
@@ -1426,5 +1426,65 @@ describe("the line where a new session goes on (Peter, 2026-12-21)", () => {
     // Its own agent goes on: nothing to say, nor on a page's first message.
     expect(lines(pageItems([asked("c1", 1), turn("r1", 1)[0], asked("c2", 1)], running, now, { agent: "claude --model opus" }))).toEqual([]);
     expect(lines(pageItems([asked("c1", 1)], [], now, { agent: "codex" }))).toEqual([]);
+  });
+});
+
+describe("the lines between a page's messages", () => {
+  const local = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString();
+  const post = (id: string, at: string): PageItem => ({ kind: "post", id, at, text: id });
+  const you = (id: string, at: string): PageItem => ({ kind: "you", id, at, text: id });
+  const relay = (id: string, at: string): PageItem => ({ kind: "relay", id, at, who: "Worker", text: id });
+  const lines = (items: PageItem[], newID?: string) => withLines(items, newID).flatMap((item) => (item.kind === "line" ? [`${item.over}: ${item.day ? "day" : ""}${item.isNew ? "new" : ""}`] : []));
+
+  it("stands over the first message of each day, and where New is the same place they are one", () => {
+    const items = [you("a", local(30, 23, 50)), post("b", local(30, 23, 59)), post("c", local(31, 0, 1)), post("d", local(31, 9))];
+    expect(lines(items)).toEqual(["a: day", "c: day"]);
+    expect(lines(items, "c")).toEqual(["a: day", "c: daynew"]);
+    expect(lines(items, "d")).toEqual(["a: day", "c: day", "d: new"]);
+    expect(lines([], "d")).toEqual([]);
+    // One written by a computer whose clock is behind begins no day again.
+    expect(lines([post("a", local(31, 0, 1)), post("b", local(30, 23, 59)), post("c", local(31, 0, 2))])).toEqual(["a: day"]);
+  });
+
+  it("names a day as one says it", () => {
+    const now = new Date(2026, 11, 31, 14).getTime();
+    const text = (date: Date, isNew?: true) => lineText({ day: date.toISOString(), isNew }, now);
+    expect(text(new Date(2026, 11, 31, 0, 0))).toMatch(/^Today /);
+    expect(text(new Date(2026, 11, 30, 23, 59))).toMatch(/^Yesterday /);
+    expect(text(new Date(2026, 11, 25, 9, 10))).toMatch(new RegExp(`^${new Date(2026, 11, 25).toLocaleDateString([], { weekday: "long" })} `));
+    expect(text(new Date(2026, 11, 24, 9, 10))).toMatch(/24/);
+    expect(text(new Date(2026, 11, 24, 9, 10))).not.toMatch(/2026/);
+    expect(text(new Date(2025, 11, 31, 9, 10))).toMatch(/2025/);
+    expect(text(new Date(2026, 11, 31, 9), true)).toMatch(/^Today .* · New$/);
+    expect(lineText({ isNew: true }, now)).toBe("New");
+  });
+
+  it("is new after what was seen and after the user's own last message, and only for what speaks to them", () => {
+    const items = [post("a", local(31, 8)), relay("b", local(31, 9)), post("c", local(31, 10)), you("d", local(31, 11)), post("e", local(31, 12))];
+    const seen = (entry: string, hour: number) => ({ entry, at: local(31, hour) });
+    expect(firstNew(items, null)).toBeUndefined();
+    expect(firstNew(items.slice(0, 3), seen("a", 8))).toBe("c");
+    expect(firstNew(items.slice(0, 2), seen("a", 8))).toBeUndefined();
+    expect(firstNew(items, seen("a", 8))).toBe("e");
+    expect(firstNew(items, seen("e", 12))).toBeUndefined();
+  });
+
+  it("holds New while the user is there, and moves it while they are away", () => {
+    const items = [post("a", local(31, 8)), post("b", local(31, 9)), post("c", local(31, 10))];
+    const mark = (entry: string, hour: number) => ({ entry, at: local(31, hour) });
+    const at = (was: string | null | undefined, count: number, given: object) => newLineAt(was, { items: items.slice(0, count), seen: undefined, front: true, ...given });
+    // Until the record says how far, nothing is settled; then it is, once.
+    expect(at(null, 2, {})).toBeNull();
+    expect(at(null, 2, { seen: mark("a", 8) })).toBe("b");
+    expect(at("b", 3, { seen: mark("c", 10), mine: mark("c", 10) })).toBe("b");
+    expect(at(undefined, 3, { seen: mark("b", 9) })).toBeUndefined();
+    // Away: it stays where it was read, also before the record has this page's mark, goes to what
+    // comes, and goes when it was read on another device.
+    expect(at("b", 2, { front: false, seen: mark("a", 8), mine: mark("b", 9) })).toBe("b");
+    expect(at("b", 3, { front: false, seen: mark("b", 9), mine: mark("b", 9) })).toBe("c");
+    expect(at("c", 3, { front: false, seen: mark("c", 10), mine: mark("b", 9) })).toBeUndefined();
+    // A record opened for the first time has none, and what comes while the user is away is new.
+    expect(at(null, 2, { seen: null })).toBeUndefined();
+    expect(at(undefined, 3, { front: false, seen: null, mine: mark("b", 9) })).toBe("c");
   });
 });

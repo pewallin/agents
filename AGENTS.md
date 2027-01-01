@@ -51,6 +51,8 @@ src/
                       `agents project …` commands (actions.ts), over ssh stdio (`project watch`) and
                       loopback (`project host`, `watch --serve`: bundle, POST /api/record, SSE events),
                       and one request per command (`project request`, how the app sends actions)
+                      How far the user has read a record is its seen.json (app-control/seen.ts), told by its
+                      pages and told to them: the New line, on every device. Nothing else reads it.
   hub/              — `agents hub serve|link|clients|unlink` (experimental, docs/hub.md): the record host for
                       several projects over the tailnet, a key per client, pages for a browser elsewhere
   approvals/        — who may say yes to what an agent asks, for every way an answer comes (docs/approvals.md):
