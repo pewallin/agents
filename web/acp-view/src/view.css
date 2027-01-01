@@ -1403,7 +1403,7 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 .record-question .choice .k2 { font: inherit; color: var(--dim); width: 12px; }
 .record-question .choice .lbl { min-width: 0; overflow-wrap: anywhere; }
 .record-question .choice .detail { display: block; color: var(--fg2); font-size: var(--prose-small); }
-.record-question .choice .advised { margin-left: 8px; color: var(--dim); font-size: var(--prose-caption); white-space: nowrap; }
+.record-question .choice .advised { margin-left: 4px; color: var(--dim); font-size: var(--prose-caption); white-space: nowrap; }
 .record-question .choice .end { flex: none; align-self: center; width: 14px; height: 14px; color: var(--ok); }
 .record-question .choice .end svg { display: block; width: 14px; height: 14px; }
 .record-question .choice kbd { align-self: center; }

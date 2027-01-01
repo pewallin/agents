@@ -94,7 +94,7 @@ export function QuestionCard({ head, final, questions, answer, time, background,
                   onPointerMove={(event) => { if (!over && event.pointerType !== "touch" && POINTER.count > 0) setAt(own); }}
                   onClick={() => press(asked, index)}>
                   <span className="k2" aria-hidden="true">{"ABCD"[index]}</span>
-                  <span className="lbl">{choice.label}{question.recommended === index && <span className="advised">Recommended</span>}
+                  <span className="lbl">{choice.label}{question.recommended === index && <>{" "}<span className="advised">Recommended</span></>}
                     {choice.detail && <span className="detail">{choice.detail}</span>}</span>
                   {chosen ? <span className="end"><Check /></span> : !over && at === own && <kbd aria-hidden="true">⏎</kbd>}
                 </button>
