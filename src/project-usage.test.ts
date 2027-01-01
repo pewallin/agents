@@ -73,6 +73,21 @@ describe("what a project spent, from its records", () => {
     expect(JSON.stringify(usage)).not.toContain("secret");
   });
 
+  it("counts how the agents asked, and how they were answered, without a word of it", () => {
+    const questions = [{ text: "Ship?", choices: [{ label: "Now" }, { label: "Later" }] }];
+    writeFileSync(join(program, "tasks", "price", "conversation.jsonl"), lines([
+      { id: "k0", at: at(8 * 1440), kind: "card", card: "q0", ask: "question", text: "Too old?" },
+      { id: "k1", at: at(100), kind: "card", card: "q1", ask: "question", text: "Ship?", questions }, { id: "a1", at: at(98), kind: "answer", card: "q1", text: "Now", pressed: true },
+      { id: "k2", at: at(90), kind: "card", card: "q2", ask: "question", text: "Ship?", questions }, { id: "a2", at: at(80), kind: "answer", card: "q2", text: "b" },
+      { id: "k3", at: at(70), kind: "card", card: "q3", ask: "question", text: "Which?" }, { id: "a3", at: at(66), kind: "answer", card: "q3", text: "The blue one" },
+      { id: "k4", at: at(60), kind: "card", card: "q4", ask: "question", text: "Which?" }, { id: "a4", at: at(59), kind: "answer", card: "q4", choice: "closed", closed: "Withdrawn: no" },
+      { id: "k5", at: at(50), kind: "card", card: "p5", ask: "permission", text: "May it?" }, { id: "x1", at: at(40), kind: "post", text: "It is built. Shall I ship it?" }, { id: "x2", at: at(39), kind: "post", text: "It is built." },
+    ]));
+    const report = usageReport(readProjectUsage(program, { since: NOW - 86_400_000, until: NOW }));
+    expect(report.questions).toEqual({ asked: 4, withChoices: 2, inWords: 1, pressed: 1, named: 1, written: 1, closed: 1, medianMs: 240_000 });
+    expect(formatUsageReport(report)).toContain("4 asked as a question, 2 of them with answers to press; 1 posts asked in words");
+  });
+
   it("sums per record, the coordinator's turns by cause, the screener and each day", () => {
     const report = usageReport(readProjectUsage(program, { since: NOW - 7 * 86_400_000, until: NOW }));
     const coordinator = report.records[0];

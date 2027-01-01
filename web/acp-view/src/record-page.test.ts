@@ -140,6 +140,25 @@ describe("a page from the record", () => {
     expect(seenItems(pageItems(shown.entries)).filter((item) => item.kind !== "work")).toMatchObject([{ kind: "card", answer: { picks: [[0]] } }]);
   });
 
+  it("shows a thread's question in the project's chat where it was asked, one item as it is answered, and a press at once", () => {
+    const q = (n: number, answer?: { at: string; text: string }) => e("asked", { task: `t${n}`, title: `Thread ${n}`, card: `q${n}`, text: "Ship?", questions: [{ text: "Ship?", choices: [{ label: "Now" }, { label: "Later" }] }], ...(answer ? { answer } : {}) }, `2026-12-02T10:0${n}:00.000Z`);
+    const after = e("post", { text: "Meanwhile" }, "2026-12-02T10:08:00.000Z");
+    const entries = [q(1), after, q(1, { at: "2026-12-02T10:09:00.000Z", text: "Later" })];
+    expect(pageItems(entries)).toMatchObject([{ kind: "asked", id: "asked-q1", task: "t1", answered: true, answer: { picks: [[1]] } }, { kind: "post" }]);
+    // More than three open: the oldest are a line.
+    const brief = (list: RecordEntry[]) => pageItems(list).map((item) => (item as { brief?: true }).brief ?? false);
+    expect(brief([q(1), q(2), q(3), q(4)])).toEqual([true, false, false, false]);
+    // An answer moves no other: not to one in full, not to a line.
+    expect(brief([q(1), q(2), q(3), q(4), q(3, { at: "2026-12-02T10:09:00.000Z", text: "Now" })])).toEqual([true, false, false, false]);
+    expect(brief([q(1), q(1, { at: "2026-12-02T10:01:30.000Z", text: "Now" }), q(2), q(3), q(4)])).toEqual([false, false, false, false]);
+    const data = { project: "P", program: "/p", entries: [q(1), after], runs: [], state: "idle" };
+    const press = { id: "c-1", at: "2026-12-02T10:08:30.000Z", body: { action: "send", task: "t1", card: "q1", text: "Now" } };
+    expect(pageItems(withPendingActs(data, [press]).entries)[0]).toMatchObject({ kind: "asked", answer: { picks: [[0]] } });
+    const now = Date.parse(press.at) + 1000;
+    expect(settledActs([press], data, now)).toHaveLength(1);
+    expect(settledActs([press], { ...data, entries }, now)).toHaveLength(0);
+  });
+
   it("keeps a question closed unanswered where it stood, with why, and what its turn posts next under it", () => {
     const entries = [started, e("post", { text: "Before" }, "2026-12-02T10:00:30.000Z"), asks(), e("answer", { card: "q1", choice: "closed", closed: "Withdrawn: it solved itself" }, "2026-12-02T10:02:00.000Z"), e("post", { text: "After" }, "2026-12-02T10:03:00.000Z")];
     expect(seenItems(pageItems(entries)).filter((item) => item.kind !== "work")).toMatchObject([{ text: "Before" }, { kind: "card", answer: { closed: "Withdrawn: it solved itself" } }, { text: "After" }]);

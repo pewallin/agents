@@ -15,6 +15,12 @@ export type NotifyReason = "waiting" | "done" | "failed";
 
 interface EntryBase { id: string; at: string }
 
+/** A thread's question as the project's chat shows it (app-control/asked-in-project.ts). */
+export interface AskedInProject {
+  task: string; title?: string; card: string; text: string; questions?: Asked[];
+  answer?: { at: string; text?: string; pressed?: true; closed?: string };
+}
+
 export type RecordEntry = EntryBase & (
   | { kind: "message"; from: "user" | "agent" | "coordinator"; who?: string; text: string; via?: string; /** Where the user wrote it. */ sentFrom?: SentFrom; cid?: string; steer?: boolean; delivery?: string; files?: string[]; forwarded?: ForwardedMessage[];
       /** From another thread, or another project's agent (app-control/peers.ts): the exchange it is
@@ -25,7 +31,8 @@ export type RecordEntry = EntryBase & (
    *  the sender's side of the exchange. `failed`: it was not sent, and why. */
   | { kind: "sent"; to: string; task?: string; project?: string; exchange: string; as: "question" | "answer" | "message"; text: string; forwarded?: ForwardedMessage[]; failed?: string }
   /** `files`: the copies of what it attaches; `sources`: the file each was copied from, in the same order. */
-  | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string; files?: string[]; sources?: string[] }
+  | { kind: "post"; run?: string; text: string; notify?: NotifyReason; status?: string; files?: string[]; sources?: string[];
+      /** The thread a coordinator's post is about: its line stands over it. */ about?: { task: string; title?: string } }
   | { kind: "report"; run?: string; text: string; outputs?: string[]; state?: "done" | "blocked" }
   | { kind: "card"; card: string; ask: CardKind; text: string; options?: string[]; run?: string; terminal?: boolean; files?: string[]; sources?: string[];
       /** What a question asks the user to choose between (asked.ts); `text` is then its sentence. */ questions?: Asked[];
@@ -46,6 +53,8 @@ export type RecordEntry = EntryBase & (
   | { kind: "reopened"; who: string }
   /** The coordinator started a thread (agents spawn): the project chat shows a row for it from the
    *  record, whether or not the coordinator's turn posts anything (Peter, 2026-12-09). */
+  /** In the project's record: a thread's question; a later one of the same card takes its place. */
+  | ({ kind: "asked" } & AskedInProject)
   | { kind: "started"; task: string; title?: string }
   | { kind: "notice"; notice: string; reason: NoticeReason; text: string; run?: string; since?: string; ended?: boolean; /** resume: when it goes on by itself. */ until?: string; /** resume, ended: it went on by itself. */ resumed?: boolean }
   /** Delete From Here (Peter, 2026-12-11): everything from the entry `from` up to this one is cut,

@@ -27,7 +27,7 @@ export interface AskWords {
 /** The input names of the agents MCP tools (src/app-control/mcp.ts; a test keeps them in step).
  *  An ask titled with a bare tool name is one of these only when its input fits. */
 export const AGENTS_TOOL_INPUTS: Record<string, string[]> = {
-  post: ["text", "status", "notify", "attach", "as"],
+  post: ["text", "status", "notify", "about", "attach", "as"],
   report: ["status", "state", "outputs", "details", "as"],
   ask: ["question", "to", "project", "forward", "questions", "background", "final", "withdraw", "to_user", "attach", "timeout_seconds", "as"],
   send: ["text", "to", "project", "mode", "reply_to", "supersedes", "id", "forward", "as"],

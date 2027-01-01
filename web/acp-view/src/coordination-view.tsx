@@ -2,7 +2,7 @@
 // workers and the message, a worker's brief as the coordinator's (folded), the coordination
 // commands an agent runs as event rows, and a line at the top of a worker's view naming its
 // coordinator and thread. A coordinator's workers are its threads, listed in the app.
-import { lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { Chip, ChipHostContext, NamedChip, StateMark } from "./chips";
 import { useRecordPage } from "./record-page";
 import { type AgentEvent, briefBody, describeAgentEvent, messageFileText, threadMark, threadNamed, threadsIn, useCoordination, userWordsIn, workerNamed, workerTitle } from "./coordination";
@@ -23,10 +23,12 @@ export function threadHref(task?: string): string {
  *  worker whose pane is gone links to its thread instead, its task in the tooltip. */
 export function WorkerChip({ task, pane }: { task: string; pane?: string }) {
   const coordination = useCoordination();
+  const about = useContext(AboutThread);
   const worker = workerNamed(coordination, task);
   // A pane a worker no longer has (closed, or its number reused) shows no pane: the thread.
   const id = worker?.pane ?? (coordination.workers.length === 0 && coordination.role !== "coordinator" ? pane : undefined);
   const label = workerTitle(coordination, task);
+  if (task === about) return <>{label}</>;
   if (!id) {
     // Its thread's mark, from the one state the app gives every view (Thread links, L6).
     const state = threadNamed(coordination, task)?.threadState;
@@ -38,6 +40,24 @@ export function WorkerChip({ task, pane }: { task: string; pane?: string }) {
     );
   }
   return <Chip target={{ kind: "pane", id, state: worker?.status }} label={label} />;
+}
+
+/** The thread a post is about, which the line over it links: the post's own words are no second link to it. */
+export const AboutThread = createContext<string | undefined>(undefined);
+
+/** The thread a message in the project's chat is about, over it: a curve and the thread's name, which
+ *  opens it (Peter, 2026-12-31, D7). `waits`: its question waits on the user; `says`: in one line. */
+export function ThreadLine({ task, title, waits, says }: { task: string; title?: string; waits?: boolean; says?: string }) {
+  const coordination = useCoordination();
+  // Its name today, when it has another since.
+  const name = threadNamed(coordination, task)?.title || title || task;
+  return (
+    <a className="thread-line" href={threadHref(task)} title={`${name} · Open the thread`}>
+      <svg viewBox="0 0 16 14" aria-hidden="true"><path d="M2 13V9a5 5 0 0 1 5-5h8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+      {waits && <span className="thread-line-dot" aria-label="Waits for you" />}
+      <span className="nm">{name}</span>{says && <span className="says">{says}</span>}
+    </a>
+  );
 }
 
 /** "Worker ios-tests is done; Worker ui is blocked" with the workers as chips. */

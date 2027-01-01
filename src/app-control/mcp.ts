@@ -131,6 +131,7 @@ export const MCP_TOOLS = [
         text: { type: "string", description: "What the user reads, in Markdown: a command they run in a fenced block with its language; backticks only for what they would type or copy (a command, a path, an id, a version); a pull request as a link to it; repository, service and job names as plain words." },
         status: { type: "string", description: "A thread's status after this post, a few plain words (no links), e.g. \"Waiting for your OK to deploy\" or \"PR open, CI running\". Its row in the app shows it under the title." },
         notify: { type: "string", enum: ["waiting", "done", "failed"] },
+        about: { type: "string", description: "Coordinator: the thread the post is about (its task), shown as a line over it that opens the thread; do not open the text with its title then. Left out, it is the one thread the text names; none for no line." },
         attach: { type: "array", items: { type: "string" }, description: "Files to attach (a plan, a report): each shows as a card under the post that opens it beside the user's page. A file you say is attached goes here, or it does not reach them. Paths to files you wrote, Markdown best." },
         as: MCP_AS,
       },
@@ -305,7 +306,7 @@ export function mcpArguments(name: string | undefined, input: Record<string, any
   const text = (value: unknown) => (value === undefined || value === null ? undefined : String(value));
   switch (name) {
   case "post":
-    return { argv: ["post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : []), ...[].concat(args.attach || []).flatMap((file) => ["--attach", String(file)])] };
+    return { argv: ["post", text(args.text) || "", ...(args.status !== undefined ? ["--status", String(args.status)] : []), ...(args.notify !== undefined ? ["--notify", String(args.notify)] : []), ...(args.about !== undefined ? ["--about", String(args.about)] : []), ...[].concat(args.attach || []).flatMap((file) => ["--attach", String(file)])] };
   case "report": {
     const argv = ["report", text(args.status) || ""];
     const state = args.state || "progress";

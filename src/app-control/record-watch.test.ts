@@ -31,6 +31,8 @@ describe("agents watch", () => {
     writeSteps(recordDir(program, "a"), ["Läs", "Bygg"], 1);
     const next = lines(watchStep(program, seen));
     expect(next).toEqual([
+      // The project's chat shows it too (asked-in-project.ts).
+      { type: "entry", record: "coordinator", entry: expect.objectContaining({ kind: "asked", task: "a", card: "q1", text: "Postgres eller SQLite?" }) },
       { type: "entry", record: "a", entry: card },
       { type: "state", record: "a", state: "needs-you", line: "Postgres eller SQLite?", title: "Bygg parsern" },
       { type: "steps", record: "a", steps: expect.objectContaining({ steps: ["Läs", "Bygg"], done: 1 }) },

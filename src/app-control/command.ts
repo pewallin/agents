@@ -486,7 +486,7 @@ export function parseCommand(argv: string[]): AgentCommand {
   if (command === "agent" && subcommand === "post") {
     const { positional, params } = parseOptions(rest, new Set(), new Set(["attach"]));
     const text = verbText("post", positional, params) || "";
-    if (!text.trim()) fail(64, "usage", "agents post needs what the user reads: agents post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed] [--attach <file>]..., or --file <file>.");
+    if (!text.trim()) fail(64, "usage", "agents post needs what the user reads: agents post \"<text>\" [--status \"<short status>\"] [--notify waiting|done|failed] [--about <thread>] [--attach <file>]..., or --file <file>.");
     return { kind: "agent-post", text, params };
   }
 

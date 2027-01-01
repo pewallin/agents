@@ -68,7 +68,7 @@
       "properties": {
         "id": { "type": "string" },
         "at": { "type": "string" },
-        "kind": { "enum": ["message", "post", "report", "card", "answer", "turn", "edit", "resolved", "reopened", "started", "notice", "deleted", "restored", "purged", "sent"] }
+        "kind": { "enum": ["message", "post", "report", "card", "answer", "turn", "edit", "resolved", "reopened", "started", "asked", "notice", "deleted", "restored", "purged", "sent"] }
       }
     },
     "run": {

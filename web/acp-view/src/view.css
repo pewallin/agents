@@ -1362,6 +1362,18 @@ a.crumb-link { color: var(--fg2); text-decoration: none; }
 /* An open question in the conversation (Peter, 2026-12-05: in the flow, whole, unlike text). */
 .record-question { gap: 8px; }
 .record-question-head { position: relative; font-size: calc(var(--fs) - 1.5px); color: var(--fg2); font-weight: 500; }
+/* The thread a message in the project's chat is about (coordination-view.tsx ThreadLine). */
+.thread-line { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; height: 20px; margin-bottom: 2px; font-size: var(--prose-caption); }
+.say > .thread-line { margin-bottom: -8px; }
+.thread-line, .say > .thread-line { color: var(--dim); text-decoration: none; }
+.thread-line svg { flex: none; width: 16px; height: 14px; color: var(--faint); transform: translateY(3px); }
+.thread-line .nm, .thread-line .says { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-line .nm { flex: 0 1 auto; }
+.thread-line .says { flex: 0 100 auto; min-width: 0; color: var(--fg2); }
+.thread-line:hover .nm { color: var(--fg); }
+.thread-line-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); }
+.record-asked { display: flex; flex-direction: column; }
+.record-asked > .say { padding-bottom: 14px; }
 /* A question with answers to press (question-card.tsx): the same rows open, answered and closed, so
    nothing under it moves as it is answered. */
 .record-question .asked { display: flex; flex-direction: column; gap: 6px; }
@@ -1474,6 +1486,8 @@ samp,
 :root[data-phone] .ask:not(.inline) .choices { margin-left: 0; margin-right: 0; }
 :root[data-phone] .record-question > .record-card-options { margin-left: -12px; margin-right: -12px; }
 :root[data-phone] .record-question > .record-card-options .pbtn { padding: 0 12px; }
+:root[data-phone] .thread-line { position: relative; }
+:root[data-phone] .thread-line::after { content: ""; position: absolute; inset: -12px -8px; }
 :root[data-phone] .record-question .choices { margin-left: -12px; margin-right: -12px; }
 :root[data-phone] .record-question.over .choice { background: var(--tint); }
 :root[data-phone] .record-question.several .asked-foot { min-height: 44px; }

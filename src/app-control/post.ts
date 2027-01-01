@@ -14,6 +14,7 @@ import { requestID } from "./app-socket.js";
 import { fail } from "./output.js";
 import { ownCoordinationRecord } from "./program.js";
 import { ownRecordDir } from "./own-record.js";
+import { taskRows } from "./briefs.js";
 import { appendEntry, asksInWords, liveEntries, openCard, plainLine, readRecord, type NotifyReason } from "./record.js";
 import { enqueueThreadNote } from "./messages.js";
 import { COORDINATOR_ADDRESS } from "./home.js";
@@ -76,6 +77,33 @@ export function attachFiles(dir: string, files: unknown, { maxBytes = ATTACHMENT
  *  so, with nothing to press and nothing in Needs you (Peter, 2026-12-31). */
 const ASKS_IN_WORDS = "This post asks the user something, and they can only answer it by writing. If they are to decide, ask it as a question: agents ask --user \"<question>\" --choice \"<label>: <what it means>\" ... (the ask tool's questions), and take it out of the post with agents edit.";
 
+/** The thread a coordinator's post is about: the one it says, else the only one its text names by
+ *  its title or its task. */
+export function aboutThread(program: string, text: string, given: unknown, threads = threadTitles(program)): { task: string; title?: string } | undefined {
+  const entry = ({ task, title }: { task: string; title?: string }) => ({ task, ...(title ? { title } : {}) });
+  if (given !== undefined) {
+    const name = String(given).trim();
+    if (name.toLowerCase() === "none") return undefined;
+    const found = threads.find(({ task }) => task === name) ?? threads.find(({ title }) => title?.toLowerCase() === name.toLowerCase());
+    if (!found) fail(2, "unknownThread", `No thread '${name}' in this project: give its task as agents status shows it, or none.`);
+    return entry(found!);
+  }
+  const plain = ` ${text.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/\s+/g, " ").toLowerCase()} `;
+  const named = (name: string | undefined) => {
+    const words = name?.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!words || words.length < 4) return false;
+    for (let at = plain.indexOf(words); at >= 0; at = plain.indexOf(words, at + 1)) {
+      if (!/[\p{L}\p{N}_-]/u.test(plain[at - 1]) && !/[\p{L}\p{N}_-]/u.test(plain[at + words.length])) return true;
+    }
+    return false;
+  };
+  // A task of one word ("menu") is a word like any other in the prose.
+  const about = threads.filter(({ task, title }) => named(title) || (task.includes("-") && named(task)));
+  return about.length === 1 ? entry(about[0]) : undefined;
+}
+
+const threadTitles = (program: string) => taskRows(program).map(({ task, meta }) => ({ task, title: typeof meta.title === "string" ? meta.title : undefined }));
+
 export function runAgentPost(command: CommandOf<"agent-post">) {
   const record = ownCoordinationRecord(command.params, "agents post");
   const dir = ownRecordDir(record);
@@ -86,13 +114,15 @@ export function runAgentPost(command: CommandOf<"agent-post">) {
   if (notify !== undefined && !POST_NOTIFY.includes(notify)) fail(64, "usage", `agents post --notify is ${POST_NOTIFY.join(", ")}.`);
   if (command.params.status === true) fail(64, "usage", "agents post --status needs the status: --status \"<where the thread stands, a few words>\".");
   const status = command.params.status === undefined ? "" : plainLine(postText(command.params.status));
+  const about = record.role === "coordinator" ? aboutThread(dir, text, command.params.about) : undefined;
+  if (!about && command.params.about !== undefined && record.role !== "coordinator") fail(64, "usage", "agents post --about is the coordinator's: a thread's posts are about that thread.");
   const attached = attachedFiles(dir, command.params.attach);
-  const entry = appendEntry(dir, { kind: "post", text, ...(notify ? { notify: notify as NotifyReason } : {}), ...(status ? { status } : {}), ...attached });
+  const entry = appendEntry(dir, { kind: "post", text, ...(about ? { about } : {}), ...(notify ? { notify: notify as NotifyReason } : {}), ...(status ? { status } : {}), ...attached });
   // A thread's post is news its coordinator should know of (Peter, 2026-12-08), as a note that
   // goes in with its next line, or by itself a little later: never a turn of its own at once.
   if (record.task && record.program) {
     enqueueThreadNote(record.program, record.parent || COORDINATOR_ADDRESS, record.task, "post", status ? `${status}. ${text}` : text);
     ensureSupervisor(record.program);
   }
-  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(attached.files ? { files: attached.files } : {}), ...(asksInWords([entry]) && openCard(liveEntries(readRecord(dir)))?.ask !== "question" ? { hint: ASKS_IN_WORDS } : {}) } };
+  return { id: requestID("cli"), ok: true, result: { post: entry.id, at: entry.at, ...(about ? { about: about.task } : {}), ...(notify ? { notify } : {}), ...(status ? { status } : {}), ...(attached.files ? { files: attached.files } : {}), ...(asksInWords([entry]) && openCard(liveEntries(readRecord(dir)))?.ask !== "question" ? { hint: ASKS_IN_WORDS } : {}) } };
 }

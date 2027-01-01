@@ -54,7 +54,7 @@ export function languageSentence(language: string | undefined) {
 
 export function workerPrompt(task: string, files: TaskPaths, parentRecord: Pick<PaneRecord, "paneID" | "role" | "task">, language: string | undefined) {
   const lead = `ROLE: worker. You were started by a coordinator for task "${task}". Read your brief at ${files.brief} and do the task.`;
-  return `${lead} Read ${workerGuidePath(path.dirname(path.dirname(files.dir)))} once: how workers work here. ${languageSentence(language)} Report with: ${shellQuote(files.cli)} report "<one-line status>" --done (or --blocked); ask your coordinator with ${shellQuote(files.cli)} ask "<question>", the user with agents ask --user "<question>".`;
+  return `${lead} Read ${workerGuidePath(path.dirname(path.dirname(files.dir)))} once: how workers work here. ${languageSentence(language)} Report with: ${shellQuote(files.cli)} report "<one-line status>" --done (or --blocked); ask your coordinator with ${shellQuote(files.cli)} ask "<question>", the user with agents ask --user "<question>" --choice "<label>: <what it means>" ....`;
 }
 
 // When a worker may lead sub-workers of its own, and how (subWorkerLead enforces the rules).
@@ -190,10 +190,17 @@ export function workerGuideLines(program: string, cli: string) {
     "a file and add `--details-file <file>`; it goes into your report. A report.md you write yourself",
     "is kept; the report then goes to summary.md beside it.",
     "",
-    `Ask the user with \`${cli} ask --user "<question>" [--attach <file>]\` and end your turn. The app shows the`,
-    "question on your page and in their list of what needs them; they answer there, and the",
-    "question closes by itself when they do. One question at a time: a new one takes the place of",
-    "your open one, so ask everything you need from them in it.",
+    "When the user must decide something, ask it as a question with answers to press, never in a post:",
+    "",
+    `    ${cli} ask --user "<one sentence that asks>" --choice "<label>: <what it means>" --choice "..." --recommend 1 [--background "<Markdown>"] [--attach <file>]`,
+    "",
+    "Work the answers out first: two to four, your recommendation first and named, each with what it",
+    "costs or leads to. What the decision rests on goes in the background, not in the question. Up to",
+    "four questions go in one ask (the tool's `questions`, or `--questions <file.json>`): a new ask takes",
+    "the place of your open one, so ask everything you need from them in it. Leave the answers out only",
+    "when it is something they must write, do or show you. Say `--final` for what cannot be undone. Then",
+    "end your turn: the question stands on your page and in their list of what needs them, they press or",
+    "write an answer, and it reaches you as their message. Needed no longer: `ask --withdraw \"<why>\"`.",
     "",
     `Ask your coordinator with \`${cli} ask "<question>" [--timeout 50]\`. It waits for the`,
     "answer (50 s unless `--timeout` says otherwise, at most 10m) and prints it, so you go on in the",
@@ -264,8 +271,8 @@ export function workerGuideLines(program: string, cli: string) {
     "(your latest post; `--match \"<words from it>\"` or `--turn <n>` picks another). The user sees",
     "the new text where the old one was, marked edited, and is not notified. A new result or question",
     "still goes in a new post, so the user sees it at the bottom. When an earlier post of yours",
-    "turns out wrong, correct that post too. Your open question to the user (`ask --user`) is edited",
-    "the same way, with `--match \"<words from it>\"`, until the user answers it.",
+    "turns out wrong, correct that post too. An open question without answers to press is edited the",
+    "same way, with `--match \"<words from it>\"`; one with answers you ask again, which replaces it.",
     "",
     "## Your steps",
     "",
@@ -389,7 +396,7 @@ export function writeBrief(program: string, task: string, text: string, parentRe
     "  deliverable is ready (`--output <url or file>` for each thing you produced), `--blocked` when",
     "  you cannot go on, no flag for progress (it wakes nobody).",
     `- Ask your coordinator with \`${cli} ask "<question>"\`; it waits for the answer.`,
-    `- Ask the user with \`${cli} ask --user "<question>"\`, then end your turn.`,
+    `- Ask the user with \`${cli} ask --user "<question>" --choice "<label>: <what it means>" ...\`, then end your turn.`,
     "- When you finish, explain in your pane what you found, changed and left: the user reads your",
     "  work there, not through your coordinator.",
     "- An `<agents-event …>` line in your prompt names a file of messages: read it. A message from your",

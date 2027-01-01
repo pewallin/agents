@@ -11,7 +11,8 @@
 // limit are said as they are. Numbers, names and causes only: no one's words.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isThreadDir, readRecord, readRuns, type RecordEntry, type RunLine } from "./app-control/record.js";
+import { asksInWords, isThreadDir, readRecord, readRuns, type RecordEntry, type RunLine } from "./app-control/record.js";
+import { picksOf } from "./asked.js";
 import { estimateUSD } from "./model-prices.js";
 import { addTokens, agentKind, CAUSE_NAMES, emptyTokens, tokenTotal, turnUsageFromFiles, type TurnCause, type TurnTokens, type TurnUsage } from "./turn-usage.js";
 
@@ -46,6 +47,23 @@ export interface Screening {
   estimated?: boolean;
 }
 
+/** How the project's agents asked the user, and how they were answered (Peter, 2027-01-01): counts only. */
+export interface QuestionsAsked {
+  /** Asked as a question, and how many of them with answers to press. */
+  asked: number;
+  withChoices: number;
+  /** Posts that asked in words: nothing to press, and not in Needs you. */
+  inWords: number;
+  /** Answered by a press, by words that name an answer, or by other words. */
+  pressed: number;
+  named: number;
+  written: number;
+  /** Closed without an answer: taken back, replaced, resolved. */
+  closed: number;
+  /** How long one waited for its answer, in the middle. */
+  medianMs?: number;
+}
+
 export interface ProjectUsage {
   program: string;
   name?: string;
@@ -53,6 +71,7 @@ export interface ProjectUsage {
   until: string;
   turns: UsageTurn[];
   screenings: Screening[];
+  questions: QuestionsAsked;
 }
 
 export interface UsageSum {
@@ -143,6 +162,29 @@ function recordTurns(record: string, title: string | undefined, entries: RecordE
   return turns;
 }
 
+/** What the records' agents asked in the time, and what came of it. */
+function questionsAsked(records: RecordEntry[][], within: (at: string) => boolean): QuestionsAsked {
+  const counts: QuestionsAsked = { asked: 0, withChoices: 0, inWords: 0, pressed: 0, named: 0, written: 0, closed: 0 };
+  const waits: number[] = [];
+  for (const entries of records) {
+    const answers = new Map(entries.flatMap((entry) => (entry.kind === "answer" ? [[entry.card, entry] as const] : [])));
+    for (const entry of entries) {
+      if (!within(entry.at)) continue;
+      if (entry.kind === "post" && asksInWords([entry])) counts.inWords += 1;
+      if (entry.kind !== "card" || entry.ask !== "question" || entry.terminal) continue;
+      counts.asked += 1;
+      if (entry.questions) counts.withChoices += 1;
+      const answer = answers.get(entry.card);
+      if (!answer) continue;
+      if (!answer.text && !answer.files?.length) { counts.closed += 1; continue; }
+      counts[answer.pressed ? "pressed" : picksOf(entry.questions, answer.text) ? "named" : "written"] += 1;
+      waits.push(Math.max(0, ms(answer.at) - ms(entry.at)));
+    }
+  }
+  waits.sort((a, b) => a - b);
+  return { ...counts, ...(waits.length ? { medianMs: waits[Math.floor((waits.length - 1) / 2)] } : {}) };
+}
+
 export function readProjectUsage(program: string, options: { since?: number; until?: number; fill?: boolean } = {}): ProjectUsage {
   const until = options.until ?? Date.now();
   const since = options.since ?? until - 24 * 3_600_000;
@@ -153,8 +195,10 @@ export function readProjectUsage(program: string, options: { since?: number; unt
   })];
   const turns: UsageTurn[] = [];
   const sentByCoordinator: number[] = [];
+  const read: RecordEntry[][] = [];
   for (const { record, dir, title } of records) {
     const entries = readRecord(dir);
+    read.push(entries);
     if (record !== "coordinator") {
       for (const entry of entries) if (entry.kind === "message" && entry.from === "coordinator") sentByCoordinator.push(ms(entry.at));
     }
@@ -196,7 +240,7 @@ export function readProjectUsage(program: string, options: { since?: number; unt
     }
   } catch { /* none */ }
   const name = readJSON(join(program, "program.json")).name;
-  return { program, ...(typeof name === "string" ? { name } : {}), since: new Date(since).toISOString(), until: new Date(until).toISOString(), turns, screenings };
+  return { program, ...(typeof name === "string" ? { name } : {}), since: new Date(since).toISOString(), until: new Date(until).toISOString(), turns, screenings, questions: questionsAsked(read, (at) => ms(at) >= since && ms(at) <= until) };
 }
 
 export function sumUsage(items: Array<{ usage?: TurnUsage; usd?: number; estimated?: boolean; outcome?: string; agent?: string }>): UsageSum {
@@ -229,6 +273,7 @@ export interface UsageReport {
   total: UsageSum;
   coordinatorByCause: Array<{ cause: string; name: string } & UsageSum>;
   days: Array<{ day: string; coordinator: UsageSum; threads: UsageSum; screener: UsageSum; notRead: string[] }>;
+  questions: QuestionsAsked;
   turns?: UsageTurn[];
 }
 
@@ -265,7 +310,7 @@ export function usageReport(usage: ProjectUsage, options: { turns?: boolean } = 
   });
   return {
     program: usage.program, ...(usage.name ? { name: usage.name } : {}), since: usage.since, until: usage.until,
-    records, ...(screener ? { screener } : {}), total, coordinatorByCause, days,
+    records, ...(screener ? { screener } : {}), total, coordinatorByCause, days, questions: usage.questions,
     ...(options.turns ? { turns: usage.turns } : {}),
   };
 }
@@ -319,6 +364,13 @@ export function formatUsageReport(report: UsageReport): string {
       ["cause", "turns", "input", "cached", "write", "output", "cost", ""],
       ...report.coordinatorByCause.map((row) => [row.name, ...numbers(row), row.quiet ? `${row.quiet} ended quiet` : ""]),
     ]).map((line) => `  ${line}`));
+  }
+  const { questions } = report;
+  if (questions.asked || questions.inWords) {
+    const minutes = questions.medianMs === undefined ? "" : `; half were answered within ${Math.max(1, Math.round(questions.medianMs / 60_000))} min`;
+    out.push("", "Questions to you",
+      `  ${questions.asked} asked as a question, ${questions.withChoices} of them with answers to press; ${questions.inWords} posts asked in words`,
+      `  ${questions.pressed} answered by a press, ${questions.named} by naming an answer, ${questions.written} in other words, ${questions.closed} closed unanswered${minutes}`);
   }
   if (report.turns) {
     out.push("", "Turns");

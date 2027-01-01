@@ -46,7 +46,7 @@ export function usage() {
 // What an agent runs for its own work and its threads: `agents <verb>`, for `agents --help` and
 // `agents <verb> --help` (only that verb's lines).
 const AGENT_USAGE = [
-  "  agents post <text> [--status <short status>] [--notify waiting|done|failed] [--attach <file>]... | --file <file> --json   (what the user reads, on your page)",
+  "  agents post <text> [--status <short status>] [--notify waiting|done|failed] [--about <thread>|none] [--attach <file>]... | --file <file> --json   (what the user reads, on your page)",
   "  agents report <one-line status> [--done|--blocked] [--output <url|file>]... [--details-file <file>] --json   (to your coordinator; no flag: progress, wakes nobody)",
   "  agents ask <question> | --file <file> [--to parent] [--timeout 50] --json   (asks your coordinator and waits for its answer)",
   "  agents ask <question> --to <task>|--project <project> [--forward <user-message-id>|last]... [--timeout 50] --json   (asks another thread, or another project's coordinator, and waits for its answer)",

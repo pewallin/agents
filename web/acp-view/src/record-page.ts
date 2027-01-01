@@ -341,6 +341,12 @@ export function withPendingActs(data: RecordPageData, acts: PendingAct[]): Recor
   let shown = data;
   for (const pending of acts) {
     const { body } = pending;
+    // A thread's question answered in the project's chat.
+    const asked = body.action === "send" && !data.task && body.task ? shown.entries.findLast((entry) => entry.kind === "asked" && entry.card === body.card) : undefined;
+    if (asked?.kind === "asked") {
+      if (!asked.answer) shown = { ...shown, entries: [...shown.entries, { ...asked, id: pending.id, at: pending.at, answer: { at: pending.at, text: String(body.text ?? ""), pressed: true } }] };
+      continue;
+    }
     if ((typeof body.task === "string" && body.task ? body.task : undefined) !== data.task) continue;
     if (body.action === "send" && typeof body.card === "string") {
       if (shown.entries.some((entry) => entry.kind === "answer" && entry.card === body.card)) continue;
@@ -429,6 +435,7 @@ export function settledActs(acts: PendingAct[], data: RecordPageData, now: numbe
     if (age >= PENDING_ACT_MS) return false;
     if (pending.over && age < PENDING_OVER_MS) return true;
     const { body } = pending;
+    if (data.entries.some((entry) => entry.kind === "asked" && entry.card === body.card && entry.answer)) return false;
     if ((typeof body.task === "string" && body.task ? body.task : undefined) !== data.task) return true;
     if (body.action === "send") return !data.entries.some((entry) => entry.kind === "answer" && entry.card === body.card);
     return drawn(withPendingActs(data, [pending])) !== drawn(data);
@@ -543,7 +550,9 @@ export type YouMark = { kind: "steered" | "steering" | "queued" } | { kind: "uns
 export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
   | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark; /** Pressed on its question, which shows it. */ pressed?: true }
-  | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[] }
+  | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[]; /** The thread it is about: a line over it. */ about?: { task: string; title?: string } }
+  /** A thread's question, in the project's chat. `brief`: one of more open ones than stand here in full. */
+  | { kind: "asked"; id: string; at: string; task: string; title?: string; card: string; text: string; questions?: Asked[]; answered?: true; answer?: CardAnswer; brief?: true }
   /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working.
    *  `waits`: when answered cards of its turn waited on them, which is none of its work. */
   | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string; waits?: Array<{ from: string; to: string }>; /** Its question to the user stands in its place (seenItems). */ asks?: true }
@@ -664,6 +673,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   const edits = new Map(entries.flatMap((entry) => (entry.kind === "edit" ? [[entry.post, entry] as const] : [])));
   const answers = new Map(entries.flatMap((entry) => (entry.kind === "answer" ? [[entry.card, entry] as const] : [])));
   const answered = new Set(answers.keys());
+  const askedHere = new Set<string>();
   // What each permission card asked, as a trace says it ("post", "git add …"); a card from before
   // the record kept its tool call says it in its text ("Read File" of "May it: Read File?").
   const permissionOf = new Map(entries.flatMap((entry) => (entry.kind === "card" && entry.ask === "permission"
@@ -791,6 +801,15 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
           current().content.push({ kind: "event", id: entry.id, at: entry.at, text: permissionLine(entry.choice, permissionOf.get(entry.card ?? "") ?? "") });
         }
         break;
+      case "asked": {
+        // Where it was first asked; what it says now is the last of its entries.
+        if (askedHere.has(entry.card)) break;
+        askedHere.add(entry.card);
+        const last = entries.findLast((other) => other.kind === "asked" && other.card === entry.card) as typeof entry;
+        current().content.push({ kind: "asked", id: `asked-${entry.card}`, at: entry.at, task: entry.task, ...(last.title ? { title: last.title } : {}), card: entry.card, text: last.text, ...(last.questions ? { questions: last.questions } : {}),
+          ...(last.answer ? { answered: true as const, answer: answerSaid(last.answer, last.questions) } : {}) });
+        break;
+      }
       case "sent": {
         const row: Extract<PageItem, { kind: "sent" }> = { kind: "sent", id: entry.id, at: entry.at, to: entry.to, as: entry.as, text: entry.text, ...(entry.task ? { task: entry.task } : {}), ...(entry.forwarded?.length ? { withWords: true } : {}), ...(entry.failed ? { failed: entry.failed } : {}) };
         if (entry.as === "question" && !entry.failed) asks.set(entry.exchange, row);
@@ -800,7 +819,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
       case "post": {
         const edit = edits.get(entry.id);
         const group = current();
-        group.content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...attachedOf(entry) });
+        group.content.push({ kind: "post", id: entry.id, at: entry.at, text: edit?.text ?? entry.text ?? "", ...(edit ? { edited: edit.at } : {}), ...(entry.about ? { about: entry.about } : {}), ...attachedOf(entry) });
         // A post in the turn under way ends its Working block: the work after it is a new block
         // under the post, folded, counted and with its steps from the post (Peter, 2026-12-07: an
         // answer arriving with Working unfolded looked odd). The block before it, ended, goes as
@@ -1024,18 +1043,31 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
   for (const card of cards.slice(0, -1)) items.splice(items.indexOf(card), 1);
   // The notice, last.
   if (notice) items.push(notice);
+  // More threads that wait than can be read at once: one still open when the third after it came is a
+  // line, and stays one. Counted so, an answer changes the height of no other question.
+  const asked = items.flatMap((item) => (item.kind === "asked" ? [item] : []));
+  asked.forEach((item, index) => {
+    const third = asked[index + ASKED_IN_FULL];
+    if (third && (!item.answer || Date.parse(item.answer.at) > Date.parse(third.at))) item.brief = true;
+  });
   return filesOnce(items);
 }
+
+const ASKED_IN_FULL = 3;
 
 /** What a question's answer said of it: the answers pressed (or named in words), or why it closed without one. */
 export interface CardAnswer { at: string; picks?: number[][]; closed?: string }
 
 const askedOf = ({ questions, background }: { questions?: Asked[]; background?: string }) => ({ ...(questions ? { questions } : {}), ...(background ? { background } : {}) });
 
+function answerSaid({ at, text, closed }: { at: string; text?: string; closed?: string }, questions: Asked[] | undefined): CardAnswer {
+  const picks = picksOf(questions, text);
+  return { at, ...(picks ? { picks } : {}), ...(closed ? { closed } : {}) };
+}
+
 function answerOf(entry: Extract<RecordEntry, { kind: "answer" }>, questions: Asked[] | undefined): { answer?: CardAnswer } {
   if (!questions && !entry.closed) return {};
-  const picks = entry.files?.length ? undefined : picksOf(questions, entry.text);
-  return { answer: { at: entry.at, ...(picks ? { picks } : {}), ...(entry.closed ? { closed: entry.closed } : {}) } };
+  return { answer: answerSaid({ ...entry, text: entry.files?.length ? undefined : entry.text }, questions) };
 }
 
 const attachedOf = ({ files, sources }: { files?: string[]; sources?: string[] }) => (files?.length ? { files, ...(sources ? { sources } : {}) } : {});

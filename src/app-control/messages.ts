@@ -13,7 +13,7 @@ import { programLanguage, readJSON, taskPaths, writeFileAtomic } from "./program
 import { appInputState, deliveredAt, userDeliveredAt } from "./user-input.js";
 import { readFileOr } from "./supervisor-control.js";
 import { clockText } from "./watch.js";
-import { asksInWords, liveEntries, readRecord, recordDir } from "./record.js";
+import { asksInWords, liveEntries, openCard, readRecord, recordDir } from "./record.js";
 import { envelopeBlock, envelopeLine, USER_WROTE, type EnvelopeAttributes } from "../agent-envelope.js";
 import type { CodedError, MessageEvent, PaneRecord, PassedOn, QueuedMessage, TaskMeta, ThreadReport } from "./types.js";
 
@@ -265,19 +265,23 @@ export function enqueueWorkerWrote(program: string, coordinatorUUID: string, tas
 export function enqueueThreadEvent(program: string, coordinatorUUID: string, task: string, by: string, text: string | undefined, now = Date.now(), sentFrom?: string) {
   const event = threadEvent(program, task, by, text, sentFrom);
   const stillAsks = by === "user" ? chatQuestion(program) : undefined;
-  return enqueueRider(program, coordinatorUUID, `${event.text}${stillAsks ? ` ${settleChatQuestion(stillAsks, "their words there answer it")}` : ""}`, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS, held: true, stillAsks });
+  return enqueueRider(program, coordinatorUUID, `${event.text}${stillAsks ? ` ${settleChatQuestion(stillAsks, "their words there answer it")}` : ""}`, event.summary, undefined, event.event, { due: now + THREAD_NOTE_DUE_MS, held: true, stillAsks: stillAsks?.text });
 }
 
-/** What the coordinator still asks the user in the project chat, in its own words (asksInWords). */
+/** What the coordinator still asks the user in the project chat: its open question, or one in the
+ *  words of a post (asksInWords), and how it takes that away. */
 function chatQuestion(program: string) {
-  const question = asksInWords(liveEntries(readRecord(recordDir(program))));
-  return question ? oneLine(question, 160) : undefined;
+  const entries = liveEntries(readRecord(recordDir(program)));
+  const open = openCard(entries);
+  if (open?.ask === "question") return { text: oneLine(open.text, 160), settle: 'agents ask --withdraw "<where it is settled>"' };
+  const question = asksInWords(entries);
+  return question ? { text: oneLine(question, 160), settle: 'agents edit "<that answer of yours without the question, saying where it is settled>" --match "<words from it>"' } : undefined;
 }
 
 /** One question stands in one place (Peter, 2026-12-24): what the coordinator does about its own
  *  when a thread asks the same, or the user answered it in one. An edit notifies nobody. */
-function settleChatQuestion(question: string, when: string) {
-  return `You still ask the user in the project chat: "${question}". If ${when}, take your question away: agents edit "<that answer of yours without the question, saying where it is settled>" --match "<words from it>".`;
+function settleChatQuestion({ text, settle }: { text: string; settle: string }, when: string) {
+  return `You still ask the user in the project chat: "${text}". If ${when}, take your question away: ${settle}.`;
 }
 
 /**

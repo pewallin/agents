@@ -27,7 +27,7 @@ import { followSent, followsAfterScroll, glidesToEnd, isPastEnd, keepAtEnd, page
 import { watchSaidLeaving } from "./said-leaving";
 import { planSummary, storedPlanOpen, storePlanOpen } from "./plan";
 import { threadMark, useCoordination } from "./coordination";
-import { threadHref } from "./coordination-view";
+import { AboutThread, ThreadLine, threadHref } from "./coordination-view";
 import { Usage } from "./usage-ring";
 import { AskCard } from "./ask-card";
 import { AllowedList, ApprovalsMenu, usePlacedWhole, type AlwaysAllowed } from "./approvals-menu";
@@ -698,11 +698,27 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
     case "post":
       return (
         <div className={fresh ? "say record-post arriving" : "say record-post"}>
-          {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
+          {item.about && <ThreadLine {...item.about} />}
+          <AboutThread.Provider value={item.about?.task}>
+            {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
+          </AboutThread.Provider>
           <PostFiles files={item.files} />
           <PostFoot item={item} data={data} worked={worked} />
         </div>
       );
+    case "asked": {
+      const waits = !item.answered;
+      if (item.brief) return <div className="record-asked"><ThreadLine task={item.task} title={item.title} waits={waits} says={item.text} /></div>;
+      return (
+        <div className="record-asked">
+          <ThreadLine task={item.task} title={item.title} waits={waits} />
+          {item.questions
+            ? <QuestionCard key={item.card} questions={item.questions} answer={item.answer} time={item.answer && whenOf(item.answer.at)} send={(text) => act({ action: "send", task: item.task, text, card: item.card })} />
+            : <div className="say record-post"><Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>
+              <p className="asked-closed">{!item.answer ? <a className="link-button" href={threadHref(item.task)}>Answer in the thread</a> : item.answer.closed ?? `Answered ${whenOf(item.answer.at)}`}</p></div>}
+        </div>
+      );
+    }
     case "work":
       return <WorkLine item={item} now={now} />;
     case "event":

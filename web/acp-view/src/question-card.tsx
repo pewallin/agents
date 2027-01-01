@@ -11,13 +11,14 @@ import type { CardAnswer } from "./record-page";
 const Check = () => <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.8 7.4l2.8 2.8 5.6-6.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 export function QuestionCard({ head, questions, answer, time, background, files, send }: {
-  /** Who asks: "The thread". */
-  head: string; questions: Asked[]; answer?: CardAnswer; time?: string; background?: ReactNode; files?: ReactNode; send: (text: string) => void;
+  /** Who asks: "The thread"; none where the line over it says so. */
+  head?: string; questions: Asked[]; answer?: CardAnswer; time?: string; background?: ReactNode; files?: ReactNode; send: (text: string) => void;
 }) {
   const over = answer !== undefined;
   const [marked, setMarked] = useState<number[][]>(() => questions.map(() => []));
   // The row the pointer or the arrows are on, counted over all questions; none until one is.
   const [at, setAt] = useState<number | null>(null);
+  const keys = head !== undefined;
   const atOnce = questions.length === 1 && !questions[0].multi;
   const rows = questions.flatMap((question, asked) => question.choices.map((_, choice) => ({ asked, choice })));
   const picks = answer ? answer.picks ?? [] : marked;
@@ -53,17 +54,18 @@ export function QuestionCard({ head, questions, answer, time, background, files,
     }
   };
   useEffect(() => {
-    if (over) return;
+    // Several may stand in the project's chat: the arrows are the page's own question's alone.
+    if (over || !keys) return;
     const key = (event: KeyboardEvent) => keyed.current(event);
     // Before the field: its own ⏎ and arrows are for what is written in it.
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [over]);
+  }, [over, keys]);
 
   let row = -1;
   return (
     <div className={`record-question${over ? " over" : ""}${atOnce ? "" : " several"}`} role="group" aria-label={over ? "Asked" : "Waits for your answer"} {...(over ? {} : { "data-waits": "" })}>
-      <div className="record-question-head">{!over && <span className="record-question-dot" aria-hidden="true" />}<span>{head} {over ? "asked" : "asks"} you</span></div>
+      {head && <div className="record-question-head">{!over && <span className="record-question-dot" aria-hidden="true" />}<span>{head} {over ? "asked" : "asks"} you</span></div>}
       {(background || files) && <div className="say">{background}{files}</div>}
       {questions.map((question, asked) => (
         <div className="asked" key={asked} role="group" aria-label={question.text}>

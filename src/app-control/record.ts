@@ -19,6 +19,8 @@
 //   turn      {run, phase: start|end, outcome?, why?, trouble?}   a subagent's turn; end has its outcome,
 //             and what kind of trouble a failed one met (agent-trouble.ts)
 //   edit      {post, text}                                  `agents edit`: a post changes in place
+//   asked     {task, card, text, questions?, answer?}        in the project's: a thread's question, shown
+//             in its chat too; written again when it is answered or changed (asked-in-project.ts)
 //   resolved  {who}  /  reopened {who}                       the thread's own state
 //   notice    {notice, reason: silent|held, text, run?, since?, ended?}   something about its subagent
 //             the user should know while it lasts (no output for long, a message that cannot reach
@@ -32,6 +34,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { withLock } from "./file-lock.js";
+import { showInProject } from "./asked-in-project.js";
 import { openCard, openNotice, type RecordEntry, type RecordEntryInput, type RecordState, type RunLine, type StepList, type TurnOutcome } from "../record-entries.js";
 import { inTime, workUnderWay, type WorkRun } from "../record-work.js";
 
@@ -63,7 +66,7 @@ function newID(prefix: string, at: Date): string {
 }
 
 const PREFIX: Record<RecordEntry["kind"], string> = {
-  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", notice: "n", sent: "x",
+  message: "m", post: "p", report: "r", card: "c", answer: "a", turn: "t", edit: "e", resolved: "s", reopened: "s", started: "s", asked: "q", notice: "n", sent: "x",
   deleted: "d", restored: "d", purged: "d",
 };
 
@@ -93,24 +96,30 @@ function readLines<T>(file: string): T[] {
   return lines;
 }
 
+/** What showInProject reads and writes records with. */
+const RECORDS = { read: (dir: string) => readRecord(dir), append: (dir: string, entry: RecordEntryInput) => appendEntry(dir, entry), file: CONVERSATION_FILE };
+
 /** Appends one entry and answers it with its id and time. */
 export function appendEntry(dir: string, input: RecordEntryInput, now = new Date()): RecordEntry {
   const at = input.at ?? now.toISOString();
   const entry = { ...input, id: newID(PREFIX[input.kind], now), at } as RecordEntry;
   if ("text" in entry && typeof entry.text === "string") (entry as { text: string }).text = entry.text.replace(/\r\n?/g, "\n").trim();
   withRecordLock(dir, () => fs.appendFileSync(path.join(dir, CONVERSATION_FILE), `${wellFormedJSON(entry)}\n`, { mode: 0o600 }));
+  showInProject(dir, [entry], RECORDS);
   return entry;
 }
 
 /** Appends entries as another computer wrote them, by their ids (runner-threads.ts): those the record
  *  has already are left out, so what comes twice is there once. Answers the ones it did not have. */
 export function addEntries(dir: string, entries: RecordEntry[]): RecordEntry[] {
-  return withRecordLock(dir, () => {
+  const added = withRecordLock(dir, () => {
     const known = new Set(readRecord(dir).map((entry) => entry.id));
-    const added = entries.filter((entry) => !known.has(entry.id) && known.add(entry.id));
-    if (added.length) fs.appendFileSync(path.join(dir, CONVERSATION_FILE), added.map((entry) => `${wellFormedJSON(entry)}\n`).join(""), { mode: 0o600 });
-    return added;
+    const fresh = entries.filter((entry) => !known.has(entry.id) && known.add(entry.id));
+    if (fresh.length) fs.appendFileSync(path.join(dir, CONVERSATION_FILE), fresh.map((entry) => `${wellFormedJSON(entry)}\n`).join(""), { mode: 0o600 });
+    return fresh;
   });
+  if (added.length) showInProject(dir, added, RECORDS);
+  return added;
 }
 
 /** The record, entries after `after` (an id) only. */
