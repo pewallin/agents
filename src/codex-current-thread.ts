@@ -9,6 +9,7 @@ import { existsSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
+import { codexServerHeaders } from "./codex-server-token.js";
 
 interface AppServer {
   request(method: string, params: unknown): Promise<unknown>;
@@ -26,7 +27,7 @@ interface ThreadInfo {
 /** Runs `use` on a connection to an app-server (the pane's, or a `ws+unix://` socket's), initialized,
  *  and closes it. */
 async function withAppServer<T>(appServerUrl: string, use: (server: AppServer) => Promise<T>, timeoutMs = 5_000): Promise<T> {
-  const ws = new WebSocket(appServerUrl);
+  const ws = new WebSocket(appServerUrl, { headers: appServerUrl.startsWith("ws://127.0.0.1:") ? codexServerHeaders() : {} });
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   let nextId = 1;
   const server: AppServer = {

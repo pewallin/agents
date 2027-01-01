@@ -1,5 +1,6 @@
 // Steering a message into a working agent (Codex app-server, inboxes).
 
+import { openCodexServerSocket } from "../codex-server-token.js";
 import { appControlCommandText } from "./self.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -77,7 +78,7 @@ type CodexError = Error & { rpc?: { code?: number; message?: string }; unsupport
 // One JSON-RPC connection to an app-server. Notifications are ignored; every call times out.
 export async function codexRPC(url: string): Promise<CodexRPC> {
   if (typeof WebSocket !== "function") throw Object.assign(new Error(`this Node (${process.version}) has no WebSocket client`), { unsupported: true });
-  const socket = new WebSocket(url);
+  const socket = openCodexServerSocket(url);
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", () => reject(new Error(`could not connect to the Codex app-server at ${url}`)), { once: true });

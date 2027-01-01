@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ describe("createCodexSessionLaunchPlan", () => {
       runtimeTempDir: "/tmp/agents-runtime",
       processId: 4242,
       supportsNoDaemon: true,
+      supportsServerToken: false,
       codexConfig: "",
     });
 
@@ -45,7 +46,7 @@ describe("createCodexSessionLaunchPlan", () => {
   it("keeps the permission options of a new session in its TUI too, and gives them to the app-server", () => {
     const plan = createCodexSessionLaunchPlan({
       command: "codex -a on-request --sandbox=workspace-write -c approval_policy=untrusted -c model=o3 -m gpt-6 'Fix it -s'",
-      paneId: "%1", runtimeTempDir: "/tmp/agents-runtime", processId: 1, supportsNoDaemon: false, codexConfig: "",
+      paneId: "%1", runtimeTempDir: "/tmp/agents-runtime", processId: 1, supportsNoDaemon: false, supportsServerToken: false, codexConfig: "",
     });
     expect(plan.tui.args).toEqual([...NO_UPDATE_CHECK, "-a", "on-request", "--sandbox=workspace-write", "-c", "approval_policy=untrusted", "-c", "model=o3", "-m", "gpt-6", "Fix it -s"]);
     expect(plan.server.args).toEqual(["app-server", "-c", 'approval_policy="untrusted"', "-c", 'sandbox_mode="workspace-write"', "-c", "tools.update_plan.enabled=true", "--listen", "ws://127.0.0.1:0"]);
@@ -73,6 +74,7 @@ describe("createCodexSessionLaunchPlan", () => {
       runtimeTempDir: "/tmp/agents-runtime",
       processId: 4242,
       supportsNoDaemon: true,
+      supportsServerToken: false,
       codexConfig: "",
     });
 
@@ -86,6 +88,7 @@ describe("createCodexSessionLaunchPlan", () => {
       runtimeTempDir: "/tmp/agents-runtime",
       processId: 4242,
       supportsNoDaemon: true,
+      supportsServerToken: false,
       codexConfig: "",
     });
 
@@ -97,8 +100,8 @@ describe("createCodexSessionLaunchPlan", () => {
 
   it("starts the TUI on its own with --no-daemon only where Codex has it", () => {
     const input = { command: "codex -m gpt-test", paneId: "%25", runtimeTempDir: "/tmp/agents-runtime", processId: 1, codexConfig: "check_for_update_on_startup = true\n[tools.update_plan]\nenabled = false\n" };
-    expect(createCodexSessionLaunchPlan({ ...input, supportsNoDaemon: true }).plainTui.args).toEqual(["--no-daemon", "-m", "gpt-test"]);
-    expect(createCodexSessionLaunchPlan({ ...input, supportsNoDaemon: false }).plainTui.args).toEqual(["-m", "gpt-test"]);
+    expect(createCodexSessionLaunchPlan({ ...input, supportsNoDaemon: true, supportsServerToken: false }).plainTui.args).toEqual(["--no-daemon", "-m", "gpt-test"]);
+    expect(createCodexSessionLaunchPlan({ ...input, supportsNoDaemon: false, supportsServerToken: false }).plainTui.args).toEqual(["-m", "gpt-test"]);
   });
 
   it("starts Codex without its update notice unless the user set the check in the command or config.toml", () => {
@@ -122,7 +125,7 @@ describe("createCodexSessionLaunchPlan", () => {
     expect(codexPlanToolConfig(["--", "-c tools.update_plan.enabled=false"], "")).toEqual(on);
   });
 
-  it("keeps the pane identity in the app-server environment and cleans up", () => {
+  it("keeps the pane identity in the app-server environment, gives the TUI the server's token, and cleans up", () => {
     const directory = mkdtempSync(join(tmpdir(), "agents-codex-session-"));
     const runtimeDirectory = `${realpathSync("/tmp")}/agents-codex-runtime-${process.pid}`;
     const executable = join(directory, "codex");
@@ -131,6 +134,7 @@ describe("createCodexSessionLaunchPlan", () => {
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 if (args[0] === "app-server") {
+  fs.writeFileSync(process.env.CODEX_SESSION_TEST_OUTPUT + ".server", JSON.stringify(args));
   process.stderr.write("  listening on: ws://127.0.0.1:43123\\n");
   const timer = setInterval(() => {}, 1000);
   process.on("SIGTERM", () => { clearInterval(timer); process.exit(0); });
@@ -138,6 +142,7 @@ if (args[0] === "app-server") {
   fs.writeFileSync(process.env.CODEX_SESSION_TEST_OUTPUT, JSON.stringify({
     args,
     paneId: process.env.TMUX_PANE,
+    token: process.env.AGENTS_CODEX_APP_SERVER_TOKEN,
     endpoint: JSON.parse(fs.readFileSync(process.env.CODEX_SESSION_TEST_METADATA_PATH, "utf8")),
   }));
 }
@@ -153,6 +158,7 @@ if (args[0] === "app-server") {
         runtimeTempDir: runtimeDirectory,
         processId: 101,
         supportsNoDaemon: true,
+        supportsServerToken: true,
         environment: {
           ...process.env,
           TMUX_PANE: "%55",
@@ -162,15 +168,25 @@ if (args[0] === "app-server") {
       });
 
       expect(result.status).toBe(0);
+      const tokenPath = join(runtimeDirectory, "codex-app-server", "token");
+      const token = readFileSync(tokenPath, "utf8");
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
+      expect(statSync(tokenPath).mode & 0o777).toBe(0o600);
+      const server = JSON.parse(readFileSync(`${outputPath}.server`, "utf8")) as string[];
+      expect(server.slice(-4)).toEqual(["--ws-auth", "capability-token", "--ws-token-file", tokenPath]);
+      expect(server.join(" ")).not.toContain(token);
       expect(JSON.parse(readFileSync(outputPath, "utf8"))).toEqual({
         args: [
           "--remote",
           "ws://127.0.0.1:43123",
+          "--remote-auth-token-env",
+          "AGENTS_CODEX_APP_SERVER_TOKEN",
           ...NO_UPDATE_CHECK,
           "--model",
           "gpt-test",
         ],
         paneId: "%55",
+        token,
         endpoint: {
           url: "ws://127.0.0.1:43123",
           processId: 101,
@@ -215,6 +231,7 @@ if (args[0] === "app-server") {
         processId: 102,
         startupTimeoutMs: 500,
         supportsNoDaemon: true,
+        supportsServerToken: false,
         environment: { ...process.env, TMUX_PANE: "%56", CODEX_SESSION_TEST_OUTPUT: outputPath },
       });
 
@@ -256,6 +273,7 @@ if (args[0] === "app-server") {
         runtimeTempDir: runtimeDirectory,
         processId: 103,
         supportsNoDaemon: true,
+        supportsServerToken: false,
         environment: { ...process.env, TMUX_PANE: "%57" },
       });
 

@@ -1,3 +1,6 @@
+import { openCodexServerSocket } from "./codex-server-token.js";
+import { getRuntimeTempDir } from "./paths.js";
+
 export function resolveCodexAppServerProxyEndpoint(environment: NodeJS.ProcessEnv): string {
   const value = environment.AGENTS_CODEX_APP_SERVER_URL?.trim();
   if (!value) throw new Error("AGENTS_CODEX_APP_SERVER_URL is required");
@@ -64,7 +67,7 @@ export async function runCodexAppServerWebSocketProxy(
     };
 
     const connect = () => {
-      const attempt = new WebSocket(endpoint);
+      const attempt = openCodexServerSocket(endpoint, getRuntimeTempDir(environment));
       socket = attempt;
       let retrying = false;
       attempt.addEventListener("open", () => {

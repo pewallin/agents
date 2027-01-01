@@ -193,7 +193,8 @@ There are two modes:
 
 - **Live (Codex).** `agents codex-session` starts `codex app-server` for the pane on a loopback
   WebSocket, runs the TUI against it with `--remote`, and gives `codex-acp` this CLI as
-  `CODEX_PATH`, which proxies to the same app-server. TUI and view share one thread.
+  `CODEX_PATH`, which proxies to the same app-server. TUI and view share one thread. The app-server asks who
+  connects for a token only the user's own programs can read (`codex-server-token.ts`).
 - **Hand-off (everyone else).** `agents acp-session --tui` runs the agent's TUI under a
   supervisor. When the view takes the session, the TUI stops (refused while the agent works) and
   the pane shows a plain transcript. Enter in the pane gives it back, and the TUI resumes the same

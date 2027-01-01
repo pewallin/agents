@@ -5,6 +5,7 @@ import { splitCommandArgv } from "./command-words.js";
 import { spawnSync } from "child_process";
 import { execFileInheritUntilExit, spawnBackgroundLogged, type ManagedBackgroundProcess } from "./shell.js";
 import { getSelfArgv } from "./paths.js";
+import { CODEX_SERVER_TOKEN_ENV, codexServerTokenPath, ensureCodexServerToken } from "./codex-server-token.js";
 
 export interface CodexSessionProcessPlan {
   executable: string;
@@ -15,6 +16,8 @@ export interface CodexSessionLaunchPlan {
   endpointMetadataPath: string;
   logPath: string;
   server: CodexSessionProcessPlan;
+  /** Whether the app-server asks for the token (codex-server-token.ts). */
+  serverToken: boolean;
   /** The TUI on this pane's app-server; --remote and its endpoint go first when it starts. */
   tui: CodexSessionProcessPlan;
   /**
@@ -35,6 +38,8 @@ export interface CodexSessionLaunchInput {
   processId: number;
   /** Whether this Codex has --no-daemon; asked of `codex --help` when it is not given. */
   supportsNoDaemon?: boolean;
+  /** Whether its app-server can ask for a token; asked of `codex app-server --help` when it is not given. */
+  supportsServerToken?: boolean;
   /** The user's own Codex config.toml; read from CODEX_HOME (~/.codex) when it is not given. */
   codexConfig?: string;
 }
@@ -78,7 +83,8 @@ export function createCodexSessionLaunchPlan(input: CodexSessionLaunchInput): Co
   // This command picks how the TUI runs, so the configured command's own choice goes: Codex refuses
   // --no-daemon beside --remote, and a --remote inherited from another pane is that pane's server.
   const args = withoutCodexServerOptions(argv.slice(1));
-  const supportsNoDaemon = input.supportsNoDaemon ?? codexSupportsNoDaemon(executable);
+  const supportsNoDaemon = input.supportsNoDaemon ?? codexHas(executable, [], "--no-daemon");
+  const serverToken = input.supportsServerToken ?? codexHas(executable, ["app-server"], "--ws-token-file");
   // Codex refuses permission options on a TUI that resumes over --remote ("Permission overrides
   // are not supported when resuming a remote task", codex 0.166): the pane's app-server takes them
   // as its config, so the session runs as the command asked, in the TUI and in the ACP view.
@@ -92,8 +98,12 @@ export function createCodexSessionLaunchPlan(input: CodexSessionLaunchInput): Co
     logPath,
     server: {
       executable,
-      args: ["app-server", ...permissions.serverConfig, ...planTool, "--listen", "ws://127.0.0.1:0"],
+      args: [
+        "app-server", ...permissions.serverConfig, ...planTool, "--listen", "ws://127.0.0.1:0",
+        ...(serverToken ? ["--ws-auth", "capability-token", "--ws-token-file", codexServerTokenPath(input.runtimeTempDir)] : []),
+      ],
     },
+    serverToken,
     tui: { executable, args: [...updateCheck, ...(isCodexResume(args) ? permissions.rest : args)] },
     plainTui: { executable, args: [...(supportsNoDaemon ? ["--no-daemon"] : []), ...planTool, ...updateCheck, ...args] },
     viewMode: codexAcpMode(permissions.approvalPolicy, permissions.sandboxMode),
@@ -256,10 +266,10 @@ export function withoutCodexServerOptions(args: string[]): string[] {
   return output;
 }
 
-// A Codex from before the shared daemon has no --no-daemon and refuses it.
-function codexSupportsNoDaemon(executable: string): boolean {
-  const help = spawnSync(executable, ["--help"], { encoding: "utf8", timeout: 5_000 });
-  return help.status === 0 && /--no-daemon\b/.test(help.stdout || "");
+// An older Codex refuses an option it does not have.
+function codexHas(executable: string, command: string[], option: string): boolean {
+  const help = spawnSync(executable, [...command, "--help"], { encoding: "utf8", timeout: 5_000 });
+  return help.status === 0 && new RegExp(`${option}\\b`).test(help.stdout || "");
 }
 
 function sleepSync(milliseconds: number): void {
@@ -297,6 +307,7 @@ export function runPaneLocalCodexSession(input: PaneLocalCodexSessionInput): Pan
   rmSync(plan.endpointMetadataPath, { force: true });
   rmSync(plan.endpointMetadataPath.replace(/\.json$/, "-exit.json"), { force: true });
   rmSync(plan.logPath, { force: true });
+  const token = plan.serverToken ? ensureCodexServerToken(input.runtimeTempDir) : undefined;
 
   const server = spawnBackgroundLogged(plan.server.executable, plan.server.args, {
     env: input.environment,
@@ -336,8 +347,8 @@ export function runPaneLocalCodexSession(input: PaneLocalCodexSessionInput): Pan
     const tuiStarted = Date.now();
     const result = execFileInheritUntilExit(
       plan.tui.executable,
-      ["--remote", endpoint, ...plan.tui.args],
-      input.environment,
+      ["--remote", endpoint, ...(token ? ["--remote-auth-token-env", CODEX_SERVER_TOKEN_ENV] : []), ...plan.tui.args],
+      token ? { ...input.environment, [CODEX_SERVER_TOKEN_ENV]: token } : input.environment,
     );
     if (result.error) throw result.error;
     tuiStatus = result.status;

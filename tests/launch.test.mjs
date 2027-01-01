@@ -83,6 +83,7 @@ let server;
 before(async () => {
   fs.mkdirSync(fakeBin, { recursive: true });
   fs.writeFileSync(path.join(fakeBin, "codex"), `#!/bin/sh
+case "$*" in "app-server --help") exit 0 ;; esac
 case "$1" in
   --help) echo '      --remote <ADDR>'; echo '      --no-daemon'; exit 0 ;;
   app-server) echo "  listening on: ws://127.0.0.1:43999" >&2; exec sleep 60 ;;
