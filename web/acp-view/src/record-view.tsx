@@ -39,7 +39,7 @@ import { YouBubble, YouFoldContext } from "./you-bubble";
 import { YouText } from "./you-text";
 import { endRoom, filledHeight, sentRoom } from "./end-room";
 import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
-import { entryText, minutes, whenOf, seenItems, sentLine, workedForPosts, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, awayLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
+import { entryText, minutes, whenOf, seenItems, sentLine, workedForPosts, workedMs, type Worked, agentKey, agentLabel, agentOptions, agentTitle, agentValue, choiceName, failureText, noticeText, pageItems, freshItems, drawnItems, reportWord, subagentLine, settledSends, sendID, withPendingSends, usePendingSends, usePendingActs, withPendingActs, reopenedBySends, settledActs, shownAtOnce, withPress, pressesDue, runAt, settingChoices, subagentsLabel, subagentSessions, switchLine, awayLine, contextWarning, contextActionLine, pageUsage, restCompactRows, NOTE_MODES, screenerOptions, type NoteSettings, type RestCompact, useRecordNotice, useRecordPage, working, type AgentSetting, type PageItem, type RecordPageData, type RecordSettings, type YouMark } from "./record-page";
 
 // Markdown and code highlighting load beside the page's record, and the page shows once both are
 // there, as the ACP view does: its posts never show as raw text first and then change shape
@@ -421,8 +421,6 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   // fades: the class stays off every other row, whose shimmer it would replace.
   const drawn = useRef(item.working ? (item.waiting ? "waiting" : "working") : "worked");
   const flip = (item.working ? (item.waiting ? "waiting" : "working") : "worked") !== drawn.current ? " flip" : "";
-  // A block that began at a post counts from it (record-page: a post ends its Working block).
-  const started = Date.parse(item.from ?? item.startedAt);
   // The step its host last said, of this turn only: one said before the turn began is the last
   // turn's.
   const said = useRecordPage((state) => state.data?.now);
@@ -433,8 +431,8 @@ function WorkLine({ item, now }: { item: Extract<PageItem, { kind: "work" }>; no
   const text = item.waiting
     ? `Waiting for you ${minutes(now - Date.parse(item.waiting))}`
     : item.working
-    ? `Working ${minutes(now - started)}`
-    : item.endedAt ? `Worked ${minutes(Date.parse(item.endedAt) - started)}` : "Worked";
+    ? `Working ${minutes(workedMs(item, now))}`
+    : item.endedAt ? `Worked ${minutes(workedMs(item, Date.parse(item.endedAt)))}` : "Worked";
   // While it waits on the user it does not shimmer: nothing works.
   const shimmers = item.working && !item.waiting;
   const words = shimmers ? <ShimmerText key="w" text={text} className={flip.trim()} /> : <span key="d" className={`txt${flip}`}>{text}</span>;

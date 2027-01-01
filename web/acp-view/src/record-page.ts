@@ -543,8 +543,9 @@ export type PageItem =
   /** `entry`: the record entry it is (its id is the page's own while it has one), for Delete From Here. */
   | { kind: "you"; id: string; at: string; text: string; attachments?: SentAttachment[]; entry?: string; mark?: YouMark }
   | { kind: "post"; id: string; at: string; text: string; edited?: string; files?: string[]; sources?: string[] }
-  /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working. */
-  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string; /** Its question to the user stands in its place (seenItems). */ asks?: true }
+  /** `waiting`: since when an open card of its turn waits on the user; the row says so, not Working.
+   *  `waits`: when answered cards of its turn waited on them, which is none of its work. */
+  | { kind: "work"; id: string; run?: string; startedAt: string; turnAt?: string; from?: string; endedAt?: string; working: boolean; woken?: boolean; waiting?: string; waits?: Array<{ from: string; to: string }>; /** Its question to the user stands in its place (seenItems). */ asks?: true }
   /** `ahead`: a new session's line over a message no turn has taken up yet (sessionAhead). */
   | { kind: "event"; id: string; at: string; text: string; ahead?: boolean }
   /** `as`: what it is of an exchange with another thread or project (peers.ts); a message else. */
@@ -590,6 +591,19 @@ export function minutes(ms: number): string {
   return `${Math.floor(ms / 3_600_000)}h ${Math.round((ms % 3_600_000) / 60_000)}m`;
 }
 
+/** How long a turn's row worked up to `until`, without the time a permission card held it up (the
+ *  user's wait, not its work: "Worked 2h 59m" was a card nobody had answered). */
+export function workedMs(item: Extract<PageItem, { kind: "work" }>, until: number, from = item.from ?? item.startedAt): number {
+  let at = Date.parse(from);
+  let ms = 0;
+  for (const wait of [...(item.waits ?? [])].sort((a, b) => Date.parse(a.from) - Date.parse(b.from))) {
+    const [began, ended] = [Date.parse(wait.from), Math.min(Date.parse(wait.to), until)];
+    if (began > at) ms += Math.min(began, until) - at;
+    at = Math.max(at, ended);
+  }
+  return Math.max(0, ms + until - at);
+}
+
 /** How long a turn worked, for the time under its posts; the last post of the turn folds its
  *  steps out from there (Peter, 2026-12-08: "Worked" again, but only on hover). */
 export interface Worked { text: string; turnAt: string; endedAt: string; last: boolean }
@@ -603,7 +617,7 @@ export function workedForPosts(items: PageItem[]): Map<string, Worked> {
     if (item.kind === "post") posts.push(item);
     else if (item.kind === "work") {
       if (!item.working && item.endedAt) {
-        const text = `Worked ${minutes(Date.parse(item.endedAt) - Date.parse(item.startedAt))}`;
+        const text = `Worked ${minutes(workedMs(item, Date.parse(item.endedAt), item.startedAt))}`;
         const turnAt = item.turnAt ?? item.startedAt;
         // A post from before the turn (a new project's start message) is none of its work.
         const own = posts.filter((post) => Date.parse(post.at) >= Date.parse(turnAt));
@@ -613,6 +627,15 @@ export function workedForPosts(items: PageItem[]): Map<string, Worked> {
     }
   }
   return worked;
+}
+
+/** When each permission card waited on the user, from when it was asked to its answer. */
+function answeredWaits(entries: RecordEntry[]): Array<{ from: string; to: string; run?: string }> {
+  const answers = new Map(entries.flatMap((entry) => (entry.kind === "answer" ? [[entry.card, entry.at] as const] : [])));
+  return entries.flatMap((entry) => {
+    const to = entry.kind === "card" && entry.ask === "permission" ? answers.get(entry.card) : undefined;
+    return to && entry.kind === "card" ? [{ from: entry.at, to, ...(entry.run ? { run: entry.run } : {}) }] : [];
+  });
 }
 
 /** When a row is from: a work row counts from its start. */
@@ -893,7 +916,7 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     pending.openers = pending.openers.map((item) => (item.kind === "you" ? { ...item, mark: { kind: "queued" } } : item));
   }
   // Behind a turn whose row shows (one that went on by itself), it only waits: one row works.
-  const shownRow = running !== undefined && running !== pending && running.work?.working && (!running.work.woken || running.content.some((item) => item.kind === "you"));
+  const shownRow = running !== undefined && running !== pending && running.work?.working && rowShows(running);
   if (pending && !pending.work && !shownRow && (work.waitsSince !== undefined || work.stale === "unbegun" || work.stale === "no-agent")) {
     pending.work = { kind: "work", id: `${pending.id}-work`, startedAt: work.waitsSince ?? waitedFrom(pending) ?? new Date().toISOString(), working: true };
   }
@@ -932,6 +955,11 @@ export function pageItems(entries: RecordEntry[], runs: RecordRun[] = [], now?: 
     const open = group.cards.findLast((card) => card.kind === "card" && !card.answered);
     if (group.work?.working && open) group.work.waiting = atOf(open);
     if (group.work?.working && open?.kind === "card" && open.ask === "question" && !open.terminal) group.work.asks = true;
+  }
+  for (const { from, to, run } of answeredWaits(entries)) {
+    const held = groups.find((group) => group.work && group.run !== undefined && (run === undefined || group.run === run)
+      && Date.parse(group.work.startedAt) <= Date.parse(from) && (!group.work.endedAt || Date.parse(group.work.endedAt) >= Date.parse(from)));
+    if (held) held.work!.waits = [...(held.work!.waits ?? []), { from, to }];
   }
   const items: PageItem[] = [];
   let before: string | undefined;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pageUsage } from "./record-page";
 import { workUnderWay } from "../../../src/record-work";
-import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, sentLine, workedForPosts, whenOf, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
+import { agentKey, permissionLine, sessionLine, freshItems, drawnItems, shortAsk, agentOptions, agentTitle, agentValue, choiceName, briefGoal, failureText, noticeText, pageItems, reportWord, runAt, settledSends, withPendingSends, failedSends, subagentLine, settingChoices, subagentsLabel, subagentSessions, switchLine, contextWarning, contextActionLine, restCompactRows, screenerOptions, takeTranscript, working, seenItems, sentLine, workedForPosts, workedMs, whenOf, withPendingActs, reopenedBySends, settledActs, shownAtOnce, usePendingActs, usePendingSends, useRecordNotice, PENDING_ACT_MS, PENDING_OVER_MS, withPress, pressesDue, takeRecordNotice, type PendingAct, type RecordPageData, type PageItem, type RecordEntry, type RecordRun } from "./record-page";
 
 type Kind = RecordEntry["kind"];
 type Entry<K extends Kind> = Extract<RecordEntry, { kind: K }>;
@@ -38,6 +38,22 @@ describe("a page from the record", () => {
     expect(waiting).toMatchObject({ working: true, startedAt: "2026-12-02T10:05:00.000Z" });
     const started = pageItems([...entries, e("turn", { run: "r1", phase: "start" }, "2026-12-02T10:05:06.000Z")]).filter((item) => item.kind === "work").at(-1);
     expect(started).toMatchObject({ id: waiting!.id, working: true, startedAt: "2026-12-02T10:05:00.000Z", turnAt: "2026-12-02T10:05:06.000Z" });
+  });
+
+  it("shows one Working row when the user writes while a wake's turn that has posted goes on", () => {
+    const entries = [
+      e("turn", { run: "r1", phase: "start", woke: true }, "2026-12-16T10:00:00.000Z"),
+      e("post", { text: "Bygget är grönt" }, "2026-12-16T10:00:30.000Z"),
+      e("message", { text: "Bra, fortsätt" }, "2026-12-16T10:01:00.000Z"),
+    ];
+    const runs = [{ id: "r1", agent: "claude", startedAt: "2026-12-16T09:00:00.000Z" }];
+    const shown = pageItems(entries, runs, Date.parse("2026-12-16T10:01:05.000Z"));
+    expect(shown.map((item) => item.kind)).toEqual(["post", "work", "you"]);
+    expect(shown.at(-1)).toMatchObject({ mark: { kind: "queued" } });
+    // Its own row comes once that turn has ended.
+    const after = pageItems([...entries, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-16T10:02:00.000Z")], runs, Date.parse("2026-12-16T10:02:01.000Z"));
+    expect(after.filter((item) => item.kind === "work" && item.working)).toHaveLength(1);
+    expect(after.at(-1)).toMatchObject({ kind: "work", working: true });
   });
 
   it("keeps a waiting message's group and row for its own turn when a note's turn comes first", () => {
@@ -814,6 +830,23 @@ describe("the order of a page as things arrive in any order", () => {
     // A new project's start message, before any turn, is not the first turn's work.
     const start: RecordEntry = { id: "p0", at: new Date(Date.parse(m1.at) - 60_000).toISOString(), kind: "post", text: "Tell me what you want done" };
     expect([...workedForPosts(pageItems([start, m1, t1, p1, end], [])).keys()]).toEqual(["p1"]);
+  });
+
+  it("leaves the time a permission card waited on the user out of the time worked", () => {
+    const entries = [
+      e("message", { text: "Gör det" }, "2026-12-16T10:00:00.000Z"),
+      e("turn", { run: "r1", phase: "start" }, "2026-12-16T10:00:00.000Z"),
+      e("card", { card: "c1", ask: "permission", text: "May it: git push?", run: "r1", options: ["Yes", "No"] }, "2026-12-16T10:01:00.000Z"),
+      e("card", { card: "c2", ask: "permission", text: "May it: ls?", run: "r1", options: ["Yes", "No"] }, "2026-12-16T10:30:00.000Z"),
+      e("answer", { card: "c1" }, "2026-12-16T12:55:00.000Z"),
+      e("answer", { card: "c2" }, "2026-12-16T12:56:00.000Z"),
+    ];
+    // While it goes on after the answers, and once it has ended: 1 minute before them, then 2.
+    const going = pageItems(entries, [], Date.parse("2026-12-16T12:58:00.000Z")).find((item) => item.kind === "work") as Extract<PageItem, { kind: "work" }>;
+    expect(workedMs(going, Date.parse("2026-12-16T12:58:00.000Z"))).toBe(3 * 60_000);
+    const post = e("post", { text: "Klart" }, "2026-12-16T12:59:00.000Z");
+    const ended = pageItems([...entries, post, e("turn", { run: "r1", phase: "end", outcome: "ok" }, "2026-12-16T12:59:00.000Z")], []);
+    expect(workedForPosts(ended).get(post.id)?.text).toBe("Worked 4m");
   });
 
   it("puts the coordinator's message steered into the turn under way in that turn, and leaves no row waiting after it", () => {
