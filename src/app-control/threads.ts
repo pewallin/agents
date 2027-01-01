@@ -415,7 +415,11 @@ function listedState(state: ThreadState) {
 
 function waitingOnCard(entries: RecordEntry[]) {
   const card = openCard(entries);
-  return card ? { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card } : undefined;
+  if (!card) return undefined;
+  // One question's answers go along, for the phone's notification; several are read on their card.
+  const only = card.questions?.length === 1 ? card.questions[0].choices : undefined;
+  const choices = only?.length ? only.map((choice) => choice.label) : undefined;
+  return { kind: card.ask === "permission" ? "permission" : "question", text: card.text, since: card.at, id: card.card, choices };
 }
 
 // What a thread without an open card waits on the user with, as its worker's report says.

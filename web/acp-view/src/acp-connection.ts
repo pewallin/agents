@@ -3,13 +3,16 @@
 import {
   client,
   PROTOCOL_VERSION,
+  type ClientCapabilities,
   type ClientConnection,
   type ContentBlock,
   type LoadSessionResponse,
+  type CreateElicitationResponse,
   type RequestPermissionResponse,
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { createWebSocketStream } from "@agentclientprotocol/sdk/experimental/ws-client";
+import { askedOfElicitation, ELICITATION_CAPABILITY, elicitationAnswer } from "../../../src/elicitation";
 import type { SessionAction } from "./session-state";
 import { MODEL_STATE_OPTION } from "./session-options";
 
@@ -36,6 +39,8 @@ export interface AcpSession {
   /** Whether the view has the focus: the host does not rest the agent of the pane in front. */
   focus(focused: boolean): void;
   answerPermission(id: string, optionId: string | null): void;
+  /** Answers what the agent asks with its question tool: the labels chosen, or words (asked.ts). */
+  answerQuestion(id: string, said: string): void;
   setConfigOption(configId: string, value: string | boolean): Promise<void>;
   setMode(modeId: string): Promise<void>;
   /** Whether the pane's host allows each tool call the agent asks about (`_agents/allow_all`):
@@ -132,6 +137,8 @@ export function connectSession(options: {
   const answers = new Map<string, (response: RequestPermissionResponse) => void>();
   /** The tool call each permission on show asks for, by the permission's id. */
   const asked = new Map<string, string>();
+  /** What waits for an answer to a question tool's form, by the question's id. */
+  const forms = new Map<string, (said: string | undefined) => void>();
   let nextPermission = 1;
   let nextSteer = 1;
   let allowAllListener: ((state: AllowAll) => void) | undefined;
@@ -160,8 +167,24 @@ export function connectSession(options: {
         if (toolCallId !== settled) continue;
         asked.delete(id);
         answers.delete(id);
+        const form = forms.get(id);
+        if (form) { form(undefined); continue; }
         dispatch({ type: "permissionAnswered", id });
       }
+    })
+    .onRequest("elicitation/create", ({ params }) => {
+      const questions = askedOfElicitation(params);
+      if (!questions) return { action: "decline" };
+      const id = `question-${nextPermission++}`;
+      const toolCallId = (params as { toolCallId?: string | null }).toolCallId ?? undefined;
+      if (toolCallId) asked.set(id, toolCallId);
+      dispatch({ type: "questionAsked", request: { id, toolCallId, asked: questions } });
+      return new Promise<CreateElicitationResponse>((resolve) => forms.set(id, (said) => {
+        forms.delete(id);
+        asked.delete(id);
+        dispatch({ type: "questionAnswered", id });
+        resolve(said === undefined ? { action: "cancel" } : elicitationAnswer(params, said));
+      }));
     })
     .onRequest("session/request_permission", ({ params }) => {
       const id = `permission-${nextPermission++}`;
@@ -186,9 +209,10 @@ export function connectSession(options: {
     await Promise.race([open, closedFirst]);
     return send();
   };
+  const clientCapabilities: ClientCapabilities = { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(options.agentId === "claude-acp" ? ELICITATION_CAPABILITY : {}) };
   const ready = agent.request("initialize", {
     protocolVersion: PROTOCOL_VERSION,
-    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+    clientCapabilities,
     clientInfo: { name: "agents-acp-view", version: "1" },
   });
 
@@ -303,6 +327,7 @@ export function connectSession(options: {
       dispatch({ type: "permissionAnswered", id });
       resolve?.({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
     },
+    answerQuestion(id, said) { forms.get(id)?.(said); },
     async setConfigOption(configId, value) {
       if (options.firstTurn) chosen.set(configId, value);
       // The picker made from the session's `models` field (session-options withModels).

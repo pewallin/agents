@@ -165,8 +165,10 @@ exec '${real}' "$@"
     const dir = recordDir(program, "ph-03");
     appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", run: started.run, options: ["Allow"], text: "May it: ls?" } as never);
     expect(openCard(readRecord(dir))?.card).toBe("perm-1");
+    // What it asked the user with its own question tool is theirs to answer all the same.
+    appendEntry(dir, { kind: "card", card: "q-1", ask: "question", run: started.run, native: true, text: "Which font?" });
     restSubagent(program, "ph-03");
-    expect(openCard(readRecord(dir))).toBeUndefined();
+    expect(openCard(readRecord(dir))?.card).toBe("q-1");
   });
 
   it("has a thread's subagent's message to its coordinator that rests wait at its address, for one to start on", async () => {
@@ -266,6 +268,17 @@ exec '${real}' "$@"
     expect(await deliverToRecord(program, "ph-03", "Mono", { supervise: () => {}, steerTurn })).toMatchObject({ message: "q-2", steered: "steered" });
     expect(steered).toEqual([expect.stringMatching(/answering your question "Which font\?"[\s\S]*Mono/)]);
     expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "q-2", text: "Mono", steer: true });
+    // One its own question tool waits for goes to that tool, from the record: no line is typed.
+    appendEntry(dir, { kind: "card", card: "q-native", ask: "question", run, native: true, text: "Which size?" });
+    expect(await deliverToRecord(program, "ph-03", "Large", { supervise: () => {}, steerTurn })).toEqual({ message: "q-native", delivered: true, run, started: false });
+    expect(readRecord(dir).at(-1)).toMatchObject({ kind: "answer", card: "q-native", text: "Large" });
+    expect([steered.length, queueNames(program, uuid, ".txt")]).toEqual([1, []]);
+    // A turn begun since is another than the one that waited: it is told as any answer.
+    appendEntry(dir, { kind: "card", card: "q-gone", ask: "question", run, native: true, text: "Which weight?" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    appendEntry(dir, { kind: "turn", run, phase: "start" });
+    expect(await deliverToRecord(program, "ph-03", "Bold", { supervise: () => {}, steerTurn })).toMatchObject({ steered: "steered" });
+    expect(steered.pop()).toMatch(/Which weight\?[\s\S]*Bold/);
     // A message that answers nothing waits for the turn's end, as it did.
     expect(await deliverToRecord(program, "ph-03", "Later", { supervise: () => {}, steerTurn })).not.toHaveProperty("steered");
     appendEntry(dir, { kind: "card", card: "perm-1", ask: "permission", text: "Run it?", options: ["Yes", "No"] });

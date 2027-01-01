@@ -337,8 +337,14 @@ test("a thread is listed as its record says: state, row line, steps, open questi
     done: 1, total: 3, current: 1,
     steps: [{ text: "Läs", status: "completed" }, { text: "Bygg", status: "in_progress" }, { text: "Testa", status: "pending" }],
   });
-  appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Postgres eller SQLite?" });
+  // One question's answers go along, for the phone's notification.
+  const asked = { text: "Vilken?", choices: [{ label: "A" }, { label: "B" }] };
+  appendEntry(dir, { kind: "card", card: "q0", ask: "question", text: "Vilken?", questions: [asked] });
+  assert.deepEqual(listedOne(program).waitingOn.choices, ["A", "B"]);
+  appendEntry(dir, { kind: "answer", card: "q0", text: "A" });
+  appendEntry(dir, { kind: "card", card: "q1", ask: "question", text: "Postgres eller SQLite?", questions: [asked, asked] });
   listed = listedOne(program);
+  assert.equal(listed.waitingOn.choices, undefined);
   assert.equal(listed.state, "needs-you");
   assert.deepEqual([listed.waitingOn.kind, listed.waitingOn.id, listed.waitingOn.text], ["question", "q1", "Postgres eller SQLite?"]);
   appendEntry(dir, { kind: "answer", card: "q1", text: "SQLite" });

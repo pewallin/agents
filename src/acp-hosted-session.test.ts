@@ -41,6 +41,12 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       setTimeout(() => send({ id: message.id, result: { stopReason: "end_turn" } }), 1100);
       return;
     }
+    if (text === "form" || text === "other form") {
+      asked = message.id;
+      const properties = text === "form" ? { question_0: { type: "string", oneOf: [{ const: "Blue", title: "Blue" }, { const: "Green", title: "Green" }] }, question_0_custom: { type: "string" } } : { name: { type: "string" } };
+      send({ id: "form-1", method: "elicitation/create", params: { mode: "form", sessionId: "s1", toolCallId: "call-2", message: "Which colour?", requestedSchema: { type: "object", properties } } });
+      return;
+    }
     if (text === "ask") {
       asked = message.id;
       send({ id: "perm-1", method: "session/request_permission", params: { sessionId: "s1", toolCall: { toolCallId: "call-1" }, options: [{ optionId: "ok" }] } });
@@ -48,6 +54,12 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     }
     send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "echo: " + text } } } });
     send({ id: message.id, result: { stopReason: "end_turn" } });
+  } else if (message.method === "session/cancel") {
+    send({ method: "$/cancel_request", params: { requestId: "form-1" } });
+    send({ id: asked, result: { stopReason: "cancelled" } });
+  } else if (message.id === "form-1" && message.method === undefined) {
+    send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "form " + JSON.stringify(message.result) } } } });
+    send({ id: asked, result: { stopReason: "end_turn" } });
   } else if (message.id === "perm-1" && message.method === undefined) {
     send({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "answered " + message.result.outcome.optionId } } } });
     send({ id: asked, result: { stopReason: "end_turn" } });
@@ -105,6 +117,47 @@ describe("a session the host holds", () => {
     void hung.prompt("hello", () => { reached = true; }).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(reached).toBe(false);
+  });
+
+  it("hands on what the agent asks with a form, and gives it the answer from a thread's page, a view or a stop", async () => {
+    const asks: string[] = [];
+    const settled: unknown[] = [];
+    const lines: string[] = [];
+    const session = hosted({ asksWithForms: true, onQuestion: (id) => asks.push(id), onAskSettled: (...how) => settled.push(how), onAgentLine: (line) => lines.push(line) });
+    await session.start("/tmp");
+    const waits = async () => { for (let attempt = 0; attempt < 200 && !asks.length; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10)); return asks.pop()!; };
+    let turn = session.prompt("form");
+    expect(session.answerQuestion(await waits(), { action: "accept", content: { question_0: "Green" } })).toBe(true);
+    await turn;
+    expect(lines.join("")).toContain("Green");
+    expect(settled).toEqual([]);
+    // Answered in a view.
+    const { view, next } = viewOf(session);
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/load", params: { sessionId: "s1", cwd: "/tmp", mcpServers: [] } }));
+    await next((message) => message.id === 1);
+    turn = session.prompt("form");
+    const id = await waits();
+    await next((message) => message.method === "elicitation/create");
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", id, result: { action: "accept", content: { question_0: "Blue" } } }));
+    await turn;
+    expect(settled.splice(0)).toEqual([[id, "answered", { action: "accept", content: { question_0: "Blue" } }]]);
+    // Stopped: the question goes from the view too, once.
+    turn = session.prompt("form");
+    await waits();
+    session.cancel();
+    await turn;
+    expect(settled.splice(0)).toEqual([["form-1", "stopped"]]);
+    expect(await next((message) => message.method === "_agents/ask_settled")).toMatchObject({ params: { toolCallId: "call-2" } });
+    // Taken back by the agent alone (Stop in a view).
+    turn = session.prompt("form");
+    await waits();
+    view.fromView(JSON.stringify({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "s1" } }));
+    await turn;
+    expect(settled.splice(0)).toEqual([["form-1", "stopped"]]);
+    // A form of another kind is refused at once, and asks nobody.
+    await session.prompt("other form");
+    expect(lines.join("")).toContain("decline");
+    expect([asks, settled]).toEqual([[], []]);
   });
 
   it("runs a brief before any view, and a view that loads the session later sees it", async () => {

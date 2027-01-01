@@ -38,6 +38,7 @@ export type RecordEntry = EntryBase & (
       /** What a question asks the user to choose between (asked.ts); `text` is then its sentence. */ questions?: Asked[];
       /** What it rests on, Markdown, shown over the questions. */ background?: string;
       /** What it asks for cannot be undone. */ final?: true;
+      /** Its agent asked with a tool of its own, which waits for the answer in the turn `run` is in. */ native?: true;
       /** A permission's tool call (title, kind, input, locations) and each option's kind
        *  (allow_once, reject_once…): the page draws the chat view's card from them. */
       tool?: { title?: string; kind?: string; rawInput?: unknown; locations?: Array<{ path: string }>; /** Some of it was too long to keep. */ cut?: boolean }; kinds?: string[];

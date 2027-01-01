@@ -86,9 +86,13 @@ export function recordQuestion(program: string, record: PaneRecord, text: string
 
 // A question for the user: the worker's report says `ask-user` (writeOwnReport), and the record
 // keeps the question until they answer. Nobody is woken: the app shows it to the user.
-export interface AskedOfUser { questions?: Asked[]; background?: string; final?: boolean }
+export interface AskedOfUser {
+  questions?: Asked[]; background?: string; final?: boolean;
+  /** Asked with the agent's own question tool, which waits for the answer in this run (acp-host.ts). */
+  native?: { run: string };
+}
 
-const askedFields = ({ questions, background, final }: AskedOfUser) => ({ ...(questions ? { questions } : {}), ...(background ? { background } : {}), ...(final ? { final: true as const } : {}) });
+const askedFields = ({ questions, background, final, native }: AskedOfUser) => ({ ...(native ? { native: true as const, run: native.run } : {}), ...(questions ? { questions } : {}), ...(background ? { background } : {}), ...(final ? { final: true as const } : {}) });
 
 /** A coordinator's question to the user. It lives in the project's record alone: no row of a
  *  worker waits on it, and the page's answer closes its card (record-send.ts). */

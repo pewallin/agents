@@ -10,6 +10,9 @@ import { Fragment, StrictMode, createContext, lazy, memo, Suspense, useCallback,
 import { ComposerBox, useComposer } from "./composer";
 import { askPlaces, type AskPlace } from "./ask-hold";
 import { AskCard } from "./ask-card";
+import { QuestionCard } from "./question-card";
+import { askedByTool } from "../../../src/elicitation";
+import { picksOf } from "../../../src/asked";
 import { commandOf } from "../../../src/permission-ask";
 import { createRoot } from "react-dom/client";
 import { byHand, fingerDown, useHandledAt } from "./scroll-hand";
@@ -28,7 +31,7 @@ import { choicesOf, currentName, modesLabel, settingLabel, settingTitle, splitOp
 import { errorDetail } from "./errors";
 import { answerAppAsk, applyAppAsks, useAppAsks } from "./app-asks";
 import { activityTime, readActivity, useActivity } from "./activity";
-import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
+import { applyUpdate, attention, emptySession, reduce, shownMessage, type PermissionRequest, type QuestionRequest, type SentAttachment, type SessionAction, type SessionState, type ToolCall } from "./session-state";
 import { workFolders } from "./paths";
 import { pageHidden, usePageVisible, whenShown } from "./visibility";
 import { drawnFrom, earlierFrom, trimmedFrom } from "./drawn-turns";
@@ -928,6 +931,11 @@ const TurnView = memo(function TurnView({ turn: written, last, working, cwd }: {
   }, [written, inProject, woken]);
   const answerText = useMemo(() => turn.answer.map((item) => item.text).join("\n"), [turn.answer]);
   const { level } = useContext(DetailContext);
+  // What it asked with its question tool is a card of its own (TurnQuestions), not a step.
+  const worked = useMemo(() => {
+    const steps = turn.steps.filter((step) => step.type !== "tool" || !askedByTool(step.call));
+    return steps.length === turn.steps.length ? turn : { ...turn, steps };
+  }, [turn]);
   // A turn a wake or message of the agents began that answers nothing (a coordinator's wake that
   // needs nothing from you): not shown at Results, one quiet row at Steps (Peter, 2026-11-23); in
   // a coordinator's pane not at all, as it is woken for every message in its threads (2026-11-27).
@@ -945,8 +953,9 @@ const TurnView = memo(function TurnView({ turn: written, last, working, cwd }: {
     <TurnChangesContext.Provider value={turn.changes}>
       {turn.user && <UserItem user={turn.user} />}
       {PAGE_OPTIONS.threadPresentation
-        ? <WorkLine turn={turn} working={streaming} cwd={cwd} />
-        : <Activity turn={turn} working={streaming} stopped={stopped} cwd={cwd} />}
+        ? <WorkLine turn={worked} working={streaming} cwd={cwd} />
+        : <Activity turn={worked} working={streaming} stopped={stopped} cwd={cwd} />}
+      <TurnQuestions turn={turn} />
       {/* While the agent works after a step, what it writes is in the steps (Activity) until the
           turn ends; a thread page has no steps, so its answer shows as it comes. */}
       {turn.answer.length > 0 && (PAGE_OPTIONS.threadPresentation || !(streaming && turn.steps.length > 0)) && (
@@ -968,6 +977,40 @@ const TurnView = memo(function TurnView({ turn: written, last, working, cwd }: {
     </TurnChangesContext.Provider>
   );
 });
+
+/** What the agent asked with its question tool in the turn, where it asked: to answer while it waits,
+ *  then with what was chosen, as on a thread's page (question-card.tsx). */
+function TurnQuestions({ turn }: { turn: Turn }) {
+  const waiting = useSession((s) => s.questions);
+  const answer = useContext(AnswerQuestionContext);
+  const asked = turn.steps.flatMap((step) => {
+    const found = step.type === "tool" ? askedByTool(step.call) : undefined;
+    return found && step.type === "tool" ? [{ ...found, call: step.call }] : [];
+  });
+  return asked.map(({ call, questions, said }) => {
+    const open = waiting.find((request) => request.toolCallId === call.id);
+    // Asked, and the form has not come yet: it does in a moment.
+    if (!open && !said && call.status !== "failed" && call.status !== "completed") return null;
+    const picks = picksOf(questions, said);
+    return (
+      <Fragment key={call.id}>
+        <QuestionCard head="Claude" questions={open?.asked ?? questions} send={(text) => open && answer(open.id, text)}
+          answer={open ? undefined : { at: "", ...(picks ? { picks } : {}), ...(said ? {} : { closed: "Not answered" }) }} />
+        {!open && said && !picks && <YouMessage text={said} />}
+      </Fragment>
+    );
+  });
+}
+
+/** Those of an agent of the agent's own, whose calls are not in the conversation. */
+function OtherQuestions({ requests }: { requests: QuestionRequest[] }) {
+  const calls = useSession((s) => s.toolCalls);
+  const answer = useContext(AnswerQuestionContext);
+  return requests.filter((request) => !request.toolCallId || !calls[request.toolCallId] || !askedByTool(calls[request.toolCallId]))
+    .map((request) => <QuestionCard key={request.id} head="Claude" questions={request.asked} send={(text) => answer(request.id, text)} />);
+}
+
+const AnswerQuestionContext = createContext<(id: string, said: string) => void>(() => {});
 
 /** The step the agent is on, as one shimmering line. */
 function CurrentStep({ turn, now, cwd }: { turn: Turn | undefined; now: number; cwd: string }) {
@@ -1321,6 +1364,8 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
   const prompting = useSession((s) => s.prompting);
   const working = useSession((s) => attention(s) === "working");
   const asking = useSession((s) => s.permissions.length > 0);
+  // A question of the agent's tool waits: what is written answers it.
+  const question = useSession((s) => s.questions[0]);
   const agentOptions = useSession((s) => s.configOptions);
   const models = useSession((s) => s.models);
   // An agent that offers its models in the session's `models` field (Kiro's v2 engine) gets the
@@ -1415,7 +1460,7 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
 
   /** Another conversation in the pane: the app opens it (as its Conversations does) and the pane
    *  stays in the view. An agent at work is not switched, as the view toggle does not. */
-  const switchBlocked = prompting || working || asking;
+  const switchBlocked = prompting || working || asking || question !== undefined;
   const busyLine = `${agentName} is working – switch conversations when it is done.`;
   const openConversation = (conversation: PaneConversation) => {
     const pick = pickConversation(conversation);
@@ -1530,6 +1575,7 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
     };
     const failed = () => setNotice("The attachments could not be saved for the agent.");
     const enqueue = () => withPaths().then((text) => hostJson("/api/queue", { text })).catch(() => setNotice("The message could not be queued."));
+    if (question && !again) { void withPaths().then((text) => session.answerQuestion(question.id, text), failed); return; }
     if (!(prompting || working)) { void withAttachments(typed).then((blocks) => session.prompt(blocks), failed); return; }
     if (how === "queue" || steerWay === "none") { void enqueue(); return; }
     if (steerWay === "acp") {
@@ -1695,7 +1741,7 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
         {/* Its room stays when the turn ends, so the conversation does not drop by a line under
             the reader as the reply lands (2026-12-16 user test). */}
         {!asking && (
-          <div className={busy ? "status" : "status at-rest"} aria-hidden={!busy}>
+          <div className={busy && !question ? "status" : "status at-rest"} aria-hidden={!busy || question !== undefined}>
             {/* A thread page says it in its turn's work line (WorkLine). */}
             {!PAGE_OPTIONS.threadPresentation && <span>{turnStart !== undefined ? `Working ${duration(now - turnStart)}` : "Working"}</span>}
             <span className="sp" />
@@ -1703,8 +1749,8 @@ function Dock({ session, info, now, onHeight, onSend, onEnd, scroller, level, on
           </div>
         )}
         <ComposerBox composer={composer} busy={busy} canStop={!asking} keys={busy ? keysTitle(keys) : undefined}
-          sendLabel={busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"} altLabel={busy && steerWay !== "none" ? "Queue" : undefined}
-          placeholder={busy ? (steerWay === "none" ? "Queue a message" : `Steer ${agentName}`) : placeholder ?? `Ask ${agentName}`}
+          sendLabel={question ? "Answer" : busy ? (steerWay === "none" ? "Queue" : "Steer") : "Send"} altLabel={busy && steerWay !== "none" ? "Queue" : undefined}
+          placeholder={question ? "Answer the question" : busy ? (steerWay === "none" ? "Queue a message" : `Steer ${agentName}`) : placeholder ?? `Ask ${agentName}`}
           leading={linkFirst && <CompactPageLink />}
           onSubmit={(alt) => submit(alt ? "queue" : "send")}
           onStop={() => void session.cancel()}
@@ -2050,6 +2096,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
     ? programName ?? parseDelivery(title)?.summary ?? undefined
     : title;
   const permissions = useSession((s) => s.permissions);
+  const questions = useSession((s) => s.questions);
   // The agent's own asks first, then those for app commands it waits on.
   const appAsks = useAppAsks((state) => state.requests);
   const asks = useMemo(() => appAsks.length === 0 ? permissions : [...permissions, ...appAsks], [permissions, appAsks]);
@@ -2359,6 +2406,7 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
           if (pinned.current && !wasPinned) backAtEnd();
         }} onTouchStart={onTouch}>
           <div className={arrives ? "col arrive" : "col"} ref={column}>
+            <AnswerQuestionContext.Provider value={session.answerQuestion}>
             <YouFoldContext.Provider value={youFolded}>
             <ThreadBrief />
             {beforeFirstMessage && firstMessage ? <YouMessage text={firstMessage} pending />
@@ -2370,8 +2418,10 @@ function Conversation({ session, info, opening }: { session: AcpSession; info: H
             ))}
             </YouFoldContext.Provider>
             {/* A thread page's work line is in its turn (WorkLine). */}
-            {working && asks.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
+            {working && asks.length === 0 && questions.length === 0 && !PAGE_OPTIONS.threadPresentation && <CurrentStep turn={lastTurn} now={now} cwd={info.cwd} />}
             <Asks requests={asks} agentName={info.agent.name} session={session} cwd={info.cwd} working={working} scroller={scroller} holding={asksHold} />
+            <OtherQuestions requests={questions} />
+            </AnswerQuestionContext.Provider>
             {PAGE_OPTIONS.inlineQuestions && <TerminalQuestionCard agentName={info.agent.name} />}
           </div>
         </div>

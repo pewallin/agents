@@ -12,6 +12,7 @@
 // load has replayed so far and then the rest as it comes, and its load is answered when the
 // session is open. An agent that replays its history before it is ready (Claude replays the
 // transcript while Claude Code starts) fills the view meanwhile.
+import { askedOfElicitation, ELICITATION_CAPABILITY, ELICITATION_METHOD } from "./elicitation.js";
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { AcpLaunchSettingsApplier, settingRequest, type AcpLaunchSettings } from "./acp-launch-settings.js";
@@ -65,9 +66,14 @@ export interface HostedSessionTaps {
   background?: ClaudeBackground;
   /** A question of the agent's for permission that waits on an answer (answerAsk answers it). */
   onAsk?: (id: string, params: Record<string, unknown>) => void;
-  /** That question no longer waits: answered in a view, cancelled with its turn, or gone with
-   *  the agent. Not called for an answerAsk. */
-  onAskSettled?: (id: string) => void;
+  /** A question the agent asks with a tool of its own (elicitation.ts), which waits on an answer
+   *  (answerQuestion answers it). */
+  onQuestion?: (id: string, params: Record<string, unknown>) => void;
+  /** Either no longer waits: answered in a view (with `result`), stopped with its turn, or gone
+   *  with the agent. Not called for an answerAsk or an answerQuestion. */
+  onAskSettled?: (id: string, how: "answered" | "stopped" | "gone", result?: unknown) => void;
+  /** The agent is offered forms (elicitation.ts): Claude, whose question tool asks with them. */
+  asksWithForms?: boolean;
   /** Whether a view here may only refuse what the agent asks leave to do, and choose no level: a yes
    *  takes the computer's password then, which no view asks for (docs/approvals.md). */
   onlyRefuses?: () => boolean;
@@ -95,7 +101,7 @@ export const ASK_SETTLED_METHOD = "_agents/ask_settled";
 /** What only an agent at work sends: its words, thoughts, steps, plan, or a question of its own. */
 const WORK_UPDATES = new Set(["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"]);
 function worksOnPrompt(message: Message, sessionId: string | undefined): boolean {
-  if (message.method === "session/request_permission") return message.params?.sessionId === undefined || message.params.sessionId === sessionId;
+  if (message.method === "session/request_permission" || message.method === ELICITATION_METHOD) return message.params?.sessionId === undefined || message.params.sessionId === sessionId;
   const update = message.params?.update as { sessionUpdate?: unknown } | undefined;
   return message.method === "session/update" && message.params?.sessionId === sessionId && WORK_UPDATES.has(String(update?.sessionUpdate));
 }
@@ -154,7 +160,7 @@ export class HostedSession {
         this.view?.send(JSON.stringify({ jsonrpc: "2.0", id: viewId, error: { code: -32603, message: "the agent exited" } }));
       }
       this.view?.ids.clear();
-      for (const id of [...this.asks.keys()]) { this.settleAsk(id); this.taps.onAskSettled?.(id); }
+      for (const id of [...this.asks.keys()]) { this.settleAsk(id); this.taps.onAskSettled?.(id, "gone"); }
       resolve();
     }));
   }
@@ -197,7 +203,7 @@ export class HostedSession {
     if (existing) this.sessionId = existing;
     const initialize = this.request("initialize", {
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(this.taps.asksWithForms ? ELICITATION_CAPABILITY : {}) },
       clientInfo: { name: "agents-acp-host", version: "1" },
     }, 30_000);
     this.initializing = settled(initialize);
@@ -312,7 +318,7 @@ export class HostedSession {
   cancel(): void {
     if (!this.sessionId) return;
     // A question that waits is answered as cancelled, as ACP asks of a client that cancels.
-    for (const id of [...this.asks.keys()]) { this.answerAsk(id, null); this.taps.onAskSettled?.(id); }
+    for (const id of [...this.asks.keys()]) { this.answerAsk(id, null); this.taps.onAskSettled?.(id, "stopped"); }
     this.toAgent(JSON.stringify({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.sessionId } }));
   }
 
@@ -329,18 +335,29 @@ export class HostedSession {
   answerAsk(id: string, optionId: string | null): boolean {
     const line = this.asks.get(id);
     if (!line) return false;
-    const original = parse(line)?.id;
+    const message = parse(line);
+    if (message?.method === ELICITATION_METHOD) return this.answerQuestion(id, { action: "cancel" });
     this.settleAsk(id);
-    this.toAgent(JSON.stringify({ jsonrpc: "2.0", id: original, result: { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } } }));
+    this.toAgent(JSON.stringify({ jsonrpc: "2.0", id: message?.id, result: { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } } }));
+    return true;
+  }
+
+  /** Answers a question the agent asked with a form, from outside a view. False when it no longer waits. */
+  answerQuestion(id: string, result: { action: "accept" | "decline" | "cancel"; content?: unknown }): boolean {
+    const line = this.asks.get(id);
+    if (!line) return false;
+    this.settleAsk(id);
+    this.toAgent(JSON.stringify({ jsonrpc: "2.0", id: parse(line)?.id, result }));
     return true;
   }
 
   /** A question no longer waits, and not by the view's answer: the view is told, so its card goes. */
   private settleAsk(id: string): void {
-    const toolCall = parse(this.asks.get(id) ?? "")?.params?.toolCall as { toolCallId?: unknown } | undefined;
+    const params = parse(this.asks.get(id) ?? "")?.params;
+    const toolCallId = (params?.toolCall as { toolCallId?: unknown } | undefined)?.toolCallId ?? params?.toolCallId;
     this.asks.delete(id);
-    if (typeof toolCall?.toolCallId === "string") {
-      this.view?.send(JSON.stringify({ jsonrpc: "2.0", method: ASK_SETTLED_METHOD, params: { toolCallId: toolCall.toolCallId } }));
+    if (typeof toolCallId === "string") {
+      this.view?.send(JSON.stringify({ jsonrpc: "2.0", method: ASK_SETTLED_METHOD, params: { toolCallId } }));
     }
   }
 
@@ -556,8 +573,20 @@ export class HostedSession {
       }
       return;
     }
+    // The agent takes back what it asked (its turn was stopped, its tool aborted).
+    if (message.method === "$/cancel_request") {
+      const taken = String((message.params as { requestId?: unknown } | undefined)?.requestId);
+      if (this.asks.has(taken)) { this.settleAsk(taken); this.taps.onAskSettled?.(taken, "stopped"); }
+      return;
+    }
     if (key !== undefined) {
+      // A form nothing here can show (an MCP server's) is refused, as it is where no forms are offered.
+      if (message.method === ELICITATION_METHOD && !askedOfElicitation(message.params)) {
+        this.toAgent(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { action: "decline" } }));
+        return;
+      }
       this.asks.set(key, line);
+      if (message.method === ELICITATION_METHOD) this.taps.onQuestion?.(key, message.params as Record<string, unknown>);
       if (message.method === "session/request_permission" && message.params) this.taps.onAsk?.(key, message.params as Record<string, unknown>);
     } else if (message.method === "session/update" && message.params?.sessionId === this.sessionId) {
       // The agent's replay of a session its views show from the log: drawn already.
@@ -651,7 +680,7 @@ export class HostedSession {
       const picked = (message.result as { outcome?: { optionId?: unknown } } | undefined)?.outcome?.optionId;
       if (asked?.method === "session/request_permission" && picked !== undefined && this.taps.onlyRefuses?.() && !refusals(asked.params?.options).some((option) => option.optionId === picked)) return;
       if (!this.asks.delete(String(id))) return;
-      this.taps.onAskSettled?.(String(id));
+      this.taps.onAskSettled?.(String(id), "answered", message.result);
       this.toAgent(line);
       return;
     }

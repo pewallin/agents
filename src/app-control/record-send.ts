@@ -358,7 +358,11 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const steersInto = intoTurn && running ? addressOf(running) : undefined;
   const behind = steersInto !== undefined && (waitsToBegin(program, steersInto, { byUser: true })
     || !await linesAreIn(program, steersInto) || waitsToBegin(program, steersInto, { byUser: true }));
-  const steered = intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue, place) : undefined;
+  // Asked with its agent's own question tool, which still waits for it: its host gives it the answer
+  // from the record (acp-host.ts), and the turn goes on.
+  // A turn begun since it was asked is another: the one that waited is gone.
+  const held = Boolean(question?.native && atWork && inTurn && running?.run === question.run && inTurn.at <= question.at);
+  const steered = !held && intoTurn && running && !behind ? await steerTurn(program, running.pane, said, userSummary(text), task, requeue, place) : undefined;
   // In the turn under way: taken, or offered to the agent's next step (queued if the turn ends first).
   const mark = { ...(cid ? { cid } : {}), ...(pressed ? { pressed: true as const } : {}), ...(["steered", "acknowledged", "offered"].includes(steered as string) ? { steer: true } : {}) };
   const answered = question ? answerUserQuestions(program, { task: task as string }, Date.now(), text, { recorded: Boolean(entry), ...mark, ...kept, ...written }) : [];
@@ -372,6 +376,10 @@ export async function deliverToRecord(program: string, task: string | undefined,
   const tellCoordinator = (pane: string) => {
     if (from === "user" && task && !entry) enqueueThreadEvent(program, runTMux(["show-options", "-p", "-v", "-t", pane, "@agents_parent"]) || COORDINATOR_ADDRESS, task, "user", text, undefined, place);
   };
+  if (held && running) {
+    tellCoordinator(running.pane);
+    return { message: message.id, delivered: true, run: running.run, started: false };
+  }
   // ⌥⏎ on a page: into the turn the running subagent works on, where its host can steer it (the
   // host queues it for the agent's next prompt where it cannot). Else, and when that fails, queued.
   if (steered && running) {

@@ -1,5 +1,6 @@
 // The ACP view's state for one session, kept by a pure reducer: what the agent's session/update
 // notifications and the view's own actions do to it. The view renders from this alone.
+import type { Asked } from "../../../src/asked";
 import type {
   AvailableCommand,
   ContentBlock,
@@ -80,6 +81,8 @@ export interface PermissionRequest {
   app?: { line: string; detail?: string; offer: boolean };
 }
 
+export interface QuestionRequest { id: string; /** Its call in the conversation, where it is drawn. */ toolCallId?: string; asked: Asked[] }
+
 export type Activity = "idle" | "working";
 
 export interface SessionState {
@@ -88,6 +91,8 @@ export interface SessionState {
   toolCalls: Record<string, ToolCall>;
   plan: PlanEntry[];
   permissions: PermissionRequest[];
+  /** What the agent asks with a question tool of its own, and waits for. */
+  questions: QuestionRequest[];
   usage?: Pick<UsageUpdate, "used" | "size" | "cost">;
   modes?: SessionModeState;
   configOptions: SessionConfigOption[];
@@ -130,6 +135,7 @@ export const emptySession = (): SessionState => ({
   toolCalls: {},
   plan: [],
   permissions: [],
+  questions: [],
   configOptions: [],
   commands: [],
   activity: "idle",
@@ -160,6 +166,8 @@ export type SessionAction =
   | { type: "dropUnsent"; id: string }
   | { type: "permissionRequested"; request: PermissionRequest }
   | { type: "permissionAnswered"; id: string }
+  | { type: "questionAsked"; request: QuestionRequest }
+  | { type: "questionAnswered"; id: string }
   | { type: "agentState"; state: string | null }
   | { type: "typedInTerminal"; text: string; at: number }
   /** The view stops the turn in progress, its own or one the pane's TUI started. */
@@ -496,7 +504,7 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
       };
     }
     case "promptEnded":
-      return { ...delivered(state), prompting: false, activity: "idle", permissions: [], liveSinceIdle: false };
+      return { ...delivered(state), prompting: false, activity: "idle", permissions: [], questions: [], liveSinceIdle: false };
     case "promptFailed": {
       // Only a prompt the agent never began on: one it answered failed in its turn, which says so.
       const failed = [...state.items].reverse().find((item): item is UserMessage => item.type === "user" && item.local === true && !item.answered && !item.unsent);
@@ -523,6 +531,10 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
       return { ...state, permissions: [...state.permissions, action.request] };
     case "permissionAnswered":
       return { ...state, permissions: state.permissions.filter((request) => request.id !== action.id) };
+    case "questionAsked":
+      return { ...state, questions: [...state.questions, action.request] };
+    case "questionAnswered":
+      return { ...state, questions: state.questions.filter((request) => request.id !== action.id) };
     case "stopped": {
       // One that still waits to go in is no part of the turn that stops.
       const last = [...state.items].reverse().find((item) => item.type === "user" && item.steering === undefined);
@@ -541,7 +553,7 @@ export function reduce(state: SessionState, action: SessionAction): SessionState
 /** What the pane's app shows about the session: the agent needs you while it waits on a
  *  permission, works while in a turn, else is idle. */
 export function attention(state: SessionState): "needs-you" | "working" | "idle" {
-  if (state.permissions.length > 0) return "needs-you";
+  if (state.permissions.length > 0 || state.questions.length > 0) return "needs-you";
   if (state.activity === "working" || state.prompting) return "working";
   // A turn the pane's TUI runs, as the agent's hooks report it (approval and question wait there).
   return state.agentState && AGENT_BUSY.has(state.agentState) ? "working" : "idle";

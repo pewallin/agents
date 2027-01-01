@@ -41,6 +41,9 @@ import { AlwaysLine, ruleOfOption, type AlwaysPlace } from "./approvals/always-l
 import { proven, requestHash } from "./approvals/proof.js";
 import { keptElsewhere, saysNo, takesPassword } from "./approvals/rule.js";
 import { askWords } from "./permission-ask.js";
+import { askedLine } from "./asked.js";
+import { askedOfElicitation, ELICITATION_METHOD, elicitationAnswer, elicitationSaid } from "./elicitation.js";
+import type { PaneRecord } from "./app-control/types.js";
 import { appControlSkillDirectory } from "./app-control/self.js";
 import { markSessionLogInTui, sessionLogChain, setSessionLogMode, readSessionLog, readSessionLogMeta, sessionLogChoices, sessionLogPath, sessionLogUpdates, SessionLogTap, turnTimes, type SessionLogTapOptions, type SessionLogTurn } from "./session-log.js";
 import { appControlTarget, openPageBeside, paneText, ReviewStore, sessionPanes, type AppControlTarget } from "./acp-bridge.js";
@@ -282,7 +285,7 @@ export class AcpActivity {
   agentLine(client: number, line: string): void {
     const message = parseMessage(line);
     if (!message || message.id === undefined) return;
-    if (message.method === "session/request_permission") this.asks.set(`${client}:${message.id}`, message.permission || "");
+    if (message.method === "session/request_permission" || message.method === ELICITATION_METHOD) this.asks.set(`${client}:${message.id}`, message.permission || "");
     else if (message.method === undefined) this.prompts.delete(`${client}:${message.id}`);
   }
 
@@ -305,8 +308,8 @@ export class AcpActivity {
 
 function parseMessage(line: string): { id?: string; method?: string; permission?: string } | undefined {
   try {
-    const value = JSON.parse(line) as { id?: unknown; method?: unknown; params?: { toolCall?: { title?: unknown } } };
-    const title = value.method === "session/request_permission" ? value.params?.toolCall?.title : undefined;
+    const value = JSON.parse(line) as { id?: unknown; method?: unknown; params?: { toolCall?: { title?: unknown }; message?: unknown } };
+    const title = value.method === "session/request_permission" ? value.params?.toolCall?.title : value.method === ELICITATION_METHOD ? value.params?.message : undefined;
     return {
       id: value.id === undefined || value.id === null ? undefined : String(value.id),
       method: typeof value.method === "string" ? value.method : undefined,
@@ -1080,6 +1083,68 @@ ${ENVELOPE_CLOSE}`);
       if (back && ![...permissionCards.values()].some((other) => other.sessionId === waiting.sessionId)) writeNow(waiting.sessionId, back);
     }
     if (permissionCards.size === 0 && permissionTimer) { clearInterval(permissionTimer); permissionTimer = undefined; }
+  };
+  // What the agent asks the user with its own question tool: a question on its page like one it asks
+  // with `agents ask`, whose answer goes back to the tool that waits for it. One whose agent is gone
+  // stays open, and its answer then goes as a message (record-send.ts).
+  const toolQuestions = new Map<string, { dir: string; askId: string; sessionId: string; params: Record<string, unknown>; seen: number }>();
+  let answerQuestion: ((askId: string, result: { action: "accept" | "decline"; content?: unknown }) => boolean) | undefined;
+  let questionTimer: NodeJS.Timeout | undefined;
+  const questionGone = (card: string, sessionId: string) => {
+    toolQuestions.delete(card);
+    const back = workSteps.resumed();
+    if (back && ![...toolQuestions.values()].some((other) => other.sessionId === sessionId)) writeNow(sessionId, back);
+    if (toolQuestions.size === 0 && questionTimer) { clearInterval(questionTimer); questionTimer = undefined; }
+  };
+  const settleQuestions = () => {
+    for (const [card, waiting] of [...toolQuestions]) {
+      // It may wait for days: the record is read only when something was written in it.
+      const written = statSync(join(waiting.dir, "conversation.jsonl")).mtimeMs;
+      if (written === waiting.seen) continue;
+      waiting.seen = written;
+      const answer = readRecord(waiting.dir).find((entry) => entry.kind === "answer" && entry.card === card);
+      if (answer?.kind !== "answer") continue;
+      // Closed without an answer (another question took its place, the thread was resolved): the agent goes on without one.
+      const said = [answer.text ?? "", ...(answer.files ?? []).map((file) => `@${file}`)].filter(Boolean).join("\n");
+      answerQuestion?.(waiting.askId, said ? elicitationAnswer(waiting.params, said) : { action: "decline" });
+      log(said ? "the user answered the agent's question" : `the agent's question closed: ${answer.closed ?? "no answer"}`);
+      questionGone(card, waiting.sessionId);
+    }
+  };
+  const questionCard = async (askId: string, params: Record<string, unknown>) => {
+    const sessionId = typeof params.sessionId === "string" ? params.sessionId : "";
+    const run = runOf(sessionId);
+    const dir = homeRun ? ownRecord() : undefined;
+    const questions = askedOfElicitation(params);
+    if (!dir || !questions) return;
+    const { recordCoordinatorQuestion, recordUserQuestion } = await import("./app-control/questions.js");
+    const own = options.ownThread?.();
+    const paneOption = (name: string) => {
+      try { return execFileSync("tmux", ["show-options", "-p", "-q", "-v", "-t", options.paneId, name], { encoding: "utf8", timeout: 3_000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
+    };
+    const asked = { questions, native: { run } };
+    const card = own
+      ? recordUserQuestion(own.program, { task: own.task, program: own.program, uuid: paneOption("@agents_uuid") || run, parent: paneOption("@agents_parent") } as PaneRecord, askedLine(questions), undefined, undefined, asked)
+      : recordCoordinatorQuestion(programOf(dir), askedLine(questions), undefined, asked);
+    toolQuestions.set(card, { dir, askId, sessionId, params, seen: 0 });
+    writeNow(sessionId, workSteps.waiting());
+    questionTimer ??= setInterval(() => { try { settleQuestions(); } catch (error) { log(`a question: ${error instanceof Error ? error.message : String(error)}`); } }, 1000);
+  };
+  /** One answered in a view of the session, or stopped with its turn, says so on the page; one gone
+   *  with its agent stays open there. */
+  const questionSettled = async (askId: string, how: "answered" | "stopped" | "gone", result: unknown) => {
+    for (const [card, waiting] of [...toolQuestions]) {
+      if (waiting.askId !== askId) continue;
+      questionGone(card, waiting.sessionId);
+      if (how === "gone" || readRecord(waiting.dir).some((entry) => entry.kind === "answer" && entry.card === card)) continue;
+      const said = how === "answered" ? elicitationSaid(waiting.params, result) : undefined;
+      const { answerUserQuestions, closeCoordinatorQuestion, closeUserQuestions } = await import("./app-control/questions.js");
+      const own = options.ownThread?.();
+      if (said && own) answerUserQuestions(own.program, { task: own.task }, Date.now(), said, { pressed: true });
+      else if (said) appendEntry(waiting.dir, { kind: "answer", card, text: said, pressed: true });
+      else if (own) closeUserQuestions(own.program, own.task, "Stopped");
+      else closeCoordinatorQuestion(programOf(waiting.dir), "Stopped");
+    }
   };
   /** Where a subagent's own plumbing lives: its CLI, its project, the skills it reads. */
   const programOf = (dir: string) => dir.includes(`${sep}tasks${sep}`) ? resolve(dir, "..", "..") : dir;
@@ -2090,7 +2155,12 @@ ${ENVELOPE_CLOSE}`);
         },
       }) : undefined,
       onAsk: (askId, params) => { try { permissionCard(askId, params); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
-      onAskSettled: (askId) => { try { permissionSettled(askId); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); } },
+      onQuestion: (askId, params) => { questionCard(askId, params).catch((error: unknown) => log(`a question: ${error instanceof Error ? error.message : String(error)}`)); },
+      onAskSettled: (askId, how, result) => {
+        try { permissionSettled(askId); } catch (error) { log(`a permission card: ${error instanceof Error ? error.message : String(error)}`); }
+        questionSettled(askId, how, result).catch((error: unknown) => log(`a question: ${error instanceof Error ? error.message : String(error)}`));
+      },
+      asksWithForms: options.agent.id === "claude-acp",
       onlyRefuses: wantsPassword,
       always: alwaysPlace,
       kiroSteering: options.agent.id === "kiro",
@@ -2116,6 +2186,7 @@ ${ENVELOPE_CLOSE}`);
       log,
     });
     answerPermission = (askId, optionId) => session.answerAsk(askId, optionId);
+    answerQuestion = (askId, result) => session.answerQuestion(askId, result);
     child.once("exit", (code, signal) => {
       log(`agent ${child.pid} exited (${code ?? signal})`);
       sessionLog?.streamGone(hostedStream);

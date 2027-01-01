@@ -281,6 +281,25 @@ Codex's answer; the same review after a shell question kept the terminal until b
 answered. The host read Claude 2.1.319's folder trust in a pane whose TUI ran. A Claude pane that
 starts in its view runs no TUI, so its folder trust never shows there.
 
+## Claude's own question tool (2027-01-01)
+
+Claude's `AskUserQuestion` reaches an ACP client as `elicitation/create` with a form
+(claude-agent-acp 0.100.0), and only one that says it shows forms: the host and the view say so for
+Claude alone (`ELICITATION_CAPABILITY`, `src/elicitation.ts`). A form with other fields, such as an MCP
+server's, is declined, as before.
+
+- In Chat the question is drawn where Claude asked it, with the card a thread's question has
+  (`question-card.tsx`), and read back from the tool call once it is answered.
+- In a thread or a coordinator the host also writes a card (`native`, with its `run`). Its answer goes
+  from the record to the tool that waits, never as a message, and the turn goes on. It does not wake the
+  coordinator, which gets the note it gets of any question.
+- Stop closes it. An agent that ends while it waits leaves it open: the answer is then a message that
+  quotes the question, as one asked with `agents ask --user`.
+
+Measured with Haiku against the adapter: an answer at once, after 3 and 30 minutes, a Stop
+(`$/cancel_request` names the request) and a killed adapter whose session was loaded again. The tool
+keeps its agent running while it waits; `agents ask --user` ends the turn, so threads are told that one.
+
 ## A Codex thread before its first turn (2026-12-16)
 
 A new Codex pane's TUI has a thread that Codex writes to disk only with its first turn. The view

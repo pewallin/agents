@@ -133,6 +133,13 @@ describe("what the supervisor does with a worker, a tick at a time", () => {
     expect(told()).toEqual([]);
   });
 
+  it("does not wake the coordinator for what the worker asks the user with its own question tool", async () => {
+    await tick("working");
+    appendEntry(recordDir(program, "till"), { kind: "card", card: "q-1", ask: "question", run: "run-1", native: true, text: "Which font?" });
+    await tick("attention");
+    expect(told()).toEqual([]);
+  });
+
   it("calls a worker blocked when its coordinator leaves its question unanswered", async () => {
     writeReport([{ at: ago(0), state: "ask-coordinator", line: "Which branch?" }], "ask-coordinator");
     await tick("idle", { now: START + COORDINATOR_ANSWER_PATIENCE_MS });

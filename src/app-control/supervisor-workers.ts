@@ -9,7 +9,7 @@ import { AT_PROMPT_STATES, COORDINATOR_ANSWER_PATIENCE_MS, SETTLED_REPORTS } fro
 import { notifyApp, readJSON, taskPaths } from "./program.js";
 import { answerUserQuestions, closeOpenQuestions, isUserQuestion, questionsByTask } from "./questions.js";
 import { paneRetry } from "./rate-limit.js";
-import { readRecord, recordDir } from "./record.js";
+import { liveEntries, openCard, readRecord, recordDir } from "./record.js";
 import { setWorkerReportState } from "./report.js";
 import { lastStep, noteActivity, stalledLine, stalledMs } from "./stalled.js";
 import { deliveredAt, userAnswerAt, userInputAt } from "./user-input.js";
@@ -210,6 +210,12 @@ function stopWaitingForCoordinator({ program, now }: SupervisorTick, { record, s
   }
 }
 
+/** Whether it asked the user with its own question tool, and waits for the answer. */
+function asksWithItsTool(program: string, task: string | undefined) {
+  const card = task ? openCard(liveEntries(readRecord(recordDir(program, task)))) : undefined;
+  return card?.ask === "question" && card.native === true;
+}
+
 /**
  * A worker that waits on a permission or a choice in its pane waits on the user, who may not be
  * looking at it: its coordinator is told once, and can ask them.
@@ -222,6 +228,9 @@ async function watchChoice({ program, now, panes }: SupervisorTick, { record, tr
   } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent && answeredLatelyIn(program, record.task, now)) {
     // The user answers this thread's cards as they come: they are there, and see this one.
     supervisorLog(`${record.task} waits on a choice; the user answers its cards`);
+  } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent && asksWithItsTool(program, record.task)) {
+    // Its coordinator has the question as a note, as of one asked with `agents ask --user`.
+    supervisorLog(`${record.task} waits on the user's answer`);
   } else if (waitsOnChoice && !tracked.waitsOnChoice && record.parent) {
     const pane = panes.get(record.paneID);
     const choice = screenState(pane?.text) === "choice" ? screenChoiceText(pane!.text) : undefined;

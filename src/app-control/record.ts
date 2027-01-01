@@ -422,7 +422,7 @@ export function updateRun(dir: string, id: string, change: Partial<RunLine>): Ru
     const entries = readRecord(dir);
     const answered = new Set(entries.flatMap((entry) => (entry.kind === "answer" ? [entry.card] : [])));
     for (const entry of entries) {
-      if (entry.kind === "card" && (entry as { run?: string }).run === id && !answered.has(entry.card)) appendEntry(dir, { kind: "answer", card: entry.card });
+      if (entry.kind === "card" && entry.run === id && !entry.native && !answered.has(entry.card)) appendEntry(dir, { kind: "answer", card: entry.card });
     }
   }
   return updated;
