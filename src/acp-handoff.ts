@@ -54,12 +54,16 @@ const BUSY_STATES = new Set(["working", "approval", "question"]);
 /** Titles of what runs in an agent's pane in its place for a moment. */
 const STAND_IN_TITLES = new Set(["agents", "bash", "fish", "login", "nu", "sh", "tmux", "zsh", "pwsh", "powershell", "cmd"]);
 
+/** The command an agent's pane runs, as its shell writes it for a title until the agent's TUI has
+ *  written one of its own. */
+const OWN_COMMAND = /\b(?:acp|codex)-session --/;
+
 /** What a TUI's pane title says, without the status glyphs before it (Claude Code's ✳ and its
  *  spinner); nothing for what runs in an agent's place (a shell, this CLI, the agent's binary
  *  under its version). */
 export function agentPaneTitle(raw: string): string | undefined {
   const title = plainText(raw).replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s+/g, " ").trim().slice(0, 120);
-  if (!title || /^[\d.]+$/.test(title) || STAND_IN_TITLES.has(title.toLowerCase())) return undefined;
+  if (!title || /^[\d.]+$/.test(title) || STAND_IN_TITLES.has(title.toLowerCase()) || OWN_COMMAND.test(title)) return undefined;
   return title;
 }
 

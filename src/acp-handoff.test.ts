@@ -10,7 +10,7 @@ describe("the pane's title across a view switch (bd-3f39)", () => {
     expect(agentPaneTitle("✳ Tea")).toBe("Tea");
     expect(agentPaneTitle("⠂ Fix the export button")).toBe("Fix the export button");
     expect(agentPaneTitle("Claude Code")).toBe("Claude Code");
-    for (const standIn of ["", "  ", "zsh", "agents", "2.1.340", "✳"]) expect(agentPaneTitle(standIn)).toBeUndefined();
+    for (const standIn of ["", "  ", "zsh", "agents", "2.1.340", "✳", "acp-session --agent claude-acp --title 'Claude Code' --tui", "~/bin/agents acp-session --agent claude-acp --tui claude"]) expect(agentPaneTitle(standIn)).toBeUndefined();
     expect(namesAgentOnly("Claude Code", "Claude")).toBe(true);
     expect(namesAgentOnly("claude", "Claude")).toBe(true);
     expect(namesAgentOnly("Tea", "Claude")).toBe(false);
