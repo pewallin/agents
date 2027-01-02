@@ -16,7 +16,7 @@ import { usePendingSends, useRecordPage, type RecordPageData } from "./record-pa
 import { agentMarkID, agentMarkName } from "./agent-marks";
 import { useThreadsList, type ThreadsList } from "./threads-list";
 import { threadNamed, useCoordination } from "./coordination";
-import { keyboardCame } from "./keyboard-wait";
+import { keyboardTold } from "./keyboard-wait";
 import { hubBase, hubKey, isHub } from "./hub-client";
 import { goPlace, useHubPlace } from "./hub-place";
 import { earlierOnHub, heldRecord, noticeOn, startHub } from "./hub-router";
@@ -123,11 +123,18 @@ function titleOf(task: string | undefined): string | undefined {
   return useThreadsList.getState().list?.threads.find((thread) => thread.task === task)?.title ?? threadNamed(useCoordination.getState(), task)?.title;
 }
 
+/** The agent of a thread's row: its mark is in the app's bar from the page's first frame too. */
+function agentOf(task: string | undefined): { mark: string; name: string; run?: string } | undefined {
+  const row = task ? useThreadsList.getState().list?.threads.find((thread) => thread.task === task) : undefined;
+  const mark = agentMarkID(row?.agent);
+  return row?.agent && mark ? { mark, name: agentMarkName(row.agent), ...(row.run ? { run: row.run } : {}) } : undefined;
+}
+
 /** Goes to another page: the app's own way when it is in one, else in this page's place. */
 function goTo(page: "record" | "threads" | "subagents", task?: string): void {
   if (!hostedApp()) { go(page, task); return; }
   const title = titleOf(task);
-  void askApp({ ask: "open", action: page, ...(task ? { task } : {}), ...(title ? { title } : {}) }).then((took) => { if (took !== true) go(page, task); });
+  void askApp({ ask: "open", action: page, ...(task ? { task } : {}), ...(title ? { title } : {}), ...(page === "record" ? agentOf(task) : {}) }).then((took) => { if (took !== true) go(page, task); });
 }
 
 /** What the user does on a hosted page: the host runs it, or the page goes to another page. */
@@ -433,9 +440,10 @@ export function keyboardCovers(height: unknown): void {
   if (typeof height !== "number" || !(height >= 0)) return;
   const scroll = document.querySelector<HTMLElement>(".scroll");
   const wasAtEnd = scroll !== null && scroll.scrollTop >= scroll.scrollHeight - scroll.clientHeight - 2;
+  const was = parseFloat(document.documentElement.style.getPropertyValue("--keyboard")) || 0;
   document.documentElement.style.setProperty("--keyboard", `${height}px`);
   // The way to its end that waited for this (keyboard-wait.ts) is taken now, both rooms at once.
-  if (keyboardCame()) return;
+  if (keyboardTold(was, height)) return;
   if (scroll && wasAtEnd) scroll.scrollTop = scroll.scrollHeight;
 }
 

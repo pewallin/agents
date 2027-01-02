@@ -391,6 +391,10 @@ export function MicButton({ dictation, sending }: { dictation: Composer["dictati
   );
 }
 
+/** A press on Send or Stop leaves the field the focus it has: without it a phone's keyboard starts
+ *  down and comes up again as the page is drawn for what was sent (seen 2027-01-02, from far up). */
+const keepsField = (event: React.MouseEvent) => event.preventDefault();
+
 /** Send, which turns into Stop while the agent works and nothing is in the field. */
 export function SendOrStop({ composer, busy, label, title, onStop, onHold }: { composer: Composer; busy: boolean; label: string; title?: string; onStop: () => void; onHold?: () => void }) {
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -398,7 +402,7 @@ export function SendOrStop({ composer, busy, label, title, onStop, onHold }: { c
   useEffect(() => () => clearTimeout(hold.current), []);
   if (busy && !composer.ready) {
     return (
-      <button className="go stop" type="button" aria-label="Stop" title="Stop the turn (esc)" onClick={onStop}>
+      <button className="go stop" type="button" aria-label="Stop" title="Stop the turn (esc)" onMouseDown={keepsField} onClick={onStop}>
         <svg viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.6" fill="currentColor" /></svg>
       </button>
     );
@@ -413,7 +417,7 @@ export function SendOrStop({ composer, busy, label, title, onStop, onHold }: { c
   return (
     <button className={`go${composer.ready ? "" : " off"}${composer.flying ? " fly" : ""}`} type="submit" aria-label={label} title={title} disabled={!composer.ready && !composer.flying}
       onPointerDown={() => { held.current = false; if (onHold) hold.current = setTimeout(() => { held.current = true; onHold(); }, 420); }}
-      onPointerUp={() => clearTimeout(hold.current)} onPointerCancel={() => clearTimeout(hold.current)}
+      onPointerUp={() => clearTimeout(hold.current)} onPointerCancel={() => clearTimeout(hold.current)} onMouseDown={keepsField}
       onClick={(event) => { if (held.current) event.preventDefault(); }}>
       <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 11.5v-9M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </button>

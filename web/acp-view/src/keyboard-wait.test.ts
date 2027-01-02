@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { keyboardCame, keyboardComes, waitsForKeyboard } from "./keyboard-wait";
+import { keyboardCame, keyboardComes, keyboardTakesLines, keyboardTold, waitsForKeyboard } from "./keyboard-wait";
 
 describe("a page at its end as the phone's keyboard comes", () => {
   beforeEach(() => { vi.useFakeTimers(); });
@@ -22,6 +22,18 @@ describe("a page at its end as the phone's keyboard comes", () => {
     waitsForKeyboard(() => went.push("the field grew"));
     vi.advanceTimersByTime(600);
     expect(went).toEqual(["the field grew"]);
+  });
+
+  it("leaves the lines to the app while the keyboard comes up, also when the field is measured after it", () => {
+    vi.advanceTimersByTime(1000);
+    keyboardComes();
+    expect(keyboardTakesLines()).toBe(false);
+    expect(keyboardTold(0, 262)).toBe(false);
+    expect(keyboardTakesLines()).toBe(true);
+    vi.advanceTimersByTime(450);
+    expect(keyboardTakesLines()).toBe(false);
+    keyboardTold(262, 0);
+    expect(keyboardTakesLines()).toBe(false);
   });
 
   it("does not wait otherwise", () => {

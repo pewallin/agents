@@ -11,7 +11,7 @@
 // Nothing glides as the page opens, as its size changes (the
 // keyboard, the field as it is written in, a window), with a finger on it, over more than a page, or with Reduce Motion.
 
-import { waitsForKeyboard } from "./keyboard-wait";
+import { keyboardTakesLines, waitsForKeyboard } from "./keyboard-wait";
 
 /** A critically damped spring's stiffness, per millisecond: about 0.3 s to its place, no overshoot. */
 const STIFFNESS = 0.014;
@@ -254,7 +254,7 @@ export function glide(scroll: HTMLElement, move: () => void, { still = false }: 
   const resized = before !== undefined && before.height !== scroll.clientHeight && !sending.has(scroll);
   const away = before ? awayFromPlace(rows, before.tops, awayNow, resized) : null;
   remember(scroll, rows, away || !before?.tops.size ? before?.since ?? now : now);
-  if (!before || !away || before.width !== scroll.clientWidth || (resized && !flying) || still || now - before.since < OPENING_MS || calm()) return;
+  if (!before || !away || before.width !== scroll.clientWidth || (resized && !flying) || still || keyboardTakesLines() || now - before.since < OPENING_MS || calm()) return;
   const moved = rows.some(({ row, top }) => { const was = before.tops.get(row); return was === undefined ? flying : Math.abs(was - top) >= 1; });
   if (!moved) return;
   if (away.some(({ x }) => Math.abs(x) > scroll.clientHeight)) {

@@ -82,14 +82,14 @@ describe("a record page with no app around it", () => {
   it("goes to another page and to an agent the app's way, and in its own place when the app does not", async () => {
     const asked = inApp((body) => body.action !== "subagents");
     const opened: Array<Record<string, unknown>> = [];
-    useThreadsList.setState({ list: { program: "/p", name: "P", threads: [{ task: "b", title: "Bread", mark: "idle" }] } });
+    useThreadsList.setState({ list: { program: "/p", name: "P", threads: [{ task: "b", title: "Bread", mark: "idle", agent: "codex", run: "r5" }] } });
     hostedAct({ action: "record", task: "b" });
     useThreadsList.setState({ list: null });
     hostedAct({ action: "open-agent", run: "r1", task: "a" }, async (body) => { opened.push(body); return { ok: true, result: { run: "r2", window: "@7", pane: "%9", instead: true } }; });
     hostedAct({ action: "subagents", task: "a" });
     await settled();
     expect(asked).toEqual([
-      { ask: "open", action: "record", task: "b", title: "Bread" },
+      { ask: "open", action: "record", task: "b", title: "Bread", mark: "codex", name: "Codex", run: "r5" },
       { ask: "act", action: "open-agent" },
       { ask: "open", action: "subagents", task: "a" },
       { ask: "open", action: "open-agent", run: "r2", task: "a", record: "a", window: "@7", pane: "%9", instead: true },
@@ -373,7 +373,7 @@ describe("the keyboard over a page's end", () => {
     const scroll = { clientHeight: 874, get scrollHeight() { return 3000 + keyboard; }, scrollTop };
     vi.stubGlobal("document", {
       querySelector: () => scroll,
-      documentElement: { style: { setProperty: (name: string, value: string) => { if (name === "--keyboard") keyboard = parseFloat(value); } } },
+      documentElement: { style: { getPropertyValue: () => `${keyboard}px`, setProperty: (name: string, value: string) => { if (name === "--keyboard") keyboard = parseFloat(value); } } },
     });
     return { scroll, keyboard: () => keyboard };
   }
