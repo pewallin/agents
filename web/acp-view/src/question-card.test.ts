@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { thumbPicks } from "./question-card";
+import { marksAfter, thumbPicks } from "./question-card";
 import { lastEmoji } from "./reactions";
 
 const ask = (labels: string[], recommended?: number) => ({ text: "Which?", choices: labels.map((label) => ({ label })), ...(recommended !== undefined ? { recommended } : {}) });
@@ -23,5 +23,25 @@ describe("a thumb on a question", () => {
 describe("an emoji from a keyboard", () => {
   it("is its last sign, and never words", () => {
     expect([lastEmoji("👍"), lastEmoji("a🎉"), lastEmoji("👩‍💻"), lastEmoji("hej"), lastEmoji("")]).toEqual(["👍", "🎉", "👩‍💻", undefined, undefined]);
+  });
+});
+
+describe("a press on a choice", () => {
+  const two = [ask(["A", "B"]), ask(["C", "D"])];
+  it("answers one question at once", () => {
+    expect(marksAfter([two[0]], [[]], 0, 1)).toEqual({ marked: [[1]], answers: true });
+  });
+  it("answers several with the last of them, in any order, and changes one until then", () => {
+    const first = marksAfter(two, [[], []], 1, 0);
+    expect(first).toEqual({ marked: [[], [0]], answers: false });
+    const changed = marksAfter(two, first.marked, 1, 1);
+    expect(changed).toEqual({ marked: [[], [1]], answers: false });
+    expect(marksAfter(two, changed.marked, 0, 0)).toEqual({ marked: [[0], [1]], answers: true });
+  });
+  it("never answers by itself where a question takes several answers", () => {
+    const many = [{ ...two[0], multi: true as const }, two[1]];
+    const marked = marksAfter(many, [[0], [1]], 0, 1);
+    expect(marked).toEqual({ marked: [[0, 1], [1]], answers: false });
+    expect(marksAfter(many, marked.marked, 0, 0).marked).toEqual([[1], [1]]);
   });
 });

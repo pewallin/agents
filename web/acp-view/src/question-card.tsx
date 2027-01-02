@@ -1,11 +1,13 @@
 // A question with answers to press, where its agent asked it (Peter, 2027-01-01, the proposal's
-// D1 A). One question is answered by a press; of several each is marked, then sent together. What
-// the user writes in the field answers it too. Answered or closed, the same rows stay, with a check
-// on what was chosen: nothing under it moves.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+// D1 A). Pressing answers: the last of several questions to be answered sends them all, and until
+// then an answer can be changed. Only where a question takes several answers does a button say that
+// they are all there. What the user writes in the field answers it too. Once answered only what was
+// chosen stays under each question, as in Claude (Peter, 2027-01-02).
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { answerText, type Asked } from "../../../src/asked";
 import { POINTER } from "./ask-card";
 import { FINGER, feel } from "./phone";
+import { coveredTop } from "./record-host-client";
 import type { CardAnswer } from "./record-page";
 
 const Check = () => <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.8 7.4l2.8 2.8 5.6-6.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
@@ -23,6 +25,18 @@ export function thumbPicks(questions: Asked[], up: boolean, final?: boolean): nu
   return up && questions.every(({ recommended }) => recommended !== undefined) ? questions.map(({ recommended }) => [recommended!]) : undefined;
 }
 
+/** What is marked after a press on a choice, and whether that answers the questions: every one has
+ *  an answer, and none takes more than one, where only the user knows when they are done. */
+export function marksAfter(questions: Asked[], marked: number[][], asked: number, choice: number): { marked: number[][]; answers: boolean } {
+  const after = questions.map((question, index) => {
+    const own = marked[index] ?? [];
+    if (index !== asked) return own;
+    if (!question.multi) return [choice];
+    return own.includes(choice) ? own.filter((each) => each !== choice) : [...own, choice].sort();
+  });
+  return { marked: after, answers: after.every((own) => own.length > 0) && !questions.some(({ multi }) => multi) };
+}
+
 export function QuestionCard({ head, final, questions, answer, time, background, files, send }: {
   /** Who asks: "The thread"; none where the line over it says so. */
   head?: string; /** What it asks for cannot be undone. */ final?: true; questions: Asked[]; answer?: CardAnswer; time?: string; background?: ReactNode; files?: ReactNode; send: (text: string) => void;
@@ -36,16 +50,26 @@ export function QuestionCard({ head, final, questions, answer, time, background,
   const rows = questions.flatMap((question, asked) => question.choices.map((_, choice) => ({ asked, choice })));
   const picks = answer ? answer.picks ?? [] : marked;
   const whole = questions.every((_, index) => marked[index]?.length);
+  const some = questions.some(({ multi }) => multi);
+  // One that is answered while it is read past, above the page's top, takes its height out of the
+  // scroll, or what is read would move.
+  const card = useRef<HTMLDivElement>(null);
+  const was = useRef({ over, height: 0 });
+  useLayoutEffect(() => {
+    const element = card.current!, { height, top } = element.getBoundingClientRect(), before = was.current;
+    was.current = { over, height };
+    const scroll = element.closest(".scroll");
+    if (over && !before.over && scroll && top + before.height < scroll.getBoundingClientRect().top + coveredTop()) scroll.scrollTop -= before.height - height;
+  });
   const advised = questions.every(({ recommended }) => recommended !== undefined);
 
   const say = (chosen: number[][]) => { feel("answer"); send(answerText(questions, chosen)); };
   const press = (asked: number, choice: number) => {
     if (over) return;
-    if (atOnce) { say([[choice]]); return; }
-    feel("answer");
-    setMarked((before) => before.map((own, index) => (index !== asked ? own
-      : !questions[asked].multi ? [choice]
-        : own.includes(choice) ? own.filter((each) => each !== choice) : [...own, choice].sort())));
+    const after = marksAfter(questions, marked, asked, choice);
+    // One question that did not get sent looks as it did before.
+    if (!atOnce) setMarked(after.marked);
+    if (after.answers) say(after.marked); else feel("answer");
   };
 
   // ↑ ↓ and ⏎ while the field is empty. Nothing is chosen before an arrow is pressed: ⏎ alone
@@ -77,17 +101,18 @@ export function QuestionCard({ head, final, questions, answer, time, background,
 
   let row = -1;
   return (
-    <div className={`record-question${over ? " over" : ""}${atOnce ? "" : " several"}`} role="group" aria-label={over ? "Asked" : "Waits for your answer"} {...(over ? {} : { "data-waits": "" })}>
+    <div ref={card} className={`record-question${over ? " over" : ""}${atOnce ? "" : " several"}`} role="group" aria-label={over ? "Asked" : "Waits for your answer"} {...(over ? {} : { "data-waits": "" })}>
       {head && <div className="record-question-head">{!over && <span className="record-question-dot" aria-hidden="true" />}<span>{head} {over ? "asked" : "asks"} you</span></div>}
       {(background || files) && <div className="say">{background}{files}</div>}
       {questions.map((question, asked) => (
         <div className="asked" key={asked} role="group" aria-label={question.text}>
           <p className="asked-text">{questions.length > 1 ? `${asked + 1}. ` : ""}{question.text}</p>
-          <div className="choices" onPointerLeave={() => { if (!over) setAt(null); }}>
+          {(!over || Boolean(picks[asked]?.length)) && <div className="choices" onPointerLeave={() => { if (!over) setAt(null); }}>
             {question.choices.map((choice, index) => {
               row += 1;
               const own = row;
               const chosen = Boolean(picks[asked]?.includes(index));
+              if (over && !chosen) return null;
               return (
                 <button key={index} type="button" disabled={over} aria-pressed={atOnce && !over ? undefined : chosen}
                   className={`choice${!over && at === own ? " sel" : ""}${chosen ? " picked" : ""}`}
@@ -96,18 +121,18 @@ export function QuestionCard({ head, final, questions, answer, time, background,
                   <span className="k2" aria-hidden="true">{"ABCD"[index]}</span>
                   <span className="lbl">{choice.label}{question.recommended === index && <>{" "}<span className="advised">Recommended</span></>}
                     {choice.detail && <span className="detail">{choice.detail}</span>}</span>
-                  {chosen ? <span className="end"><Check /></span> : !over && at === own && <kbd aria-hidden="true">⏎</kbd>}
+                  {chosen ? <span className="end"><Check /></span> : !over && at === own ? <kbd aria-hidden="true">⏎</kbd> : !atOnce && <span className="end" />}
                 </button>
               );
             })}
-          </div>
+          </div>}
         </div>
       ))}
       <div className="asked-foot" role="status">
         {answer ? (answer.closed ?? `Answered ${time ?? ""}`.trim())
           : !atOnce && <>
             {advised && <button type="button" className="pbtn" onClick={() => say(questions.map(({ recommended }) => [recommended!]))}>All as Recommended</button>}
-            <button type="button" className="pbtn send" disabled={!whole} onClick={() => say(marked)}>Send Answers</button>
+            {some && <button type="button" className="pbtn send" disabled={!whole} onClick={() => say(marked)}>Send Answers</button>}
           </>}
         {/* A thumb is an answer here; one that answers nothing points at the choices. */}
         {!over && !FINGER && <span className="reactions">{[true, false].map((up) => (
