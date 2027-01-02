@@ -2,7 +2,7 @@
 // with what is stored, needs no agent, and never holds one. What the user does goes to the app
 // (APP_HANDLERS.record), which runs the agents CLI for it (`agents send --from user`, `agents
 // resolve`). Its look is the ACP view's: the same top line, bubbles, prose and field.
-import { Reactions } from "./reactions";
+import { HeldReactions, Reactions } from "./reactions";
 import { QuestionCard } from "./question-card";
 import { Component, createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import { create } from "zustand";
@@ -479,6 +479,8 @@ function footTitle(at: string, worked?: string, edited?: string): string {
   return [when, worked, edited ? `edited ${whenOf(edited)}` : undefined].filter(Boolean).join(" · ");
 }
 
+const reactTo = (item: Extract<PageItem, { kind: "post" }>, data: RecordPageData) => (emoji?: string) => act({ action: "react", task: data.task, post: item.id, ...(emoji ? { emoji } : {}) });
+
 function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "post" }>; data: RecordPageData; worked?: Worked }) {
   const [menu, setMenu] = useState(false);
   const [open, setOpen] = useState(false);
@@ -497,11 +499,11 @@ function PostFoot({ item, data, worked }: { item: Extract<PageItem, { kind: "pos
   const folds = worked?.last && (live?.Ended || run);
   return (
     <>
-      <div className={`post-foot post-time${open ? " open" : ""}${item.reaction ? " reacted" : ""}`} title={footTitle(item.at, worked?.text, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
+      <div className={`post-foot post-time${open ? " open" : ""}${item.reaction && !FINGER ? " reacted" : ""}`} title={footTitle(item.at, worked?.text, item.edited)} onContextMenu={(event) => { if (!run) return; event.preventDefault(); setMenu(true); }}>
         {clockOf(item.at)}{item.edited ? " · edited" : ""}
         {folds && <>{" · "}<button type="button" className="worked-fold" aria-expanded={live?.Ended ? open : undefined} onClick={() => (live?.Ended ? setOpen((value) => !value) : showAgent())}>{worked.text}<Chev /></button></>}
         {/* One on another computer takes none yet (docs/runner.md). */}
-        {!data.runner && <Reactions emoji={item.reaction} react={(emoji) => act({ action: "react", task: data.task, post: item.id, ...(emoji ? { emoji } : {}) })} />}
+        {!data.runner && !FINGER && <Reactions emoji={item.reaction} react={reactTo(item, data)} />}
         {menu && run && (
           <div className="post-menu" role="menu">
             <button type="button" role="menuitem" onClick={() => { setMenu(false); showAgent(); }}><ShowAgentLabel data={data} run={run} /></button>
@@ -705,6 +707,7 @@ function Item({ item, data, now, fresh = false, worked }: { item: PageItem; data
           <AboutThread.Provider value={item.about?.task}>
             {fresh ? <RevealedPost text={item.text} /> : <Suspense fallback={<p className="plain">{item.text}</p>}><Markdown text={item.text} streaming={false} /></Suspense>}
           </AboutThread.Provider>
+          {FINGER && !data.runner && <HeldReactions emoji={item.reaction} text={item.text} react={reactTo(item, data)} />}
           <PostFiles files={item.files} />
           <PostFoot item={item} data={data} worked={worked} />
         </div>

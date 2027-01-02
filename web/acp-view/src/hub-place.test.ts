@@ -73,7 +73,7 @@ describe("going between a hub's pages", () => {
       back: () => { now -= 1; for (const run of listeners.get("popstate") ?? []) run({}); },
     });
     vi.stubGlobal("window", { ...target, location: globalThis.location, matchMedia: () => ({ matches: false }) });
-    vi.stubGlobal("document", { ...target, visibilityState: "visible", createElement: () => ({}), head: { append: () => {} } });
+    vi.stubGlobal("document", { ...target, visibilityState: "visible", documentElement: { dataset: {} }, createElement: () => ({}), head: { append: () => {} } });
     room = { matches: false, addEventListener: (_: string, run: () => void) => { widened = run; } };
     vi.stubGlobal("matchMedia", (query: string) => (query.includes("min-width") ? room : { matches: false }));
     vi.stubGlobal("fetch", vi.fn(async (address: string, init: RequestInit) => {

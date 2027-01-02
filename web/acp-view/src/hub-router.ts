@@ -157,7 +157,7 @@ export function startHub(given: HubParts): void {
   useHubProjects.subscribe(({ projects }) => { if (projects) void keepPage("projects", projects); });
   enter(useHubPlace.getState().place);
   // The system's own bar around the page has its ground, by day and by night.
-  for (const [scheme, content] of [["light", "#fcfcfd"], ["dark", "#1c1c1f"]]) {
+  for (const [scheme, content] of [["light", "#fcfcfd"], ["dark", document.documentElement.dataset.phone ? "#111113" : "#1c1c1f"]]) {
     const meta = document.createElement("meta");
     Object.assign(meta, { name: "theme-color", content, media: `(prefers-color-scheme: ${scheme})` });
     document.head.append(meta);
