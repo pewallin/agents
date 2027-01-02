@@ -933,8 +933,17 @@ program
   .description("List the coordinator threads of a folder's programs")
   .option("--cwd <path>", "Folder whose programs to list (defaults to the current directory)")
   .option("--program <dir>", "One project's threads from their records alone (state, row line, title)")
+  .option("--task <task>", "With --program: that thread alone, whole")
+  .option("--resolved <n>", "Only the n newest resolved threads of each program, with every open one", (value) => parseInt(value, 10))
+  .option("--find <words>", "The threads of every project whose title, task or project has the words, latest first")
+  .option("--limit <n>", "With --find: at most this many", (value) => parseInt(value, 10), 50)
   .option("--json", "Output as JSON")
   .action(async (opts) => {
+    if (opts.find !== undefined || (opts.program && opts.task)) {
+      const find = await import("./app-control/thread-find.js");
+      console.log(JSON.stringify(opts.find !== undefined ? find.findThreads(opts.find, opts.limit) : find.oneThread(opts.program, opts.task)));
+      return;
+    }
     if (opts.program) {
       const { recordThreads } = await import("./app-control/record-watch.js");
       console.log(JSON.stringify({ program: opts.program, threads: recordThreads(opts.program) }, null, 2));
@@ -942,7 +951,13 @@ program
     }
     const threads = await import("./app-control/threads.js");
     const cwd = opts.cwd || process.cwd();
-    const listing = threads.listThreads(cwd);
+    let listing = threads.listThreads(cwd);
+    if (opts.resolved !== undefined) {
+      const { withNewestResolved } = await import("./app-control/thread-find.js");
+      // For a reader over a slow line: without the spaces that make it easy on the eye.
+      listing = withNewestResolved(listing, opts.resolved);
+      if (opts.json) return console.log(JSON.stringify(listing));
+    }
     if (opts.json || !process.stdout.isTTY) {
       console.log(JSON.stringify(listing, null, 2));
       return;
